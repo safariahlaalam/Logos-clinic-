@@ -84,6 +84,9 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
   const [googleMapsUrl, setGoogleMapsUrl] = useState<string>(
     session.googleMapsUrl || "https://g.page/r/your-clinic-review"
   );
+  const [voiceMinutesUsed, setVoiceMinutesUsed] = useState<number>(
+    session.quotaUsage.voiceMinutesUsed || 0
+  );
 
   // بيانات المريض الحالي (تُغذّي الحاسبات السريرية تلقائياً)
   const [patientName, setPatientName] = useState("مراجع جديد");
@@ -136,6 +139,10 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 3500);
   }, []);
+
+  useEffect(() => {
+    setVoiceMinutesUsed(session.quotaUsage.voiceMinutesUsed || 0);
+  }, [session.quotaUsage.voiceMinutesUsed]);
 
   // تهيئة البيانات المخزنة محلياً وفحص دعم المايكروفون بأمان
   useEffect(() => {
@@ -358,7 +365,14 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       return;
     }
 
-    const access = evaluateFeatureAccess(session, "voice_ai");
+    const liveSession: StoredLicenseSession = {
+      ...session,
+      quotaUsage: {
+        ...session.quotaUsage,
+        voiceMinutesUsed,
+      },
+    };
+    const access = evaluateFeatureAccess(liveSession, "voice_ai");
     if (!access.allowed) {
       setAiError(
         access.reasonAr ||
@@ -375,6 +389,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          licenseKey: session.licenseKey,
           transcript: transcript.trim(),
           specialtyName: currentSpecialty.nameAr,
           defaultFollowUpDays: currentSpecialty.defaultFollowUpDays,
@@ -396,16 +411,18 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       });
       setAiProviderUsed(data.provider || "ai");
 
-      incrementLocalQuotaUsage({ voiceMinutesDelta: 1 });
-      void fetch("/api/license", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "increment_quota",
-          licenseKey: session.licenseKey,
-          voiceMinutesDelta: 1,
-        }),
-      }).catch(() => {});
+      const serverUsed =
+        typeof data.voiceMinutesUsed === "number" ? data.voiceMinutesUsed : undefined;
+      const delta =
+        serverUsed !== undefined ? Math.max(0, serverUsed - voiceMinutesUsed) : 1;
+      const updatedSession = incrementLocalQuotaUsage({
+        voiceMinutesDelta: delta > 0 ? delta : 1,
+      });
+      setVoiceMinutesUsed(
+        serverUsed ??
+          updatedSession?.quotaUsage.voiceMinutesUsed ??
+          voiceMinutesUsed + 1
+      );
 
       showToast("تم تنظيم الوصفة الطبية وتحديد موعد المتابعة بنجاح.");
     } catch {
@@ -764,13 +781,13 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
               </div>
               <p className="text-xs opacity-70">
                 الباقة: {session.tier.toUpperCase()} • الحصة الصوتية:{" "}
-                {session.quotaUsage.voiceMinutesUsed}/{quotas.voiceMinutesLimit} د
+                {voiceMinutesUsed}/{quotas.voiceMinutesLimit} د
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* تبديل التخصص الطبي من بين 43 تخصصاً */}
+            {/* تبديل التخصص الطبي من بين 44 تخصصاً */}
             <select
               value={activeSpecialtyId}
               onChange={(e) => setActiveSpecialtyId(e.target.value)}
