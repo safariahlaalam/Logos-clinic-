@@ -1,4 +1,5 @@
 // src/types/logos.ts
+export type SpecialtyId = string;
 
 export type SubscriptionTier = "starter" | "pro_ai" | "polyclinic";
 
