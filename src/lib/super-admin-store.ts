@@ -1,0 +1,335 @@
+import {
+  LicenseTier,
+  ManagedLicenseRecord,
+  SuperAdminAuditLog,
+  calculatePlanQuotas,
+} from '@/types/logos';
+import { normalizeIraqWhatsAppPhone } from '@/lib/recovery-store';
+
+interface SuperAdminMemoryState {
+  licenses: Map<string, ManagedLicenseRecord>;
+  auditLogs: SuperAdminAuditLog[];
+  seeded: boolean;
+}
+
+const globalAdmin = globalThis as unknown as {
+  __logosSuperAdminState?: SuperAdminMemoryState;
+};
+
+const adminState: SuperAdminMemoryState = globalAdmin.__logosSuperAdminState || {
+  licenses: new Map<string, ManagedLicenseRecord>(),
+  auditLogs: [],
+  seeded: false,
+};
+globalAdmin.__logosSuperAdminState = adminState;
+
+/** توليد مفتاح ترخيص احترافي بصيغة LOGOS-TIER-XXXX-XXXX */
+export function generateFormattedLicenseKey(tier: LicenseTier): string {
+  const tierCode = tier === 'enterprise' ? 'ENT' : tier === 'pro' ? 'PRO' : 'STR';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const block = (len: number) =>
+    Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  return `LOGOS-${tierCode}-${block(4)}-${block(4)}`;
+}
+
+function appendAudit(
+  action: SuperAdminAuditLog['action'],
+  record: ManagedLicenseRecord,
+  details: string
+) {
+  adminState.auditLogs.unshift({
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    action,
+    licenseKey: record.licenseKey,
+    clinicName: record.clinicName,
+    details,
+  });
+  if (adminState.auditLogs.length > 200) {
+    adminState.auditLogs.length = 200;
+  }
+}
+
+/** تهيئة بيانات ابتدائية واقعية عند أول تشغيل للخادم */
+function ensureSeeded() {
+  if (adminState.seeded) return;
+  adminState.seeded = true;
+
+  const now = Date.now();
+  const sampleClinics: ManagedLicenseRecord[] = [
+    {
+      id: 'lic-001',
+      licenseKey: 'LOGOS-PRO-7K9M-24XQ',
+      clinicName: 'عيادة لوغوس التخصصية للباطنية والقلب',
+      doctorName: 'د. حيدر الكاظمي',
+      doctorPhone: '9647701122334',
+      governorate: 'ديالى — بعقوبة',
+      tier: 'pro',
+      status: 'active',
+      quotas: calculatePlanQuotas('pro'),
+      usage: {
+        aiScribesUsed: 412,
+        whatsappMessagesUsed: 1180,
+        activeStaffSeats: 3,
+      },
+      maxDevices: 3,
+      boundDeviceIds: ['DEV-WIN-88A1', 'DEV-IPAD-31C9'],
+      issuedAt: new Date(now - 25 * 86400000).toISOString(),
+      expiresAt: new Date(now + 340 * 86400000).toISOString(),
+      lastHeartbeatAt: new Date(now - 4 * 60000).toISOString(),
+      notes: 'اشتراك سنوي مدفوع بالكامل',
+    },
+    {
+      id: 'lic-002',
+      licenseKey: 'LOGOS-ENT-9P3L-88VD',
+      clinicName: 'مركز النور الطبي التخصصي',
+      doctorName: 'د. سارة العبيدي',
+      doctorPhone: '9647805566778',
+      governorate: 'بغداد — المنصور',
+      tier: 'enterprise',
+      status: 'active',
+      quotas: calculatePlanQuotas('enterprise'),
+      usage: {
+        aiScribesUsed: 2890,
+        whatsappMessagesUsed: 6420,
+        activeStaffSeats: 9,
+      },
+      maxDevices: 10,
+      boundDeviceIds: ['DEV-MAC-102B', 'DEV-WIN-441F', 'DEV-WIN-902E'],
+      issuedAt: new Date(now - 60 * 86400000).toISOString(),
+      expiresAt: new Date(now + 305 * 86400000).toISOString(),
+      lastHeartbeatAt: new Date(now - 18 * 60000).toISOString(),
+    },
+    {
+      id: 'lic-003',
+      licenseKey: 'LOGOS-STR-4W2N-61ZR',
+      clinicName: 'عيادة الشفاء للأطفال',
+      doctorName: 'د. مصطفى الجبوري',
+      doctorPhone: '9647719988776',
+      governorate: 'البصرة',
+      tier: 'starter',
+      status: 'suspended',
+      quotas: calculatePlanQuotas('starter'),
+      usage: {
+        aiScribesUsed: 295,
+        whatsappMessagesUsed: 590,
+        activeStaffSeats: 2,
+      },
+      maxDevices: 2,
+      boundDeviceIds: ['DEV-WIN-771D'],
+      issuedAt: new Date(now - 45 * 86400000).toISOString(),
+      expiresAt: new Date(now + 15 * 86400000).toISOString(),
+      lastHeartbeatAt: new Date(now - 3 * 86400000).toISOString(),
+      notes: 'موقوف مؤقتاً لحين تسديد القسط الثاني',
+    },
+  ];
+
+  for (const item of sampleClinics) {
+    adminState.licenses.set(item.licenseKey, item);
+  }
+}
+
+export function getAllManagedLicenses(): {
+  licenses: ManagedLicenseRecord[];
+  auditLogs: SuperAdminAuditLog[];
+} {
+  ensureSeeded();
+  const now = Date.now();
+  const list = Array.from(adminState.licenses.values()).map((rec) => {
+    if (rec.status === 'active' && new Date(rec.expiresAt).getTime() < now) {
+      rec.status = 'expired';
+    }
+    return rec;
+  });
+  return {
+    licenses: list.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime()),
+    auditLogs: adminState.auditLogs,
+  };
+}
+
+export function issueNewManagedLicense(input: {
+  clinicName: string;
+  doctorName: string;
+  doctorPhone: string;
+  governorate?: string;
+  tier: LicenseTier;
+  durationDays: number;
+  maxDevices?: number;
+  notes?: string;
+}): ManagedLicenseRecord {
+  ensureSeeded();
+  let key = generateFormattedLicenseKey(input.tier);
+  while (adminState.licenses.has(key)) {
+    key = generateFormattedLicenseKey(input.tier);
+  }
+
+  const now = Date.now();
+  const quotas = calculatePlanQuotas(input.tier);
+  const record: ManagedLicenseRecord = {
+    id: `lic-${now}`,
+    licenseKey: key,
+    clinicName: input.clinicName.trim(),
+    doctorName: input.doctorName.trim(),
+    doctorPhone: input.doctorPhone ? normalizeIraqWhatsAppPhone(input.doctorPhone) : '',
+    governorate: input.governorate?.trim() || 'العراق',
+    tier: input.tier,
+    status: 'active',
+    quotas,
+    usage: {
+      aiScribesUsed: 0,
+      whatsappMessagesUsed: 0,
+      activeStaffSeats: 1,
+    },
+    maxDevices: input.maxDevices || (input.tier === 'enterprise' ? 10 : input.tier === 'pro' ? 3 : 2),
+    boundDeviceIds: [],
+    issuedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + Math.max(1, input.durationDays) * 86400000).toISOString(),
+    notes: input.notes?.trim(),
+  };
+
+  adminState.licenses.set(key, record);
+  appendAudit(
+    'ISSUE_LICENSE',
+    record,
+    `إصدار مفتاح جديد باقة (${quotas.planName}) لمدة ${input.durationDays} يوماً`
+  );
+  return record;
+}
+
+export function performLicenseAdminAction(params: {
+  licenseKey: string;
+  command:
+    | 'suspend'
+    | 'activate'
+    | 'extend'
+    | 'reset-quota'
+    | 'remote-wipe'
+    | 'unbind-devices'
+    | 'change-tier';
+  extraDays?: number;
+  newTier?: LicenseTier;
+  wipeReason?: string;
+}): ManagedLicenseRecord | null {
+  ensureSeeded();
+  const record = adminState.licenses.get(params.licenseKey.trim().toUpperCase());
+  if (!record) return null;
+
+  const now = Date.now();
+
+  switch (params.command) {
+    case 'suspend':
+      record.status = 'suspended';
+      appendAudit('SUSPEND_LICENSE', record, 'إيقاف الترخيص مؤقتاً من لوحة المالك');
+      break;
+
+    case 'activate':
+      record.status = 'active';
+      record.remoteWipeTriggeredAt = undefined;
+      record.wipeReason = undefined;
+      if (new Date(record.expiresAt).getTime() < now) {
+        record.expiresAt = new Date(now + 30 * 86400000).toISOString();
+      }
+      appendAudit('ACTIVATE_LICENSE', record, 'إعادة تفعيل الترخيص وإلغاء الحظر');
+      break;
+
+    case 'extend': {
+      const days = Math.max(1, params.extraDays || 30);
+      const baseTime = Math.max(now, new Date(record.expiresAt).getTime());
+      record.expiresAt = new Date(baseTime + days * 86400000).toISOString();
+      if (record.status === 'expired') record.status = 'active';
+      appendAudit('EXTEND_LICENSE', record, `تمديد صلاحية الاشتراك بمقدار ${days} يوماً`);
+      break;
+    }
+
+    case 'reset-quota':
+      record.usage.aiScribesUsed = 0;
+      record.usage.whatsappMessagesUsed = 0;
+      appendAudit('RESET_QUOTA', record, 'تصفير عدّاد الحصص الشهرية (AI Scribe + واتساب)');
+      break;
+
+    case 'unbind-devices':
+      record.boundDeviceIds = [];
+      appendAudit('UNBIND_DEVICES', record, 'فك ارتباط الأجهزة المسجلة للسماح بالتفعيل على أجهزة جديدة');
+      break;
+
+    case 'change-tier':
+      if (params.newTier) {
+        record.tier = params.newTier;
+        record.quotas = calculatePlanQuotas(params.newTier);
+        appendAudit('ISSUE_LICENSE', record, `ترقية/تغيير الباقة إلى ${record.quotas.planName}`);
+      }
+      break;
+
+    case 'remote-wipe':
+      record.status = 'wiped';
+      record.remoteWipeTriggeredAt = new Date(now).toISOString();
+      record.wipeReason =
+        params.wipeReason?.trim() || 'أمر إيقاف ومسح أمني عن بُعد صادر من إدارة النظام';
+      appendAudit('REMOTE_WIPE', record, `تفعيل المسح عن بُعد (Remote Wipe): ${record.wipeReason}`);
+      break;
+  }
+
+  adminState.licenses.set(record.licenseKey, record);
+  return record;
+}
+
+/**
+ * نقطة نبض التحقق للعيادات (Heartbeat & Telemetry):
+ * - تُحدّث استهلاك الحصص وتُرجع حالة الترخيص اللحظية (active / suspended / wiped)
+ */
+export function verifyClinicDeviceHeartbeat(params: {
+  licenseKey: string;
+  deviceId?: string;
+  aiScribesDelta?: number;
+  whatsappDelta?: number;
+}): {
+  valid: boolean;
+  status: ManagedLicenseRecord['status'] | 'not_found';
+  remoteWipe: boolean;
+  wipeReason?: string;
+  record?: ManagedLicenseRecord;
+} {
+  ensureSeeded();
+  const normalizedKey = params.licenseKey.trim().toUpperCase();
+  const record = adminState.licenses.get(normalizedKey);
+
+  if (!record) {
+    return { valid: false, status: 'not_found', remoteWipe: false };
+  }
+
+  record.lastHeartbeatAt = new Date().toISOString();
+
+  if (params.deviceId && !record.boundDeviceIds.includes(params.deviceId)) {
+    if (record.boundDeviceIds.length < record.maxDevices) {
+      record.boundDeviceIds.push(params.deviceId);
+    }
+  }
+
+  if (typeof params.aiScribesDelta === 'number' && params.aiScribesDelta > 0) {
+    record.usage.aiScribesUsed += params.aiScribesDelta;
+  }
+  if (typeof params.whatsappDelta === 'number' && params.whatsappDelta > 0) {
+    record.usage.whatsappMessagesUsed += params.whatsappDelta;
+  }
+
+  if (record.status === 'wiped') {
+    return {
+      valid: false,
+      status: 'wiped',
+      remoteWipe: true,
+      wipeReason: record.wipeReason,
+      record,
+    };
+  }
+
+  if (record.status === 'active' && new Date(record.expiresAt).getTime() < Date.now()) {
+    record.status = 'expired';
+  }
+
+  return {
+    valid: record.status === 'active',
+    status: record.status,
+    remoteWipe: false,
+    record,
+  };
+}
