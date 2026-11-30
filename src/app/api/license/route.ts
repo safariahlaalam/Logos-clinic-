@@ -52,7 +52,6 @@ export interface PaymentRequestRecord {
   createdAt: string;
 }
 
-// مخزن احتياطي في الذاكرة لضمان عمل النظام فوراً حتى قبل ربط مفاتيح Supabase
 const globalStore = globalThis as unknown as {
   __logosLicenses?: Map<string, ServerLicenseRecord>;
   __logosPaymentRequests?: Map<string, PaymentRequestRecord>;
@@ -63,7 +62,6 @@ function getMemoryLicenses(): Map<string, ServerLicenseRecord> {
     const map = new Map<string, ServerLicenseRecord>();
     const oneYearFromNow = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
-    // مفتاح تجريبي للباقة الذكية (Logos Intelligence)
     map.set("LOGOS-PRO-2026", {
       licenseKey: "LOGOS-PRO-2026",
       clinicName: "عيادة Logos النموذجية",
@@ -81,7 +79,6 @@ function getMemoryLicenses(): Map<string, ServerLicenseRecord> {
       boundDevices: [],
     });
 
-    // مفتاح تجريبي لباقة الأساس (Logos Core)
     map.set("LOGOS-CORE-2026", {
       licenseKey: "LOGOS-CORE-2026",
       clinicName: "عيادة الأساس الطبية",
@@ -110,15 +107,9 @@ function getMemoryRequests(): Map<string, PaymentRequestRecord> {
   return globalStore.__logosPaymentRequests;
 }
 
-// ============================================================================
-// طبقة الاتصال الآمن بـ Supabase REST API (تعمل تلقائياً عند توفر المفاتيح)
-// ============================================================================
-
 function getSupabaseConfig() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const serviceKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !serviceKey) return null;
   return { url: url.replace(/\/$/, ""), serviceKey };
 }
@@ -155,39 +146,77 @@ async function supabaseFetch<T>(
   }
 }
 
+function mapDbLicenseRow(r: Record<string, unknown>, fallbackKey = ""): ServerLicenseRecord {
+  return {
+    licenseKey: String(r.license_key || fallbackKey).toUpperCase(),
+    clinicName: String(r.clinic_name || "عيادة طبية"),
+    doctorName: String(r.doctor_name || "الطبيب"),
+    phone: String(r.phone || ""),
+    specialtyId: String(r.specialty_id || "internal_general"),
+    tier: (r.tier as SubscriptionTier) || "pro_ai",
+    doctorsCount: Number(r.doctors_count) || 1,
+    status: (r.status as LicenseStatus) || "active",
+    expiresAt: String(r.expires_at || new Date(Date.now() + 30 * 86400000).toISOString()),
+    createdAt: String(r.created_at || new Date().toISOString()),
+    googleMapsUrl: r.google_maps_url ? String(r.google_maps_url) : undefined,
+    voiceMinutesUsed: Number(r.voice_minutes_used) || 0,
+    whatsappSentUsed: Number(r.whatsapp_sent_used) || 0,
+    boundDevices: Array.isArray(r.bound_devices) ? (r.bound_devices as BoundDevice[]) : [],
+  };
+}
+
+function mapDbRequestRow(r: Record<string, unknown>): PaymentRequestRecord {
+  return {
+    id: String(r.id || ""),
+    clinicName: String(r.clinic_name || ""),
+    doctorName: String(r.doctor_name || ""),
+    phone: String(r.phone || ""),
+    specialtyId: String(r.specialty_id || "internal_general"),
+    tier: (r.tier as SubscriptionTier) || "pro_ai",
+    doctorsCount: Number(r.doctors_count) || 1,
+    billingCycle: r.billing_cycle === "yearly" ? "yearly" : "monthly",
+    amountIqd: Number(r.amount_iqd) || 0,
+    receiptNote: String(r.receipt_note || ""),
+    status: (r.status as "pending" | "approved" | "rejected") || "pending",
+    generatedLicenseKey: r.generated_license_key
+      ? String(r.generated_license_key)
+      : undefined,
+    createdAt: String(r.created_at || new Date().toISOString()),
+  };
+}
+
 async function findLicenseByKey(rawKey: string): Promise<ServerLicenseRecord | null> {
   const key = rawKey.trim().toUpperCase();
   if (!key) return null;
 
-  // 1. محاولة القراءة من Supabase أولاً
   const rows = await supabaseFetch<Array<Record<string, unknown>>>(
     `logos_licenses?license_key=eq.${encodeURIComponent(key)}&limit=1`
   );
 
   if (Array.isArray(rows) && rows.length > 0) {
-    const r = rows[0];
-    const mapped: ServerLicenseRecord = {
-      licenseKey: String(r.license_key || key),
-      clinicName: String(r.clinic_name || "عيادة طبية"),
-      doctorName: String(r.doctor_name || "الطبيب"),
-      phone: String(r.phone || ""),
-      specialtyId: String(r.specialty_id || "internal_general"),
-      tier: (r.tier as SubscriptionTier) || "pro_ai",
-      doctorsCount: Number(r.doctors_count) || 1,
-      status: (r.status as LicenseStatus) || "active",
-      expiresAt: String(r.expires_at || new Date(Date.now() + 30 * 86400000).toISOString()),
-      createdAt: String(r.created_at || new Date().toISOString()),
-      googleMapsUrl: r.google_maps_url ? String(r.google_maps_url) : undefined,
-      voiceMinutesUsed: Number(r.voice_minutes_used) || 0,
-      whatsappSentUsed: Number(r.whatsapp_sent_used) || 0,
-      boundDevices: Array.isArray(r.bound_devices) ? (r.bound_devices as BoundDevice[]) : [],
-    };
+    const mapped = mapDbLicenseRow(rows[0], key);
     getMemoryLicenses().set(key, mapped);
     return mapped;
   }
 
-  // 2. القراءة من المخزن المحلي الاحتياطي
   return getMemoryLicenses().get(key) || null;
+}
+
+async function findPaymentRequestById(rawId: string): Promise<PaymentRequestRecord | null> {
+  const id = rawId.trim();
+  if (!id) return null;
+
+  const rows = await supabaseFetch<Array<Record<string, unknown>>>(
+    `logos_payment_requests?id=eq.${encodeURIComponent(id)}&limit=1`
+  );
+
+  if (Array.isArray(rows) && rows.length > 0) {
+    const mapped = mapDbRequestRow(rows[0]);
+    getMemoryRequests().set(id, mapped);
+    return mapped;
+  }
+
+  return getMemoryRequests().get(id) || null;
 }
 
 async function persistLicense(record: ServerLicenseRecord): Promise<void> {
@@ -248,13 +277,12 @@ function generateLicenseKey(): string {
 }
 
 function verifyAdminSecret(secret: unknown): boolean {
-  const configured = process.env.MASTER_CONTROL_SECRET?.trim() || "LOGOS-MASTER-7788";
+  const envSecret = process.env.MASTER_CONTROL_SECRET?.trim();
+  const configured =
+    envSecret || (process.env.NODE_ENV !== "production" ? "LOGOS-MASTER-7788" : "");
+  if (!configured) return false;
   return typeof secret === "string" && secret.trim() === configured;
 }
-
-// ============================================================================
-// معالج الطلبات الرئيسي (POST /api/license)
-// ============================================================================
 
 export async function POST(req: NextRequest) {
   try {
@@ -268,9 +296,6 @@ export async function POST(req: NextRequest) {
 
     const action = body.action;
 
-    // ------------------------------------------------------------------------
-    // 1. التفعيل أو الفحص الدوري للترخيص (activate / verify)
-    // ------------------------------------------------------------------------
     if (action === "activate" || action === "verify") {
       const rawKey = typeof body.licenseKey === "string" ? body.licenseKey.trim().toUpperCase() : "";
       if (!rawKey) {
@@ -283,15 +308,11 @@ export async function POST(req: NextRequest) {
       const license = await findLicenseByKey(rawKey);
       if (!license) {
         return NextResponse.json(
-          {
-            valid: false,
-            error: "رمز التفعيل غير صحيح أو غير مسجل في النظام.",
-          },
+          { valid: false, error: "رمز التفعيل غير صحيح أو غير مسجل في النظام." },
           { status: 404 }
         );
       }
 
-      // فحص أمر المسح الفوري عن بُعد (Remote Wipe)
       if (license.status === "wiped") {
         return NextResponse.json({
           valid: false,
@@ -300,7 +321,6 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // فحص انتهاء الصلاحية الزمني
       const expiryMs = Date.parse(license.expiresAt);
       if (!Number.isNaN(expiryMs) && Date.now() > expiryMs && license.status === "active") {
         license.status = "expired";
@@ -319,7 +339,6 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // قفل الأجهزة (Device Fingerprinting Limit)
       const deviceObj =
         body.device && typeof body.device === "object"
           ? (body.device as Record<string, unknown>)
@@ -337,7 +356,9 @@ export async function POST(req: NextRequest) {
       const nowIso = new Date().toISOString();
 
       const existingIdx = license.boundDevices.findIndex(
-        (d) => d.deviceId === deviceId || (fingerprint !== "00000000" && d.fingerprint === fingerprint)
+        (d) =>
+          d.deviceId === deviceId ||
+          (fingerprint !== "00000000" && d.fingerprint === fingerprint)
       );
 
       if (existingIdx !== -1) {
@@ -390,9 +411,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ------------------------------------------------------------------------
-    // 2. تسجيل طلب اشتراك ودفع عبر كي كارد (Qi Card / SuperQi)
-    // ------------------------------------------------------------------------
     if (action === "request_payment") {
       const clinicName = String(body.clinicName || "").trim();
       const doctorName = String(body.doctorName || "").trim();
@@ -445,9 +463,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ------------------------------------------------------------------------
-    // 3. تحديث استهلاك الحصص الشهرية (Voice / WhatsApp)
-    // ------------------------------------------------------------------------
     if (action === "increment_quota") {
       const rawKey = typeof body.licenseKey === "string" ? body.licenseKey.trim().toUpperCase() : "";
       const license = await findLicenseByKey(rawKey);
@@ -462,9 +477,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // ------------------------------------------------------------------------
-    // 4. أوامر غرفة تحكم المطور على الآيفون (/master-control)
-    // ------------------------------------------------------------------------
     if (action.startsWith("admin_")) {
       if (!verifyAdminSecret(body.adminSecret)) {
         return NextResponse.json(
@@ -474,33 +486,13 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === "admin_list") {
-        // مزامنة القائمة من Supabase إن وجدت
         const dbLicenses = await supabaseFetch<Array<Record<string, unknown>>>(
           "logos_licenses?order=created_at.desc&limit=100"
         );
         if (Array.isArray(dbLicenses)) {
           for (const r of dbLicenses) {
-            const k = String(r.license_key || "").toUpperCase();
-            if (k) {
-              getMemoryLicenses().set(k, {
-                licenseKey: k,
-                clinicName: String(r.clinic_name || ""),
-                doctorName: String(r.doctor_name || ""),
-                phone: String(r.phone || ""),
-                specialtyId: String(r.specialty_id || "internal_general"),
-                tier: (r.tier as SubscriptionTier) || "pro_ai",
-                doctorsCount: Number(r.doctors_count) || 1,
-                status: (r.status as LicenseStatus) || "active",
-                expiresAt: String(r.expires_at || ""),
-                createdAt: String(r.created_at || ""),
-                googleMapsUrl: r.google_maps_url ? String(r.google_maps_url) : undefined,
-                voiceMinutesUsed: Number(r.voice_minutes_used) || 0,
-                whatsappSentUsed: Number(r.whatsapp_sent_used) || 0,
-                boundDevices: Array.isArray(r.bound_devices)
-                  ? (r.bound_devices as BoundDevice[])
-                  : [],
-              });
-            }
+            const mapped = mapDbLicenseRow(r);
+            if (mapped.licenseKey) getMemoryLicenses().set(mapped.licenseKey, mapped);
           }
         }
 
@@ -509,26 +501,8 @@ export async function POST(req: NextRequest) {
         );
         if (Array.isArray(dbRequests)) {
           for (const r of dbRequests) {
-            const id = String(r.id || "");
-            if (id) {
-              getMemoryRequests().set(id, {
-                id,
-                clinicName: String(r.clinic_name || ""),
-                doctorName: String(r.doctor_name || ""),
-                phone: String(r.phone || ""),
-                specialtyId: String(r.specialty_id || "internal_general"),
-                tier: (r.tier as SubscriptionTier) || "pro_ai",
-                doctorsCount: Number(r.doctors_count) || 1,
-                billingCycle: r.billing_cycle === "yearly" ? "yearly" : "monthly",
-                amountIqd: Number(r.amount_iqd) || 0,
-                receiptNote: String(r.receipt_note || ""),
-                status: (r.status as "pending" | "approved" | "rejected") || "pending",
-                generatedLicenseKey: r.generated_license_key
-                  ? String(r.generated_license_key)
-                  : undefined,
-                createdAt: String(r.created_at || ""),
-              });
-            }
+            const mapped = mapDbRequestRow(r);
+            if (mapped.id) getMemoryRequests().set(mapped.id, mapped);
           }
         }
 
@@ -577,7 +551,7 @@ export async function POST(req: NextRequest) {
 
       if (action === "admin_approve_request") {
         const requestId = String(body.requestId || "").trim();
-        const reqRecord = getMemoryRequests().get(requestId);
+        const reqRecord = await findPaymentRequestById(requestId);
         if (!reqRecord) {
           return NextResponse.json(
             { ok: false, error: "طلب الدفع غير موجود." },
