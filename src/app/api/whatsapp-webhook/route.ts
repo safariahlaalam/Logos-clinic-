@@ -1,111 +1,142 @@
-// src/app/api/whatsapp-webhook/route.ts
-import { NextRequest, NextResponse } from "next/server";
-import { buildGoogleReviewRewardMessage } from "@/lib/clinical-calculators";
+import { NextRequest, NextResponse } from 'next/server';
+import { processIncomingWhatsAppBookingMessage } from '@/lib/booking-engine';
 import {
-  findRecoveryByPhone,
-  upsertServerRecoveryEntry,
-  parsePatientRecoveryReply,
+  dispatchBookingOutboundActions,
+  getPatientBookingSession,
+  resolveClinicByPhoneNumberId,
+  savePatientBookingSession,
+} from '@/lib/booking-store';
+import { buildGoogleReviewRewardMessage } from '@/lib/clinical-calculators';
+import {
   dispatchWhatsAppCloudText,
-} from "@/lib/recovery-store";
+  findRecoveryByPhone,
+  normalizeIraqWhatsAppPhone,
+  parsePatientRecoveryReply,
+  upsertServerRecoveryEntry,
+} from '@/lib/recovery-store';
 
-// التحقق الرسمي من Webhook عند الربط في لوحة مطوري Meta
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const mode = searchParams.get("hub.mode");
-  const token = searchParams.get("hub.verify_token");
-  const challenge = searchParams.get("hub.challenge");
+  const mode = req.nextUrl.searchParams.get('hub.mode');
+  const token = req.nextUrl.searchParams.get('hub.verify_token');
+  const challenge = req.nextUrl.searchParams.get('hub.challenge');
 
-  const expectedToken =
-    process.env.WHATSAPP_VERIFY_TOKEN || "logos_clinic_verify_2026";
-
-  if (mode === "subscribe" && token === expectedToken && challenge) {
-    return new NextResponse(challenge, {
-      status: 200,
-      headers: { "Content-Type": "text/plain" },
-    });
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || 'logos_clinic_verify_2026';
+  if (mode === 'subscribe' && token === verifyToken) {
+    return new NextResponse(challenge, { status: 200 });
   }
-
-  return NextResponse.json(
-    { ok: false, error: "Webhook verification failed" },
-    { status: 403 }
-  );
+  return NextResponse.json({ error: 'Verification failed' }, { status: 403 });
 }
 
-// استقبال رسائل المرضى الواردة ومعالجتها تلقائياً
 export async function POST(req: NextRequest) {
   try {
-    const payload = await req.json().catch(() => null);
-    if (!payload || !Array.isArray(payload.entry)) {
-      return NextResponse.json({ ok: true });
-    }
+    const body = await req.json();
+    const entries = body?.entry || [];
 
-    for (const entry of payload.entry) {
-      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const entry of entries) {
+      const changes = entry?.changes || [];
       for (const change of changes) {
         const value = change?.value;
-        const messages = Array.isArray(value?.messages) ? value.messages : [];
+        const phoneNumberId = value?.metadata?.phone_number_id as string | undefined;
+        const bucket = resolveClinicByPhoneNumberId(phoneNumberId);
+
+        const messages = value?.messages || [];
+        const contacts = value?.contacts || [];
 
         for (const msg of messages) {
-          const fromPhone = String(msg?.from || "");
-          const textBody = String(msg?.text?.body || "").trim();
-          if (!fromPhone || !textBody) continue;
+          if (msg.type !== 'text' || !msg.text?.body) continue;
 
-          const existing = findRecoveryByPhone(fromPhone);
-          if (!existing) continue;
+          const rawFrom = String(msg.from || '');
+          const phone = normalizeIraqWhatsAppPhone(rawFrom);
+          const textBody = String(msg.text.body || '').trim();
+          const profileName = contacts?.[0]?.profile?.name as string | undefined;
 
-          const parsedStatus = parsePatientRecoveryReply(textBody);
-          if (!parsedStatus) continue;
+          const existingSession = getPatientBookingSession(bucket.settings.clinicId, phone);
 
-          if (parsedStatus === "improved") {
-            const rewardText = buildGoogleReviewRewardMessage({
-              clinicName: existing.clinicName,
-              patientName: existing.patientName,
-              googleMapsUrl: existing.googleMapsUrl,
-            });
+          // أولاً: تمرير الرسالة إلى آلة حالات الحجز والتأكيد وقائمة الانتظار
+          const bookingResult = processIncomingWhatsAppBookingMessage({
+            rawPhone: phone,
+            rawText: textBody,
+            profileName,
+            settings: bucket.settings,
+            queue: bucket.queue,
+            session: existingSession,
+          });
 
-            const sent = await dispatchWhatsAppCloudText({
-              toPhone: fromPhone,
-              bodyText: rewardText,
-            });
-
-            upsertServerRecoveryEntry({
-              ...existing,
-              recoveryStatus: "improved",
-              googleReviewSent: sent.sentViaCloud || true,
-              urgentDoctorAlert: false,
-              lastPatientReply: textBody,
-            });
-          } else if (parsedStatus === "slight") {
-            await dispatchWhatsAppCloudText({
-              toPhone: fromPhone,
-              bodyText: `نشكر تواصلك معنا يا ${existing.patientName} 🌿. نتمنى لك الشفاء العاجل، وننصحك بالاستمرار على العلاج الموصوف بدقة، وفي حال استمرار الأعراض يسعدنا استقبالك في ${existing.clinicName}.`,
-            });
-
-            upsertServerRecoveryEntry({
-              ...existing,
-              recoveryStatus: "slight",
-              urgentDoctorAlert: false,
-              lastPatientReply: textBody,
-            });
-          } else if (parsedStatus === "same") {
-            await dispatchWhatsAppCloudText({
-              toPhone: fromPhone,
-              bodyText: `سلامتك أولويتنا يا ${existing.patientName} 🩺. تم إرسال تنبيه عاجل للطبيب في ${existing.clinicName} لمراجعة حالتك، وسنتواصل معك لتحديد أقرب موعد فحص.`,
-            });
-
-            upsertServerRecoveryEntry({
-              ...existing,
-              recoveryStatus: "same",
-              urgentDoctorAlert: true,
-              lastPatientReply: textBody,
-            });
+          if (bookingResult.handled) {
+            bucket.queue = bookingResult.updatedQueue;
+            savePatientBookingSession(bucket.settings.clinicId, bookingResult.updatedSession);
+            await dispatchBookingOutboundActions(
+              bookingResult.outboundActions,
+              bucket.settings.phoneNumberId
+            );
+            continue;
           }
+
+          // ثانياً: مسار المتابعة العلاجية وتقييم جوجل (RECOVERY_FOLLOWUP) يعمل بالتوازي دون تعارض
+          const recoveryRecord = findRecoveryByPhone(phone);
+          if (recoveryRecord) {
+            const parsed = parsePatientRecoveryReply(textBody);
+            if (parsed) {
+              const updatedRecord = upsertServerRecoveryEntry({
+                ...recoveryRecord,
+                status: parsed.status,
+                patientReplyRaw: textBody,
+                reviewLinkSent: parsed.status === 'improved' ? true : recoveryRecord.reviewLinkSent,
+                doctorAlerted: parsed.status === 'same' ? true : recoveryRecord.doctorAlerted,
+                updatedAt: new Date().toISOString(),
+              });
+
+              if (parsed.status === 'improved') {
+                const reviewMsg = buildGoogleReviewRewardMessage(
+                  updatedRecord.patientName,
+                  bucket.settings.clinicName,
+                  bucket.settings.googleReviewUrl
+                );
+                await dispatchWhatsAppCloudText(phone, reviewMsg, bucket.settings.phoneNumberId);
+              } else if (parsed.status === 'slight') {
+                await dispatchWhatsAppCloudText(
+                  phone,
+                  `شكراً لتواصلك ${updatedRecord.patientName}. يرجى الاستمرار على العلاج الموصوف، وسيقوم فريق ${bucket.settings.clinicName} بمتابعتك للاطمئنان الكامل.`,
+                  bucket.settings.phoneNumberId
+                );
+              } else if (parsed.status === 'same') {
+                await dispatchWhatsAppCloudText(
+                  phone,
+                  `سلامتك ${updatedRecord.patientName}. تم رفع تنبيه عاجل لـ ${bucket.settings.doctorName} لمراجعة حالتك والتواصل معك في أقرب وقت.`,
+                  bucket.settings.phoneNumberId
+                );
+              }
+              continue;
+            }
+          }
+
+          // ثالثاً: أي رسالة أخرى تبدأ مسار الحجز المؤتمت تلقائياً
+          const fallbackBooking = processIncomingWhatsAppBookingMessage({
+            rawPhone: phone,
+            rawText: 'حجز',
+            profileName,
+            settings: bucket.settings,
+            queue: bucket.queue,
+            session: {
+              phone,
+              clinicId: bucket.settings.clinicId,
+              state: 'IDLE',
+              updatedAt: new Date().toISOString(),
+            },
+          });
+          bucket.queue = fallbackBooking.updatedQueue;
+          savePatientBookingSession(bucket.settings.clinicId, fallbackBooking.updatedSession);
+          await dispatchBookingOutboundActions(
+            fallbackBooking.outboundActions,
+            bucket.settings.phoneNumberId
+          );
         }
       }
     }
 
-    return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ status: 'ok' }, { status: 200 });
+  } catch (error) {
+    console.error('WhatsApp Webhook Error:', error);
+    return NextResponse.json({ status: 'error' }, { status: 200 });
   }
 }
