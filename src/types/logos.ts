@@ -3,17 +3,6 @@ export type SpecialtyId = string;
 
 export type SubscriptionTier = "starter" | "pro_ai" | "polyclinic";
 
-export type SpecialtyId =
-  | "general"
-  | "obgyn"
-  | "pediatrics"
-  | "cardiology"
-  | "dermatology"
-  | "urology"
-  | "orthopedics"
-  | "ophthalmology"
-  | "ent";
-
 export interface PlanConfig {
   id: SubscriptionTier;
   codeName: string;
