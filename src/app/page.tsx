@@ -144,8 +144,12 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
   const [newQueueType, setNewQueueType] = useState<QueueVisitType>("appointment");
   const [newQueueFee, setNewQueueFee] = useState("25000");
 
-  // محرك المتابعة العلاجية وتقييم جوجل
+  // محرك المتابعة العلاجية وتقييم جوجل (الميزة القاتلة)
   const [recoveryList, setRecoveryList] = useState<VisitRecoveryRecord[]>([]);
+  const [whatsAppCloudReady, setWhatsAppCloudReady] = useState(false);
+  const [sendingRecoveryId, setSendingRecoveryId] = useState<string | null>(null);
+  const [isSyncingRecovery, setIsSyncingRecovery] = useState(false);
+
   const [calcAuditRecords, setCalcAuditRecords] = useState<CalculationAuditRecord[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -180,6 +184,52 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       setPatientHistoryVisits(visits);
     });
   }, [patientName, patientPhone]);
+
+  // مزامنة ردود المرضى الواردة من WhatsApp Webhook
+  const syncRecoveryFromServer = useCallback(
+    async (silent = true) => {
+      if (!silent) setIsSyncingRecovery(true);
+      try {
+        const res = await fetch("/api/whatsapp-recovery", { method: "GET" });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) return;
+
+        setWhatsAppCloudReady(Boolean(data.cloudConfigured));
+        const serverItems = Array.isArray(data.items) ? data.items : [];
+        if (serverItems.length > 0) {
+          setRecoveryList((prev) => {
+            const byId = new Map(
+              serverItems.map((s: { visitId: string }) => [s.visitId, s])
+            );
+            const next = prev.map((localRec) => {
+              const matched = byId.get(localRec.visitId) as
+                | {
+                    recoveryStatus: RecoveryStatus;
+                    googleReviewSent: boolean;
+                    urgentDoctorAlert: boolean;
+                  }
+                | undefined;
+              if (!matched) return localRec;
+              return {
+                ...localRec,
+                recoveryStatus: matched.recoveryStatus,
+                googleReviewSent: matched.googleReviewSent,
+                urgentDoctorAlert: matched.urgentDoctorAlert,
+              };
+            });
+            safeSaveData(LOCAL_DATA_KEYS.RECOVERY, next);
+            return next;
+          });
+        }
+        if (!silent) showToast("✓ تمت مزامنة ردود المرضى من خادم واتساب.");
+      } catch {
+        if (!silent) showToast("تعذر الاتصال بخادم المزامنة حالياً.");
+      } finally {
+        if (!silent) setIsSyncingRecovery(false);
+      }
+    },
+    [showToast]
+  );
 
   // تهيئة البيانات المخزنة محلياً وفحص دعم المايكروفون بأمان
   useEffect(() => {
@@ -233,6 +283,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       ]
     );
     setRecoveryList(initialRecovery);
+    void syncRecoveryFromServer(true);
 
     const winAny = window as unknown as Record<string, unknown>;
     if (winAny.SpeechRecognition || winAny.webkitSpeechRecognition) {
@@ -248,7 +299,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
         }
       }
     };
-  }, []);
+  }, [syncRecoveryFromServer]);
 
   const toggleDarkMode = () => {
     setDarkMode((prev) => {
@@ -701,6 +752,48 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
     showToast(
       `✓ حُفظت الزيارة في السجل الطبي وجُدول الاطمئنان بعد ${followDays} أيام.`
     );
+  };
+
+  // إرسال رسالة الاطمئنان تلقائياً عبر API (مع الرجوع الذكي لرابط واتساب)
+  const handleAutomatedRecoverySend = async (rec: VisitRecoveryRecord) => {
+    setSendingRecoveryId(rec.visitId);
+    try {
+      const res = await fetch("/api/whatsapp-recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_followup",
+          visitId: rec.visitId,
+          clinicName: session.clinicName,
+          patientName: rec.patientName,
+          patientPhone: rec.patientPhone,
+          diagnosis: rec.diagnosis,
+          followUpDate: rec.followUpDate,
+          googleMapsUrl,
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        showToast(data?.error || "تعذر إرسال رسالة المتابعة.");
+        return;
+      }
+
+      if (data.sentViaCloud) {
+        showToast(
+          `✓ أُرسلت رسالة الاطمئنان تلقائياً إلى ${rec.patientName} عبر WhatsApp API.`
+        );
+      } else if (data.fallbackWaUrl && typeof window !== "undefined") {
+        window.open(data.fallbackWaUrl, "_blank", "noopener,noreferrer");
+        showToast(
+          "تم تسجيل المريض للمتابعة الآلية وفتح واتساب للإرسال المباشر."
+        );
+      }
+    } catch {
+      showToast("حدث خطأ أثناء الاتصال بخدمة واتساب.");
+    } finally {
+      setSendingRecoveryId(null);
+    }
   };
 
   const handlePrintPrescription = () => {
@@ -1661,23 +1754,43 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
         )}
 
         {/* ==================================================================== */}
-        {/* التبويب 3: محرك المتابعة العلاجية وتقييم خرائط جوجل                 */}
+        {/* التبويب 3: محرك المتابعة العلاجية وتقييم خرائط جوجل (API + Webhook)  */}
         {/* ==================================================================== */}
         {activeTab === "recovery" && (
           <section className={`rounded-2xl border p-5 space-y-5 ${cardBg}`}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3">
               <div>
-                <h2 className="font-extrabold text-base sm:text-lg text-[#236B58]">
-                  🌿 محرك المتابعة العلاجية وتقييم خرائط جوجل (Closed-Loop Recovery)
-                </h2>
-                <p className="text-xs opacity-75">
-                  اطمئن على مرضاك بضغطة زر: المتحسن يُرسل له رابط تقييم 5 نجوم، وغير
-                  المتحسن يظهر كتنبيه أحمر عاجل.
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-extrabold text-base sm:text-lg text-[#236B58]">
+                    🌿 محرك المتابعة العلاجية وتقييم خرائط جوجل (Closed-Loop Recovery)
+                  </h2>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                      whatsAppCloudReady
+                        ? "bg-emerald-500/15 text-emerald-700"
+                        : "bg-amber-500/15 text-amber-700"
+                    }`}
+                  >
+                    {whatsAppCloudReady
+                      ? "● WhatsApp Cloud API مفعّل"
+                      : "● وضع الإرسال الهجين (API + رابط مباشر)"}
+                  </span>
+                </div>
+                <p className="text-xs opacity-75 mt-1">
+                  عند رد المريض بـ (1) يُرسل له رابط تقييم Google تلقائياً، وعند (3)
+                  يظهر تنبيه أحمر عاجل للطبيب.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-bold">رابط خرائط جوجل:</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void syncRecoveryFromServer(false)}
+                  disabled={isSyncingRecovery}
+                  className="px-3 py-1.5 rounded-xl border border-[#236B58] text-[#236B58] text-xs font-extrabold hover:bg-[#236B58]/10"
+                >
+                  {isSyncingRecovery ? "جاري المزامنة..." : "🔄 مزامنة الردود"}
+                </button>
                 <input
                   type="url"
                   dir="ltr"
@@ -1686,7 +1799,8 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                     setGoogleMapsUrl(e.target.value);
                     safeSaveData(LOCAL_DATA_KEYS.GOOGLE_MAPS_URL, e.target.value);
                   }}
-                  className={`rounded-xl border px-3 py-1.5 text-xs w-56 sm:w-72 ${inputBg}`}
+                  aria-label="رابط خرائط جوجل للعيادة"
+                  className={`rounded-xl border px-3 py-1.5 text-xs w-52 sm:w-64 ${inputBg}`}
                 />
               </div>
             </div>
@@ -1695,6 +1809,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
               {recoveryList.map((rec) => {
                 const isUrgent = rec.recoveryStatus === "same";
                 const isImproved = rec.recoveryStatus === "improved";
+                const isSending = sendingRecoveryId === rec.visitId;
                 return (
                   <div
                     key={rec.visitId}
@@ -1727,22 +1842,19 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={buildWhatsAppLink(
-                          rec.patientPhone,
-                          buildRecoveryFollowUpMessage({
-                            clinicName: session.clinicName,
-                            patientName: rec.patientName,
-                            diagnosis: rec.diagnosis,
-                          })
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-xl bg-[#25D366] text-white text-xs font-bold hover:opacity-90"
+                      {/* 1. الإرسال الآلي عبر WhatsApp API (مع الرجوع التلقائي لرابط واتساب) */}
+                      <button
+                        type="button"
+                        disabled={isSending}
+                        onClick={() => void handleAutomatedRecoverySend(rec)}
+                        className="px-3 py-1.5 rounded-xl bg-[#25D366] text-white text-xs font-bold hover:opacity-90 disabled:opacity-60"
                       >
-                        📲 رسالة اطمئنان واتساب
-                      </a>
+                        {isSending
+                          ? "جاري الإرسال..."
+                          : "⚡ إرسال اطمئنان (API / واتساب)"}
+                      </button>
 
+                      {/* 2. تسجيل أو عرض استجابة المريض */}
                       <select
                         value={rec.recoveryStatus}
                         onChange={(e) =>
@@ -1760,6 +1872,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                         <option value="same">3️⃣ نفس الحالة (تنبيه عاجل)</option>
                       </select>
 
+                      {/* 3. إرسال رابط تقييم 5 نجوم تلقائياً للمتحسن */}
                       {isImproved && (
                         <a
                           href={buildWhatsAppLink(
