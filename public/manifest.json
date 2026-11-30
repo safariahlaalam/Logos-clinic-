@@ -1,1 +1,22 @@
-
+{
+  "name": "Logos Clinic — نظام إدارة العيادات الذكي",
+  "short_name": "Logos Clinic",
+  "description": "مساعد الطبيب الذكي، السجل الطبي المحلي أوفلاين، الحاسبات السريرية، ومحرك المتابعة العلاجية.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#F4F7F5",
+  "theme_color": "#236B58",
+  "categories": ["medical", "health", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
