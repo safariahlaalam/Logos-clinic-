@@ -25,6 +25,16 @@ import {
   incrementLocalQuotaUsage,
   clearLicenseSession,
 } from "@/lib/license-guard";
+import {
+  EmrPatientProfile,
+  EmrVisitRecord,
+  getAllEmrPatients,
+  getVisitsForPatient,
+  saveConsultationToEmr,
+  buildEmrBackupBundle,
+  restoreEmrBackupBundle,
+  normalizePatientKey,
+} from "@/lib/emr-db";
 import LicenseGate from "@/components/LicenseGate";
 import ClinicalCalculatorCard from "@/components/ClinicalCalculatorCard";
 
@@ -88,6 +98,12 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
     session.quotaUsage.voiceMinutesUsed || 0
   );
 
+  // السجل الطبي المحلي الدائم (IndexedDB EMR)
+  const [emrPatients, setEmrPatients] = useState<EmrPatientProfile[]>([]);
+  const [emrSearchQuery, setEmrSearchQuery] = useState("");
+  const [patientHistoryVisits, setPatientHistoryVisits] = useState<EmrVisitRecord[]>([]);
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+
   // بيانات المريض الحالي (تُغذّي الحاسبات السريرية تلقائياً)
   const [patientName, setPatientName] = useState("مراجع جديد");
   const [patientPhone, setPatientPhone] = useState("07701234567");
@@ -101,6 +117,8 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
   const [creatinine, setCreatinine] = useState("0.9");
   const [hba1c, setHba1c] = useState("5.6");
   const [lmpDate, setLmpDate] = useState("");
+  const [allergies, setAllergies] = useState("");
+  const [chronicConditions, setChronicConditions] = useState("");
   const [selectedLabs, setSelectedLabs] = useState<string[]>([]);
 
   // المساعد الصوتي والوصفة الذكية
@@ -126,12 +144,13 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
   const [newQueueType, setNewQueueType] = useState<QueueVisitType>("appointment");
   const [newQueueFee, setNewQueueFee] = useState("25000");
 
-  // محرك المتابعة العلاجية وتقييم جوجل (الميزة القاتلة)
+  // محرك المتابعة العلاجية وتقييم جوجل
   const [recoveryList, setRecoveryList] = useState<VisitRecoveryRecord[]>([]);
   const [calcAuditRecords, setCalcAuditRecords] = useState<CalculationAuditRecord[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -143,6 +162,24 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
   useEffect(() => {
     setVoiceMinutesUsed(session.quotaUsage.voiceMinutesUsed || 0);
   }, [session.quotaUsage.voiceMinutesUsed]);
+
+  // تحميل السجلات من IndexedDB عند بدء التشغيل
+  const refreshEmrDirectory = useCallback(async () => {
+    const list = await getAllEmrPatients();
+    setEmrPatients(list);
+  }, []);
+
+  useEffect(() => {
+    void refreshEmrDirectory();
+  }, [refreshEmrDirectory]);
+
+  // تحديث سجل الزيارات السابقة تلقائياً عند تغيير المريض النشط
+  useEffect(() => {
+    const pid = normalizePatientKey(patientName, patientPhone);
+    void getVisitsForPatient(pid).then((visits) => {
+      setPatientHistoryVisits(visits);
+    });
+  }, [patientName, patientPhone]);
 
   // تهيئة البيانات المخزنة محلياً وفحص دعم المايكروفون بأمان
   useEffect(() => {
@@ -236,7 +273,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       w && h && h > 0 ? Math.round((w / Math.pow(h / 100, 2)) * 10) / 10 : undefined;
 
     return {
-      patientId: `${patientName}_${patientPhone}`.replace(/\s+/g, "_"),
+      patientId: normalizePatientKey(patientName, patientPhone),
       age: parseOptionalNumber(patientAge),
       sex: patientSex,
       weightKg: w,
@@ -268,6 +305,89 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
     () => calculatePlanQuotas(session.tier, session.doctorsCount),
     [session.tier, session.doctorsCount]
   );
+
+  // البحث السريع في ملفات المراجعين المحفوظة في IndexedDB
+  const matchedEmrPatients = useMemo(() => {
+    const q = emrSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return emrPatients
+      .filter(
+        (p) =>
+          p.fullName.toLowerCase().includes(q) ||
+          p.phone.replace(/\s+/g, "").includes(q)
+      )
+      .slice(0, 6);
+  }, [emrPatients, emrSearchQuery]);
+
+  const handleLoadPatientFromEmr = async (profile: EmrPatientProfile) => {
+    setPatientName(profile.fullName);
+    setPatientPhone(profile.phone);
+    if (profile.age !== undefined) setPatientAge(String(profile.age));
+    setPatientSex(profile.sex);
+    if (profile.weightKg !== undefined) setWeightKg(String(profile.weightKg));
+    if (profile.heightCm !== undefined) setHeightCm(String(profile.heightCm));
+    if (profile.lastSbp !== undefined) setSbp(String(profile.lastSbp));
+    if (profile.lastDbp !== undefined) setDbp(String(profile.lastDbp));
+    if (profile.lastHr !== undefined) setHr(String(profile.lastHr));
+    if (profile.lastCreatinine !== undefined)
+      setCreatinine(String(profile.lastCreatinine));
+    if (profile.lastHba1c !== undefined) setHba1c(String(profile.lastHba1c));
+    setLmpDate(profile.lmpDate || "");
+    setAllergies(profile.allergies || "");
+    setChronicConditions(profile.chronicConditions || "");
+    setEmrSearchQuery("");
+
+    const visits = await getVisitsForPatient(profile.id);
+    setPatientHistoryVisits(visits);
+    showToast(
+      `✓ تم تحميل ملف ${profile.fullName} (${visits.length} زيارات سابقة).`
+    );
+  };
+
+  // تصدير واستيراد النسخة الاحتياطية الكاملة للسجل الطبي (JSON)
+  const handleExportEmrBackup = async () => {
+    try {
+      const bundle = await buildEmrBackupBundle(session.clinicName);
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const dateTag = new Date().toISOString().split("T")[0];
+      a.href = url;
+      a.download = `Logos_EMR_Backup_${dateTag}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(
+        `✓ تم تصدير النسخة الاحتياطية (${bundle.patients.length} مريض، ${bundle.visits.length} زيارة).`
+      );
+    } catch {
+      showToast("تعذر تصدير النسخة الاحتياطية.");
+    }
+  };
+
+  const handleImportEmrBackupFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = await restoreEmrBackupBundle(text);
+      await refreshEmrDirectory();
+      showToast(
+        `✓ تمت استعادة ${res.importedPatients} مريض و ${res.importedVisits} زيارة بنجاح.`
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "فشل استيراد ملف النسخة الاحتياطية."
+      );
+    } finally {
+      e.target.value = "";
+    }
+  };
 
   // ==========================================================================
   // 1. الالتقاط الصوتي المجاني في المتصفح (Web Speech API)
@@ -477,9 +597,9 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
   };
 
   // ==========================================================================
-  // 3. حفظ الزيارة وإدراجها في محرك المتابعة العلاجية وتقييم جوجل (الميزة القاتلة)
+  // 3. حفظ الزيارة في IndexedDB EMR + جدولتها في محرك المتابعة وتقييم جوجل
   // ==========================================================================
-  const handleFinalizeVisitAndScheduleRecovery = () => {
+  const handleFinalizeVisitAndScheduleRecovery = async () => {
     if (isReadOnly) {
       showToast("الحساب في وضع القراءة فقط.");
       return;
@@ -490,14 +610,71 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       .toISOString()
       .split("T")[0];
 
+    const cleanName = patientName.trim() || "مراجع العيادة";
+    const cleanPhone = patientPhone.trim();
+    const diagText =
+      prescription.diagnosis.trim() ||
+      transcript.trim().slice(0, 80) ||
+      "استشارة طبية";
+
+    // 1. الحفظ الدائم في قاعدة بيانات IndexedDB المحلية (EMR)
+    try {
+      const saved = await saveConsultationToEmr({
+        patientProfile: {
+          fullName: cleanName,
+          phone: cleanPhone,
+          age: parseOptionalNumber(patientAge),
+          sex: patientSex,
+          weightKg: parseOptionalNumber(weightKg),
+          heightCm: parseOptionalNumber(heightCm),
+          allergies: allergies.trim(),
+          chronicConditions: chronicConditions.trim(),
+          lastSbp: parseOptionalNumber(sbp),
+          lastDbp: parseOptionalNumber(dbp),
+          lastHr: parseOptionalNumber(hr),
+          lastCreatinine: parseOptionalNumber(creatinine),
+          lastHba1c: parseOptionalNumber(hba1c),
+          lmpDate: lmpDate || undefined,
+        },
+        visit: {
+          patientName: cleanName,
+          patientPhone: cleanPhone,
+          specialtyId: activeSpecialtyId,
+          specialtyNameAr: currentSpecialty.nameAr,
+          doctorName: session.doctorName,
+          transcript: transcript.trim(),
+          prescription: {
+            ...prescription,
+            diagnosis: diagText,
+          },
+          vitalsSnapshot: {
+            age: parseOptionalNumber(patientAge),
+            weightKg: parseOptionalNumber(weightKg),
+            heightCm: parseOptionalNumber(heightCm),
+            sbp: parseOptionalNumber(sbp),
+            dbp: parseOptionalNumber(dbp),
+            hr: parseOptionalNumber(hr),
+            creatinine: parseOptionalNumber(creatinine),
+            hba1c: parseOptionalNumber(hba1c),
+          },
+          calculatorRecords: calcAuditRecords,
+          followUpDate: followDate,
+        },
+      });
+
+      await refreshEmrDirectory();
+      const updatedVisits = await getVisitsForPatient(saved.patient.id);
+      setPatientHistoryVisits(updatedVisits);
+    } catch {
+      // استمرار الجدولة حتى في حال قيود المتصفح
+    }
+
+    // 2. الإدراج في محرك المتابعة العلاجية وتقييم جوجل
     const newRecord: VisitRecoveryRecord = {
       visitId: `vis_${Date.now()}`,
-      patientName: patientName.trim() || "مراجع العيادة",
-      patientPhone: patientPhone.trim(),
-      diagnosis:
-        prescription.diagnosis.trim() ||
-        transcript.trim().slice(0, 80) ||
-        "استشارة طبية",
+      patientName: cleanName,
+      patientPhone: cleanPhone,
+      diagnosis: diagText,
       followUpDate: followDate,
       recoveryStatus: "pending",
       googleReviewSent: false,
@@ -510,10 +687,10 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
       return next;
     });
 
-    // تحديث حالة المريض في الطابور إلى مكتمل إذا كان موجوداً
+    // 3. تحديث حالة المريض في الطابور إلى مكتمل
     setQueueList((prev) => {
       const next = prev.map((q) =>
-        q.patientName === patientName.trim() && q.status !== "completed"
+        q.patientName === cleanName && q.status !== "completed"
           ? { ...q, status: "completed" as const }
           : q
       );
@@ -522,7 +699,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
     });
 
     showToast(
-      `✓ تم حفظ الزيارة وجدولة الاطمئنان على المريض بعد ${followDays} أيام.`
+      `✓ حُفظت الزيارة في السجل الطبي وجُدول الاطمئنان بعد ${followDays} أيام.`
     );
   };
 
@@ -558,6 +735,12 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
           )}</p>`
         : "";
 
+    const allergyHtml = allergies.trim()
+      ? `<p style="color:#b91c1c;"><strong>تنبيه الحساسية الدوائية:</strong> ${escapeHtml(
+          allergies.trim()
+        )}</p>`
+      : "";
+
     win.document.write(`<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -586,6 +769,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
     </div>
   </div>
 
+  ${allergyHtml}
   <p><strong>التشخيص السريري:</strong> ${escapeHtml(
     prescription.diagnosis || "—"
   )}</p>
@@ -661,9 +845,16 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
     showToast(`تمت إضافة ${item.patientName} إلى الطابور (رقم ${nextNum}).`);
   };
 
-  const handleSelectPatientFromQueue = (item: QueueItem) => {
-    setPatientName(item.patientName);
-    if (item.patientPhone) setPatientPhone(item.patientPhone);
+  const handleSelectPatientFromQueue = async (item: QueueItem) => {
+    const existing = emrPatients.find(
+      (p) => p.id === normalizePatientKey(item.patientName, item.patientPhone)
+    );
+    if (existing) {
+      await handleLoadPatientFromEmr(existing);
+    } else {
+      setPatientName(item.patientName);
+      if (item.patientPhone) setPatientPhone(item.patientPhone);
+    }
 
     setQueueList((prev) => {
       const next = prev.map((q) =>
@@ -754,6 +945,83 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
         </div>
       )}
 
+      {/* نافذة سجل الزيارات السابقة للمريض (Longitudinal EMR Timeline) */}
+      {showHistoryDrawer && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div
+            className={`max-w-2xl w-full max-h-[82vh] overflow-y-auto rounded-3xl border p-5 space-y-4 shadow-2xl ${cardBg}`}
+          >
+            <div className="flex items-center justify-between border-b border-black/10 pb-3">
+              <div>
+                <h3 className="font-extrabold text-base text-[#236B58]">
+                  🗂️ السجل الطبي الطولي للمريض: {patientName}
+                </h3>
+                <p className="text-xs opacity-70">
+                  إجمالي الزيارات المحفوظة محلياً: {patientHistoryVisits.length}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistoryDrawer(false)}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-600 text-xs font-extrabold"
+              >
+                ✕ إغلاق
+              </button>
+            </div>
+
+            {patientHistoryVisits.length === 0 ? (
+              <div className="text-center py-8 text-xs opacity-70">
+                لا توجد زيارات سابقة مسجلة لهذا المريض بعد.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {patientHistoryVisits.map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-2xl border border-black/10 p-3.5 space-y-2 bg-black/[0.02]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-extrabold text-[#236B58]">
+                        {new Date(v.createdAt).toLocaleDateString("ar-IQ")} —{" "}
+                        {v.specialtyNameAr}
+                      </span>
+                      <span className="opacity-70">{v.doctorName}</span>
+                    </div>
+                    <div className="text-xs">
+                      <strong>التشخيص:</strong> {v.prescription.diagnosis || "—"}
+                    </div>
+                    {v.prescription.medications.length > 0 && (
+                      <div className="text-xs">
+                        <strong>الأدوية:</strong>{" "}
+                        {v.prescription.medications
+                          .map((m) => `${m.name} (${m.dosage})`)
+                          .join(" • ")}
+                      </div>
+                    )}
+                    {v.prescription.labs.length > 0 && (
+                      <div className="text-xs">
+                        <strong>الفحوصات:</strong> {v.prescription.labs.join(" • ")}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrescription(v.prescription);
+                        setShowHistoryDrawer(false);
+                        showToast("تم نسخ الوصفة السابقة لتعديلها وتكرارها.");
+                      }}
+                      className="text-[11px] font-extrabold text-[#236B58] hover:underline"
+                    >
+                      ↻ تكرار هذه الوصفة في الزيارة الحالية
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* الشريط العلوي للعيادة */}
       <header
         className={`border-b ${
@@ -781,7 +1049,8 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
               </div>
               <p className="text-xs opacity-70">
                 الباقة: {session.tier.toUpperCase()} • الحصة الصوتية:{" "}
-                {voiceMinutesUsed}/{quotas.voiceMinutesLimit} د
+                {voiceMinutesUsed}/{quotas.voiceMinutesLimit} د • السجلات:{" "}
+                {emrPatients.length} مريض
               </p>
             </div>
           </div>
@@ -806,6 +1075,31 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                 </optgroup>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => void handleExportEmrBackup()}
+              title="تصدير نسخة احتياطية كاملة للسجلات الطبية"
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${cardBg}`}
+            >
+              💾 نسخ احتياطي
+            </button>
+
+            <button
+              type="button"
+              onClick={() => backupInputRef.current?.click()}
+              title="استعادة نسخة احتياطية للسجلات الطبية"
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${cardBg}`}
+            >
+              📥 استعادة
+            </button>
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportEmrBackupFile}
+              className="hidden"
+            />
 
             <button
               type="button"
@@ -874,21 +1168,50 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
 
       {/* المحتوى الرئيسي */}
       <main className="max-w-7xl mx-auto px-4 py-5 space-y-5">
-        {/* بطاقة بيانات المريض الحيوية المشتركة (تُعبّئ الحاسبات والوصفات تلقائياً) */}
-        <section className={`rounded-2xl border p-4 shadow-xs ${cardBg}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="font-extrabold text-sm sm:text-base text-[#236B58]">
-              ملف المريض النشط والعلامات الحيوية ({currentSpecialty.nameAr})
-            </h2>
-            <div className="flex flex-wrap gap-1.5">
-              {currentSpecialty.vitals.map((v) => (
-                <span
-                  key={v}
-                  className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#236B58]/10 text-[#236B58] font-semibold"
+        {/* بطاقة بيانات المريض الحيوية المشتركة + البحث في السجل الطبي المحلي */}
+        <section className={`rounded-2xl border p-4 shadow-xs space-y-3 ${cardBg}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-extrabold text-sm sm:text-base text-[#236B58]">
+                ملف المريض النشط ({currentSpecialty.nameAr})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowHistoryDrawer(true)}
+                className="text-xs px-3 py-1 rounded-full bg-[#236B58]/15 text-[#236B58] font-extrabold hover:bg-[#236B58]/25 transition"
+              >
+                🗂️ الزيارات السابقة ({patientHistoryVisits.length})
+              </button>
+            </div>
+
+            {/* شريط استدعاء مراجع سابق من IndexedDB */}
+            <div className="relative w-full sm:w-72">
+              <input
+                type="text"
+                value={emrSearchQuery}
+                onChange={(e) => setEmrSearchQuery(e.target.value)}
+                placeholder="🔍 استدعاء مراجع سابق بالاسم أو الهاتف..."
+                className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputBg}`}
+              />
+              {matchedEmrPatients.length > 0 && (
+                <div
+                  className={`absolute left-0 right-0 mt-1 rounded-2xl border shadow-xl z-40 overflow-hidden ${cardBg}`}
                 >
-                  {v}
-                </span>
-              ))}
+                  {matchedEmrPatients.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => void handleLoadPatientFromEmr(p)}
+                      className="w-full text-right px-3.5 py-2 text-xs hover:bg-[#236B58]/10 border-b border-black/5 flex items-center justify-between"
+                    >
+                      <span className="font-bold">{p.fullName}</span>
+                      <span className="font-mono opacity-75" dir="ltr">
+                        {p.phone} ({p.visitsCount})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1033,6 +1356,32 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
               />
             </div>
 
+            <div className="col-span-2">
+              <label className="block text-[11px] font-bold text-rose-600 mb-1">
+                الحساسية الدوائية (Allergies)
+              </label>
+              <input
+                type="text"
+                value={allergies}
+                onChange={(e) => setAllergies(e.target.value)}
+                placeholder="مثال: Penicillin, NSAIDs..."
+                className={`w-full rounded-xl border px-2.5 py-1.5 text-sm ${inputBg}`}
+              />
+            </div>
+
+            <div className="col-span-2">
+              <label className="block text-[11px] font-bold opacity-75 mb-1">
+                الأمراض المزمنة (Chronic)
+              </label>
+              <input
+                type="text"
+                value={chronicConditions}
+                onChange={(e) => setChronicConditions(e.target.value)}
+                placeholder="مثال: سكري، ضغط، ربو..."
+                className={`w-full rounded-xl border px-2.5 py-1.5 text-sm ${inputBg}`}
+              />
+            </div>
+
             {patientSex === "female" && (
               <div className="col-span-2">
                 <label className="block text-[11px] font-bold opacity-75 mb-1">
@@ -1151,10 +1500,10 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                   </button>
                   <button
                     type="button"
-                    onClick={handleFinalizeVisitAndScheduleRecovery}
+                    onClick={() => void handleFinalizeVisitAndScheduleRecovery()}
                     className="px-3.5 py-1.5 rounded-xl bg-[#236B58] text-white text-xs font-bold hover:bg-[#1B5445]"
                   >
-                    ✓ إنهاء الزيارة وجدولة المتابعة
+                    ✓ حفظ في السجل وجدولة المتابعة
                   </button>
                 </div>
               </div>
@@ -1312,7 +1661,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
         )}
 
         {/* ==================================================================== */}
-        {/* التبويب 3: الميزة القاتلة (محرك المتابعة العلاجية وتقييم خرائط جوجل) */}
+        {/* التبويب 3: محرك المتابعة العلاجية وتقييم خرائط جوجل                 */}
         {/* ==================================================================== */}
         {activeTab === "recovery" && (
           <section className={`rounded-2xl border p-5 space-y-5 ${cardBg}`}>
@@ -1378,7 +1727,6 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {/* 1. إرسال رسالة الاطمئنان عبر واتساب */}
                       <a
                         href={buildWhatsAppLink(
                           rec.patientPhone,
@@ -1395,7 +1743,6 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                         📲 رسالة اطمئنان واتساب
                       </a>
 
-                      {/* 2. تسجيل استجابة المريض */}
                       <select
                         value={rec.recoveryStatus}
                         onChange={(e) =>
@@ -1413,7 +1760,6 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
                         <option value="same">3️⃣ نفس الحالة (تنبيه عاجل)</option>
                       </select>
 
-                      {/* 3. إرسال رابط تقييم 5 نجوم تلقائياً للمتحسن */}
                       {isImproved && (
                         <a
                           href={buildWhatsAppLink(
@@ -1447,7 +1793,6 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
         {/* ==================================================================== */}
         {activeTab === "queue_finance" && (
           <div className="space-y-4">
-            {/* مؤشرات منع التسرب المالي */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className={`rounded-2xl border p-4 ${cardBg}`}>
                 <div className="text-xs opacity-70">إجمالي الكشفيات المسجلة</div>
@@ -1475,7 +1820,6 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
               </div>
             </div>
 
-            {/* إضافة مراجع جديد للطابور */}
             <form
               onSubmit={handleAddQueuePatient}
               className={`rounded-2xl border p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 ${cardBg}`}
@@ -1523,7 +1867,6 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
               </button>
             </form>
 
-            {/* جدول الطابور */}
             <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
               <div className="divide-y divide-black/10">
                 {queueList.map((item) => (
@@ -1568,7 +1911,7 @@ function ClinicWorkspace({ session }: { session: StoredLicenseSession }) {
 
                       <button
                         type="button"
-                        onClick={() => handleSelectPatientFromQueue(item)}
+                        onClick={() => void handleSelectPatientFromQueue(item)}
                         className="px-3.5 py-1.5 rounded-xl bg-[#236B58] text-white text-xs font-bold hover:bg-[#1B5445]"
                       >
                         إدخال للطبيب
