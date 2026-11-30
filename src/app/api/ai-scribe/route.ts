@@ -1,16 +1,150 @@
 // src/app/api/ai-scribe/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { MedicationItem, StructuredPrescription } from "@/types/logos";
+import {
+  MedicationItem,
+  StructuredPrescription,
+  SubscriptionTier,
+  calculatePlanQuotas,
+} from "@/types/logos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface AIScribeRequestBody {
+  licenseKey?: string;
   transcript?: string;
   specialtyName?: string;
   defaultFollowUpDays?: number;
   patientName?: string;
   patientAge?: number | string;
+}
+
+interface LicenseQuotaSnapshot {
+  licenseKey: string;
+  tier: SubscriptionTier;
+  doctorsCount: number;
+  status: string;
+  expiresAt: string;
+  voiceMinutesUsed: number;
+}
+
+async function verifyAndConsumeVoiceQuota(rawKey?: string): Promise<{
+  allowed: boolean;
+  statusCode?: number;
+  error?: string;
+  updatedUsed?: number;
+}> {
+  const key = typeof rawKey === "string" ? rawKey.trim().toUpperCase() : "";
+  if (!key) {
+    return {
+      allowed: false,
+      statusCode: 401,
+      error: "يرجى تفعيل ترخيص العيادة لاستخدام المساعد الذكي.",
+    };
+  }
+
+  let snapshot: LicenseQuotaSnapshot | null = null;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (supabaseUrl && serviceKey) {
+    try {
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/logos_licenses?license_key=eq.${encodeURIComponent(key)}&limit=1`,
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+        }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const r = rows[0];
+          snapshot = {
+            licenseKey: key,
+            tier: (r.tier as SubscriptionTier) || "pro_ai",
+            doctorsCount: Number(r.doctors_count) || 1,
+            status: String(r.status || "active"),
+            expiresAt: String(r.expires_at || ""),
+            voiceMinutesUsed: Number(r.voice_minutes_used) || 0,
+          };
+        }
+      }
+    } catch {
+      // الانتقال للفحص من الذاكرة
+    }
+  }
+
+  const globalStore = globalThis as unknown as {
+    __logosLicenses?: Map<string, LicenseQuotaSnapshot>;
+  };
+  if (!snapshot && globalStore.__logosLicenses?.has(key)) {
+    snapshot = globalStore.__logosLicenses.get(key) || null;
+  }
+
+  if (!snapshot) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "رمز الترخيص غير صالح أو غير مسجل.",
+    };
+  }
+
+  const expiryMs = Date.parse(snapshot.expiresAt);
+  if (
+    snapshot.status !== "active" ||
+    (!Number.isNaN(expiryMs) && Date.now() > expiryMs)
+  ) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "الاشتراك منتهٍ أو مجمّد. يرجى التجديد لتشغيل المساعد الذكي.",
+    };
+  }
+
+  const quotas = calculatePlanQuotas(snapshot.tier, snapshot.doctorsCount);
+  if (snapshot.tier === "starter" || quotas.voiceMinutesLimit <= 0) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "المساعد الذكي متوفر في باقة Logos Intelligence والمجمعات فقط.",
+    };
+  }
+
+  if (snapshot.voiceMinutesUsed >= quotas.voiceMinutesLimit) {
+    return {
+      allowed: false,
+      statusCode: 429,
+      error: `تم استهلاك الحصة الشهرية (${quotas.voiceMinutesLimit} دقيقة).`,
+    };
+  }
+
+  const nextUsed = snapshot.voiceMinutesUsed + 1;
+
+  if (globalStore.__logosLicenses?.has(key)) {
+    const mem = globalStore.__logosLicenses.get(key)!;
+    mem.voiceMinutesUsed = nextUsed;
+  }
+
+  if (supabaseUrl && serviceKey) {
+    void fetch(
+      `${supabaseUrl}/rest/v1/logos_licenses?license_key=eq.${encodeURIComponent(key)}`,
+      {
+        method: "PATCH",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify({ voice_minutes_used: nextUsed }),
+      }
+    ).catch(() => {});
+  }
+
+  return { allowed: true, updatedUsed: nextUsed };
 }
 
 function clampFollowUpDays(value: unknown, fallback = 7): number {
@@ -125,9 +259,7 @@ async function extractWithGemini(
   defaultFollowUpDays: number
 ): Promise<StructuredPrescription> {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 14000);
@@ -158,17 +290,11 @@ async function extractWithGemini(
       }),
     });
 
-    if (!response.ok) {
-      throw new Error(`Gemini HTTP ${response.status}`);
-    }
+    if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`);
 
     const data = await response.json();
-    const text: string | undefined =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!text) {
-      throw new Error("Empty Gemini response");
-    }
+    const text: string | undefined = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error("Empty Gemini response");
 
     const parsed = JSON.parse(sanitizeJsonString(text));
     return normalizePrescription(parsed, defaultFollowUpDays);
@@ -183,9 +309,7 @@ async function extractWithGroq(
   defaultFollowUpDays: number
 ): Promise<StructuredPrescription> {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    throw new Error("GROQ_API_KEY is not configured");
-  }
+  if (!apiKey) throw new Error("GROQ_API_KEY is not configured");
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 14000);
@@ -215,16 +339,11 @@ async function extractWithGroq(
       }),
     });
 
-    if (!response.ok) {
-      throw new Error(`Groq HTTP ${response.status}`);
-    }
+    if (!response.ok) throw new Error(`Groq HTTP ${response.status}`);
 
     const data = await response.json();
     const text: string | undefined = data?.choices?.[0]?.message?.content;
-
-    if (!text) {
-      throw new Error("Empty Groq response");
-    }
+    if (!text) throw new Error("Empty Groq response");
 
     const parsed = JSON.parse(sanitizeJsonString(text));
     return normalizePrescription(parsed, defaultFollowUpDays);
@@ -233,7 +352,6 @@ async function extractWithGroq(
   }
 }
 
-// احتياطي محلي فوري في حال عدم ضبط مفاتيح السحابة بعد أو انقطاع الاتصال الخارجي
 function buildLocalHeuristicFallback(
   transcript: string,
   defaultFollowUpDays: number
@@ -278,11 +396,16 @@ export async function POST(req: NextRequest) {
 
     if (!body || typeof body.transcript !== "string" || !body.transcript.trim()) {
       return NextResponse.json(
-        {
-          ok: false,
-          error: "يرجى إرسال نص الاستشارة الصوتية أو السريرية أولاً.",
-        },
+        { ok: false, error: "يرجى إرسال نص الاستشارة الصوتية أو السريرية أولاً." },
         { status: 400 }
+      );
+    }
+
+    const quotaCheck = await verifyAndConsumeVoiceQuota(body.licenseKey);
+    if (!quotaCheck.allowed) {
+      return NextResponse.json(
+        { ok: false, error: quotaCheck.error || "غير مصرح باستخدام المساعد الذكي." },
+        { status: quotaCheck.statusCode || 403 }
       );
     }
 
@@ -301,7 +424,6 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
-    // 1. المحاولة الأساسية عبر Google Gemini
     try {
       const prescription = await extractWithGemini(
         contextualInput,
@@ -311,13 +433,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         provider: "gemini",
+        voiceMinutesUsed: quotaCheck.updatedUsed,
         prescription,
       });
     } catch {
-      // الانتقال التلقائي إلى المحرك الاحتياطي Groq
+      // الانتقال إلى Groq
     }
 
-    // 2. المحاولة الاحتياطية عبر Groq (Llama 3.3 70B)
     try {
       const prescription = await extractWithGroq(
         contextualInput,
@@ -327,13 +449,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         provider: "groq",
+        voiceMinutesUsed: quotaCheck.updatedUsed,
         prescription,
       });
     } catch {
-      // الانتقال للمعالج المحلي الآمن لمنع توقف الطبيب
+      // الانتقال للمعالج المحلي
     }
 
-    // 3. المعالج المحلي الآمن (Zero-Crash Local Fallback)
     const fallbackPrescription = buildLocalHeuristicFallback(
       transcript,
       defaultFollowUpDays
@@ -342,14 +464,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       provider: "local-fallback",
+      voiceMinutesUsed: quotaCheck.updatedUsed,
       prescription: fallbackPrescription,
     });
   } catch {
     return NextResponse.json(
-      {
-        ok: false,
-        error: "حدث خطأ غير متوقع أثناء معالجة النص السريري.",
-      },
+      { ok: false, error: "حدث خطأ غير متوقع أثناء معالجة النص السريري." },
       { status: 500 }
     );
   }
