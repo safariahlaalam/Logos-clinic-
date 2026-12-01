@@ -324,6 +324,50 @@ export function calculateSubscriptionPrice(
   };
 }
 
+// ============================================================================
+// أنواع البيانات التخصصية الجديدة (Dentistry 3D, Surgery, Next Session, Themes)
+// ============================================================================
+
+export type DentalProcedureType =
+  | 'filling'
+  | 'root_canal'
+  | 'extraction'
+  | 'crown'
+  | 'cleaning'
+  | 'implant'
+  | 'follow_up';
+
+export interface DentalToothRecord {
+  fdiNumber: number;
+  procedure: DentalProcedureType;
+  procedureLabelAr: string;
+  notes?: string;
+}
+
+export interface NextSessionPlan {
+  procedureSummary: string;
+  needsMedication: boolean;
+  medicationNotes?: string;
+  suggestedDays?: number;
+}
+
+export interface SurgicalSiteMark {
+  id: string;
+  label: string;
+  xPercent: number;
+  yPercent: number;
+  anesthesiaType?: 'local' | 'regional' | 'general';
+  notes?: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  sources?: string[];
+  timestamp: string;
+}
+
 export interface MedicationItem {
   id?: string;
   name: string;
@@ -352,6 +396,11 @@ export interface StructuredPrescription {
   followUpDateFormatted?: string;
   redFlags?: string[];
   createdAt?: string;
+  // حقول اختيارية للواجهات التخصصية المتقدمة
+  dentalChart?: DentalToothRecord[];
+  nextSessionPlan?: NextSessionPlan;
+  surgicalMarks?: SurgicalSiteMark[];
+  specialtyNotes?: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -425,6 +474,13 @@ export interface ClinicBookingSettings {
   autoReplacementEnabled: boolean;
   newVisitFee: number;
   followUpFee: number;
+  // إعدادات الهوية البصرية والتخصيص (الإعداد الأولي)
+  specialtyId?: string;
+  stampImageUrl?: string;
+  clinicLogoUrl?: string;
+  customAccentHex?: string;
+  showAnatomicalWatermark?: boolean;
+  onboardingCompleted?: boolean;
 }
 
 export type BookingConversationState =
