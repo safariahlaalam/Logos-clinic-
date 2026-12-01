@@ -216,16 +216,17 @@ export function calculateSubscriptionPrice(
 }
 
 export interface MedicationItem {
-  id: string;
+  id?: string;
   name: string;
   dosage: string;
-  frequency: string;
+  frequency?: string;
   duration: string;
-  instructions: string;
+  instructions?: string;
+  notes?: string;
 }
 
 export interface StructuredPrescription {
-  patientName: string;
+  patientName?: string;
   patientPhone?: string;
   age?: string;
   gender?: 'male' | 'female';
@@ -233,10 +234,12 @@ export interface StructuredPrescription {
   chiefComplaint?: string;
   clinicalNotes?: string;
   medications: MedicationItem[];
-  labOrders: string[];
-  followUpDays: number;
+  labOrders?: string[];
+  followUpDays?: number;
+  followUpAdvice?: string;
   followUpDateFormatted?: string;
-  createdAt: string;
+  redFlags?: string[];
+  createdAt?: string;
 }
 
 export interface VisitRecoveryRecord {
