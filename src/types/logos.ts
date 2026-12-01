@@ -26,6 +26,16 @@ export interface PlanQuotas {
   maxDevices: number;
 }
 
+export interface SubscriptionPriceQuote {
+  monthlyUsd: number;
+  yearlyUsd: number;
+  monthlyIqd: number;
+  yearlyIqd: number;
+  discountPercent: number;
+  valueOf(): number;
+  toString(): string;
+}
+
 export interface SubscriptionPlanConfig {
   id: SubscriptionTier;
   tier: SubscriptionTier;
@@ -35,12 +45,14 @@ export interface SubscriptionPlanConfig {
   priceMonthlyUsd: number;
   yearlyPriceUsd: number;
   monthlyPriceIqd: number;
+  yearlyPriceIqd: number;
   voiceMinutes: number;
   voiceMinutesLimit: number;
   aiScribes: number;
   whatsappMessages: number;
   whatsappMessagesLimit: number;
   maxDevices: number;
+  doctorsIncluded: number;
   features: string[];
   featuresAr: string[];
 }
@@ -55,12 +67,14 @@ const BASE_PLANS: Record<string, SubscriptionPlanConfig> = {
     priceMonthlyUsd: 15,
     yearlyPriceUsd: 150,
     monthlyPriceIqd: 20000,
+    yearlyPriceIqd: 200000,
     voiceMinutes: 0,
     voiceMinutesLimit: 0,
     aiScribes: 300,
     whatsappMessages: 600,
     whatsappMessagesLimit: 600,
     maxDevices: 2,
+    doctorsIncluded: 1,
     features: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
     featuresAr: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
   },
@@ -73,12 +87,14 @@ const BASE_PLANS: Record<string, SubscriptionPlanConfig> = {
     priceMonthlyUsd: 29,
     yearlyPriceUsd: 290,
     monthlyPriceIqd: 40000,
+    yearlyPriceIqd: 400000,
     voiceMinutes: 400,
     voiceMinutesLimit: 400,
     aiScribes: 1200,
     whatsappMessages: 3000,
     whatsappMessagesLimit: 3000,
     maxDevices: 3,
+    doctorsIncluded: 1,
     features: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
     featuresAr: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
   },
@@ -91,12 +107,14 @@ const BASE_PLANS: Record<string, SubscriptionPlanConfig> = {
     priceMonthlyUsd: 49,
     yearlyPriceUsd: 490,
     monthlyPriceIqd: 65000,
+    yearlyPriceIqd: 650000,
     voiceMinutes: 1000,
     voiceMinutesLimit: 1000,
     aiScribes: 3000,
     whatsappMessages: 6000,
     whatsappMessagesLimit: 6000,
     maxDevices: 5,
+    doctorsIncluded: 1,
     features: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
     featuresAr: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
   },
@@ -109,12 +127,14 @@ const BASE_PLANS: Record<string, SubscriptionPlanConfig> = {
     priceMonthlyUsd: 99,
     yearlyPriceUsd: 990,
     monthlyPriceIqd: 130000,
+    yearlyPriceIqd: 1300000,
     voiceMinutes: 3000,
     voiceMinutesLimit: 3000,
     aiScribes: 10000,
     whatsappMessages: 20000,
     whatsappMessagesLimit: 20000,
     maxDevices: 15,
+    doctorsIncluded: 3,
     features: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
     featuresAr: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
   },
@@ -191,9 +211,9 @@ export function calculateSubscriptionPrice(
   tier: SubscriptionTier,
   doctorsOrCycle: number | 'monthly' | 'yearly' | 'annual' = 1,
   billingCycle: 'monthly' | 'yearly' | 'annual' | number = 'monthly'
-): number {
+): SubscriptionPriceQuote {
   const normalized = String(tier || 'pro').toLowerCase();
-  const monthlyUsd =
+  const monthlyUsdUnit =
     normalized === 'enterprise'
       ? 99
       : normalized === 'pro_ai'
@@ -201,18 +221,37 @@ export function calculateSubscriptionPrice(
       : normalized === 'pro'
       ? 29
       : 15;
+  const monthlyIqdUnit =
+    normalized === 'enterprise'
+      ? 130000
+      : normalized === 'pro_ai'
+      ? 65000
+      : normalized === 'pro'
+      ? 40000
+      : 20000;
 
   const doctors = typeof doctorsOrCycle === 'number' ? Math.max(1, doctorsOrCycle) : 1;
   const cycle = typeof doctorsOrCycle === 'string' ? doctorsOrCycle : billingCycle;
-  const baseTotal = monthlyUsd * doctors;
 
-  if (cycle === 'yearly' || cycle === 'annual' || cycle === 12) {
-    return Math.round(baseTotal * 10);
-  }
-  if (typeof cycle === 'number' && cycle > 1) {
-    return baseTotal * cycle;
-  }
-  return baseTotal;
+  const monthlyUsd = monthlyUsdUnit * doctors;
+  const yearlyUsd = Math.round(monthlyUsd * 10);
+  const monthlyIqd = monthlyIqdUnit * doctors;
+  const yearlyIqd = Math.round(monthlyIqd * 10);
+
+  const numericTotal =
+    cycle === 'yearly' || cycle === 'annual' || cycle === 12
+      ? yearlyUsd
+      : typeof cycle === 'number' && cycle > 1
+      ? monthlyUsd * cycle
+      : monthlyUsd;
+
+  return Object.assign(new Number(numericTotal), {
+    monthlyUsd,
+    yearlyUsd,
+    monthlyIqd,
+    yearlyIqd,
+    discountPercent: 17,
+  }) as unknown as SubscriptionPriceQuote;
 }
 
 export interface MedicationItem {
