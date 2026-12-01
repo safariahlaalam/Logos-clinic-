@@ -32,149 +32,187 @@ export interface SubscriptionPlanConfig {
   name: string;
   nameAr: string;
   monthlyPriceUsd: number;
+  priceMonthlyUsd: number;
   yearlyPriceUsd: number;
   monthlyPriceIqd: number;
   voiceMinutes: number;
+  voiceMinutesLimit: number;
   aiScribes: number;
   whatsappMessages: number;
+  whatsappMessagesLimit: number;
   maxDevices: number;
+  features: string[];
   featuresAr: string[];
 }
 
-export const SUBSCRIPTION_PLANS: Record<string, SubscriptionPlanConfig> = {
-  STARTER: {
-    id: 'STARTER',
-    tier: 'STARTER',
+const BASE_PLANS: Record<string, SubscriptionPlanConfig> = {
+  starter: {
+    id: 'starter',
+    tier: 'starter',
     name: 'Starter',
     nameAr: 'الباقة الأساسية (Starter)',
     monthlyPriceUsd: 15,
+    priceMonthlyUsd: 15,
     yearlyPriceUsd: 150,
     monthlyPriceIqd: 20000,
-    voiceMinutes: 120,
+    voiceMinutes: 0,
+    voiceMinutesLimit: 0,
     aiScribes: 300,
     whatsappMessages: 600,
+    whatsappMessagesLimit: 600,
     maxDevices: 2,
+    features: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
     featuresAr: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
   },
-  PRO: {
-    id: 'PRO',
-    tier: 'PRO',
+  pro: {
+    id: 'pro',
+    tier: 'pro',
     name: 'Pro',
     nameAr: 'الباقة الاحترافية (Pro)',
     monthlyPriceUsd: 29,
+    priceMonthlyUsd: 29,
     yearlyPriceUsd: 290,
     monthlyPriceIqd: 40000,
     voiceMinutes: 400,
+    voiceMinutesLimit: 400,
     aiScribes: 1200,
     whatsappMessages: 3000,
+    whatsappMessagesLimit: 3000,
     maxDevices: 3,
+    features: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
     featuresAr: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
   },
-  PRO_AI: {
-    id: 'PRO_AI',
-    tier: 'PRO_AI',
+  pro_ai: {
+    id: 'pro_ai',
+    tier: 'pro_ai',
     name: 'Pro AI',
     nameAr: 'باقة الذكاء الاصطناعي (PRO_AI)',
     monthlyPriceUsd: 49,
+    priceMonthlyUsd: 49,
     yearlyPriceUsd: 490,
     monthlyPriceIqd: 65000,
     voiceMinutes: 1000,
+    voiceMinutesLimit: 1000,
     aiScribes: 3000,
     whatsappMessages: 6000,
+    whatsappMessagesLimit: 6000,
     maxDevices: 5,
+    features: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
     featuresAr: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
   },
-  ENTERPRISE: {
-    id: 'ENTERPRISE',
-    tier: 'ENTERPRISE',
+  enterprise: {
+    id: 'enterprise',
+    tier: 'enterprise',
     name: 'Enterprise',
     nameAr: 'باقة المراكز الطبية (Enterprise)',
     monthlyPriceUsd: 99,
+    priceMonthlyUsd: 99,
     yearlyPriceUsd: 990,
     monthlyPriceIqd: 130000,
     voiceMinutes: 3000,
+    voiceMinutesLimit: 3000,
     aiScribes: 10000,
     whatsappMessages: 20000,
+    whatsappMessagesLimit: 20000,
     maxDevices: 15,
+    features: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
     featuresAr: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
   },
 };
 
-export function calculatePlanQuotas(tier: SubscriptionTier = 'PRO'): PlanQuotas {
-  const normalized = String(tier || 'PRO').toUpperCase();
+Object.defineProperties(BASE_PLANS, {
+  STARTER: { get: () => BASE_PLANS.starter, enumerable: false },
+  PRO: { get: () => BASE_PLANS.pro, enumerable: false },
+  PRO_AI: { get: () => BASE_PLANS.pro_ai, enumerable: false },
+  ENTERPRISE: { get: () => BASE_PLANS.enterprise, enumerable: false },
+});
 
-  if (normalized === 'ENTERPRISE') {
+export const SUBSCRIPTION_PLANS: Record<string, SubscriptionPlanConfig> = BASE_PLANS;
+
+export function calculatePlanQuotas(
+  tier: SubscriptionTier = 'pro',
+  doctorsCount: number = 1
+): PlanQuotas {
+  const normalized = String(tier || 'pro').toLowerCase();
+  const multiplier = Math.max(1, Number(doctorsCount) || 1);
+
+  if (normalized === 'enterprise') {
     return {
       planName: 'Logos Enterprise',
-      monthlyAiMinutes: 3000,
-      voiceMinutesLimit: 3000,
-      monthlyAiScribes: 10000,
-      monthlyWhatsAppMessages: 20000,
-      whatsappMessagesLimit: 20000,
-      maxStaffSeats: 15,
-      maxDevices: 15,
+      monthlyAiMinutes: 3000 * multiplier,
+      voiceMinutesLimit: 3000 * multiplier,
+      monthlyAiScribes: 10000 * multiplier,
+      monthlyWhatsAppMessages: 20000 * multiplier,
+      whatsappMessagesLimit: 20000 * multiplier,
+      maxStaffSeats: 15 * multiplier,
+      maxDevices: 15 * multiplier,
     };
   }
 
-  if (normalized === 'PRO_AI') {
+  if (normalized === 'pro_ai') {
     return {
       planName: 'Logos Pro AI',
-      monthlyAiMinutes: 1000,
-      voiceMinutesLimit: 1000,
-      monthlyAiScribes: 3000,
-      monthlyWhatsAppMessages: 6000,
-      whatsappMessagesLimit: 6000,
-      maxStaffSeats: 5,
-      maxDevices: 5,
+      monthlyAiMinutes: 1000 * multiplier,
+      voiceMinutesLimit: 1000 * multiplier,
+      monthlyAiScribes: 3000 * multiplier,
+      monthlyWhatsAppMessages: 6000 * multiplier,
+      whatsappMessagesLimit: 6000 * multiplier,
+      maxStaffSeats: 5 * multiplier,
+      maxDevices: 5 * multiplier,
     };
   }
 
-  if (normalized === 'PRO') {
+  if (normalized === 'pro') {
     return {
       planName: 'Logos Clinic Pro',
-      monthlyAiMinutes: 400,
-      voiceMinutesLimit: 400,
-      monthlyAiScribes: 1200,
-      monthlyWhatsAppMessages: 3000,
-      whatsappMessagesLimit: 3000,
-      maxStaffSeats: 5,
-      maxDevices: 3,
+      monthlyAiMinutes: 400 * multiplier,
+      voiceMinutesLimit: 400 * multiplier,
+      monthlyAiScribes: 1200 * multiplier,
+      monthlyWhatsAppMessages: 3000 * multiplier,
+      whatsappMessagesLimit: 3000 * multiplier,
+      maxStaffSeats: 5 * multiplier,
+      maxDevices: 3 * multiplier,
     };
   }
 
   return {
     planName: 'Logos Starter',
-    monthlyAiMinutes: 120,
-    voiceMinutesLimit: 120,
-    monthlyAiScribes: 300,
-    monthlyWhatsAppMessages: 600,
-    whatsappMessagesLimit: 600,
-    maxStaffSeats: 2,
-    maxDevices: 2,
+    monthlyAiMinutes: 0,
+    voiceMinutesLimit: 0,
+    monthlyAiScribes: 300 * multiplier,
+    monthlyWhatsAppMessages: 600 * multiplier,
+    whatsappMessagesLimit: 600 * multiplier,
+    maxStaffSeats: 2 * multiplier,
+    maxDevices: 2 * multiplier,
   };
 }
 
 export function calculateSubscriptionPrice(
   tier: SubscriptionTier,
-  billingCycle: 'monthly' | 'yearly' | number = 'monthly'
+  doctorsOrCycle: number | 'monthly' | 'yearly' | 'annual' = 1,
+  billingCycle: 'monthly' | 'yearly' | 'annual' | number = 'monthly'
 ): number {
-  const normalized = String(tier || 'PRO').toUpperCase();
+  const normalized = String(tier || 'pro').toLowerCase();
   const monthlyUsd =
-    normalized === 'ENTERPRISE'
+    normalized === 'enterprise'
       ? 99
-      : normalized === 'PRO_AI'
+      : normalized === 'pro_ai'
       ? 49
-      : normalized === 'PRO'
+      : normalized === 'pro'
       ? 29
       : 15;
 
-  if (billingCycle === 'yearly' || billingCycle === 12) {
-    return Math.round(monthlyUsd * 10);
+  const doctors = typeof doctorsOrCycle === 'number' ? Math.max(1, doctorsOrCycle) : 1;
+  const cycle = typeof doctorsOrCycle === 'string' ? doctorsOrCycle : billingCycle;
+  const baseTotal = monthlyUsd * doctors;
+
+  if (cycle === 'yearly' || cycle === 'annual' || cycle === 12) {
+    return Math.round(baseTotal * 10);
   }
-  if (typeof billingCycle === 'number' && billingCycle > 1) {
-    return monthlyUsd * billingCycle;
+  if (typeof cycle === 'number' && cycle > 1) {
+    return baseTotal * cycle;
   }
-  return monthlyUsd;
+  return baseTotal;
 }
 
 export interface MedicationItem {
