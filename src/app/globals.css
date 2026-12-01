@@ -2,8 +2,72 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --specialty-accent: #236B58;
+  --surface-bg: #FAFAFA;
+  --surface-card: #FFFFFF;
+  --surface-muted: #F4F4F5;
+  --border-subtle: #E4E4E7;
+  --text-primary: #09090B;
+  --text-secondary: #52525B;
+}
+
+.dark {
+  --surface-bg: #09090B;
+  --surface-card: #111113;
+  --surface-muted: #18181B;
+  --border-subtle: #27272A;
+  --text-primary: #FAFAFA;
+  --text-secondary: #A1A1AA;
+}
+
 html,
 body {
   max-width: 100vw;
   overflow-x: hidden;
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* شريط تمرير نحيف وأنيق بأسلوب Vercel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.45);
+}
+
+/* تنسيقات الطباعة النظيفة للوصفة الطبية */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #09090B !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
 }
