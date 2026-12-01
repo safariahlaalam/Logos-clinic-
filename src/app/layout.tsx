@@ -1,41 +1,27 @@
-// src/app/layout.tsx
-import type { Metadata, Viewport } from "next";
-import { Cairo } from "next/font/google";
-import "./globals.css";
-
-const cairo = Cairo({
-  subsets: ["arabic", "latin"],
-  weight: ["400", "600", "700", "800"],
-  display: "swap",
-});
+import type { Metadata } from 'next';
+import Script from 'next/script';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "Logos Clinic — Medical AI Assistant",
-  description: "نظام إدارة العيادات الذكي بالذكاء الاصطناعي من الجيل الجديد",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "Logos Clinic",
-  },
-};
-
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
-  themeColor: "#236B58",
+  title: 'Logos Clinic | نظام إدارة العيادات التخصصية بالذكاء الاصطناعي',
+  description:
+    'نظام متكامل لإدارة العيادات التخصصية في العراق مع التقرير الصوتي الذكي، التشريح ثلاثي الأبعاد، والتحليلات المالية.',
 };
 
 export default function RootLayout({
   children,
-}: {
+}: Readonly<{
   children: React.ReactNode;
-}) {
+}>) {
   return (
     <html lang="ar" dir="rtl">
-      <body className={`${cairo.className} antialiased bg-[#F4F7F5] text-[#1E2925]`}>
+      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-teal-600 selection:text-white">
         {children}
+        {/* تحميل محرك بايثون Pyodide في الخلفية للتحليلات المالية */}
+        <Script
+          src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"
+          strategy="lazyOnload"
+        />
       </body>
     </html>
   );
