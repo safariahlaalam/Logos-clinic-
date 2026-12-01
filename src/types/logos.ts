@@ -325,7 +325,7 @@ export function calculateSubscriptionPrice(
 }
 
 // ============================================================================
-// أنواع البيانات التخصصية الجديدة (Dentistry 3D, Surgery, Next Session, Themes)
+// أنواع البيانات التخصصية (Dentistry 3D, Surgery, Next Session, Themes)
 // ============================================================================
 
 export type DentalProcedureType =
@@ -396,7 +396,6 @@ export interface StructuredPrescription {
   followUpDateFormatted?: string;
   redFlags?: string[];
   createdAt?: string;
-  // حقول اختيارية للواجهات التخصصية المتقدمة
   dentalChart?: DentalToothRecord[];
   nextSessionPlan?: NextSessionPlan;
   surgicalMarks?: SurgicalSiteMark[];
@@ -419,7 +418,13 @@ export interface VisitRecoveryRecord {
   updatedAt: string;
 }
 
-export type QueueVisitType = 'new' | 'follow-up' | 'lab-return' | 'waitlist' | 'emergency';
+export type QueueVisitType =
+  | 'new'
+  | 'follow-up'
+  | 'lab-return'
+  | 'med-explanation'
+  | 'waitlist'
+  | 'emergency';
 
 export type QueueSlotStatus =
   | 'waiting'
@@ -474,7 +479,6 @@ export interface ClinicBookingSettings {
   autoReplacementEnabled: boolean;
   newVisitFee: number;
   followUpFee: number;
-  // إعدادات الهوية البصرية والتخصيص (الإعداد الأولي)
   specialtyId?: string;
   stampImageUrl?: string;
   clinicLogoUrl?: string;
