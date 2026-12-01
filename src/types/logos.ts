@@ -234,12 +234,16 @@ export interface StructuredPrescription {
   chiefComplaint?: string;
   clinicalNotes?: string;
   medications: MedicationItem[];
+  labs?: string[];
   labOrders?: string[];
+  patientInstructions?: string;
+  suggestedFollowUpDays?: number;
   followUpDays?: number;
   followUpAdvice?: string;
   followUpDateFormatted?: string;
   redFlags?: string[];
   createdAt?: string;
+  [key: string]: unknown;
 }
 
 export interface VisitRecoveryRecord {
