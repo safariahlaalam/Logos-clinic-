@@ -32,8 +32,12 @@ export default function GlobalAppError({
         <h2 className="text-base font-extrabold text-rose-700">
           تفاصيل خطأ التشغيل في المتصفح:
         </h2>
-        <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3 text-left text-xs text-rose-300" dir="ltr">
+        <pre
+          className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-slate-900 p-3 text-left text-[11px] leading-relaxed text-rose-300"
+          dir="ltr"
+        >
           {error?.message || 'Unknown client-side error'}
+          {error?.stack ? `\n\n${error.stack}` : ''}
         </pre>
         <div className="mt-4 flex gap-2">
           <button
