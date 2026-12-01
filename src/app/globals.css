@@ -4,28 +4,32 @@
 
 :root {
   --specialty-accent: #0f766e;
-  --surface-bg: #f8fafc;
+  --specialty-accent-soft: rgba(15, 118, 110, 0.08);
+  --specialty-accent-ring: rgba(15, 118, 110, 0.14);
+  --surface-canvas: #f8fafc;
   --surface-card: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
+  --surface-subtle: #f1f5f9;
+  --border-hairline: rgba(226, 232, 240, 0.9);
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #94a3b8;
 }
 
 html,
 body {
   max-width: 100vw;
   overflow-x: hidden;
-  background-color: var(--surface-bg);
-  color: var(--text-primary);
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* شريط تمرير نحيف وأنيق */
+/* شريط تمرير نحيف وغير مزعج */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -33,53 +37,81 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.25);
+  background: rgba(148, 163, 184, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.45);
+  background: rgba(100, 116, 139, 0.55);
 }
 
-/* =========================================================
-   ضمان التباين العالي ومنع مشكلة النص الأبيض على خلفية بيضاء
-   ========================================================= */
+/* ==========================================================================
+   تصميم صناديق الإدخال (Minimalist Elevated Inputs) + ضمان التباين العالي
+   ========================================================================== */
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 textarea,
 select {
   background-color: #ffffff !important;
   color: #0f172a !important;
-  caret-color: #0f172a !important;
+  caret-color: var(--specialty-accent, #0f766e) !important;
   -webkit-text-fill-color: #0f172a !important;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.875rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  transition:
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):hover,
+textarea:hover,
+select:hover {
+  border-color: #cbd5e1;
+  background-color: #fcfdfe !important;
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
 textarea:focus,
 select:focus {
   outline: none !important;
+  background-color: #ffffff !important;
   border-color: var(--specialty-accent, #0f766e) !important;
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12) !important;
+  box-shadow:
+    0 0 0 3.5px var(--specialty-accent-ring, rgba(15, 118, 110, 0.14)),
+    0 2px 6px rgba(15, 23, 42, 0.04) !important;
 }
 
 input::placeholder,
 textarea::placeholder {
   color: #94a3b8 !important;
   -webkit-text-fill-color: #94a3b8 !important;
+  font-weight: 400;
   opacity: 1;
 }
 
-/* تمدد تلقائي لحقول الكتابة السريرية الطويلة دون قص النص */
+/* تمدد تلقائي لحقول الكتابة السريرية الطويلة */
 textarea {
   field-sizing: content;
   min-height: 4.5rem;
   resize: vertical;
-  line-height: 1.65;
+  line-height: 1.7;
 }
 
-/* =========================================================
-   حركات الأنيميشن للمساعد الذكي التفاعلي (Reactive AI Co-Pilot)
-   ========================================================= */
+/* بطاقات زجاجية/شعرية نظيفة */
+.minimal-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.025), 0 1px 2px rgba(15, 23, 42, 0.015);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.minimal-card:hover {
+  border-color: rgba(203, 213, 225, 0.95);
+}
+
+/* حركات الأنيميشن للمساعد الذكي التفاعلي */
 @keyframes aiToastEnter {
   0% {
     opacity: 0;
@@ -93,7 +125,7 @@ textarea {
 
 @keyframes aiPulseGlow {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.35);
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.28);
   }
   50% {
     box-shadow: 0 0 0 8px rgba(15, 118, 110, 0);
@@ -121,19 +153,14 @@ textarea {
   animation: aiWave 1s ease-in-out infinite;
 }
 
-/* =========================================================
-   تنسيقات الطباعة النظيفة للوصفات والتقارير الطبية الرسمية A4
-   ========================================================= */
 @media print {
   body {
     background: #ffffff !important;
     color: #09090b !important;
   }
-
   .no-print {
     display: none !important;
   }
-
   .print-only-container {
     position: static !important;
     width: 100% !important;
