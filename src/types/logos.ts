@@ -31,7 +31,11 @@ export interface SubscriptionPriceQuote {
   yearlyUsd: number;
   monthlyIqd: number;
   yearlyIqd: number;
+  totalUsd: number;
+  totalIqd: number;
   discountPercent: number;
+  savingsUsd: number;
+  savingsIqd: number;
   valueOf(): number;
   toString(): string;
 }
@@ -43,9 +47,13 @@ export interface SubscriptionPlanConfig {
   nameAr: string;
   monthlyPriceUsd: number;
   priceMonthlyUsd: number;
+  monthlyUsd: number;
   yearlyPriceUsd: number;
+  yearlyUsd: number;
   monthlyPriceIqd: number;
+  monthlyIqd: number;
   yearlyPriceIqd: number;
+  yearlyIqd: number;
   voiceMinutes: number;
   voiceMinutesLimit: number;
   aiScribes: number;
@@ -53,101 +61,148 @@ export interface SubscriptionPlanConfig {
   whatsappMessagesLimit: number;
   maxDevices: number;
   doctorsIncluded: number;
+  popular?: boolean;
   features: string[];
   featuresAr: string[];
 }
 
-const BASE_PLANS: Record<string, SubscriptionPlanConfig> = {
-  starter: {
-    id: 'starter',
-    tier: 'starter',
-    name: 'Starter',
-    nameAr: 'الباقة الأساسية (Starter)',
-    monthlyPriceUsd: 15,
-    priceMonthlyUsd: 15,
-    yearlyPriceUsd: 150,
-    monthlyPriceIqd: 20000,
-    yearlyPriceIqd: 200000,
-    voiceMinutes: 0,
-    voiceMinutesLimit: 0,
-    aiScribes: 300,
-    whatsappMessages: 600,
-    whatsappMessagesLimit: 600,
-    maxDevices: 2,
-    doctorsIncluded: 1,
-    features: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
-    featuresAr: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
-  },
-  pro: {
-    id: 'pro',
-    tier: 'pro',
-    name: 'Pro',
-    nameAr: 'الباقة الاحترافية (Pro)',
-    monthlyPriceUsd: 29,
-    priceMonthlyUsd: 29,
-    yearlyPriceUsd: 290,
-    monthlyPriceIqd: 40000,
-    yearlyPriceIqd: 400000,
-    voiceMinutes: 400,
-    voiceMinutesLimit: 400,
-    aiScribes: 1200,
-    whatsappMessages: 3000,
-    whatsappMessagesLimit: 3000,
-    maxDevices: 3,
-    doctorsIncluded: 1,
-    features: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
-    featuresAr: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
-  },
-  pro_ai: {
-    id: 'pro_ai',
-    tier: 'pro_ai',
-    name: 'Pro AI',
-    nameAr: 'باقة الذكاء الاصطناعي (PRO_AI)',
-    monthlyPriceUsd: 49,
-    priceMonthlyUsd: 49,
-    yearlyPriceUsd: 490,
-    monthlyPriceIqd: 65000,
-    yearlyPriceIqd: 650000,
-    voiceMinutes: 1000,
-    voiceMinutesLimit: 1000,
-    aiScribes: 3000,
-    whatsappMessages: 6000,
-    whatsappMessagesLimit: 6000,
-    maxDevices: 5,
-    doctorsIncluded: 1,
-    features: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
-    featuresAr: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
-  },
-  enterprise: {
-    id: 'enterprise',
-    tier: 'enterprise',
-    name: 'Enterprise',
-    nameAr: 'باقة المراكز الطبية (Enterprise)',
-    monthlyPriceUsd: 99,
-    priceMonthlyUsd: 99,
-    yearlyPriceUsd: 990,
-    monthlyPriceIqd: 130000,
-    yearlyPriceIqd: 1300000,
-    voiceMinutes: 3000,
-    voiceMinutesLimit: 3000,
-    aiScribes: 10000,
-    whatsappMessages: 20000,
-    whatsappMessagesLimit: 20000,
-    maxDevices: 15,
-    doctorsIncluded: 3,
-    features: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
-    featuresAr: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
-  },
+const STARTER_PLAN: SubscriptionPlanConfig = {
+  id: 'starter',
+  tier: 'starter',
+  name: 'Starter',
+  nameAr: 'الباقة الأساسية (Starter)',
+  monthlyPriceUsd: 15,
+  priceMonthlyUsd: 15,
+  monthlyUsd: 15,
+  yearlyPriceUsd: 150,
+  yearlyUsd: 150,
+  monthlyPriceIqd: 20000,
+  monthlyIqd: 20000,
+  yearlyPriceIqd: 200000,
+  yearlyIqd: 200000,
+  voiceMinutes: 0,
+  voiceMinutesLimit: 0,
+  aiScribes: 300,
+  whatsappMessages: 600,
+  whatsappMessagesLimit: 600,
+  maxDevices: 2,
+  doctorsIncluded: 1,
+  popular: false,
+  features: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
+  featuresAr: ['السجل الطبي الأوفلاين EMR', 'الحاسبات السريرية', '600 رسالة واتساب شهرياً'],
 };
 
-Object.defineProperties(BASE_PLANS, {
-  STARTER: { get: () => BASE_PLANS.starter, enumerable: false },
-  PRO: { get: () => BASE_PLANS.pro, enumerable: false },
-  PRO_AI: { get: () => BASE_PLANS.pro_ai, enumerable: false },
-  ENTERPRISE: { get: () => BASE_PLANS.enterprise, enumerable: false },
+const PRO_PLAN: SubscriptionPlanConfig = {
+  id: 'pro',
+  tier: 'pro',
+  name: 'Pro',
+  nameAr: 'الباقة الاحترافية (Pro)',
+  monthlyPriceUsd: 29,
+  priceMonthlyUsd: 29,
+  monthlyUsd: 29,
+  yearlyPriceUsd: 290,
+  yearlyUsd: 290,
+  monthlyPriceIqd: 40000,
+  monthlyIqd: 40000,
+  yearlyPriceIqd: 400000,
+  yearlyIqd: 400000,
+  voiceMinutes: 400,
+  voiceMinutesLimit: 400,
+  aiScribes: 1200,
+  whatsappMessages: 3000,
+  whatsappMessagesLimit: 3000,
+  maxDevices: 3,
+  doctorsIncluded: 1,
+  popular: false,
+  features: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
+  featuresAr: ['الطابور الديناميكي وبوت واتساب', 'المتابعة وتقييم جوجل', '3000 رسالة واتساب'],
+};
+
+const PRO_AI_PLAN: SubscriptionPlanConfig = {
+  id: 'pro_ai',
+  tier: 'pro_ai',
+  name: 'Pro AI',
+  nameAr: 'باقة الذكاء الاصطناعي (PRO_AI)',
+  monthlyPriceUsd: 49,
+  priceMonthlyUsd: 49,
+  monthlyUsd: 49,
+  yearlyPriceUsd: 490,
+  yearlyUsd: 490,
+  monthlyPriceIqd: 65000,
+  monthlyIqd: 65000,
+  yearlyPriceIqd: 650000,
+  yearlyIqd: 650000,
+  voiceMinutes: 1000,
+  voiceMinutesLimit: 1000,
+  aiScribes: 3000,
+  whatsappMessages: 6000,
+  whatsappMessagesLimit: 6000,
+  maxDevices: 5,
+  doctorsIncluded: 1,
+  popular: true,
+  features: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
+  featuresAr: ['1000 دقيقة إملاء صوتي ذكي AI Scribe', 'أتمتة واتساب الكاملة', '5 أجهزة متزامنة'],
+};
+
+const ENTERPRISE_PLAN: SubscriptionPlanConfig = {
+  id: 'enterprise',
+  tier: 'enterprise',
+  name: 'Enterprise',
+  nameAr: 'باقة المراكز الطبية (Enterprise)',
+  monthlyPriceUsd: 99,
+  priceMonthlyUsd: 99,
+  monthlyUsd: 99,
+  yearlyPriceUsd: 990,
+  yearlyUsd: 990,
+  monthlyPriceIqd: 130000,
+  monthlyIqd: 130000,
+  yearlyPriceIqd: 1300000,
+  yearlyIqd: 1300000,
+  voiceMinutes: 3000,
+  voiceMinutesLimit: 3000,
+  aiScribes: 10000,
+  whatsappMessages: 20000,
+  whatsappMessagesLimit: 20000,
+  maxDevices: 15,
+  doctorsIncluded: 3,
+  popular: false,
+  features: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
+  featuresAr: ['تعدد العيادات والأطباء', '15 جهازاً', 'دعم فني مخصص وأولوية قصوى'],
+};
+
+export type SubscriptionPlansCollection = SubscriptionPlanConfig[] & {
+  starter: SubscriptionPlanConfig;
+  pro: SubscriptionPlanConfig;
+  pro_ai: SubscriptionPlanConfig;
+  enterprise: SubscriptionPlanConfig;
+  STARTER: SubscriptionPlanConfig;
+  PRO: SubscriptionPlanConfig;
+  PRO_AI: SubscriptionPlanConfig;
+  ENTERPRISE: SubscriptionPlanConfig;
+  [key: string]: SubscriptionPlanConfig | unknown;
+};
+
+const PLAN_LIST: SubscriptionPlanConfig[] = [
+  STARTER_PLAN,
+  PRO_PLAN,
+  PRO_AI_PLAN,
+  ENTERPRISE_PLAN,
+];
+
+Object.defineProperties(PLAN_LIST, {
+  starter: { value: STARTER_PLAN, enumerable: false },
+  pro: { value: PRO_PLAN, enumerable: false },
+  pro_ai: { value: PRO_AI_PLAN, enumerable: false },
+  'pro-ai': { value: PRO_AI_PLAN, enumerable: false },
+  enterprise: { value: ENTERPRISE_PLAN, enumerable: false },
+  STARTER: { value: STARTER_PLAN, enumerable: false },
+  PRO: { value: PRO_PLAN, enumerable: false },
+  PRO_AI: { value: PRO_AI_PLAN, enumerable: false },
+  'PRO-AI': { value: PRO_AI_PLAN, enumerable: false },
+  ENTERPRISE: { value: ENTERPRISE_PLAN, enumerable: false },
 });
 
-export const SUBSCRIPTION_PLANS: Record<string, SubscriptionPlanConfig> = BASE_PLANS;
+export const SUBSCRIPTION_PLANS = PLAN_LIST as SubscriptionPlansCollection;
 
 export function calculatePlanQuotas(
   tier: SubscriptionTier = 'pro',
@@ -169,7 +224,7 @@ export function calculatePlanQuotas(
     };
   }
 
-  if (normalized === 'pro_ai') {
+  if (normalized === 'pro_ai' || normalized === 'pro-ai') {
     return {
       planName: 'Logos Pro AI',
       monthlyAiMinutes: 1000 * multiplier,
@@ -216,7 +271,7 @@ export function calculateSubscriptionPrice(
   const monthlyUsdUnit =
     normalized === 'enterprise'
       ? 99
-      : normalized === 'pro_ai'
+      : normalized === 'pro_ai' || normalized === 'pro-ai'
       ? 49
       : normalized === 'pro'
       ? 29
@@ -224,7 +279,7 @@ export function calculateSubscriptionPrice(
   const monthlyIqdUnit =
     normalized === 'enterprise'
       ? 130000
-      : normalized === 'pro_ai'
+      : normalized === 'pro_ai' || normalized === 'pro-ai'
       ? 65000
       : normalized === 'pro'
       ? 40000
@@ -238,20 +293,35 @@ export function calculateSubscriptionPrice(
   const monthlyIqd = monthlyIqdUnit * doctors;
   const yearlyIqd = Math.round(monthlyIqd * 10);
 
-  const numericTotal =
-    cycle === 'yearly' || cycle === 'annual' || cycle === 12
-      ? yearlyUsd
-      : typeof cycle === 'number' && cycle > 1
-      ? monthlyUsd * cycle
-      : monthlyUsd;
+  const isYearly = cycle === 'yearly' || cycle === 'annual' || cycle === 12;
+  const totalUsd = isYearly
+    ? yearlyUsd
+    : typeof cycle === 'number' && cycle > 1
+    ? monthlyUsd * cycle
+    : monthlyUsd;
+  const totalIqd = isYearly
+    ? yearlyIqd
+    : typeof cycle === 'number' && cycle > 1
+    ? monthlyIqd * cycle
+    : monthlyIqd;
 
-  return Object.assign(new Number(numericTotal), {
+  return {
     monthlyUsd,
     yearlyUsd,
     monthlyIqd,
     yearlyIqd,
+    totalUsd,
+    totalIqd,
     discountPercent: 17,
-  }) as unknown as SubscriptionPriceQuote;
+    savingsUsd: monthlyUsd * 12 - yearlyUsd,
+    savingsIqd: monthlyIqd * 12 - yearlyIqd,
+    valueOf() {
+      return totalUsd;
+    },
+    toString() {
+      return String(totalUsd);
+    },
+  };
 }
 
 export interface MedicationItem {
