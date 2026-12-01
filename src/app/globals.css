@@ -3,22 +3,13 @@
 @tailwind utilities;
 
 :root {
-  --specialty-accent: #236B58;
-  --surface-bg: #FAFAFA;
-  --surface-card: #FFFFFF;
-  --surface-muted: #F4F4F5;
-  --border-subtle: #E4E4E7;
-  --text-primary: #09090B;
-  --text-secondary: #52525B;
-}
-
-.dark {
-  --surface-bg: #09090B;
-  --surface-card: #111113;
-  --surface-muted: #18181B;
-  --border-subtle: #27272A;
-  --text-primary: #FAFAFA;
-  --text-secondary: #A1A1AA;
+  --specialty-accent: #0f766e;
+  --surface-bg: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-muted: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
 }
 
 html,
@@ -31,7 +22,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* شريط تمرير نحيف وأنيق بأسلوب Vercel */
+/* شريط تمرير نحيف وأنيق */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -42,19 +33,101 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.25);
+  background: rgba(100, 116, 139, 0.25);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.45);
+  background: rgba(100, 116, 139, 0.45);
 }
 
-/* تنسيقات الطباعة النظيفة للوصفة الطبية */
+/* =========================================================
+   ضمان التباين العالي ومنع مشكلة النص الأبيض على خلفية بيضاء
+   ========================================================= */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+textarea,
+select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  caret-color: #0f172a !important;
+  -webkit-text-fill-color: #0f172a !important;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+textarea:focus,
+select:focus {
+  outline: none !important;
+  border-color: var(--specialty-accent, #0f766e) !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8 !important;
+  -webkit-text-fill-color: #94a3b8 !important;
+  opacity: 1;
+}
+
+/* تمدد تلقائي لحقول الكتابة السريرية الطويلة دون قص النص */
+textarea {
+  field-sizing: content;
+  min-height: 4.5rem;
+  resize: vertical;
+  line-height: 1.65;
+}
+
+/* =========================================================
+   حركات الأنيميشن للمساعد الذكي التفاعلي (Reactive AI Co-Pilot)
+   ========================================================= */
+@keyframes aiToastEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aiPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(15, 118, 110, 0);
+  }
+}
+
+@keyframes aiWave {
+  0%, 100% {
+    transform: scaleY(0.5);
+  }
+  50% {
+    transform: scaleY(1.25);
+  }
+}
+
+.animate-ai-toast {
+  animation: aiToastEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ai-glow {
+  animation: aiPulseGlow 2.4s infinite;
+}
+
+.animate-ai-wave {
+  animation: aiWave 1s ease-in-out infinite;
+}
+
+/* =========================================================
+   تنسيقات الطباعة النظيفة للوصفات والتقارير الطبية الرسمية A4
+   ========================================================= */
 @media print {
   body {
-    background: #FFFFFF !important;
-    color: #09090B !important;
+    background: #ffffff !important;
+    color: #09090b !important;
   }
 
   .no-print {
