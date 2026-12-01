@@ -325,7 +325,7 @@ export function calculateSubscriptionPrice(
 }
 
 // ============================================================================
-// أنواع البيانات التخصصية (Dentistry 3D, Surgery, Next Session, Themes)
+// أنواع البيانات التخصصية (3D Anatomy, Dentistry, Procedures, Pediatrics, Referrals)
 // ============================================================================
 
 export type DentalProcedureType =
@@ -335,6 +335,9 @@ export type DentalProcedureType =
   | 'crown'
   | 'cleaning'
   | 'implant'
+  | 'veneer'
+  | 'laser_gingivectomy'
+  | 'whitening'
   | 'follow_up';
 
 export interface DentalToothRecord {
@@ -358,6 +361,224 @@ export interface SurgicalSiteMark {
   yPercent: number;
   anesthesiaType?: 'local' | 'regional' | 'general';
   notes?: string;
+}
+
+export type Anatomy3DModelType =
+  | 'dental_jaw'
+  | 'dental_facial'
+  | 'cardiac_coronary'
+  | 'eye_globe'
+  | 'brain_nerves'
+  | 'spine_cord'
+  | 'general_surgery'
+  | 'orthopedic_joints'
+  | 'ent_head_neck'
+  | 'urology_renal'
+  | 'obgyn_pelvis'
+  | 'plastic_facial';
+
+export type AnatomicalStructureCategory =
+  | 'artery'
+  | 'vein'
+  | 'nerve'
+  | 'muscle'
+  | 'bone'
+  | 'organ'
+  | 'chamber'
+  | 'valve'
+  | 'lobe'
+  | 'vertebra'
+  | 'disc'
+  | 'tooth'
+  | 'ocular'
+  | 'ligament'
+  | 'tissue'
+  | 'other';
+
+export interface AnatomicalPinMark {
+  id: string;
+  modelType: Anatomy3DModelType;
+  partId: string;
+  partNameEn: string;
+  partNameAr: string;
+  category: AnatomicalStructureCategory;
+  side?: 'left' | 'right' | 'bilateral' | 'midline';
+  notes?: string;
+  color?: string;
+  position?: [number, number, number];
+  addedToReport?: boolean;
+  createdAt: string;
+}
+
+export interface AnatomySnapshot {
+  id: string;
+  modelType: Anatomy3DModelType;
+  modelTitleAr: string;
+  imageDataUrl?: string;
+  annotatedCanvasDataUrl?: string;
+  pins: AnatomicalPinMark[];
+  summaryNotes?: string;
+  attachToReport: boolean;
+  createdAt: string;
+}
+
+// الإجراءات التجميلية والليزر والحقن وإجراءات الأسنان (للجلدية، التجميل، الأسنان)
+export type AestheticProcedureCategory =
+  | 'laser'
+  | 'injectable'
+  | 'skin_booster'
+  | 'threads'
+  | 'energy_device'
+  | 'peeling_facial'
+  | 'dental_cosmetic'
+  | 'dental_laser'
+  | 'surgical_minor'
+  | 'other';
+
+export interface ProcedureEntry {
+  id: string;
+  category: AestheticProcedureCategory;
+  name: string;
+  nameAr?: string;
+  deviceOrBrand?: string;
+  anatomicalArea?: string;
+  parametersOrUnits?: string; // e.g., Fluence 14 J/cm2, 50 Units, 1 ml
+  lotOrBatch?: string;
+  sessionNumber?: number;
+  totalSessions?: number;
+  notes?: string;
+  feeIqd?: number;
+  performedAt: string;
+}
+
+export interface BeforeAfterPhotoPair {
+  id: string;
+  title: string;
+  procedureName?: string;
+  beforeDataUrl?: string;
+  afterDataUrl?: string;
+  beforeDate?: string;
+  afterDate?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface SessionTrackerState {
+  procedureName: string;
+  completedSessions: number;
+  totalSessions: number;
+  nextSessionDate?: string;
+  intervalDays?: number;
+  notes?: string;
+}
+
+// ورقة التحويل الطبية المنفصلة
+export interface ReferralLetterData {
+  id?: string;
+  recipientDoctorName: string;
+  recipientSpecialty?: string;
+  recipientInstitution?: string;
+  greetingLine: string;
+  patientHistorySummary: string;
+  examinationFindings?: string;
+  investigationsSummary?: string;
+  currentTreatment?: string;
+  referralReason: string;
+  urgency: 'routine' | 'urgent' | 'emergency';
+  createdAt?: string;
+}
+
+export type PrintDocumentMode =
+  | 'prescription_only'
+  | 'full_report_no_rx'
+  | 'combined_report_and_rx'
+  | 'referral_letter'
+  | 'orders_sheet'
+  | 'pre_op'
+  | 'post_op'
+  | 'pediatrics_care_card';
+
+// بيانات لوحة طب الأطفال والرضع (بديل الـ 3D)
+export interface PediatricsGrowthMeasurement {
+  sex: 'male' | 'female';
+  ageMonths: number;
+  weightKg?: number;
+  heightCm?: number;
+  headCircumferenceCm?: number;
+  weightPercentile?: number;
+  heightPercentile?: number;
+  headPercentile?: number;
+  weightZScore?: number;
+  heightZScore?: number;
+  interpretationAr?: string;
+  recordedAt: string;
+}
+
+export interface PediatricsVaccineStatusItem {
+  vaccineId: string;
+  ageStageAr: string;
+  nameEn: string;
+  nameAr: string;
+  completed: boolean;
+  givenDate?: string;
+  notes?: string;
+}
+
+export interface PediatricsVisitData {
+  growth?: PediatricsGrowthMeasurement;
+  vaccines?: PediatricsVaccineStatusItem[];
+  selectedAgeStageMonths?: number;
+  milestoneNotes?: string;
+  feedingPlanNotes?: string;
+  includeRedFlagsCardInPrint?: boolean;
+  calculatedSyrupDoses?: Array<{
+    drugName: string;
+    concentration: string;
+    doseMl: number;
+    frequencyAr: string;
+  }>;
+}
+
+// العلامات الحيوية والفرز الأولي
+export interface PatientVitals {
+  bp?: string;
+  hr?: string;
+  temp?: string;
+  spo2?: string;
+  weightKg?: string;
+  heightCm?: string;
+  bloodSugar?: string;
+  notes?: string;
+  recordedAt?: string;
+}
+
+// التقرير الصوتي الكامل المدعم بالـ AI (بعد غربلة الحديث الجانبي)
+export interface VoiceFullReportResult {
+  rawTranscript: string;
+  filteredClinicalTranscript: string;
+  removedNoiseSummary?: string;
+  chiefComplaint: string;
+  historyOfPresentIllness: string;
+  pastMedicalHistory?: string;
+  allergies?: string[];
+  physicalExam?: string;
+  diagnosis: string;
+  differentialDiagnosis?: string[];
+  procedures?: Array<{
+    name: string;
+    category?: AestheticProcedureCategory;
+    area?: string;
+    parametersOrUnits?: string;
+    notes?: string;
+  }>;
+  labs?: string[];
+  radiology?: string[];
+  histopathology?: string[];
+  medications: MedicationItem[];
+  patientInstructions?: string;
+  followUpAdvice?: string;
+  suggestedFollowUpDays?: number;
+  redFlags?: string[];
 }
 
 export interface AiChatMessage {
@@ -385,10 +606,24 @@ export interface StructuredPrescription {
   gender?: 'male' | 'female';
   diagnosis: string;
   chiefComplaint?: string;
+  historyOfPresentIllness?: string;
+  physicalExam?: string;
   clinicalNotes?: string;
+  allergies?: string[];
+  vitals?: PatientVitals;
   medications: MedicationItem[];
   labs?: string[];
   labOrders?: string[];
+  radiologyOrders?: string[];
+  histopathologyOrders?: string[];
+  procedures?: ProcedureEntry[];
+  beforeAfterPhotos?: BeforeAfterPhotoPair[];
+  sessionTracker?: SessionTrackerState;
+  anatomySnapshots?: AnatomySnapshot[];
+  anatomicalPins?: AnatomicalPinMark[];
+  referralLetter?: ReferralLetterData;
+  pediatricsData?: PediatricsVisitData;
+  voiceFilteredTranscript?: string;
   patientInstructions?: string;
   suggestedFollowUpDays?: number;
   followUpDays?: number;
@@ -451,10 +686,15 @@ export interface QueueItem {
   visitType: QueueVisitType;
   status: QueueSlotStatus;
   feeAmount: number;
+  totalAgreedFee?: number;
+  paidAmount?: number;
+  remainingAmount?: number;
+  paymentStatus?: 'paid' | 'partial' | 'unpaid' | 'exempt';
   isFreeReentry?: boolean;
   hasPriority?: boolean;
   sentDestination?: ExternalDestination;
   bookedAt: string;
+  completedAt?: string;
   expectedStartTime: string;
   expectedTimeFormatted: string;
   estimatedWaitMinutes: number;
@@ -464,6 +704,8 @@ export interface QueueItem {
   confirmedAt?: string;
   sentToLabsAt?: string;
   labOrderSummary?: string;
+  vitals?: PatientVitals;
+  procedureSummary?: string;
   initialNotes?: string;
   initialPrescription?: StructuredPrescription;
   notes?: string;
@@ -473,6 +715,10 @@ export interface ClinicBookingSettings {
   clinicId: string;
   clinicName: string;
   doctorName: string;
+  doctorTitle?: string;
+  clinicAddress?: string;
+  clinicPhone?: string;
+  licenseNumber?: string;
   whatsappNumber: string;
   phoneNumberId: string;
   googleReviewUrl: string;
@@ -482,6 +728,8 @@ export interface ClinicBookingSettings {
   confirmationGraceMinutes: number;
   delayOffsetMinutes: number;
   autoReplacementEnabled: boolean;
+  // كشفية موحدة واحدة (مع الإبقاء على الحقلين القديمين متزامنين للتوافق الخلفي)
+  consultationFee?: number;
   newVisitFee: number;
   followUpFee: number;
   specialtyId?: string;
@@ -489,7 +737,84 @@ export interface ClinicBookingSettings {
   clinicLogoUrl?: string;
   customAccentHex?: string;
   showAnatomicalWatermark?: boolean;
+  // مفتاح اختياري في الإعدادات: هل النقر على المجسم ثلاثي الأبعاد يضيفه تلقائياً للتقرير أم يدوياً فقط
+  autoAttach3DToReport?: boolean;
   onboardingCompleted?: boolean;
+}
+
+// ============================================================================
+// التحليلات المالية للعيادة (مدمجة مع محرك بايثون)
+// ============================================================================
+
+export type FinanceTimeframe = '30d' | '90d' | '6m' | '1y' | 'custom';
+
+export interface ClinicExpenseRecord {
+  id: string;
+  title: string;
+  category: 'rent' | 'staff' | 'supplies' | 'equipment' | 'utilities' | 'marketing' | 'other';
+  amountIqd: number;
+  date: string; // YYYY-MM-DD
+  notes?: string;
+}
+
+export interface FinanceSeriesPoint {
+  periodKey: string;
+  label: string;
+  revenueIqd: number;
+  collectedIqd: number;
+  expensesIqd: number;
+  netProfitIqd: number;
+  visitsCount: number;
+  uniquePatients: number;
+}
+
+export interface ClinicFinanceAnalyticsResult {
+  timeframe: FinanceTimeframe;
+  startDate: string;
+  endDate: string;
+  totalRevenueIqd: number;
+  totalCollectedIqd: number;
+  totalOutstandingIqd: number;
+  totalExpensesIqd: number;
+  netProfitIqd: number;
+  profitMarginPercent: number;
+  totalVisits: number;
+  uniquePatients: number;
+  avgRevenuePerVisitIqd: number;
+  revenueGrowthPercent: number;
+  peakDayLabel?: string;
+  peakDayRevenueIqd?: number;
+  series: FinanceSeriesPoint[];
+  breakdownByCategory: Array<{
+    key: string;
+    labelAr: string;
+    count: number;
+    amountIqd: number;
+    percentage: number;
+  }>;
+  engineSource: 'python_pyodide' | 'ts_fallback';
+  computedAt: string;
+}
+
+// ============================================================================
+// استيراد سجل المراجعين القديم بالذكاء الاصطناعي
+// ============================================================================
+
+export interface ImportedPatientRecord {
+  id: string;
+  patientName: string;
+  patientPhone: string;
+  age?: string;
+  gender?: 'male' | 'female';
+  lastVisitDate?: string;
+  diagnosis?: string;
+  chiefComplaint?: string;
+  medications?: string[];
+  allergies?: string;
+  chronicConditions?: string;
+  notes?: string;
+  rawSourceRow?: string;
+  confidence?: number;
 }
 
 export type BookingConversationState =
