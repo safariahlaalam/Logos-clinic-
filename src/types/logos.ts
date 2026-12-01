@@ -418,10 +418,13 @@ export interface VisitRecoveryRecord {
   updatedAt: string;
 }
 
+export type ExternalDestination = 'lab' | 'radiology' | 'pharmacy';
+
 export type QueueVisitType =
   | 'new'
   | 'follow-up'
   | 'lab-return'
+  | 'radiology-return'
   | 'med-explanation'
   | 'waitlist'
   | 'emergency';
@@ -449,6 +452,8 @@ export interface QueueItem {
   status: QueueSlotStatus;
   feeAmount: number;
   isFreeReentry?: boolean;
+  hasPriority?: boolean;
+  sentDestination?: ExternalDestination;
   bookedAt: string;
   expectedStartTime: string;
   expectedTimeFormatted: string;
