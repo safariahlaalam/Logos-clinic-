@@ -25,7 +25,28 @@ export interface StoredLicenseSession {
   voiceMinutesUsed: number;
   aiScribesUsed: number;
   whatsappMessagesUsed: number;
+  quotaMonth?: string;
   lastSyncedAt?: string;
+}
+
+function getCurrentYearMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function persistSessionInternal(session: StoredLicenseSession): void {
+  if (typeof window === 'undefined' || isDeviceRemotelyWiped()) return;
+  try {
+    const enriched: StoredLicenseSession = {
+      ...session,
+      quotas: session.quotas || calculatePlanQuotas(session.tier),
+      voiceMinutesUsed: session.voiceMinutesUsed ?? 0,
+      aiScribesUsed: session.aiScribesUsed ?? 0,
+      whatsappMessagesUsed: session.whatsappMessagesUsed ?? 0,
+      quotaMonth: session.quotaMonth || getCurrentYearMonth(),
+    };
+    localStorage.setItem(LICENSE_SESSION_KEY, JSON.stringify(enriched));
+  } catch {}
 }
 
 export function getDeviceInfo(): DeviceInfo {
@@ -38,11 +59,16 @@ export function getDeviceInfo(): DeviceInfo {
     };
   }
 
-  let deviceId = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
-  if (!deviceId) {
-    const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
-    deviceId = `DEV-${randomPart}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
-    localStorage.setItem(DEVICE_ID_STORAGE_KEY, deviceId);
+  let deviceId: string | null = null;
+  try {
+    deviceId = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (!deviceId) {
+      const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
+      deviceId = `DEV-${randomPart}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, deviceId);
+    }
+  } catch {
+    deviceId = `DEV-TEMP-${Date.now().toString(36).toUpperCase().slice(-4)}`;
   }
 
   const ua = navigator.userAgent || '';
@@ -78,8 +104,12 @@ export function executeRemoteWipe(reason?: string): void {
   if (typeof window === 'undefined') return;
   try {
     const wipeNote = reason || 'تم إيقاف ومسح بيانات هذه النسخة عن بُعد من قبل الإدارة.';
+    const existingDeviceId = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
     localStorage.clear();
     sessionStorage.clear();
+    if (existingDeviceId) {
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, existingDeviceId);
+    }
     localStorage.setItem(REMOTE_WIPE_FLAG_KEY, wipeNote);
     if ('indexedDB' in window) {
       indexedDB.deleteDatabase('logos_clinic_db');
@@ -98,6 +128,18 @@ export function getStoredLicenseSession(): StoredLicenseSession | null {
     if (!parsed.quotas) {
       parsed.quotas = calculatePlanQuotas(parsed.tier);
     }
+
+    const currentMonth = getCurrentYearMonth();
+    if (parsed.quotaMonth && parsed.quotaMonth !== currentMonth) {
+      parsed.voiceMinutesUsed = 0;
+      parsed.aiScribesUsed = 0;
+      parsed.whatsappMessagesUsed = 0;
+      parsed.quotaMonth = currentMonth;
+      persistSessionInternal(parsed);
+    } else if (!parsed.quotaMonth) {
+      parsed.quotaMonth = currentMonth;
+    }
+
     return parsed;
   } catch {
     return null;
@@ -107,15 +149,10 @@ export function getStoredLicenseSession(): StoredLicenseSession | null {
 export function saveLicenseSession(session: StoredLicenseSession): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.removeItem(REMOTE_WIPE_FLAG_KEY);
-    const enriched: StoredLicenseSession = {
-      ...session,
-      quotas: session.quotas || calculatePlanQuotas(session.tier),
-      voiceMinutesUsed: session.voiceMinutesUsed || 0,
-      aiScribesUsed: session.aiScribesUsed || 0,
-      whatsappMessagesUsed: session.whatsappMessagesUsed || 0,
-    };
-    localStorage.setItem(LICENSE_SESSION_KEY, JSON.stringify(enriched));
+    if (session.status === 'active') {
+      localStorage.removeItem(REMOTE_WIPE_FLAG_KEY);
+    }
+    persistSessionInternal(session);
   } catch {}
 }
 
@@ -147,120 +184,10 @@ export function evaluateFeatureAccess(
     return { allowed: false, reason: 'تم إلغاء صلاحية هذه النسخة.' };
   }
 
-  if (session.expiresAt && new Date(session.expiresAt).getTime() < Date.now()) {
+  if (session.status === 'expired') {
     return { allowed: false, reason: 'انتهت صلاحية الاشتراك. يرجى تجديد الترخيص.' };
   }
 
-  const quotas = session.quotas || calculatePlanQuotas(session.tier);
-
-  if (feature === 'ai_scribe') {
-    const used = session.aiScribesUsed || 0;
-    const limit = quotas.monthlyAiScribes || 300;
-    if (used >= limit) {
-      return {
-        allowed: false,
-        reason: `استنفدت حصة المدوّن الذكي الشهرية (${limit} وصفة). قم بترقية الباقة.`,
-        remaining: 0,
-      };
-    }
-    return { allowed: true, remaining: limit - used };
-  }
-
-  if (feature === 'whatsapp_automation') {
-    const used = session.whatsappMessagesUsed || 0;
-    const limit = quotas.monthlyWhatsAppMessages || 600;
-    if (used >= limit) {
-      return {
-        allowed: false,
-        reason: `استنفدت حصة رسائل واتساب الشهرية (${limit} رسالة).`,
-        remaining: 0,
-      };
-    }
-    return { allowed: true, remaining: limit - used };
-  }
-
-  return { allowed: true };
-}
-
-export function incrementLocalQuotaUsage(
-  featureOrDelta: string | number = 'ai_scribe',
-  amount: number = 1
-): StoredLicenseSession | null {
-  const session = getStoredLicenseSession();
-  if (!session) return null;
-
-  if (typeof featureOrDelta === 'number') {
-    session.voiceMinutesUsed = (session.voiceMinutesUsed || 0) + featureOrDelta;
-  } else if (featureOrDelta === 'whatsapp_automation') {
-    session.whatsappMessagesUsed = (session.whatsappMessagesUsed || 0) + amount;
-  } else {
-    session.aiScribesUsed = (session.aiScribesUsed || 0) + amount;
-  }
-
-  saveLicenseSession(session);
-  return session;
-}
-
-export async function syncLicenseHeartbeat(
-  sessionOrKey: StoredLicenseSession | string
-): Promise<{
-  valid: boolean;
-  remoteWipe?: boolean;
-  reason?: string;
-  session?: StoredLicenseSession;
-}> {
-  const licenseKey =
-    typeof sessionOrKey === 'string' ? sessionOrKey : sessionOrKey?.licenseKey;
-  if (!licenseKey) return { valid: true };
-
-  const device = getDeviceInfo();
-
-  try {
-    const res = await fetch('/api/super-admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'heartbeat',
-        licenseKey,
-        deviceId: device.deviceId,
-      }),
-    });
-
-    if (!res.ok) return { valid: true };
-    const data = await res.json();
-
-    if (data.remoteWipe) {
-      executeRemoteWipe(data.wipeReason || 'تم إيقاف ومسح بيانات هذه النسخة عن بُعد.');
-      return { valid: false, remoteWipe: true, reason: data.wipeReason };
-    }
-
-    if (data.status === 'suspended' || data.status === 'expired') {
-      const current = getStoredLicenseSession();
-      if (current) {
-        current.status = data.status;
-        saveLicenseSession(current);
-      }
-      return {
-        valid: false,
-        remoteWipe: false,
-        reason:
-          data.status === 'suspended'
-            ? 'تم إيقاف هذا الترخيص مؤقتاً.'
-            : 'انتهت صلاحية الاشتراك.',
-      };
-    }
-
-    const current = getStoredLicenseSession();
-    if (current) {
-      current.lastSyncedAt = new Date().toISOString();
-      saveLicenseSession(current);
-      return { valid: true, session: current };
-    }
-
-    return { valid: true };
-  } catch {
-    return { valid: !isDeviceRemotelyWiped(), remoteWipe: isDeviceRemotelyWiped() };
-  }
-}
-
-export const syncLicenseHeartbeatWithServer = syncLicenseHeartbeat;
+  if (session.expiresAt) {
+    const expTime = new Date(session.expiresAt).getTime();
+    if (!Number.isNaN(expTime) && expTime < Date.now()) {
