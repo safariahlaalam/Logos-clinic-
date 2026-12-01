@@ -8,7 +8,10 @@ import {
   calculateSubscriptionPrice,
   calculatePlanQuotas,
 } from "@/types/logos";
-import { SPECIALTIES_CONFIG, SPECIALTY_CATEGORIES } from "@/config/specialties";
+import {
+  SPECIALTIES_CONFIG as RAW_SPECIALTIES_CONFIG,
+  SPECIALTY_CATEGORIES as RAW_SPECIALTY_CATEGORIES,
+} from "@/config/specialties";
 import {
   StoredLicenseSession,
   getDeviceInfo,
@@ -20,7 +23,7 @@ import {
 import { buildWhatsAppLink } from "@/lib/clinical-calculators";
 
 export interface LicenseGateProps {
-  children: (session: StoredLicenseSession) => React.ReactNode;
+  children: React.ReactNode | ((session: StoredLicenseSession) => React.ReactNode);
 }
 
 type GateTab = "activate" | "subscribe";
@@ -37,10 +40,105 @@ interface PaymentConfirmationState {
   billingCycle: "monthly" | "yearly";
 }
 
+const FALLBACK_PLAN_META: Record<
+  string,
+  { codeName: string; nameAr: string; taglineAr: string; monthlyIqd: number; yearlyIqd: number }
+> = {
+  starter: {
+    codeName: "STARTER",
+    nameAr: "الباقة الأساسية (Starter)",
+    taglineAr: "السجل الطبي الأوفلاين EMR والحاسبات السريرية",
+    monthlyIqd: 20000,
+    yearlyIqd: 200000,
+  },
+  pro_ai: {
+    codeName: "PRO AI",
+    nameAr: "باقة الذكاء الاصطناعي (Pro AI)",
+    taglineAr: "المدوّن الصوتي الذكي AI Scribe وأتمتة واتساب",
+    monthlyIqd: 65000,
+    yearlyIqd: 650000,
+  },
+  polyclinic: {
+    codeName: "ENTERPRISE",
+    nameAr: "باقة المجمعات والمراكز الطبية",
+    taglineAr: "تعدد الأطباء والأجهزة مع خصم حجمي متزايد",
+    monthlyIqd: 130000,
+    yearlyIqd: 1300000,
+  },
+};
+
+function getSafePlanDisplay(tierKey: string) {
+  const plansObj = SUBSCRIPTION_PLANS as Record<string, any>;
+  const raw =
+    plansObj?.[tierKey] ||
+    (tierKey === "polyclinic" ? plansObj?.enterprise : undefined) ||
+    FALLBACK_PLAN_META[tierKey] ||
+    FALLBACK_PLAN_META.pro_ai;
+  const fallback = FALLBACK_PLAN_META[tierKey] || FALLBACK_PLAN_META.pro_ai;
+
+  return {
+    codeName: raw.codeName || String(tierKey).toUpperCase(),
+    nameAr: raw.nameAr || fallback.nameAr,
+    taglineAr: raw.taglineAr || fallback.taglineAr,
+    monthlyIqd: Number(raw.monthlyIqd ?? raw.monthlyPriceIqd ?? fallback.monthlyIqd),
+    yearlyIqd: Number(raw.yearlyIqd ?? raw.yearlyPriceIqd ?? fallback.yearlyIqd),
+  };
+}
+
+function getSafePricing(tierKey: string, doctorsCount: number) {
+  const mappedTier = tierKey === "polyclinic" ? "enterprise" : tierKey;
+  const raw = calculateSubscriptionPrice(mappedTier as SubscriptionTier, doctorsCount) as any;
+  const basePlan = getSafePlanDisplay(tierKey);
+
+  const effectiveDoctors = tierKey === "polyclinic" ? Math.max(3, doctorsCount) : 1;
+  const unitMonthly = tierKey === "polyclinic" ? 45000 : basePlan.monthlyIqd;
+  const computedMonthly =
+    typeof raw?.monthlyIqd === "number" && raw.monthlyIqd > 0
+      ? tierKey === "polyclinic"
+        ? Math.round(effectiveDoctors * 45000)
+        : raw.monthlyIqd
+      : basePlan.monthlyIqd * effectiveDoctors;
+
+  const computedYearly =
+    typeof raw?.yearlyIqd === "number" && raw.yearlyIqd > 0 && tierKey !== "polyclinic"
+      ? raw.yearlyIqd
+      : computedMonthly * 10;
+
+  const linearMonthly = 65000 * effectiveDoctors;
+  const savedVsLinearIqd =
+    typeof raw?.savedVsLinearIqd === "number"
+      ? raw.savedVsLinearIqd
+      : tierKey === "polyclinic"
+      ? Math.max(0, linearMonthly - unitMonthly * effectiveDoctors)
+      : 0;
+
+  return {
+    monthlyIqd: computedMonthly,
+    yearlyIqd: computedYearly,
+    savedVsLinearIqd,
+    effectiveDoctors,
+  };
+}
+
 function formatIqd(amount: number): string {
   if (!Number.isFinite(amount)) return "0";
   return Math.round(amount).toLocaleString("en-US");
 }
+
+const NORMALIZED_SPECIALTIES: Array<{ id: string; nameAr: string; category: string }> =
+  Array.isArray(RAW_SPECIALTIES_CONFIG)
+    ? RAW_SPECIALTIES_CONFIG
+    : Object.entries((RAW_SPECIALTIES_CONFIG as Record<string, any>) || {})
+        .filter(([, val]) => val && typeof val === "object")
+        .map(([key, val]) => ({
+          id: val.id || key,
+          nameAr: val.nameAr || val.name || key,
+          category: val.category || "التخصصات الطبية",
+        }));
+
+const NORMALIZED_CATEGORIES: Array<[string, string]> = Array.isArray(RAW_SPECIALTY_CATEGORIES)
+  ? RAW_SPECIALTY_CATEGORIES.map((c) => [String(c), String(c)])
+  : Object.entries((RAW_SPECIALTY_CATEGORIES as Record<string, string>) || {});
 
 export default function LicenseGate({ children }: LicenseGateProps) {
   const [isInitializing, setIsInitializing] = useState(true);
@@ -64,7 +162,9 @@ export default function LicenseGate({ children }: LicenseGateProps) {
   const [clinicName, setClinicName] = useState("");
   const [doctorName, setDoctorName] = useState("");
   const [phone, setPhone] = useState("");
-  const [specialtyId, setSpecialtyId] = useState("internal_general");
+  const [specialtyId, setSpecialtyId] = useState(
+    NORMALIZED_SPECIALTIES[0]?.id || "internal-medicine"
+  );
   const [receiptNote, setReceiptNote] = useState("");
 
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
@@ -97,15 +197,17 @@ export default function LicenseGate({ children }: LicenseGateProps) {
           setIsInitializing(false);
         }
 
-        const syncRes = await syncLicenseHeartbeat();
-        if (!isMounted) return;
+        if (cached?.licenseKey) {
+          const syncRes = await syncLicenseHeartbeat(cached);
+          if (!isMounted) return;
 
-        if (syncRes.status === "wiped") {
-          setWiped(true);
-          setSession(null);
-        } else if (syncRes.session) {
-          setSession(syncRes.session);
-          setOfflineMode(syncRes.offlineFallback);
+          if (syncRes.remoteWipe || (syncRes as any).status === "wiped") {
+            setWiped(true);
+            setSession(null);
+          } else if (syncRes.session) {
+            setSession(syncRes.session);
+            setOfflineMode(Boolean((syncRes as any).offlineFallback));
+          }
         }
       } catch {
         // الحفاظ على الجلسة المحلية دون انهيار
@@ -124,12 +226,18 @@ export default function LicenseGate({ children }: LicenseGateProps) {
   // حساب التسعير والحصص التفاعلية للباقة المختارة
   const pricingDetails = useMemo(() => {
     const count = selectedTier === "polyclinic" ? doctorsCount : 1;
-    return calculateSubscriptionPrice(selectedTier, count);
+    return getSafePricing(String(selectedTier), count);
   }, [selectedTier, doctorsCount]);
 
   const quotaDetails = useMemo(() => {
     const count = selectedTier === "polyclinic" ? doctorsCount : 1;
-    return calculatePlanQuotas(selectedTier, count);
+    const mappedTier = selectedTier === "polyclinic" ? "enterprise" : selectedTier;
+    const q = calculatePlanQuotas(mappedTier, count) as any;
+    return {
+      maxDevices: q?.maxDevices ?? 5,
+      voiceMinutesLimit: q?.voiceMinutesLimit ?? q?.monthlyAiMinutes ?? 1000,
+      whatsappAutoLimit: q?.whatsappAutoLimit ?? q?.monthlyWhatsAppMessages ?? 6000,
+    };
   }, [selectedTier, doctorsCount]);
 
   // 1. تفعيل رمز الاشتراك
@@ -173,26 +281,23 @@ export default function LicenseGate({ children }: LicenseGateProps) {
         }
 
         const lic = data.license;
+        const tierValue = (lic.tier as SubscriptionTier) || "pro_ai";
+        const doctorsNum = Number(lic.doctorsCount) || 1;
         const newSession: StoredLicenseSession = {
           licenseKey: String(lic.licenseKey || cleanedKey),
           clinicName: String(lic.clinicName || "عيادة طبية"),
           doctorName: String(lic.doctorName || "الطبيب"),
-          specialtyId: String(lic.specialtyId || "internal_general"),
-          tier: (lic.tier as SubscriptionTier) || "pro_ai",
-          doctorsCount: Number(lic.doctorsCount) || 1,
+          specialtyId: String(lic.specialtyId || "internal-medicine"),
+          tier: tierValue,
           status: lic.status || "active",
-          expiresAt: String(lic.expiresAt || ""),
-          lastVerifiedAt: new Date().toISOString(),
           deviceId: device.deviceId,
-          googleMapsUrl: lic.googleMapsUrl,
-          quotaUsage: {
-            tier: (lic.tier as SubscriptionTier) || "pro_ai",
-            doctorsCount: Number(lic.doctorsCount) || 1,
-            isActive: lic.status === "active",
-            expiresAt: String(lic.expiresAt || ""),
-            voiceMinutesUsed: Number(lic.voiceMinutesUsed) || 0,
-            whatsappSentUsed: Number(lic.whatsappSentUsed) || 0,
-          },
+          activatedAt: new Date().toISOString(),
+          expiresAt: String(lic.expiresAt || ""),
+          quotas: calculatePlanQuotas(tierValue, doctorsNum),
+          voiceMinutesUsed: Number(lic.voiceMinutesUsed) || 0,
+          aiScribesUsed: Number(lic.aiScribesUsed) || 0,
+          whatsappMessagesUsed: Number(lic.whatsappSentUsed ?? lic.whatsappMessagesUsed) || 0,
+          lastSyncedAt: new Date().toISOString(),
         };
 
         saveLicenseSession(newSession);
@@ -242,6 +347,8 @@ export default function LicenseGate({ children }: LicenseGateProps) {
           return;
         }
 
+        const planInfo = getSafePlanDisplay(String(selectedTier));
+
         setPaymentConfirmation({
           requestId: data.request.id,
           amountIqd: data.request.amountIqd,
@@ -250,7 +357,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
           supportWhatsApp: data.developerQiCard?.supportWhatsApp || "9647700000000",
           clinicName: clinicName.trim(),
           doctorName: doctorName.trim(),
-          tierName: SUBSCRIPTION_PLANS[selectedTier].nameAr,
+          tierName: planInfo.nameAr,
           billingCycle,
         });
       } catch {
@@ -279,7 +386,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
     setTimeout(() => setCopiedCard(false), 2500);
   };
 
-  // شاشة القفل النهائي عند تنفيذ Remote Wipe من الآيفون
+  // شاشة القفل النهائي عند تنفيذ Remote Wipe
   if (wiped) {
     return (
       <div
@@ -324,9 +431,10 @@ export default function LicenseGate({ children }: LicenseGateProps) {
     );
   }
 
-  // إذا كان الترخيص مفعّلاً (أو في وضع القراءة فقط بعد انتهاء المدة): عرض واجهة الطبيب
+  // إذا كان الترخيص مفعّلاً: عرض واجهة الطبيب سواء كانت JSX أو Render Prop
   if (session) {
-    const isFrozen = session.status === "read_only" || session.status === "expired";
+    const isFrozen =
+      (session.status as string) === "read_only" || session.status === "expired";
     return (
       <>
         {isFrozen && (
@@ -358,7 +466,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
             وضع العمل أوفلاين (Local-First) نشط — جميع البيانات محفوظة محلياً بأمان.
           </div>
         )}
-        {children(session)}
+        {typeof children === "function" ? children(session) : children}
       </>
     );
   }
@@ -467,7 +575,6 @@ export default function LicenseGate({ children }: LicenseGateProps) {
           {activeTab === "subscribe" && (
             <div className="p-5 sm:p-7 space-y-6">
               {paymentConfirmation ? (
-                /* شاشة إتمام التحويل عبر كي كارد وإرسال الإيصال */
                 <div className="max-w-xl mx-auto bg-[#F4F7F5] border border-[#236B58]/30 rounded-2xl p-6 space-y-4 text-center">
                   <div className="w-12 h-12 rounded-2xl bg-[#236B58] text-white mx-auto flex items-center justify-center text-xl font-bold">
                     ✓
@@ -559,10 +666,10 @@ export default function LicenseGate({ children }: LicenseGateProps) {
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {(["starter", "pro_ai", "polyclinic"] as SubscriptionTier[]).map(
                       (tierKey) => {
-                        const plan = SUBSCRIPTION_PLANS[tierKey];
+                        const plan = getSafePlanDisplay(String(tierKey));
                         const isSelected = selectedTier === tierKey;
-                        const previewPrice = calculateSubscriptionPrice(
-                          tierKey,
+                        const previewPrice = getSafePricing(
+                          String(tierKey),
                           tierKey === "polyclinic" ? doctorsCount : 1
                         );
                         const displayPrice =
@@ -624,7 +731,7 @@ export default function LicenseGate({ children }: LicenseGateProps) {
                     )}
                   </div>
 
-                  {/* عداد الأطباء لباقة المجمعات (Logos Enterprise) */}
+                  {/* عداد الأطباء لباقة المجمعات */}
                   {selectedTier === "polyclinic" && (
                     <div className="rounded-2xl bg-[#F4F7F5] border border-[#D8E2DD] p-4 flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -721,18 +828,24 @@ export default function LicenseGate({ children }: LicenseGateProps) {
                         onChange={(e) => setSpecialtyId(e.target.value)}
                         className="w-full rounded-xl border border-[#CBD5D0] bg-white px-3 py-2.5 text-sm focus:outline-none focus:border-[#236B58]"
                       >
-                        {Object.entries(SPECIALTY_CATEGORIES).map(
-                          ([catKey, catLabel]) => (
+                        {NORMALIZED_CATEGORIES.length > 0 ? (
+                          NORMALIZED_CATEGORIES.map(([catKey, catLabel]) => (
                             <optgroup key={catKey} label={catLabel}>
-                              {Object.values(SPECIALTIES_CONFIG)
-                                .filter((s) => s.category === catKey)
-                                .map((spec) => (
-                                  <option key={spec.id} value={spec.id}>
-                                    {spec.nameAr}
-                                  </option>
-                                ))}
+                              {NORMALIZED_SPECIALTIES.filter(
+                                (s) => s.category === catKey || s.category === catLabel
+                              ).map((spec) => (
+                                <option key={spec.id} value={spec.id}>
+                                  {spec.nameAr}
+                                </option>
+                              ))}
                             </optgroup>
-                          )
+                          ))
+                        ) : (
+                          NORMALIZED_SPECIALTIES.map((spec) => (
+                            <option key={spec.id} value={spec.id}>
+                              {spec.nameAr}
+                            </option>
+                          ))
                         )}
                       </select>
                     </div>
@@ -775,8 +888,8 @@ export default function LicenseGate({ children }: LicenseGateProps) {
                         className="px-6 py-3 rounded-2xl bg-[#236B58] hover:bg-[#1B5445] disabled:opacity-60 text-white font-extrabold text-sm shadow-sm transition"
                       >
                         {isSubmittingRequest
-                          ? "جاري إنشاء طلب الاشتراك..."
-                          : "متابعة وعرض بطاقة Qi Card للدفع"}
+                          ? "جاري تسجيل الطلب..."
+                          : "متابعة وإظهار رقم بطاقة Qi Card"}
                       </button>
                     </div>
                   </form>
