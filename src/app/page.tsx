@@ -8,11 +8,15 @@ import {
   StructuredPrescription,
   VisitRecoveryRecord,
 } from '@/types/logos';
-import { SPECIALTIES_CONFIG, SPECIALTY_CATEGORIES } from '@/config/specialties';
+import {
+  SPECIALTIES_CONFIG as RAW_SPECIALTIES_CONFIG,
+  SPECIALTY_CATEGORIES as RAW_SPECIALTY_CATEGORIES,
+} from '@/config/specialties';
 import LicenseGate from '@/components/LicenseGate';
 import {
   StoredLicenseSession,
   evaluateFeatureAccess,
+  getStoredLicenseSession,
   incrementLocalQuotaUsage,
   isDeviceRemotelyWiped,
 } from '@/lib/license-guard';
@@ -30,6 +34,30 @@ import {
 } from '@/lib/clinical-calculators';
 import { DEFAULT_CLINIC_SETTINGS, recalculateDynamicQueue } from '@/lib/booking-engine';
 import DynamicQueueBoard from '@/components/DynamicQueueBoard';
+
+// تحويل بيانات التخصصات والفئات بأمان إلى مصفوفات لمنع خطأ find/filter is not a function
+const SPECIALTIES_CONFIG: any[] = Array.isArray(RAW_SPECIALTIES_CONFIG)
+  ? RAW_SPECIALTIES_CONFIG
+  : Object.entries((RAW_SPECIALTIES_CONFIG as Record<string, any>) || {})
+      .filter(([, val]) => val && typeof val === 'object')
+      .map(([key, val]) => ({
+        ...val,
+        id: val.id || key,
+        nameAr: val.nameAr || val.name || key,
+        category: val.category || 'التخصصات الطبية',
+      }));
+
+const SPECIALTY_CATEGORIES: string[] =
+  Array.isArray(RAW_SPECIALTY_CATEGORIES) &&
+  RAW_SPECIALTY_CATEGORIES.length > 0 &&
+  RAW_SPECIALTY_CATEGORIES.every((c) => typeof c === 'string') &&
+  SPECIALTIES_CONFIG.some((s) => RAW_SPECIALTY_CATEGORIES.includes(s.category))
+    ? RAW_SPECIALTY_CATEGORIES
+    : Array.from(
+        new Set(
+          SPECIALTIES_CONFIG.map((s) => String(s.category || 'التخصصات الطبية'))
+        )
+      );
 
 const STORAGE_QUEUE_KEY = 'logos_clinic_dynamic_queue_v1';
 const STORAGE_SETTINGS_KEY = 'logos_clinic_booking_settings_v1';
@@ -122,32 +150,29 @@ export default function LogosClinicFullWorkspace() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    // عدم مسح علامة الإيقاف عن بُعد، والاكتفاء بإيقاف تحميل البيانات
     if (isDeviceRemotelyWiped()) {
-      localStorage.clear();
+      setLicenseSession(null);
       return;
     }
 
-    // قراءة جلسة الترخيص المخزنة
+    // قراءة جلسة الترخيص عبر license-guard مباشرة
     try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.toLowerCase().includes('license')) {
-          const raw = localStorage.getItem(key);
-          if (raw && raw.includes('licenseKey')) {
-            setLicenseSession(JSON.parse(raw));
-            break;
-          }
-        }
+      const storedSession = getStoredLicenseSession();
+      if (storedSession) {
+        setLicenseSession(storedSession);
       }
     } catch {}
 
     // التخصص المحفوظ
-    const savedSpec = localStorage.getItem(STORAGE_SPECIALTY_KEY);
-    if (savedSpec) {
-      setSelectedSpecialtyId(savedSpec);
-      const found = SPECIALTIES_CONFIG.find((s) => s.id === savedSpec);
-      if (found?.defaultFollowUpDays) setFollowUpDays(found.defaultFollowUpDays);
-    }
+    try {
+      const savedSpec = localStorage.getItem(STORAGE_SPECIALTY_KEY);
+      if (savedSpec) {
+        setSelectedSpecialtyId(savedSpec);
+        const found = SPECIALTIES_CONFIG.find((s) => s.id === savedSpec);
+        if (found?.defaultFollowUpDays) setFollowUpDays(found.defaultFollowUpDays);
+      }
+    } catch {}
 
     // إعدادات الحجز والطابور الديناميكي
     try {
@@ -159,30 +184,39 @@ export default function LogosClinicFullWorkspace() {
 
       const savedQueue = localStorage.getItem(STORAGE_QUEUE_KEY);
       if (savedQueue) {
-        const parsedQueue = recalculateDynamicQueue(JSON.parse(savedQueue), parsedSettings);
-        setQueue(parsedQueue);
-        fetch('/api/whatsapp-booking', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'sync-queue',
-            clinicId: parsedSettings.clinicId,
-            queue: parsedQueue,
-          }),
-        }).catch(() => {});
+        const rawQueue = JSON.parse(savedQueue);
+        if (Array.isArray(rawQueue)) {
+          const parsedQueue = recalculateDynamicQueue(rawQueue, parsedSettings);
+          setQueue(parsedQueue);
+          fetch('/api/whatsapp-booking', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'sync-queue',
+              clinicId: parsedSettings.clinicId,
+              queue: parsedQueue,
+            }),
+          }).catch(() => {});
+        }
       }
     } catch {}
 
     // السجل الطبي المحلي
     try {
       const cachedEmr = localStorage.getItem(STORAGE_EMR_CACHE_KEY);
-      if (cachedEmr) setEmrPatients(JSON.parse(cachedEmr));
+      if (cachedEmr) {
+        const parsedEmr = JSON.parse(cachedEmr);
+        if (Array.isArray(parsedEmr)) setEmrPatients(parsedEmr);
+      }
     } catch {}
 
     // سجل المتابعة العلاجية
     try {
       const savedRec = localStorage.getItem(STORAGE_RECOVERIES_KEY);
-      if (savedRec) setRecoveries(JSON.parse(savedRec));
+      if (savedRec) {
+        const parsedRec = JSON.parse(savedRec);
+        if (Array.isArray(parsedRec)) setRecoveries(parsedRec);
+      }
     } catch {}
   }, []);
 
@@ -204,7 +238,9 @@ export default function LogosClinicFullWorkspace() {
             prev.forEach((r) => map.set(r.patientPhone || r.id, r));
             serverList.forEach((r) => map.set(r.patientPhone || r.id, r));
             const merged = Array.from(map.values());
-            localStorage.setItem(STORAGE_RECOVERIES_KEY, JSON.stringify(merged));
+            try {
+              localStorage.setItem(STORAGE_RECOVERIES_KEY, JSON.stringify(merged));
+            } catch {}
             return merged;
           });
         }
@@ -223,7 +259,9 @@ export default function LogosClinicFullWorkspace() {
   // تغيير التخصص الطبي وتحديث مدة المتابعة الافتراضية
   const handleSpecialtyChange = (newId: string) => {
     setSelectedSpecialtyId(newId);
-    localStorage.setItem(STORAGE_SPECIALTY_KEY, newId);
+    try {
+      localStorage.setItem(STORAGE_SPECIALTY_KEY, newId);
+    } catch {}
     const spec = SPECIALTIES_CONFIG.find((s) => s.id === newId);
     if (spec?.defaultFollowUpDays) {
       setFollowUpDays(spec.defaultFollowUpDays);
@@ -289,7 +327,6 @@ export default function LogosClinicFullWorkspace() {
       labOrders.length > 0 ? labOrders.join('، ') : customLabInput.trim() || 'تحاليل مختبرية / أشعة';
 
     if (!current) {
-      // في حال بدأ الطبيب الفحص مباشرة دون تسجيل مسبق في الاستقبال
       const createdLabItem: QueueItem = {
         id: `q-lab-${Date.now()}`,
         clinicId: bookingSettings.clinicId,
@@ -430,12 +467,13 @@ export default function LogosClinicFullWorkspace() {
     }
   };
 
-  // استدعاء نقطة اتصال AI Scribe مع فحص وخصم حصة الترخيص
+  // استدعاء نقطة اتصال AI Scribe مع فحص وتحديث حصة الترخيص فوراً
   const processAiScribeRequest = async ({ audioBlob }: { audioBlob?: Blob } = {}) => {
     if (!audioBlob && !aiTranscript.trim()) return;
 
-    if (licenseSession) {
-      const access = evaluateFeatureAccess(licenseSession, 'ai_scribe');
+    const latestSession = getStoredLicenseSession() || licenseSession;
+    if (latestSession) {
+      const access = evaluateFeatureAccess(latestSession, 'ai_scribe');
       if (!access.allowed) {
         notify(access.reason || 'تم استنفاد حصة المدوّن الذكي في باقتك الحالية.');
         return;
@@ -449,8 +487,8 @@ export default function LogosClinicFullWorkspace() {
         const formData = new FormData();
         formData.append('audio', audioBlob, 'consult.webm');
         formData.append('specialtyId', selectedSpecialtyId);
-        if (licenseSession?.licenseKey) {
-          formData.append('licenseKey', licenseSession.licenseKey);
+        if (latestSession?.licenseKey) {
+          formData.append('licenseKey', latestSession.licenseKey);
         }
         res = await fetch('/api/ai-scribe', { method: 'POST', body: formData });
       } else {
@@ -460,9 +498,14 @@ export default function LogosClinicFullWorkspace() {
           body: JSON.stringify({
             transcript: aiTranscript,
             specialtyId: selectedSpecialtyId,
-            licenseKey: licenseSession?.licenseKey,
+            licenseKey: latestSession?.licenseKey,
           }),
         });
+      }
+
+      if (!res.ok) {
+        notify('تعذر معالجة الطلب في المدوّن الذكي. حاول مجدداً.');
+        return;
       }
 
       const data = await res.json();
@@ -494,8 +537,11 @@ export default function LogosClinicFullWorkspace() {
         }
       }
 
-      if (licenseSession) {
-        incrementLocalQuotaUsage('ai_scribe', 1);
+      if (latestSession) {
+        const updatedSession = incrementLocalQuotaUsage('ai_scribe', 1);
+        if (updatedSession) {
+          setLicenseSession(updatedSession);
+        }
       }
       notify('تم استخراج التشخيص والأدوية والتحاليل بنجاح.');
     } catch {
@@ -576,7 +622,9 @@ export default function LogosClinicFullWorkspace() {
         };
         nextList = [createdProfile, ...prev];
       }
-      localStorage.setItem(STORAGE_EMR_CACHE_KEY, JSON.stringify(nextList));
+      try {
+        localStorage.setItem(STORAGE_EMR_CACHE_KEY, JSON.stringify(nextList));
+      } catch {}
       return nextList;
     });
 
@@ -602,7 +650,9 @@ export default function LogosClinicFullWorkspace() {
 
     setRecoveries((prev) => {
       const updated = [recoveryEntry, ...prev];
-      localStorage.setItem(STORAGE_RECOVERIES_KEY, JSON.stringify(updated));
+      try {
+        localStorage.setItem(STORAGE_RECOVERIES_KEY, JSON.stringify(updated));
+      } catch {}
       return updated;
     });
 
@@ -663,7 +713,9 @@ export default function LogosClinicFullWorkspace() {
       await restoreEmrBackupBundle(parsed);
       if (Array.isArray(parsed.patients)) {
         setEmrPatients(parsed.patients);
-        localStorage.setItem(STORAGE_EMR_CACHE_KEY, JSON.stringify(parsed.patients));
+        try {
+          localStorage.setItem(STORAGE_EMR_CACHE_KEY, JSON.stringify(parsed.patients));
+        } catch {}
       }
       notify('تم استيراد واستعادة بيانات السجل الطبي بنجاح.');
     } catch {
@@ -736,7 +788,10 @@ export default function LogosClinicFullWorkspace() {
                   {
                     id: 'reception',
                     label: '📅 الاستقبال والطابور الذكي',
-                    badge: queue.filter((q) => ['waiting', 'confirmed', 'awaiting-confirmation'].includes(q.status)).length || undefined,
+                    badge:
+                      queue.filter((q) =>
+                        ['waiting', 'confirmed', 'awaiting-confirmation'].includes(q.status)
+                      ).length || undefined,
                   },
                 ].map((tab) => (
                   <button
@@ -794,8 +849,7 @@ export default function LogosClinicFullWorkspace() {
                 <div className="flex items-center gap-2 font-bold">
                   <span>🚨 تنبيه طبي عاجل:</span>
                   <span>
-                    يوجد ({urgentRedAlerts.length}) مراجع أفاد بعدم التحسن ("نفس الحالة") في متابعة واتساب:
-                    {' '}
+                    يوجد ({urgentRedAlerts.length}) مراجع أفاد بعدم التحسن ("نفس الحالة") في متابعة واتساب:{' '}
                     {urgentRedAlerts.map((a) => a.patientName).join('، ')}
                   </span>
                 </div>
