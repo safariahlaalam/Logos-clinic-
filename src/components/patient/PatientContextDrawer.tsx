@@ -6,16 +6,17 @@ import {
   AlertCircle,
   Calendar,
   ChevronLeft,
-  Clock,
   FileText,
   FlaskConical,
   History,
   Phone,
   Pill,
   RefreshCw,
+  ScanLine,
   User,
   UserCheck,
   X,
+  Zap,
 } from 'lucide-react';
 import { EmrPatientProfile, EmrVisitRecord } from '@/lib/emr-db';
 import { MedicationItem, QueueItem } from '@/types/logos';
@@ -70,7 +71,53 @@ export default function PatientContextDrawer({
     return { value: bmi.toFixed(1), category };
   }, [patient.weightKg, patient.heightCm, emrProfile]);
 
-  const hasAllergyAlert = Boolean((patient.allergies || emrProfile?.allergies || '').trim());
+  const hasAllergyAlert = Boolean(
+    (patient.allergies || emrProfile?.allergies || '').trim()
+  );
+
+  // تحديد شارة العودة التوضيحية للطبيب
+  const returnBannerInfo = useMemo(() => {
+    if (!activeQueueItem) return null;
+
+    if (
+      activeQueueItem.visitType === 'med-explanation' ||
+      activeQueueItem.sentDestination === 'pharmacy'
+    ) {
+      return {
+        label: 'عائد من الصيدلية — لتفسير طريقة أخذ الأدوية',
+        icon: <Pill className="h-3.5 w-3.5" />,
+        className:
+          'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300',
+      };
+    }
+
+    if (
+      activeQueueItem.visitType === 'radiology-return' ||
+      activeQueueItem.sentDestination === 'radiology'
+    ) {
+      return {
+        label: 'عائد من مختبر الأشعة — لتفسير الأشعة / السونار',
+        icon: <ScanLine className="h-3.5 w-3.5" />,
+        className:
+          'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-indigo-300',
+      };
+    }
+
+    if (
+      activeQueueItem.visitType === 'lab-return' ||
+      activeQueueItem.sentDestination === 'lab' ||
+      activeQueueItem.isFreeReentry
+    ) {
+      return {
+        label: 'عائد من المختبر — لتفسير التحاليل',
+        icon: <FlaskConical className="h-3.5 w-3.5" />,
+        className:
+          'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300',
+      };
+    }
+
+    return null;
+  }, [activeQueueItem]);
 
   const handleFieldChange = (field: keyof ActivePatientDetails, value: string) => {
     onChangePatient({
@@ -82,7 +129,7 @@ export default function PatientContextDrawer({
   return (
     <>
       {/* ===================================================================== */}
-      {/* 1. الشريط العلوي المختصر: يعرض اسم المريض فقط بدون أي تكديس بيانات */}
+      {/* 1. الشريط العلوي المختصر: يعرض اسم المريض وشارة عودته إن وجدت        */}
       {/* ===================================================================== */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/90 bg-white/95 px-4 py-3 shadow-xs backdrop-blur-xs dark:border-zinc-800 dark:bg-zinc-900/95">
         <div className="flex flex-wrap items-center gap-3">
@@ -157,16 +204,26 @@ export default function PatientContextDrawer({
             </button>
           )}
 
-          {/* شارة عودة تحاليل مجانية إن وجدت */}
-          {activeQueueItem?.isFreeReentry && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300">
-              <FlaskConical className="h-3 w-3" />
-              <span>عودة تحاليل</span>
+          {/* شارة توضح للطبيب أن المراجع الذاهب للمختبر / الأشعة / الصيدلية قد عاد */}
+          {returnBannerInfo && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold ${returnBannerInfo.className}`}
+            >
+              {returnBannerInfo.icon}
+              <span>{returnBannerInfo.label}</span>
+            </span>
+          )}
+
+          {/* شارة الأولوية في حال فعّلها السكرتير */}
+          {activeQueueItem?.hasPriority && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100/80 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-900">
+              <Zap className="h-3 w-3" />
+              <span>أولوية</span>
             </span>
           )}
         </div>
 
-        {/* أزرار سريعة على يمين/يسار الشريط */}
+        {/* أزرار سريعة على يسار الشريط */}
         <div className="flex items-center gap-2">
           {patient.fullName.trim() && !isEditingNameInline && (
             <button
@@ -240,7 +297,6 @@ export default function PatientContextDrawer({
 
             {/* محتوى اللوحة الجانبية القابل للتمرير */}
             <div className="flex-1 space-y-6 overflow-y-auto p-6">
-              {/* المعلومات الأساسية والاختيارية */}
               <section className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
                   المعلومات الشخصية والقياسات (اختياري)
@@ -335,7 +391,6 @@ export default function PatientContextDrawer({
                   </div>
                 </div>
 
-                {/* بطاقة BMI تظهر تلقائياً فقط عند توفر الوزن والطول */}
                 {calculatedBmi && (
                   <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
                     <span className="flex items-center gap-1.5 font-semibold text-zinc-600 dark:text-zinc-300">
@@ -349,7 +404,6 @@ export default function PatientContextDrawer({
                 )}
               </section>
 
-              {/* الحساسية والأمراض المزمنة */}
               <section className="space-y-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
                   التاريخ المرضي والحساسية
@@ -382,7 +436,6 @@ export default function PatientContextDrawer({
                 </div>
               </section>
 
-              {/* سجل الزيارات السابقة من قاعدة البيانات */}
               <section className="space-y-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
                 <div className="flex items-center justify-between">
                   <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
@@ -452,7 +505,6 @@ export default function PatientContextDrawer({
               </section>
             </div>
 
-            {/* تذييل اللوحة الجانبية */}
             <div className="border-t border-zinc-200 px-6 py-3.5 dark:border-zinc-800">
               <button
                 type="button"
