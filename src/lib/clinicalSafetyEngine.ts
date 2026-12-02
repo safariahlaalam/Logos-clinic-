@@ -226,14 +226,10 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     .map((s) => s.trim())
     .filter(Boolean);
 
-  // ==========================================================================
-  // 1. ALLERGY & CROSS-REACTIVITY CHECKS
-  // ==========================================================================
   if (allergyTokens.length > 0 && activeMeds.length > 0) {
     for (const med of activeMeds) {
       const medSearch = `${med.drugName} ${med.genericName || ''} ${med.brandName || ''}`.toLowerCase();
 
-      // Direct match
       const directAllergy = allergyTokens.find(
         (al) => al.length >= 3 && medSearch.includes(al)
       );
@@ -251,7 +247,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
         continue;
       }
 
-      // Class cross-reactivity match
       for (const rule of ALLERGY_CROSS_REACTIVITY_RULES) {
         const hasClassAllergy = rule.triggerTokens.some((t) => allergyTextLower.includes(t));
         const isClassDrug = rule.drugTokens.some((t) => medSearch.includes(t));
@@ -272,9 +267,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     }
   }
 
-  // ==========================================================================
-  // 2. MAX DOSE & WEIGHT-BASED PEDIATRIC OVERDOSE GUARDRAILS
-  // ==========================================================================
   for (const med of activeMeds) {
     const medSearch = `${med.drugName} ${med.genericName || ''}`.toLowerCase();
     const singleMg = extractDoseInMg(med);
@@ -287,7 +279,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
 
     const dailyMg = singleMg * estimateDailyMultiplier(med.frequency);
 
-    // Pediatric weight-based check
     if (
       ctx.patientWeightKg &&
       ctx.patientWeightKg > 0 &&
@@ -339,9 +330,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     }
   }
 
-  // ==========================================================================
-  // 3. DRUG-DRUG INTERACTIONS (ACTIVE + CHRONIC HOME MEDICATIONS)
-  // ==========================================================================
   const allMedNamesLower = allMeds.map((m) =>
     `${m.drugName} ${m.genericName || ''}`.toLowerCase()
   );
@@ -349,10 +337,21 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
   const hasDrug = (tokens: string[]) =>
     allMedNamesLower.some((name) => tokens.some((t) => name.includes(t)));
 
-  // Warfarin + NSAIDs / Aspirin
   if (
     hasDrug(['warfarin', 'coumadin', 'وارفارين']) &&
-    hasDrug(['ibuprofen', 'diclofenac', 'voltaren', 'cataflam', 'naproxen', 'celecoxib', 'etoricoxib', 'aspirin', 'ketorolac', 'بروفين', 'فولتارين'])
+    hasDrug([
+      'ibuprofen',
+      'diclofenac',
+      'voltaren',
+      'cataflam',
+      'naproxen',
+      'celecoxib',
+      'etoricoxib',
+      'aspirin',
+      'ketorolac',
+      'بروفين',
+      'فولتارين',
+    ])
   ) {
     signals.push({
       id: 'ddi-warfarin-nsaid',
@@ -367,7 +366,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     });
   }
 
-  // Nitrates + PDE5 Inhibitors
   if (
     hasDrug(['nitroglycerin', 'isosorbide', 'mononitrate', 'dinitrate', 'angised']) &&
     hasDrug(['sildenafil', 'tadalafil', 'vardenafil', 'viagra', 'cialis'])
@@ -384,7 +382,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     });
   }
 
-  // SSRIs + Tramadol
   if (
     hasDrug(['sertraline', 'fluoxetine', 'escitalopram', 'citalopram', 'paroxetine', 'venlafaxine']) &&
     hasDrug(['tramadol', 'ترامادول'])
@@ -402,16 +399,22 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     });
   }
 
-  // ==========================================================================
-  // 4. RENAL (eGFR) & HEPATIC IMPAIRMENT GUARDRAILS
-  // ==========================================================================
   if (typeof ctx.patientEgfr === 'number' && ctx.patientEgfr > 0) {
     if (
       ctx.patientEgfr < 60 &&
       activeMeds.some((m) =>
-        ['ibuprofen', 'diclofenac', 'voltaren', 'cataflam', 'naproxen', 'celecoxib', 'etoricoxib', 'ketorolac', 'بروفين', 'فولتارين'].some((t) =>
-          m.drugName.toLowerCase().includes(t)
-        )
+        [
+          'ibuprofen',
+          'diclofenac',
+          'voltaren',
+          'cataflam',
+          'naproxen',
+          'celecoxib',
+          'etoricoxib',
+          'ketorolac',
+          'بروفين',
+          'فولتارين',
+        ].some((t) => m.drugName.toLowerCase().includes(t))
       )
     ) {
       signals.push({
@@ -451,8 +454,8 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
   if (
     ctx.hasHepaticImpairment &&
     activeMeds.some((m) =>
-      ['paracetamol', 'panadol', 'atorvastatin', 'rosuvastatin', 'simvastatin', 'methotrexate'].some((t) =>
-        m.drugName.toLowerCase().includes(t)
+      ['paracetamol', 'panadol', 'atorvastatin', 'rosuvastatin', 'simvastatin', 'methotrexate'].some(
+        (t) => m.drugName.toLowerCase().includes(t)
       )
     )
   ) {
@@ -468,9 +471,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     });
   }
 
-  // ==========================================================================
-  // 5. PREGNANCY & LACTATION TERATOGENICITY GUARDRAILS
-  // ==========================================================================
   if (ctx.isPregnant && activeMeds.length > 0) {
     const teratogenicTokens = [
       'isotretinoin',
@@ -524,9 +524,6 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     }
   }
 
-  // ==========================================================================
-  // 6. VITAL SIGNS & TRIAGE RED FLAGS
-  // ==========================================================================
   if (ctx.vitalSigns) {
     const bpMatch = (ctx.vitalSigns.bp || '').match(/(\d{2,3})\s*\/\s*(\d{2,3})/);
     if (bpMatch) {
@@ -639,13 +636,12 @@ export function evaluateClinicalSafety(ctx: ClinicalSafetyContext): ClinicalSign
     }
   }
 
-  // ==========================================================================
-  // 7. CLINICAL WORKUP & DDx DECISION SUPPORT PROMPTS
-  // ==========================================================================
   const clinicalText = `${ctx.chiefComplaint || ''} ${ctx.currentDiagnosis || ''}`.toLowerCase();
   if (clinicalText.trim().length >= 3) {
     if (
-      (clinicalText.includes('chest pain') || clinicalText.includes('ألم صدر') || clinicalText.includes('الم صدر')) &&
+      (clinicalText.includes('chest pain') ||
+        clinicalText.includes('ألم صدر') ||
+        clinicalText.includes('الم صدر')) &&
       !signals.some((s) => s.id === 'ddx-chest-pain')
     ) {
       signals.push({
