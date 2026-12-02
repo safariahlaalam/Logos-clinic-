@@ -310,12 +310,15 @@ export interface AutocompleteItem {
   maxDailyDoseMg?: number;
   lethalDoseMg?: number;
   pediatricMgPerKg?: number;
-  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated';
+  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
+  lactationRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
   renalAdjustmentRequired?: boolean;
+  safetyReferenceStatus?: 'verified' | 'partial' | 'unknown';
+  doseLimitSource?: string;
 }
 
 // ============================================================================
-// 6. LOGOS Clinical Assistant & Orb-Bot Companion (Phase 8 Unified Contracts)
+// 6. LOGOS Clinical Assistant, Deterministic Medication Safety & Orb-Bot
 // ============================================================================
 
 export type OrbBotMood =
@@ -361,6 +364,7 @@ export interface ClinicalSignal {
   recommendedActionEn: string;
   safeAlternativeAr?: string;
   safeAlternativeEn?: string;
+  evidenceSource?: string;
   source: 'deterministic_rule' | 'medication_safety_engine' | 'ai_clinical_review';
   requiresAcknowledgment: boolean;
   acknowledgedAt?: string;
@@ -382,7 +386,10 @@ export interface MedicationItem {
   name: string;
   drugName?: string;
   genericName?: string;
+  brandName?: string;
   dosage: string;
+  dosageValue?: number;
+  dosageUnit?: 'mg' | 'g' | 'mcg' | 'iu' | 'ml' | string;
   frequency?: string;
   duration?: string;
   route?: string;
@@ -390,11 +397,23 @@ export interface MedicationItem {
 }
 
 /**
+ * تصنيف المخاطر الدوائية الحتمية (Medication Safety Engine v2.4+)
+ */
+export type MedicationRiskClassification =
+  | 'known_contraindication'
+  | 'major_interaction'
+  | 'potential_interaction_review'
+  | 'allergy_match'
+  | 'dose_related_toxicity'
+  | 'duplicate_active_ingredient'
+  | 'unknown_or_insufficient_data';
+
+/**
  * مستويات الخطورة السريرية المتوافقة مع Phase 8.3:
  * - info: معلومة سريرية / اقتراح مساند
- * - caution / warning: تنبيه متوسط يتطلب مراجعة (warning محفوظ للتوافق العكسي)
+ * - caution / warning: تنبيه متوسط يتطلب مراجعة
  * - high_risk: خطورة عالية (تعديل جرعة، تداخل مهم، حمل/كلى)
- * - critical_red: خطر حرج / جرعة قاتلة / حساسية قاطعة (يتطلب تأكيد تجاوز)
+ * - critical_red: خطر حرج / جرعة سامة / حساسية قاطعة (يتطلب تأكيد تجاوز)
  */
 export type CopilotAlertSeverity =
   | 'info'
@@ -413,24 +432,42 @@ export type CopilotAlertCategory =
   | 'pregnancy_lactation_risk'
   | 'renal_hepatic_adjustment'
   | 'duplicate_therapy'
-  | 'guideline_gap';
+  | 'guideline_gap'
+  | 'unknown_safety_reference'
+  | 'missing_clinical_data';
 
 export interface CopilotClinicalAlert {
   id: string;
   category: CopilotAlertCategory;
   severity: CopilotAlertSeverity;
+  riskClassification?: MedicationRiskClassification;
   titleAr: string;
   titleEn: string;
   messageAr: string;
   messageEn: string;
   offendingItems: string[];
+  recommendedActionAr?: string;
+  recommendedActionEn?: string;
   safeAlternativeAr?: string;
   safeAlternativeEn?: string;
   evidenceSource?: string;
+  ruleId?: string;
+  isDeterministicRule?: boolean;
   requiresOverride?: boolean;
   acknowledgedBy?: string;
   acknowledgedAt?: string;
   overrideReason?: string;
+}
+
+export interface MedicationSafetyValidationSummary {
+  checkedAt: string;
+  engineVersion: string;
+  hasCriticalAlerts: boolean;
+  hasHighRiskAlerts: boolean;
+  hasUnknownReferences: boolean;
+  alerts: CopilotClinicalAlert[];
+  checkedDrugCount: number;
+  unknownDrugs: string[];
 }
 
 export interface CopilotOverrideRecord {
@@ -463,6 +500,7 @@ export interface CopilotLiveInsight {
   suggestedTreatments: CopilotQuickSuggestion[];
   alerts: CopilotClinicalAlert[];
   signals?: ClinicalSignal[];
+  safetySummary?: MedicationSafetyValidationSummary;
   clinicalNoteAr?: string;
   clinicalNoteEn?: string;
   redFlagsDetected?: string[];
@@ -601,8 +639,11 @@ export interface PrescriptionItem {
   id: string;
   drugName: string;
   genericName?: string;
+  brandName?: string;
   form?: string; // Tab, Cap, Syrup, Vial, Cream, Drops, Inhaler
   dosage: string;
+  dosageValue?: number;
+  dosageUnit?: 'mg' | 'g' | 'mcg' | 'iu' | 'ml' | string;
   frequency: string;
   duration: string;
   instructions?: string;
@@ -704,6 +745,7 @@ export interface PatientRecord {
   isBreastfeeding?: boolean;
   latestWeightKg?: number;
   latestEgfr?: number;
+  hasHepaticImpairment?: boolean;
   emergencyContact?: string;
   allergies: string[];
   chronicDiseases: string[];
