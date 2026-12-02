@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useCallback, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Activity,
   AlertOctagon,
-  AlertTriangle,
   CheckCircle2,
   ClipboardList,
   FileText,
@@ -17,7 +17,6 @@ import {
   Save,
   Scan,
   Settings,
-  ShieldAlert,
   Sparkles,
   Stethoscope,
   Trash2,
@@ -25,6 +24,8 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  AnatomicalPinMark,
+  AnatomySnapshot,
   ClinicSettings,
   ClinicalSignal,
   ClinicalVisit,
@@ -40,6 +41,19 @@ import {
   DrawerTabId,
   GeminiSlideOutDrawer,
 } from '@/components/workspace/GeminiSlideOutDrawer';
+import { PediatricsCareTools } from '@/components/specialty/PediatricsCareTools';
+
+const DentalJaw3D = dynamic(
+  () => import('@/components/specialty/DentalJaw3D').then((mod) => mod.DentalJaw3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-[#F7F9F8] text-xs font-semibold text-[#667085] dark:border-slate-800 dark:bg-[#111827] dark:text-slate-400">
+        جاري تحميل استوديو التصور التشريحي ثلاثي الأبعاد...
+      </div>
+    ),
+  }
+);
 
 export interface ConsultationWorkspaceProps {
   clinicSettings: ClinicSettings;
@@ -123,7 +137,7 @@ export default function ConsultationWorkspace({
   };
 
   // ==========================================================================
-  // 3. Active Consultation Clinical Fields
+  // 3. Active Consultation Clinical Fields & Anatomical Studio State
   // ==========================================================================
   const [vitalSigns, setVitalSigns] = useState({
     bp: '',
@@ -141,6 +155,11 @@ export default function ConsultationWorkspace({
   const [examinationFindings, setExaminationFindings] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [clinicalAdvice, setClinicalAdvice] = useState('');
+
+  const [anatomyPins, setAnatomyPins] = useState<AnatomicalPinMark[]>([]);
+  const [anatomySnapshots, setAnatomySnapshots] = useState<AnatomySnapshot[]>([]);
+  const [pediatricsData, setPediatricsData] =
+    useState<ClinicalVisit['pediatricsData']>(undefined);
 
   const [diagnostics, setDiagnostics] = useState<DiagnosticOrderItem[]>([]);
   const [newOrderName, setNewOrderName] = useState('');
@@ -182,8 +201,37 @@ export default function ConsultationWorkspace({
   }, [unacknowledgedCriticalSignals.length, warningSignalsCount, activeSignals.length]);
 
   // ==========================================================================
-  // 5. Handlers for Assistant Callbacks & Clinical Actions
+  // 5. Handlers for Assistant Callbacks, Anatomy Studio & Clinical Actions
   // ==========================================================================
+  const handleAddAnatomyPin = useCallback(
+    (pin: AnatomicalPinMark) => {
+      setAnatomyPins((prev) => {
+        const nextPins = [...prev, pin];
+        if (clinicSettings.autoAttach3DToReport) {
+          const autoSnap: AnatomySnapshot = {
+            id: `auto-snap-${Date.now()}`,
+            modelType: pin.modelType,
+            imageDataUrl: '',
+            pins: nextPins,
+            caption: isAr ? 'تأشير تشريحي تلقائي' : 'Auto Anatomical Marker',
+            createdAt: new Date().toISOString(),
+          };
+          setAnatomySnapshots([autoSnap]);
+        }
+        return nextPins;
+      });
+    },
+    [clinicSettings.autoAttach3DToReport, isAr]
+  );
+
+  const handleRemoveAnatomyPin = useCallback((pinId: string) => {
+    setAnatomyPins((prev) => prev.filter((p) => p.id !== pinId));
+  }, []);
+
+  const handleCaptureAnatomySnapshot = useCallback((snapshot: AnatomySnapshot) => {
+    setAnatomySnapshots((prev) => [...prev, snapshot]);
+  }, []);
+
   const handleQuickAddOrderFromCopilot = useCallback(
     (orderName: string, category: 'lab' | 'radiology' | 'histopathology') => {
       const mappedType: DiagnosticOrderItem['type'] =
@@ -280,6 +328,9 @@ export default function ConsultationWorkspace({
       diagnostics,
       prescriptions,
       clinicalAdvice,
+      anatomyPins,
+      anatomySnapshots,
+      pediatricsData,
       copilotOverrides: recordedOverrides,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -459,7 +510,7 @@ export default function ConsultationWorkspace({
               <label className="mb-1 block text-[10px] font-extrabold text-[#B42318] dark:text-rose-400">
                 {isAr ? 'التحسس الدوائي (Allergies)' : 'Drug Allergies'}
               </label>
-              <div className="flex flex-wrap gap-1 mb-1.5">
+              <div className="mb-1.5 flex flex-wrap gap-1">
                 {(patientState.allergies || []).map((al) => (
                   <span
                     key={al}
@@ -728,6 +779,33 @@ export default function ConsultationWorkspace({
             </div>
           </section>
         </div>
+
+        {/* =================================================================== */}
+        {/* Specialty Anatomical 3D Studio OR Pediatric Care Tools              */}
+        {/* =================================================================== */}
+        {specialty.enablePediatricsTools ? (
+          <PediatricsCareTools
+            patientAgeYears={patientState.age}
+            value={pediatricsData}
+            onChange={setPediatricsData}
+            onAddCalculatedDrugToPrescription={(rx) =>
+              setPrescriptions((prev) => [...prev, rx])
+            }
+          />
+        ) : (
+          specialty.primary3DModel !== 'none' && (
+            <DentalJaw3D
+              specialtyId={clinicSettings.specialtyId}
+              primaryModel={specialty.primary3DModel}
+              secondaryModel={specialty.secondary3DModel}
+              pins={anatomyPins}
+              onAddPin={handleAddAnatomyPin}
+              onRemovePin={handleRemoveAnatomyPin}
+              onCaptureSnapshot={handleCaptureAnatomySnapshot}
+              autoAttachToReport={clinicSettings.autoAttach3DToReport}
+            />
+          )
+        )}
 
         {/* Row 2: Diagnostic Orders & Prescription Builder (2-Column Bento) */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
