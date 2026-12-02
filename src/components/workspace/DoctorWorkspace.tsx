@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Stethoscope,
   FlaskConical,
@@ -45,12 +46,23 @@ import {
   lookupDrugSafetySpec,
 } from '@/config/specialties';
 import { SmartAutocompleteInput } from '@/components/ui/SmartAutocompleteInput';
-import { DentalJaw3D } from '@/components/specialty/DentalJaw3D';
 import { PediatricsCareTools } from '@/components/specialty/PediatricsCareTools';
 import { AestheticBeforeAfterPanel } from '@/components/specialty/AestheticBeforeAfterPanel';
 import { VoiceFullReportModal } from '@/components/ai/VoiceFullReportModal';
 import { ReferralSheetModal } from '@/components/workspace/ReferralSheetModal';
 import { PrescriptionPreviewModal } from '@/components/PrescriptionPreviewModal';
+
+const DentalJaw3D = dynamic(
+  () => import('@/components/specialty/DentalJaw3D').then((mod) => mod.DentalJaw3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-[#F7F9F8] text-xs font-semibold text-[#667085]">
+        جاري تحميل استوديو التصور التشريحي ثلاثي الأبعاد...
+      </div>
+    ),
+  }
+);
 
 interface DoctorWorkspaceProps {
   clinicSettings: ClinicSettings;
@@ -852,7 +864,7 @@ export function DoctorWorkspace({
             />
           )}
 
-          {/* 2. المجسم ثلاثي الأبعاد المخصص للاختصاص */}
+          {/* 2. المجسم ثلاثي الأبعاد المخصص للاختصاص (Lazy-Loaded) */}
           {!specConfig.enablePediatricsTools && specConfig.primary3DModel !== 'none' && (
             <DentalJaw3D
               specialtyId={clinicSettings.specialtyId}
