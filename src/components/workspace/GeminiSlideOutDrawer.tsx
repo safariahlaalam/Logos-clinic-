@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Sliders,
   Sparkles,
@@ -132,8 +133,13 @@ export function GeminiSlideOutDrawer({
     return 'idle';
   }, [activeSignals, isMappingAI]);
 
-  const unackCriticalCount = useMemo(
-    () => activeSignals.filter((s) => s.severity === 'critical' && !s.acknowledgedAt).length,
+  const unackCriticalSignals = useMemo(
+    () => activeSignals.filter((s) => s.severity === 'critical' && !s.acknowledgedAt),
+    [activeSignals]
+  );
+
+  const highOrCautionSignals = useMemo(
+    () => activeSignals.filter((s) => s.severity === 'high' || s.severity === 'caution'),
     [activeSignals]
   );
 
@@ -389,7 +395,7 @@ export function GeminiSlideOutDrawer({
                 <h2 className="truncate text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
                   {isAr ? 'مركز إدارة العيادة والسجلات' : 'Clinic Operations & Registry'}
                 </h2>
-                {unackCriticalCount > 0 && onOpenCopilotChat && (
+                {unackCriticalSignals.length > 0 && onOpenCopilotChat && (
                   <button
                     type="button"
                     onClick={() => {
@@ -401,8 +407,8 @@ export function GeminiSlideOutDrawer({
                     <AlertOctagon className="h-3 w-3" />
                     <span>
                       {isAr
-                        ? `${unackCriticalCount} إنذار سريري`
-                        : `${unackCriticalCount} Critical`}
+                        ? `${unackCriticalSignals.length} إنذار سريري`
+                        : `${unackCriticalSignals.length} Critical`}
                     </span>
                   </button>
                 )}
@@ -424,12 +430,46 @@ export function GeminiSlideOutDrawer({
           </button>
         </div>
 
+        {/* Synchronized Active Clinical Safety Strip (when alerts exist) */}
+        {(unackCriticalSignals.length > 0 || highOrCautionSignals.length > 0) && (
+          <div
+            className={`flex items-center justify-between gap-2 border-b px-5 py-2.5 text-xs ${
+              unackCriticalSignals.length > 0
+                ? 'border-[#B42318]/30 bg-rose-50/90 text-[#7A271A] dark:bg-rose-950/40 dark:text-rose-200'
+                : 'border-[#B45309]/30 bg-amber-50/90 text-amber-950 dark:bg-amber-950/35 dark:text-amber-200'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span className="truncate font-bold">
+                {isAr
+                  ? (unackCriticalSignals[0] || highOrCautionSignals[0]).titleAr
+                  : (unackCriticalSignals[0] || highOrCautionSignals[0]).titleEn}
+              </span>
+            </div>
+            {onOpenCopilotChat && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCopilotChat();
+                }}
+                className="shrink-0 rounded-lg bg-[#0F766E] px-2.5 py-1 text-[10px] font-extrabold text-white transition hover:opacity-95"
+              >
+                {isAr ? 'مراجعة في المساعد' : 'Review in Assistant'}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Navigation Pills */}
         <div className="grid grid-cols-2 gap-1.5 border-b border-slate-200 bg-[#FFFFFF] p-3 dark:border-slate-800 dark:bg-[#111827] sm:grid-cols-4">
           {[
             {
               id: 'patients_archive',
-              label: isAr ? `سجل المراجعين (${patients.length})` : `Patients (${patients.length})`,
+              label: isAr
+                ? `سجل المراجعين (${patients.length})`
+                : `Patients (${patients.length})`,
               icon: Users,
             },
             {
