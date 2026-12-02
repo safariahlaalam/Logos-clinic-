@@ -3,58 +3,104 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   Logos EMR — Minimalist Clinical Design Tokens (Light & Dark)
+   LOGOS Clinic — Precision Clinical Design System Tokens (Light & Dark)
    ========================================================================== */
 :root {
+  /* Core Brand & Specialty Accent */
   --specialty-accent: #0f766e;
   --specialty-accent-hover: #0d635c;
   --specialty-accent-soft: rgba(15, 118, 110, 0.08);
   --specialty-accent-ring: rgba(15, 118, 110, 0.16);
   --clinic-mint: #e6f4f1;
+  --clinic-sage: #a7c4bc;
 
+  /* Surfaces */
   --surface-canvas: #f7f9f8;
   --surface-card: #ffffff;
-  --surface-subtle: #f0f4f3;
+  --surface-subtle: #f1f5f4;
   --surface-elevated: #ffffff;
   --surface-input: #ffffff;
-  --surface-input-hover: #fafcfc;
+  --surface-input-hover: #fbfdfd;
 
-  --border-hairline: rgba(203, 213, 225, 0.65);
-  --border-input: #dbe4e2;
-  --border-input-hover: #b8c9c5;
+  /* Borders */
+  --border-hairline: #e4eae8;
+  --border-input: #d5dfdc;
+  --border-input-hover: #b2c5bf;
 
+  /* Typography */
   --ink-primary: #1f2933;
-  --ink-secondary: #52606d;
-  --ink-muted: #8b98a5;
+  --ink-secondary: #667085;
+  --ink-muted: #8c96a6;
 
-  --alert-danger-soft: rgba(220, 38, 38, 0.09);
-  --alert-danger-border: rgba(220, 38, 38, 0.32);
+  /* Clinical Severity & Status Tokens */
+  --alert-info: #0f766e;
+  --alert-info-soft: #e6f4f1;
+  --alert-info-border: rgba(15, 118, 110, 0.24);
+
+  --alert-warning: #b45309;
+  --alert-warning-soft: #fef6ec;
+  --alert-warning-border: rgba(180, 83, 9, 0.28);
+
+  --alert-high: #c2410c;
+  --alert-high-soft: #fff2eb;
+  --alert-high-border: rgba(194, 65, 12, 0.32);
+
+  --alert-critical: #b42318;
+  --alert-danger-soft: #fef3f2;
+  --alert-danger-border: rgba(180, 35, 24, 0.34);
+
+  --alert-success: #067647;
+  --alert-success-soft: #ecfdf3;
+  --alert-success-border: rgba(6, 118, 71, 0.26);
 }
 
 .dark {
-  --specialty-accent: #14b8a6;
-  --specialty-accent-hover: #2dd4bf;
-  --specialty-accent-soft: rgba(20, 184, 166, 0.14);
-  --specialty-accent-ring: rgba(20, 184, 166, 0.24);
+  /* Core Brand & Soft Teal Accents */
+  --specialty-accent: #2dd4bf;
+  --specialty-accent-hover: #5eead4;
+  --specialty-accent-soft: rgba(45, 212, 191, 0.12);
+  --specialty-accent-ring: rgba(45, 212, 191, 0.24);
   --clinic-mint: rgba(15, 118, 110, 0.22);
+  --clinic-sage: rgba(167, 196, 188, 0.38);
 
+  /* Dark Surfaces */
   --surface-canvas: #0b1220;
-  --surface-card: #111b2e;
-  --surface-subtle: #162238;
-  --surface-elevated: #18253d;
-  --surface-input: #0f192b;
-  --surface-input-hover: #132037;
+  --surface-card: #111827;
+  --surface-subtle: #162033;
+  --surface-elevated: #1c2638;
+  --surface-input: #0e1626;
+  --surface-input-hover: #131d31;
 
-  --border-hairline: rgba(148, 163, 184, 0.16);
+  /* Borders */
+  --border-hairline: rgba(148, 163, 184, 0.14);
   --border-input: rgba(148, 163, 184, 0.22);
-  --border-input-hover: rgba(148, 163, 184, 0.38);
+  --border-input-hover: rgba(148, 163, 184, 0.36);
 
+  /* Typography */
   --ink-primary: #f1f5f9;
-  --ink-secondary: #cbd5e1;
-  --ink-muted: #7c8da6;
+  --ink-secondary: #94a3b8;
+  --ink-muted: #64748b;
 
-  --alert-danger-soft: rgba(239, 68, 68, 0.16);
-  --alert-danger-border: rgba(248, 113, 113, 0.45);
+  /* Clinical Severity & Status Tokens (Dark) */
+  --alert-info: #2dd4bf;
+  --alert-info-soft: rgba(20, 184, 166, 0.14);
+  --alert-info-border: rgba(45, 212, 191, 0.28);
+
+  --alert-warning: #f59e0b;
+  --alert-warning-soft: rgba(217, 119, 6, 0.15);
+  --alert-warning-border: rgba(245, 158, 11, 0.32);
+
+  --alert-high: #fb923c;
+  --alert-high-soft: rgba(234, 88, 12, 0.16);
+  --alert-high-border: rgba(251, 146, 60, 0.36);
+
+  --alert-critical: #f87171;
+  --alert-danger-soft: rgba(180, 35, 24, 0.2);
+  --alert-danger-border: rgba(248, 113, 113, 0.42);
+
+  --alert-success: #34d399;
+  --alert-success-soft: rgba(6, 118, 71, 0.2);
+  --alert-success-border: rgba(52, 211, 153, 0.3);
 }
 
 html,
@@ -67,14 +113,20 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 html[dir="ltr"] body {
   font-family: var(--font-inter), var(--font-ibm-arabic), system-ui, -apple-system, sans-serif;
 }
 
-/* شريط تمرير نحيف وهادئ */
+/* Keyboard Focus Visibility (WCAG AA) */
+:focus-visible {
+  outline: 2px solid var(--specialty-accent);
+  outline-offset: 2px;
+}
+
+/* Restrained Clinical Scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -85,16 +137,16 @@ html[dir="ltr"] body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.34);
+  background: rgba(148, 163, 184, 0.32);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.56);
+  background: rgba(100, 116, 139, 0.54);
 }
 
 /* ==========================================================================
-   حقول الإدخال الطبية العملية والمدمجة (Compact Clinical Inputs — Light & Dark)
+   Phase 2.3 — Redesigned Minimalist Clinical Input System
    ========================================================================== */
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 textarea,
@@ -104,17 +156,19 @@ select {
   caret-color: var(--specialty-accent);
   -webkit-text-fill-color: var(--ink-primary);
   border: 1px solid var(--border-input);
-  border-radius: 0.75rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
+  border-radius: 0.625rem;
+  text-align: start;
+  line-height: 1.5;
+  box-shadow: 0 1px 1.5px rgba(15, 23, 42, 0.02);
   transition:
-    border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 0.18s ease;
+    border-color 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.16s ease;
 }
 
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):hover,
-textarea:hover,
-select:hover {
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
   border-color: var(--border-input-hover);
   background-color: var(--surface-input-hover);
 }
@@ -125,9 +179,15 @@ select:focus {
   outline: none !important;
   background-color: var(--surface-input);
   border-color: var(--specialty-accent) !important;
-  box-shadow:
-    0 0 0 3px var(--specialty-accent-ring),
-    0 2px 6px rgba(15, 23, 42, 0.04) !important;
+  box-shadow: 0 0 0 3px var(--specialty-accent-ring) !important;
+}
+
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background-color: var(--surface-subtle);
 }
 
 input::placeholder,
@@ -135,63 +195,197 @@ textarea::placeholder {
   color: var(--ink-muted);
   -webkit-text-fill-color: var(--ink-muted);
   font-weight: 400;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
-/* تمدد سلس ومضغوط لحقول الكتابة السريرية دون تضخم مزعج */
 textarea {
   field-sizing: content;
-  min-height: 2.85rem;
+  min-height: 2.75rem;
   max-height: 16rem;
   resize: vertical;
   line-height: 1.6;
 }
 
-.clinical-input-compact {
-  padding-top: 0.45rem;
-  padding-bottom: 0.45rem;
-  padding-inline: 0.75rem;
-  font-size: 0.875rem;
+@layer components {
+  .logos-field {
+    @apply w-full text-sm px-3 py-2 min-h-[2.375rem];
+  }
+
+  .logos-field-compact,
+  .clinical-input-compact {
+    @apply w-full text-sm px-3 py-1.5 min-h-[2.125rem];
+  }
+
+  .logos-field-label {
+    @apply block text-xs font-medium text-clinic-muted mb-1.5 tracking-tight select-none;
+  }
+
+  .logos-dropdown-panel {
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--border-hairline);
+    border-radius: 0.75rem;
+    box-shadow:
+      0 10px 28px -8px rgba(15, 23, 42, 0.14),
+      0 2px 6px rgba(15, 23, 42, 0.04);
+  }
+
+  .logos-skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--surface-subtle) 25%,
+      var(--border-hairline) 50%,
+      var(--surface-subtle) 75%
+    );
+    background-size: 200% 100%;
+    @apply animate-skeleton-shimmer rounded-md;
+  }
+
+  /* Clinical Navigation Pill (Phase 4.2: subtle 180ms transition) */
+  .logos-nav-pill {
+    @apply inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-clinic-muted transition-all duration-clinical;
+  }
+
+  .logos-nav-pill[data-active="true"] {
+    background-color: var(--clinic-mint);
+    color: var(--specialty-accent);
+    box-shadow: inset 0 0 0 1px var(--alert-info-border);
+  }
+
+  /* Contextual Severity Surfaces (Phase 8.3) */
+  .logos-severity-info {
+    background-color: var(--alert-info-soft);
+    border: 1px solid var(--alert-info-border);
+    color: var(--alert-info);
+  }
+
+  .logos-severity-caution {
+    background-color: var(--alert-warning-soft);
+    border: 1px solid var(--alert-warning-border);
+    color: var(--alert-warning);
+  }
+
+  .logos-severity-high {
+    background-color: var(--alert-high-soft);
+    border: 1px solid var(--alert-high-border);
+    color: var(--alert-high);
+  }
+
+  .logos-severity-critical,
+  .copilot-critical-banner {
+    background-color: var(--alert-danger-soft);
+    border: 1px solid var(--alert-danger-border);
+    color: var(--alert-critical);
+  }
 }
 
-/* بطاقات طبية نظيفة وبسيطة */
+/* Clean Clinical Card */
 .minimal-card {
   background-color: var(--surface-card);
   border: 1px solid var(--border-hairline);
-  border-radius: 1.125rem;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03), 0 1px 2px rgba(15, 23, 42, 0.015);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 .minimal-card:hover {
   border-color: var(--border-input-hover);
 }
 
-/* شريط الأمان السريري الثابت (الحساسية والأمراض المزمنة) */
+/* Restrained Clinical Safety Bar (Allergies & Chronic Conditions) */
 .clinical-safety-bar {
-  background: linear-gradient(
-    90deg,
-    var(--clinic-mint) 0%,
-    var(--surface-card) 100%
-  );
+  background-color: var(--surface-card);
   border: 1px solid var(--border-hairline);
-}
-
-/* تنبيه أمان دوائي أحمر صريح (لوغوس كوبايلوت) */
-.copilot-critical-banner {
-  background-color: var(--alert-danger-soft);
-  border: 1.5px solid var(--alert-danger-border);
-  color: #b91c1c;
-}
-
-.dark .copilot-critical-banner {
-  color: #fca5a5;
+  border-inline-start: 3px solid var(--specialty-accent);
 }
 
 /* ==========================================================================
-   أنيميشن لوغوس كوبايلوت (Logos Copilot Animations)
+   LOGOS Clinical Assistant — Restrained Micro-Interactions (Pure CSS)
    ========================================================================== */
 @keyframes aiToastEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aiPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.26);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(15, 118, 110, 0);
+  }
+}
+
+@keyframes aiDangerGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(180, 35, 24, 0.48);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(180, 35, 24, 0);
+  }
+}
+
+@keyframes ai-breathe {
+  0%, 100% {
+    box-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.14),
+      0 0 0 0 color-mix(in srgb, var(--ai-accent, #0f766e) 32%, transparent);
+  }
+  50% {
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.18),
+      0 0 0 8px color-mix(in srgb, var(--ai-accent, #0f766e) 0%, transparent);
+  }
+}
+
+@keyframes ai-alert-amber {
+  0%, 100% {
+    box-shadow: 0 6px 20px -4px rgba(180, 83, 9, 0.24),
+      0 0 0 0 rgba(180, 83, 9, 0.4);
+  }
+  50% {
+    box-shadow: 0 8px 24px -4px rgba(180, 83, 9, 0.3),
+      0 0 0 9px rgba(180, 83, 9, 0);
+  }
+}
+
+@keyframes ai-alert-rose {
+  0%, 100% {
+    box-shadow: 0 6px 22px -4px rgba(180, 35, 24, 0.3),
+      0 0 0 0 rgba(180, 35, 24, 0.48);
+  }
+  50% {
+    box-shadow: 0 10px 26px -4px rgba(180, 35, 24, 0.38),
+      0 0 0 11px rgba(180, 35, 24, 0);
+  }
+}
+
+@keyframes ai-wave {
+  0%, 100% {
+    transform: scaleY(0.4);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(1.22);
+    opacity: 1;
+  }
+}
+
+@keyframes ai-sonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes ai-toast-in {
   0% {
     opacity: 0;
     transform: translateY(12px) scale(0.96);
@@ -202,51 +396,179 @@ textarea {
   }
 }
 
-@keyframes aiPulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.3);
+@keyframes ai-toast-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
-  50% {
-    box-shadow: 0 0 0 9px rgba(15, 118, 110, 0);
-  }
-}
-
-@keyframes aiDangerGlow {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
-  }
-  50% {
-    box-shadow: 0 0 0 11px rgba(220, 38, 38, 0);
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
   }
 }
 
-@keyframes aiWave {
-  0%, 100% {
-    transform: scaleY(0.45);
+@keyframes ai-progress-shrink {
+  from {
+    transform: scaleX(1);
   }
-  50% {
-    transform: scaleY(1.28);
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes ai-shimmer-sweep {
+  0% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(-120%);
+  }
+}
+
+@keyframes ai-stagger-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ai-panel-open {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ai-panel-close {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
   }
 }
 
 .animate-ai-toast {
-  animation: aiToastEnter 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: aiToastEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-ai-glow {
-  animation: aiPulseGlow 2.4s infinite;
+  animation: aiPulseGlow 2.6s infinite;
 }
 
 .animate-ai-danger {
-  animation: aiDangerGlow 1.5s infinite;
+  animation: aiDangerGlow 1.6s infinite;
+}
+
+.animate-ai-breathe {
+  animation: ai-breathe 3.2s ease-in-out infinite;
+}
+
+.animate-ai-alert-amber {
+  animation: ai-alert-amber 1.9s ease-in-out infinite;
+}
+
+.animate-ai-alert-rose {
+  animation: ai-alert-rose 1.35s ease-in-out infinite;
 }
 
 .animate-ai-wave {
-  animation: aiWave 0.95s ease-in-out infinite;
+  transform-origin: center;
+  animation: ai-wave 0.9s ease-in-out infinite;
+}
+
+.animate-ai-sonar {
+  animation: ai-sonar 1.35s cubic-bezier(0.2, 0.8, 0.4, 1) infinite;
+}
+
+.animate-ai-toast-in {
+  animation: ai-toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-ai-toast-out {
+  animation: ai-toast-out 0.18s ease-in forwards;
+}
+
+.animate-ai-progress {
+  transform-origin: right center;
+  animation-name: ai-progress-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+html[dir="ltr"] .animate-ai-progress {
+  transform-origin: left center;
+}
+
+.ai-shimmer-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.ai-shimmer-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    color-mix(in srgb, var(--ai-accent, #0f766e) 14%, white) 50%,
+    transparent 80%
+  );
+  animation: ai-shimmer-sweep 1.7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.animate-ai-stagger {
+  opacity: 0;
+  animation: ai-stagger-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ai-panel-open {
+  transform-origin: bottom left;
+  animation: ai-panel-open 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-ai-panel-close {
+  transform-origin: bottom left;
+  animation: ai-panel-close 0.16s ease-in forwards;
+}
+
+html[dir="ltr"] .animate-ai-panel-open,
+html[dir="ltr"] .animate-ai-panel-close {
+  transform-origin: bottom right;
 }
 
 /* ==========================================================================
-   محرك الطباعة الدقيق (A5 للوصفة الطبية / A4 للتقرير والتحويل والمدمج)
+   Phase 15 — Reduced Motion Support
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .ai-shimmer-surface::after {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   Phase 11 — Precision Print Engine (A5 Rx / A4 Clinical Reports & Referrals)
    ========================================================================== */
 @page {
   size: A4 portrait;
@@ -280,9 +602,12 @@ textarea {
     print-color-adjust: exact !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
   }
 
-  .no-print {
+  .no-print,
+  nav,
+  aside[data-clinical-rail="true"] {
     display: none !important;
   }
 
@@ -309,223 +634,3 @@ textarea {
     break-inside: avoid;
   }
 }
-/* ========================================================================== */
-/* Medical AI Co-Pilot Animations (Lightweight Pure CSS)                      */
-/* ========================================================================== */
-
-/* 1. الهالة المتنفسة للزر العائم (عادي / تحذير متوسط / تحذير عالي الخطورة) */
-@keyframes ai-breathe {
-  0%, 100% {
-    box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.16),
-      0 0 0 0 color-mix(in srgb, var(--ai-accent, #0f766e) 38%, transparent);
-  }
-  50% {
-    box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.22),
-      0 0 0 9px color-mix(in srgb, var(--ai-accent, #0f766e) 0%, transparent);
-  }
-}
-
-@keyframes ai-alert-amber {
-  0%, 100% {
-    box-shadow: 0 8px 24px -4px rgba(245, 158, 11, 0.28),
-      0 0 0 0 rgba(245, 158, 11, 0.45);
-  }
-  50% {
-    box-shadow: 0 10px 28px -4px rgba(245, 158, 11, 0.35),
-      0 0 0 11px rgba(245, 158, 11, 0);
-  }
-}
-
-@keyframes ai-alert-rose {
-  0%, 100% {
-    box-shadow: 0 8px 26px -4px rgba(225, 29, 72, 0.35),
-      0 0 0 0 rgba(225, 29, 72, 0.55);
-  }
-  50% {
-    box-shadow: 0 12px 30px -4px rgba(225, 29, 72, 0.45),
-      0 0 0 13px rgba(225, 29, 72, 0);
-  }
-}
-
-.animate-ai-breathe {
-  animation: ai-breathe 3s ease-in-out infinite;
-}
-
-.animate-ai-alert-amber {
-  animation: ai-alert-amber 1.8s ease-in-out infinite;
-}
-
-.animate-ai-alert-rose {
-  animation: ai-alert-rose 1.25s ease-in-out infinite;
-}
-
-/* 2. موجات التفكير (Siri-Style Waveform) + موجات المايك (Sonar Ripple) */
-@keyframes ai-wave {
-  0%, 100% {
-    transform: scaleY(0.35);
-    opacity: 0.55;
-  }
-  50% {
-    transform: scaleY(1.25);
-    opacity: 1;
-  }
-}
-
-.animate-ai-wave {
-  transform-origin: center;
-  animation: ai-wave 0.85s ease-in-out infinite;
-}
-
-@keyframes ai-sonar {
-  0% {
-    transform: scale(1);
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
-}
-
-.animate-ai-sonar {
-  animation: ai-sonar 1.3s cubic-bezier(0.2, 0.8, 0.4, 1) infinite;
-}
-
-/* 3. انبثاق واختفاء البطاقة الذكية (Spring Slide-Up Toast) + الشريط الزمني */
-@keyframes ai-toast-in {
-  0% {
-    opacity: 0;
-    transform: translateY(18px) scale(0.94);
-    filter: blur(4px);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(-3px) scale(1.01);
-    filter: blur(0);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes ai-toast-out {
-  0% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(12px) scale(0.95);
-    filter: blur(3px);
-  }
-}
-
-.animate-ai-toast-in {
-  animation: ai-toast-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-ai-toast-out {
-  animation: ai-toast-out 0.22s ease-in forwards;
-}
-
-@keyframes ai-progress-shrink {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
-
-.animate-ai-progress {
-  transform-origin: right center;
-  animation-name: ai-progress-shrink;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-
-/* 4. تأثير المسح الضوئي (AI Shimmer / Scanning Border) */
-@keyframes ai-shimmer-sweep {
-  0% {
-    transform: translateX(120%);
-  }
-  100% {
-    transform: translateX(-120%);
-  }
-}
-
-.ai-shimmer-surface {
-  position: relative;
-  overflow: hidden;
-}
-
-.ai-shimmer-surface::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    105deg,
-    transparent 20%,
-    color-mix(in srgb, var(--ai-accent, #0f766e) 18%, white) 50%,
-    transparent 80%
-  );
-  animation: ai-shimmer-sweep 1.6s ease-in-out infinite;
-  pointer-events: none;
-}
-
-/* 5. التتابع السلس للبدائل والعناصر (Staggered Chips & Messages) */
-@keyframes ai-stagger-in {
-  0% {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-ai-stagger {
-  opacity: 0;
-  animation: ai-stagger-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* 6. تحول نافذة الشات بسلاسة (Morph / Scale-in Panel) */
-@keyframes ai-panel-open {
-  0% {
-    opacity: 0;
-    transform: translateY(16px) scale(0.92);
-    filter: blur(6px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes ai-panel-close {
-  0% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(14px) scale(0.93);
-    filter: blur(5px);
-  }
-}
-
-.animate-ai-panel-open {
-  transform-origin: bottom left;
-  animation: ai-panel-open 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-ai-panel-close {
-  transform-origin: bottom left;
-  animation: ai-panel-close 0.18s ease-in forwards;
-}
-
