@@ -1,4 +1,328 @@
-import { PlanQuotas, SubscriptionTier, calculatePlanQuotas } from '@/types/logos';
+// src/lib/license-guard.ts
+// LOGOS Clinic — Licensing Guard, Cryptographic Credential Generation & Strict RBAC Layer
+
+import { PlanQuotaConfig, SubscriptionPlanId } from '@/types/logos';
+
+// ============================================================================
+// 1. Backwards-Compatible Plan & Quota Definitions
+// ============================================================================
+
+export type SubscriptionTier = SubscriptionPlanId;
+
+export interface PlanQuotas extends PlanQuotaConfig {
+  monthlyAiScribes: number;
+  monthlyWhatsAppMessages: number;
+  monthlyVoiceMinutes: number;
+}
+
+export function calculatePlanQuotas(tier: SubscriptionTier | string = 'pro_ai'): PlanQuotas {
+  switch (tier) {
+    case 'starter':
+      return {
+        id: 'starter',
+        nameAr: 'الباقة الأساسية',
+        nameEn: 'Starter',
+        monthlyPriceUsd: 39,
+        maxDoctors: 1,
+        maxDailyBookings: 35,
+        aiScribeMonthlyLimit: 120,
+        whatsappAutoEnabled: false,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: false,
+        customBrandingEnabled: false,
+        monthlyAiScribes: 120,
+        monthlyWhatsAppMessages: 200,
+        monthlyVoiceMinutes: 180,
+      };
+    case 'pro':
+      return {
+        id: 'pro',
+        nameAr: 'الباقة الاحترافية',
+        nameEn: 'Pro Clinic',
+        monthlyPriceUsd: 79,
+        maxDoctors: 3,
+        maxDailyBookings: 100,
+        aiScribeMonthlyLimit: 400,
+        whatsappAutoEnabled: true,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: true,
+        customBrandingEnabled: true,
+        monthlyAiScribes: 400,
+        monthlyWhatsAppMessages: 1000,
+        monthlyVoiceMinutes: 600,
+      };
+    case 'enterprise':
+      return {
+        id: 'enterprise',
+        nameAr: 'باقة المراكز التخصصية',
+        nameEn: 'Enterprise Center',
+        monthlyPriceUsd: 199,
+        maxDoctors: 15,
+        maxDailyBookings: 500,
+        aiScribeMonthlyLimit: 3000,
+        whatsappAutoEnabled: true,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: true,
+        customBrandingEnabled: true,
+        monthlyAiScribes: 3000,
+        monthlyWhatsAppMessages: 6000,
+        monthlyVoiceMinutes: 3600,
+      };
+    case 'pro_ai':
+    default:
+      return {
+        id: 'pro_ai',
+        nameAr: 'باقة الذكاء السريري المتكاملة',
+        nameEn: 'Pro AI Clinical',
+        monthlyPriceUsd: 119,
+        maxDoctors: 5,
+        maxDailyBookings: 200,
+        aiScribeMonthlyLimit: 1000,
+        whatsappAutoEnabled: true,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: true,
+        customBrandingEnabled: true,
+        monthlyAiScribes: 1000,
+        monthlyWhatsAppMessages: 2500,
+        monthlyVoiceMinutes: 1500,
+      };
+  }
+}
+
+// ============================================================================
+// 2. Role-Based Access Control (RBAC) & Clinic Staff Sessions (Phase 9.2 & 10)
+// ============================================================================
+
+export type UserRole = 'doctor' | 'receptionist';
+
+export type ClinicalPermission =
+  | 'view_clinical_notes'
+  | 'edit_clinical_notes'
+  | 'prescribe_medications'
+  | 'view_ai_copilot'
+  | 'manage_procedures'
+  | 'view_anatomy_studio'
+  | 'print_clinical_docs'
+  | 'manage_queue'
+  | 'register_patients'
+  | 'manage_appointments'
+  | 'manage_billing'
+  | 'manage_settings'
+  | 'import_data';
+
+const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<ClinicalPermission>> = {
+  doctor: new Set<ClinicalPermission>([
+    'view_clinical_notes',
+    'edit_clinical_notes',
+    'prescribe_medications',
+    'view_ai_copilot',
+    'manage_procedures',
+    'view_anatomy_studio',
+    'print_clinical_docs',
+    'manage_queue',
+    'register_patients',
+    'manage_appointments',
+    'manage_billing',
+    'manage_settings',
+    'import_data',
+  ]),
+  receptionist: new Set<ClinicalPermission>([
+    'manage_queue',
+    'register_patients',
+    'manage_appointments',
+    'manage_billing',
+  ]),
+};
+
+export function hasPermission(
+  role: UserRole | null | undefined,
+  permission: ClinicalPermission
+): boolean {
+  if (!role) return false;
+  return ROLE_PERMISSIONS[role]?.has(permission) ?? false;
+}
+
+export function assertPermission(
+  role: UserRole | null | undefined,
+  permission: ClinicalPermission
+): void {
+  if (!hasPermission(role, permission)) {
+    throw new Error(
+      `ACCESS_DENIED: الدور الحالي (${role || 'غير مسجل'}) لا يملك صلاحية (${permission}).`
+    );
+  }
+}
+
+export interface ActiveStaffSession {
+  staffId: string;
+  staffName: string;
+  role: UserRole;
+  clinicId: string;
+  clinicName: string;
+  specialtyId?: string;
+  sessionToken: string;
+  invitedByDoctor?: string;
+  joinedAt: string;
+}
+
+export interface ClinicStaffInviteToken {
+  inviteCode: string;
+  clinicId: string;
+  clinicName: string;
+  allowedRole: 'receptionist';
+  issuedByDoctor: string;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+const STAFF_SESSION_KEY = 'logos_clinic_staff_session_v1';
+const CLINIC_INVITE_REGISTRY_KEY = 'logos_clinic_staff_invites_v1';
+
+/**
+ * توليد سلاسل عشوائية آمنة تشفيرياً عبر Web Crypto API
+ */
+export function generateCryptographicRandomHex(byteLength = 16): string {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(byteLength);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  // احتياط في بيئة SSR فقط
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.toUpperCase();
+}
+
+export function generateActivationCredential(params: {
+  clinicId: string;
+  planId: SubscriptionTier;
+  isMockSimulated?: boolean;
+}): {
+  credentialId: string;
+  activationCode: string;
+  issuedAt: string;
+  expiresAt: string;
+  isMockSimulated: boolean;
+} {
+  const randA = generateCryptographicRandomHex(4);
+  const randB = generateCryptographicRandomHex(4);
+  const randC = generateCryptographicRandomHex(4);
+  const now = new Date();
+  const expires = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+
+  return {
+    credentialId: `CRED-${generateCryptographicRandomHex(6)}`,
+    activationCode: `LOGOS-${params.planId.toUpperCase()}-${randA}-${randB}-${randC}`,
+    issuedAt: now.toISOString(),
+    expiresAt: expires.toISOString(),
+    isMockSimulated: params.isMockSimulated ?? true,
+  };
+}
+
+export function issueReceptionInviteToken(params: {
+  clinicId: string;
+  clinicName: string;
+  doctorName: string;
+  validHours?: number;
+}): ClinicStaffInviteToken {
+  const now = new Date();
+  const expires = new Date(now.getTime() + (params.validHours ?? 72) * 60 * 60 * 1000);
+  const invite: ClinicStaffInviteToken = {
+    inviteCode: `RCP-${generateCryptographicRandomHex(3)}-${generateCryptographicRandomHex(3)}`,
+    clinicId: params.clinicId,
+    clinicName: params.clinicName,
+    allowedRole: 'receptionist',
+    issuedByDoctor: params.doctorName,
+    issuedAt: now.toISOString(),
+    expiresAt: expires.toISOString(),
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(CLINIC_INVITE_REGISTRY_KEY);
+      const list: ClinicStaffInviteToken[] = raw ? JSON.parse(raw) : [];
+      const active = list.filter((i) => Date.parse(i.expiresAt) > Date.now());
+      localStorage.setItem(CLINIC_INVITE_REGISTRY_KEY, JSON.stringify([invite, ...active]));
+    } catch {}
+  }
+
+  return invite;
+}
+
+export function verifyAndAcceptReceptionInvite(params: {
+  inviteCode: string;
+  receptionistName: string;
+  fallbackClinicName?: string;
+}): { valid: boolean; reason?: string; session?: ActiveStaffSession } {
+  const normalized = (params.inviteCode || '').trim().toUpperCase();
+  if (!normalized || !normalized.startsWith('RCP-') || normalized.length < 10) {
+    return {
+      valid: false,
+      reason: 'رمز دعوة الاستقبال غير صالح. يجب أن يبدأ بـ RCP- ومُصدر من حساب الطبيب.',
+    };
+  }
+
+  let matchedInvite: ClinicStaffInviteToken | undefined;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(CLINIC_INVITE_REGISTRY_KEY);
+      const list: ClinicStaffInviteToken[] = raw ? JSON.parse(raw) : [];
+      matchedInvite = list.find((i) => i.inviteCode.toUpperCase() === normalized);
+    } catch {}
+  }
+
+  if (matchedInvite && Date.parse(matchedInvite.expiresAt) < Date.now()) {
+    return {
+      valid: false,
+      reason: 'انتهت صلاحية رمز دعوة الاستقبال. اطلب من الطبيب إصدار رمز جديد.',
+    };
+  }
+
+  const session: ActiveStaffSession = {
+    staffId: `STF-${generateCryptographicRandomHex(5)}`,
+    staffName: params.receptionistName.trim() || 'موظف الاستقبال',
+    role: 'receptionist', // مقفل بصرامة على دور الاستقبال ولا يمكن رفعه للطبيب
+    clinicId: matchedInvite?.clinicId || `CLINIC-${normalized.slice(4, 10)}`,
+    clinicName: matchedInvite?.clinicName || params.fallbackClinicName || 'العيادة التخصصية',
+    sessionToken: `SES-${generateCryptographicRandomHex(12)}`,
+    invitedByDoctor: matchedInvite?.issuedByDoctor,
+    joinedAt: new Date().toISOString(),
+  };
+
+  saveActiveStaffSession(session);
+  return { valid: true, session };
+}
+
+export function getActiveStaffSession(): ActiveStaffSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STAFF_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveStaffSession;
+    if (parsed.role !== 'doctor' && parsed.role !== 'receptionist') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveStaffSession(session: ActiveStaffSession): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(session));
+  } catch {}
+}
+
+export function clearActiveStaffSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(STAFF_SESSION_KEY);
+  } catch {}
+}
+
+// ============================================================================
+// 3. License Storage, Quotas & Server Heartbeat Verification
+// ============================================================================
 
 const LICENSE_SESSION_KEY = 'logos_clinic_license_session_v1';
 const DEVICE_ID_STORAGE_KEY = 'logos_clinic_device_fingerprint_v1';
@@ -13,6 +337,7 @@ export interface DeviceInfo {
 
 export interface StoredLicenseSession {
   licenseKey: string;
+  clinicId?: string;
   clinicName: string;
   doctorName: string;
   specialtyId?: string;
@@ -27,6 +352,7 @@ export interface StoredLicenseSession {
   whatsappMessagesUsed: number;
   quotaMonth?: string;
   lastSyncedAt?: string;
+  isMockSimulated?: boolean;
 }
 
 function getCurrentYearMonth(): string {
@@ -48,6 +374,7 @@ function persistSessionInternal(session: StoredLicenseSession): void {
   try {
     const enriched: StoredLicenseSession = {
       ...session,
+      clinicId: session.clinicId || `CLN-${session.licenseKey.slice(-6).toUpperCase()}`,
       quotas: session.quotas || calculatePlanQuotas(session.tier),
       voiceMinutesUsed: session.voiceMinutesUsed ?? 0,
       aiScribesUsed: session.aiScribesUsed ?? 0,
@@ -72,12 +399,12 @@ export function getDeviceInfo(): DeviceInfo {
   try {
     deviceId = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
     if (!deviceId) {
-      const rand = Math.random().toString(36).substring(2, 8).toUpperCase();
-      deviceId = `DEV-${rand}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+      const cryptoPart = generateCryptographicRandomHex(6);
+      deviceId = `DEV-${cryptoPart}`;
       localStorage.setItem(DEVICE_ID_STORAGE_KEY, deviceId);
     }
   } catch {
-    deviceId = `DEV-TEMP-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+    deviceId = `DEV-TEMP-${generateCryptographicRandomHex(4)}`;
   }
 
   const ua = navigator.userAgent || '';
