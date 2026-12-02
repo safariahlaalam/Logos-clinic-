@@ -69,7 +69,6 @@ export async function POST(req: NextRequest) {
       });
       bucket.queue = sweep.updatedQueue;
 
-      // تحديث جلسات المحادثة لمن أُرسل لهم تذكير التأكيد أو عرض الشاغر
       for (const out of sweep.outboundActions) {
         if (out.reason === 'arrival-reminder') {
           const item = bucket.queue.find((q) => q.patientPhone === out.toPhone);
