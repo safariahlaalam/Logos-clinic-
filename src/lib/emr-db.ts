@@ -75,10 +75,6 @@ export interface EmrVisitRecord {
   importedBatchId?: string;
 }
 
-/**
- * ملخص آمن للاستقبال:
- * يحجب الملاحظات السريرية، التشخيص، الفحص، الوصفات، الحساسية، والأمراض المزمنة عن واجهة الاستقبال.
- */
 export interface ReceptionSafePatientSummary {
   id: string;
   fullName: string;
@@ -208,7 +204,7 @@ function openLogosDb(): Promise<IDBDatabase | null> {
 }
 
 // ============================================================================
-// Audit Logs Persistence (Clinical Safety Overrides, Prints, Saves)
+// Audit Logs Persistence
 // ============================================================================
 
 export async function recordAuditLog(entry: AuditLogEntry): Promise<void> {
@@ -235,9 +231,7 @@ export async function recordAuditLog(entry: AuditLogEntry): Promise<void> {
     const existing: AuditLogEntry[] = raw ? JSON.parse(raw) : [];
     const next = [entry, ...existing].slice(0, 300);
     localStorage.setItem(FALLBACK_KEYS.AUDIT_LOGS, JSON.stringify(next));
-  } catch {
-    // Ignore storage quota errors
-  }
+  } catch {}
 }
 
 export async function getAllAuditLogs(): Promise<AuditLogEntry[]> {
@@ -269,7 +263,7 @@ export async function getAllAuditLogs(): Promise<AuditLogEntry[]> {
 }
 
 // ============================================================================
-// Media Asset Isolation (3D Snapshots, Stamps, Logos, Before/After Photos)
+// Media Asset Isolation
 // ============================================================================
 
 export async function saveMediaAsset(
@@ -332,7 +326,7 @@ export async function getMediaAssetById(id: string): Promise<MediaAssetRecord | 
 }
 
 // ============================================================================
-// Clinical Draft Auto-Recovery (Prevents Accidental Tab Close Data Loss)
+// Clinical Draft Auto-Recovery
 // ============================================================================
 
 export async function saveClinicalDraftSnapshot(
@@ -409,7 +403,7 @@ export async function syncClinicWorkspaceStateToDb(
 }
 
 // ============================================================================
-// RBAC Safe Projections for Reception Desk (Strips Sensitive Clinical Notes)
+// RBAC Safe Projections for Reception Desk
 // ============================================================================
 
 export function toReceptionSafePatient(
