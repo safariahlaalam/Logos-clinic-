@@ -1,96 +1,25 @@
 // src/lib/license-guard.ts
 // LOGOS Clinic — Licensing Guard, Cryptographic Credential Generation & Strict RBAC Layer
 
-import { PlanQuotaConfig, SubscriptionPlanId } from '@/types/logos';
+import {
+  PlanQuotaConfig,
+  SubscriptionPlanId,
+  calculatePlanQuotas as coreCalculatePlanQuotas,
+} from '@/types/logos';
 
 // ============================================================================
 // 1. Backwards-Compatible Plan & Quota Definitions
 // ============================================================================
 
 export type SubscriptionTier = SubscriptionPlanId;
-
-export interface PlanQuotas extends PlanQuotaConfig {
-  monthlyAiScribes: number;
-  monthlyWhatsAppMessages: number;
-  monthlyVoiceMinutes: number;
-}
+export type PlanQuotas = PlanQuotaConfig;
 
 export function calculatePlanQuotas(tier: SubscriptionTier | string = 'pro_ai'): PlanQuotas {
-  switch (tier) {
-    case 'starter':
-      return {
-        id: 'starter',
-        nameAr: 'الباقة الأساسية',
-        nameEn: 'Starter',
-        monthlyPriceUsd: 39,
-        maxDoctors: 1,
-        maxDailyBookings: 35,
-        aiScribeMonthlyLimit: 120,
-        whatsappAutoEnabled: false,
-        anatomy3DEnabled: true,
-        financeAnalyticsEnabled: false,
-        customBrandingEnabled: false,
-        monthlyAiScribes: 120,
-        monthlyWhatsAppMessages: 200,
-        monthlyVoiceMinutes: 180,
-      };
-    case 'pro':
-      return {
-        id: 'pro',
-        nameAr: 'الباقة الاحترافية',
-        nameEn: 'Pro Clinic',
-        monthlyPriceUsd: 79,
-        maxDoctors: 3,
-        maxDailyBookings: 100,
-        aiScribeMonthlyLimit: 400,
-        whatsappAutoEnabled: true,
-        anatomy3DEnabled: true,
-        financeAnalyticsEnabled: true,
-        customBrandingEnabled: true,
-        monthlyAiScribes: 400,
-        monthlyWhatsAppMessages: 1000,
-        monthlyVoiceMinutes: 600,
-      };
-    case 'enterprise':
-      return {
-        id: 'enterprise',
-        nameAr: 'باقة المراكز التخصصية',
-        nameEn: 'Enterprise Center',
-        monthlyPriceUsd: 199,
-        maxDoctors: 15,
-        maxDailyBookings: 500,
-        aiScribeMonthlyLimit: 3000,
-        whatsappAutoEnabled: true,
-        anatomy3DEnabled: true,
-        financeAnalyticsEnabled: true,
-        customBrandingEnabled: true,
-        monthlyAiScribes: 3000,
-        monthlyWhatsAppMessages: 6000,
-        monthlyVoiceMinutes: 3600,
-      };
-    case 'pro_ai':
-    default:
-      return {
-        id: 'pro_ai',
-        nameAr: 'باقة الذكاء السريري المتكاملة',
-        nameEn: 'Pro AI Clinical',
-        monthlyPriceUsd: 119,
-        maxDoctors: 5,
-        maxDailyBookings: 200,
-        aiScribeMonthlyLimit: 1000,
-        whatsappAutoEnabled: true,
-        anatomy3DEnabled: true,
-        financeAnalyticsEnabled: true,
-        customBrandingEnabled: true,
-        monthlyAiScribes: 1000,
-        monthlyWhatsAppMessages: 2500,
-        monthlyVoiceMinutes: 1500,
-      };
-  }
+  return coreCalculatePlanQuotas(tier);
 }
 
 // ============================================================================
-// 2. Role-Based Access Control (RBAC) & Clinic Staff Sessions (Phase 9.2 & 10)
+// 2. Role-Based Access Control (RBAC) & Clinic Staff Sessions
 // ============================================================================
 
 export type UserRole = 'doctor' | 'receptionist';
@@ -178,16 +107,12 @@ export interface ClinicStaffInviteToken {
 const STAFF_SESSION_KEY = 'logos_clinic_staff_session_v1';
 const CLINIC_INVITE_REGISTRY_KEY = 'logos_clinic_staff_invites_v1';
 
-/**
- * توليد سلاسل عشوائية آمنة تشفيرياً عبر Web Crypto API
- */
 export function generateCryptographicRandomHex(byteLength = 16): string {
   if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
     const bytes = new Uint8Array(byteLength);
     window.crypto.getRandomValues(bytes);
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   }
-  // احتياط في بيئة SSR فقط
   return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.toUpperCase();
 }
 
@@ -279,7 +204,7 @@ export function verifyAndAcceptReceptionInvite(params: {
   const session: ActiveStaffSession = {
     staffId: `STF-${generateCryptographicRandomHex(5)}`,
     staffName: params.receptionistName.trim() || 'موظف الاستقبال',
-    role: 'receptionist', // مقفل بصرامة على دور الاستقبال ولا يمكن رفعه للطبيب
+    role: 'receptionist',
     clinicId: matchedInvite?.clinicId || `CLINIC-${normalized.slice(4, 10)}`,
     clinicName: matchedInvite?.clinicName || params.fallbackClinicName || 'العيادة التخصصية',
     sessionToken: `SES-${generateCryptographicRandomHex(12)}`,
