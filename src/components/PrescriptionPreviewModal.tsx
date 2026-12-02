@@ -1,630 +1,587 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Menu,
-  Stethoscope,
-  Users,
-  BarChart3,
-  CalendarClock,
-  Download,
+  FileCheck2,
+  FileText,
+  Pill,
+  Printer,
+  Send,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   ClinicSettings,
   ClinicalVisit,
-  PatientRecord,
-  ClinicExpenseRecord,
-  QueueStatus,
   PrintDocumentMode,
+  PrintPaperSize,
+  ReferralLetterData,
 } from '@/types/logos';
 import { SPECIALTIES_CONFIG } from '@/config/specialties';
-import { ClinicOnboardingModal } from '@/components/onboarding/ClinicOnboardingModal';
-import { ClinicBookingDesk } from '@/components/ClinicBookingDesk';
-import ConsultationWorkspace from '@/components/workspace/ConsultationWorkspace';
-import {
-  GeminiSlideOutDrawer,
-  DrawerTabId,
-} from '@/components/workspace/GeminiSlideOutDrawer';
-import { ClinicFinanceAnalyticsModal } from '@/components/finance/ClinicFinanceAnalyticsModal';
-import { AnatomicalWatermark } from '@/components/specialty/AnatomicalWatermark';
-import { PrescriptionPreviewModal } from '@/components/PrescriptionPreviewModal';
-import {
-  syncClinicWorkspaceStateToDb,
-  recordAuditLog,
-  createFullClinicBackupJson,
-} from '@/lib/emr-db';
 
-const STORAGE_KEYS = {
-  SETTINGS: 'logos_clinic_settings_v2',
-  PATIENTS: 'logos_clinic_patients_v2',
-  VISITS: 'logos_clinic_visits_v2',
-  EXPENSES: 'logos_clinic_expenses_v2',
-};
+export interface PrescriptionPreviewModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  clinicSettings: ClinicSettings;
+  visit: ClinicalVisit;
+  initialMode?: PrintDocumentMode;
+  referralData?: ReferralLetterData;
+}
 
-const DEFAULT_SETTINGS: ClinicSettings = {
-  clinicName: 'عيادة لوغوس التخصصية',
-  doctorName: '',
-  doctorTitle: 'الدكتور',
-  specialtyId: 'dentistry',
-  phone: '07700000000',
-  address: 'بغداد',
-  city: 'بغداد',
-  currency: 'IQD',
-  consultationFee: 25000,
-  autoAttach3DToReport: false,
-  showHeaderOnPrint: true,
-  whatsappBookingEnabled: true,
-  workingDays: [0, 1, 2, 3, 4, 6],
-  shiftStart: '15:00',
-  shiftEnd: '21:00',
-  slotDurationMinutes: 15,
-  language: 'ar',
-  themeMode: 'light',
-  reducedMotion: false,
-  copilotEnabled: true,
-  copilotAutoSuggest: true,
-};
+export function PrescriptionPreviewModal({
+  isOpen,
+  onClose,
+  clinicSettings,
+  visit,
+  initialMode = 'full_report_with_rx',
+  referralData,
+}: PrescriptionPreviewModalProps) {
+  const [mode, setMode] = useState<PrintDocumentMode>(initialMode);
+  const [paperSize, setPaperSize] = useState<PrintPaperSize>(
+    initialMode === 'prescription_only'
+      ? clinicSettings.printDesign?.prescriptionPaperSize || 'A5'
+      : clinicSettings.printDesign?.reportPaperSize || 'A4'
+  );
 
-export default function LogosClinicAppPage() {
-  const [hydrated, setHydrated] = useState(false);
-  const [clinicSettings, setClinicSettings] = useState<ClinicSettings>(DEFAULT_SETTINGS);
-  const [showOnboarding, setShowOnboarding] = useState(false);
-
-  const [patients, setPatients] = useState<PatientRecord[]>([]);
-  const [visits, setVisits] = useState<ClinicalVisit[]>([]);
-  const [expenses, setExpenses] = useState<ClinicExpenseRecord[]>([]);
-
-  const [activeView, setActiveView] = useState<'reception' | 'doctor'>('reception');
-  const [activeVisitId, setActiveVisitId] = useState<string | null>(null);
-
-  // Slide-out Drawer, Finance Analytics & Print Modal
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTabId>('settings');
-  const [financeOpen, setFinanceOpen] = useState(false);
-  const [printPreviewState, setPrintPreviewState] = useState<{
-    open: boolean;
-    visit: ClinicalVisit | null;
-    mode: PrintDocumentMode;
-  }>({ open: false, visit: null, mode: 'full_report_with_rx' });
-
-  // Load persisted data on mount
   useEffect(() => {
-    try {
-      const rawSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      if (rawSettings) {
-        const parsed: ClinicSettings = JSON.parse(rawSettings);
-        setClinicSettings({ ...DEFAULT_SETTINGS, ...parsed });
-        if (!parsed.doctorName?.trim()) {
-          setShowOnboarding(true);
-        }
-      } else {
-        setShowOnboarding(true);
-      }
-
-      const rawPatients = localStorage.getItem(STORAGE_KEYS.PATIENTS);
-      const loadedPatients: PatientRecord[] = rawPatients ? JSON.parse(rawPatients) : [];
-      setPatients(loadedPatients);
-
-      const rawVisits = localStorage.getItem(STORAGE_KEYS.VISITS);
-      const loadedVisits: ClinicalVisit[] = rawVisits ? JSON.parse(rawVisits) : [];
-      setVisits(loadedVisits);
-
-      const rawExpenses = localStorage.getItem(STORAGE_KEYS.EXPENSES);
-      if (rawExpenses) setExpenses(JSON.parse(rawExpenses));
-
-      // Mirror state into IndexedDB v2 store
-      if (loadedPatients.length > 0 || loadedVisits.length > 0) {
-        syncClinicWorkspaceStateToDb(loadedPatients, loadedVisits);
-      }
-    } catch {
-      setShowOnboarding(true);
-    }
-    setHydrated(true);
-  }, []);
-
-  // Dual Persistence Helpers (localStorage + IndexedDB v2)
-  const saveSettings = (next: ClinicSettings) => {
-    setClinicSettings(next);
-    try {
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(next));
-    } catch {
-      // ignore quota error
-    }
-  };
-
-  const savePatients = (next: PatientRecord[]) => {
-    setPatients(next);
-    try {
-      localStorage.setItem(STORAGE_KEYS.PATIENTS, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-    syncClinicWorkspaceStateToDb(next, visits);
-  };
-
-  const saveVisits = (next: ClinicalVisit[]) => {
-    setVisits(next);
-    try {
-      localStorage.setItem(STORAGE_KEYS.VISITS, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-    syncClinicWorkspaceStateToDb(patients, next);
-  };
-
-  const saveExpenses = (next: ClinicExpenseRecord[]) => {
-    setExpenses(next);
-    try {
-      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  };
-
-  // Register a new booking from Reception Desk
-  const handleRegisterVisit = (patient: PatientRecord, visit: ClinicalVisit) => {
-    const exists = patients.some((p) => p.id === patient.id);
-    const nextPatients = exists ? patients : [patient, ...patients];
-    const nextVisits = [...visits, visit];
-
-    setPatients(nextPatients);
-    setVisits(nextVisits);
-    try {
-      localStorage.setItem(STORAGE_KEYS.PATIENTS, JSON.stringify(nextPatients));
-      localStorage.setItem(STORAGE_KEYS.VISITS, JSON.stringify(nextVisits));
-    } catch {
-      // ignore
-    }
-    syncClinicWorkspaceStateToDb(nextPatients, nextVisits);
-  };
-
-  const handleUpdateVisitStatus = (visitId: string, status: QueueStatus) => {
-    saveVisits(
-      visits.map((v) =>
-        v.id === visitId ? { ...v, status, updatedAt: new Date().toISOString() } : v
-      )
+    setMode(initialMode);
+    setPaperSize(
+      initialMode === 'prescription_only'
+        ? clinicSettings.printDesign?.prescriptionPaperSize || 'A5'
+        : clinicSettings.printDesign?.reportPaperSize || 'A4'
     );
-  };
+  }, [initialMode, clinicSettings.printDesign, isOpen]);
 
-  const handleDeleteVisit = (visitId: string) => {
-    saveVisits(visits.filter((v) => v.id !== visitId));
-    if (activeVisitId === visitId) {
-      setActiveVisitId(null);
-      setActiveView('reception');
-    }
-  };
-
-  const handleOpenConsultation = (visit: ClinicalVisit) => {
-    setActiveVisitId(visit.id);
-    setActiveView('doctor');
-  };
-
-  const handleSaveDoctorVisit = (
-    updatedVisit: ClinicalVisit,
-    updatedPatientPatch?: Partial<PatientRecord>
-  ) => {
-    const nextVisits = visits.some((v) => v.id === updatedVisit.id)
-      ? visits.map((v) => (v.id === updatedVisit.id ? updatedVisit : v))
-      : [...visits, updatedVisit];
-
-    let nextPatients = patients;
-    if (updatedPatientPatch) {
-      const patExists = patients.some((p) => p.id === updatedVisit.patientId);
-      if (patExists) {
-        nextPatients = patients.map((p) =>
-          p.id === updatedVisit.patientId ? { ...p, ...updatedPatientPatch } : p
-        );
-      } else if (updatedPatientPatch.id) {
-        nextPatients = [updatedPatientPatch as PatientRecord, ...patients];
-      }
-    }
-
-    setVisits(nextVisits);
-    setPatients(nextPatients);
-    try {
-      localStorage.setItem(STORAGE_KEYS.VISITS, JSON.stringify(nextVisits));
-      localStorage.setItem(STORAGE_KEYS.PATIENTS, JSON.stringify(nextPatients));
-    } catch {
-      // ignore
-    }
-    syncClinicWorkspaceStateToDb(nextPatients, nextVisits);
-  };
-
-  // Start an instant walk-in visit from Archive Drawer
-  const handleStartVisitForArchivedPatient = (pat: PatientRecord) => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const todayCount = visits.filter((v) => v.visitDate === todayStr).length;
-    const nowIso = new Date().toISOString();
-    const newVisit: ClinicalVisit = {
-      id: `vis-${Date.now()}`,
-      patientId: pat.id,
-      patientName: pat.fullName,
-      patientAge: pat.age,
-      patientGender: pat.gender,
-      patientPhone: pat.phone,
-      specialtyId: clinicSettings.specialtyId,
-      visitKind: 'consultation',
-      queueNumber: todayCount + 1,
-      status: 'in_consultation',
-      visitDate: todayStr,
-      feeCharged: clinicSettings.consultationFee,
-      chiefComplaint: '',
-      historyOfPresentIllness: '',
-      examinationFindings: '',
-      diagnosis: '',
-      procedures: [],
-      diagnostics: [],
-      prescriptions: [],
-      clinicalAdvice: '',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    saveVisits([...visits, newVisit]);
-    setActiveVisitId(newVisit.id);
-    setActiveView('doctor');
-  };
-
-  const handleImportPatientsBatch = (
-    newPatients: PatientRecord[],
-    newVisits: ClinicalVisit[]
-  ) => {
-    const nextPatients = [...newPatients, ...patients];
-    const nextVisits = [...newVisits, ...visits];
-    setPatients(nextPatients);
-    setVisits(nextVisits);
-    try {
-      localStorage.setItem(STORAGE_KEYS.PATIENTS, JSON.stringify(nextPatients));
-      localStorage.setItem(STORAGE_KEYS.VISITS, JSON.stringify(nextVisits));
-    } catch {
-      // ignore
-    }
-    syncClinicWorkspaceStateToDb(nextPatients, nextVisits);
-  };
-
-  const handleDownloadJsonBackup = async () => {
-    const json = await createFullClinicBackupJson(
-      clinicSettings.clinicName,
-      patients,
-      visits
-    );
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `logos-clinic-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-
-    recordAuditLog({
-      id: `aud-bk-${Date.now()}`,
-      action: 'backup_exported',
-      actorName: clinicSettings.doctorName || 'Doctor',
-      targetLabel: clinicSettings.clinicName,
-      details: `Exported ${patients.length} patients and ${visits.length} visits`,
-      createdAt: new Date().toISOString(),
-    });
-  };
-
-  const activeVisit = visits.find((v) => v.id === activeVisitId) || null;
-
-  const resolvedActivePatient: PatientRecord = useMemo(() => {
-    if (activeVisit) {
-      const found = patients.find((p) => p.id === activeVisit.patientId);
-      if (found) return found;
-      const nowIso = new Date().toISOString();
-      return {
-        id: activeVisit.patientId,
-        fileNumber: `LG-${activeVisit.queueNumber}`,
-        fullName: activeVisit.patientName,
-        age: activeVisit.patientAge,
-        gender: activeVisit.patientGender,
-        phone: activeVisit.patientPhone,
-        allergies: [],
-        chronicDiseases: [],
-        pastSurgeries: [],
-        currentMedications: [],
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-    }
-
-    const nowIso = new Date().toISOString();
-    return {
-      id: 'pat-quick',
-      fileNumber: 'LG-1001',
-      fullName: 'مراجع معاينة سريعة',
-      age: 32,
-      gender: 'male',
-      phone: '07700000000',
-      allergies: [],
-      chronicDiseases: [],
-      pastSurgeries: [],
-      currentMedications: [],
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-  }, [activeVisit, patients]);
-
-  if (!hydrated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F9F8]">
-        <div className="text-center">
-          <div className="mx-auto flex h-12 w-12 animate-pulse items-center justify-center rounded-2xl bg-[#0F766E] text-lg font-black text-white">
-            L
-          </div>
-          <p className="mt-3 text-xs font-bold text-[#667085]">
-            جاري تهيئة نظام Logos Clinic...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  if (!isOpen) return null;
 
   const specConfig =
     SPECIALTIES_CONFIG[clinicSettings.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
+  const design = clinicSettings.printDesign;
+  const primaryColor = design?.primaryColor || specConfig.accentColor || '#0F766E';
+
+  const activeReferral = referralData || visit.referralLetter;
+  const showClinicalBody =
+    mode === 'full_report_without_rx' || mode === 'full_report_with_rx';
+  const showPrescriptionBody =
+    mode === 'prescription_only' || mode === 'full_report_with_rx';
+  const showReferralBody = mode === 'referral_letter';
+
+  const handleSwitchMode = (nextMode: PrintDocumentMode) => {
+    setMode(nextMode);
+    setPaperSize(
+      nextMode === 'prescription_only'
+        ? design?.prescriptionPaperSize || 'A5'
+        : design?.reportPaperSize || 'A4'
+    );
+  };
+
+  const handleBrowserPrint = () => {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
+  };
+
+  const validSnapshots = (visit.anatomySnapshots || []).filter(
+    (snap) => Boolean(snap.imageDataUrl) || (snap.pins && snap.pins.length > 0)
+  );
 
   return (
-    <div dir="rtl" className="relative min-h-screen bg-[#F7F9F8] pb-12">
-      {/* العلامة المائية المخصصة لاختصاص الطبيب في الخلفية */}
-      <AnatomicalWatermark
-        specialtyId={clinicSettings.specialtyId}
-        opacity={0.05}
-        className="fixed inset-0 z-0"
-      />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs print:static print:block print:bg-white print:p-0">
+      {/* Print-specific CSS isolation */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden;
+          }
+          #logos-printable-sheet,
+          #logos-printable-sheet * {
+            visibility: visible;
+          }
+          #logos-printable-sheet {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            margin: 0;
+            padding: 12mm;
+            box-shadow: none !important;
+            border: none !important;
+            background: #ffffff !important;
+          }
+        }
+      `}</style>
 
-      {/* ====================================================================
-          TOP NAVIGATION BAR
-         ==================================================================== */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md print:hidden">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
-          {/* Right Side: Clinic & Doctor Identity */}
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-base font-black text-white shadow-xs"
-              style={{ backgroundColor: specConfig.accentColor }}
-            >
-              L
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-sm font-extrabold text-[#1F2933] sm:text-base">
-                  {clinicSettings.clinicName}
-                </h1>
-                <span
-                  className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white"
-                  style={{ backgroundColor: specConfig.accentColor }}
+      <div
+        dir="rtl"
+        className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl print:max-h-none print:max-w-none print:rounded-none print:border-none print:shadow-none"
+      >
+        {/* Top Modal Controls (Hidden on Print) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#F7F9F8] px-4 py-3 print:hidden">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              {
+                id: 'prescription_only' as PrintDocumentMode,
+                label: 'الوصفة الطبية (A5)',
+                icon: Pill,
+              },
+              {
+                id: 'full_report_without_rx' as PrintDocumentMode,
+                label: 'التقرير الطبي فقط (A4)',
+                icon: FileText,
+              },
+              {
+                id: 'full_report_with_rx' as PrintDocumentMode,
+                label: 'التقرير + الوصفة (A4)',
+                icon: FileCheck2,
+              },
+              {
+                id: 'referral_letter' as PrintDocumentMode,
+                label: 'ورقة التحويل الطبي',
+                icon: Send,
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSwitchMode(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                    active
+                      ? 'bg-[#0F766E] text-white shadow-2xs'
+                      : 'bg-white text-[#1F2933] ring-1 ring-slate-200 hover:bg-[#E6F4F1]'
+                  }`}
                 >
-                  {specConfig.nameAr}
-                </span>
-              </div>
-              <p className="text-xs font-semibold text-[#667085]">
-                {clinicSettings.doctorTitle} {clinicSettings.doctorName || 'إعداد الطبيب'}
-              </p>
-            </div>
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Center Quick Mode Switcher */}
-          <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-1">
-            <button
-              type="button"
-              onClick={() => setActiveView('reception')}
-              className={`group inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                activeView === 'reception'
-                  ? 'bg-white text-[#0F766E] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <CalendarClock className="h-4 w-4 text-[#0F766E] transition-transform group-hover:scale-110" />
-              <span>الاستقبال والحجوزات</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (activeVisit) {
-                  setActiveView('doctor');
-                } else {
-                  const waiting = visits.find(
-                    (v) => v.status === 'waiting' || v.status === 'in_consultation'
-                  );
-                  if (waiting) {
-                    setActiveVisitId(waiting.id);
-                    setActiveView('doctor');
-                  } else {
-                    const todayStr = new Date().toISOString().slice(0, 10);
-                    const nowIso = new Date().toISOString();
-                    const quickVisit: ClinicalVisit = {
-                      id: `vis-quick-${Date.now()}`,
-                      patientId: 'pat-quick',
-                      patientName: 'مراجع معاينة سريعة',
-                      patientAge: 32,
-                      patientGender: 'male',
-                      patientPhone: '07700000000',
-                      specialtyId: clinicSettings.specialtyId,
-                      visitKind: 'consultation',
-                      queueNumber: visits.length + 1,
-                      status: 'in_consultation',
-                      visitDate: todayStr,
-                      feeCharged: clinicSettings.consultationFee,
-                      chiefComplaint: '',
-                      historyOfPresentIllness: '',
-                      examinationFindings: '',
-                      diagnosis: '',
-                      procedures: [],
-                      diagnostics: [],
-                      prescriptions: [],
-                      clinicalAdvice: '',
-                      createdAt: nowIso,
-                      updatedAt: nowIso,
-                    };
-                    saveVisits([...visits, quickVisit]);
-                    setActiveVisitId(quickVisit.id);
-                    setActiveView('doctor');
-                  }
-                }
-              }}
-              className={`group inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                activeView === 'doctor'
-                  ? 'bg-[#0F766E] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Stethoscope className="h-4 w-4 transition-transform group-hover:scale-110" />
-              <span>غرفة الطبيب</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFinanceOpen(true)}
-              className="group inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-white hover:text-[#0F766E]"
-              title="التحليلات المالية للعيادة"
-            >
-              <BarChart3 className="h-4 w-4 text-[#067647] transition-transform group-hover:scale-110" />
-              <span className="hidden md:inline">التحليلات المالية</span>
-            </button>
-          </div>
-
-          {/* Left Side: Backup, Archive & Slide-Out Menu Button */}
           <div className="flex items-center gap-2">
+            <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+              {(['A5', 'A4'] as PrintPaperSize[]).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setPaperSize(sz)}
+                  className={`rounded-lg px-2.5 py-1 font-extrabold transition ${
+                    paperSize === sz
+                      ? 'bg-slate-900 text-white'
+                      : 'text-[#667085] hover:text-[#1F2933]'
+                  }`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
-              onClick={handleDownloadJsonBackup}
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#667085] transition hover:border-[#0F766E] hover:text-[#0F766E] lg:inline-flex"
-              title="تصدير نسخة احتياطية كاملة (JSON)"
+              onClick={handleBrowserPrint}
+              style={{ backgroundColor: primaryColor }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:opacity-95"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span>نسخة احتياطية</span>
+              <Printer className="h-4 w-4" />
+              <span>طباعة الآن</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setDrawerTab('patients_archive');
-                setDrawerOpen(true);
-              }}
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 sm:inline-flex"
-              title="مراجعة سجل المراجعين"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-[#667085] hover:text-[#1F2933]"
+              title="إغلاق"
             >
-              <Users className="h-4 w-4 text-[#0F766E]" />
-              <span>السجل ({patients.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerTab('settings');
-                setDrawerOpen(true);
-              }}
-              className="group inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-[#1F2933] px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-slate-800"
-              title="القائمة الجانبية"
-            >
-              <Menu className="h-4 w-4 transition-transform group-hover:scale-110" />
-              <span className="hidden sm:inline">القائمة</span>
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
-      </header>
 
-      {/* ====================================================================
-          MAIN WORKSPACE CONTAINER
-         ==================================================================== */}
-      <main className="relative z-10 mx-auto max-w-7xl px-4 pt-5">
-        {activeView === 'reception' && (
-          <ClinicBookingDesk
-            clinicSettings={clinicSettings}
-            patients={patients}
-            visits={visits}
-            onRegisterVisit={handleRegisterVisit}
-            onUpdateVisitStatus={handleUpdateVisitStatus}
-            onOpenConsultation={handleOpenConsultation}
-            onDeleteVisit={handleDeleteVisit}
-          />
-        )}
+        {/* Printable Document Preview Viewport */}
+        <div className="flex-1 overflow-y-auto bg-slate-100/80 p-4 sm:p-6 print:overflow-visible print:bg-white print:p-0">
+          <div
+            id="logos-printable-sheet"
+            className={`mx-auto flex flex-col justify-between rounded-xl border border-slate-300 bg-white p-6 text-[#1F2933] shadow-sm print:w-full print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none ${
+              paperSize === 'A5' ? 'max-w-[540px] min-h-[720px]' : 'max-w-[794px] min-h-[1050px]'
+            }`}
+          >
+            <div className="space-y-4">
+              {/* ============================================================
+                  1. CLINIC & DOCTOR OFFICIAL HEADER
+                 ============================================================ */}
+              {clinicSettings.showHeaderOnPrint !== false && (
+                <div
+                  style={{ borderColor: primaryColor }}
+                  className="flex items-start justify-between gap-4 border-b-2 pb-3.5"
+                >
+                  <div className="space-y-0.5">
+                    <h1
+                      style={{ color: primaryColor }}
+                      className="text-lg font-black tracking-tight"
+                    >
+                      {clinicSettings.clinicName}
+                    </h1>
+                    <p className="text-sm font-extrabold text-[#1F2933]">
+                      {clinicSettings.doctorTitle} {clinicSettings.doctorName}
+                    </p>
+                    <p className="text-xs font-semibold text-[#667085]">
+                      {specConfig.nameAr}
+                      {clinicSettings.subSpecialty ? ` — ${clinicSettings.subSpecialty}` : ''}
+                    </p>
+                    {clinicSettings.licenseNumber && (
+                      <p className="text-[11px] text-[#667085]">
+                        رقم الإجازة الطبية: {clinicSettings.licenseNumber}
+                      </p>
+                    )}
+                  </div>
 
-        {activeView === 'doctor' && (
-          <ConsultationWorkspace
-            clinicSettings={clinicSettings}
-            onUpdateSettings={saveSettings}
-            patients={patients}
-            visits={visits}
-            activePatient={resolvedActivePatient}
-            activeVisit={activeVisit}
-            onBackToQueue={() => setActiveView('reception')}
-            onUpdatePatient={(updatedPat) => {
-              const exists = patients.some((p) => p.id === updatedPat.id);
-              const nextPats = exists
-                ? patients.map((p) => (p.id === updatedPat.id ? updatedPat : p))
-                : [updatedPat, ...patients];
-              savePatients(nextPats);
-            }}
-            onSelectPatient={(pat) => {
-              handleStartVisitForArchivedPatient(pat);
-            }}
-            onImportPatientsBatch={handleImportPatientsBatch}
-            onSaveVisit={handleSaveDoctorVisit}
-            onPrintDocument={(visitToPrint, mode) => {
-              setPrintPreviewState({
-                open: true,
-                visit: visitToPrint,
-                mode,
-              });
-            }}
-            onRecordAuditLog={(entry) => {
-              recordAuditLog(entry);
-            }}
-            accentHex={specConfig.accentColor || '#0F766E'}
-          />
-        )}
-      </main>
+                  {/* Optional Clinic Logo */}
+                  {design?.clinicLogoDataUrl && design.showLogo !== false && (
+                    <img
+                      src={design.clinicLogoDataUrl}
+                      alt="Clinic Logo"
+                      className="h-14 w-14 object-contain"
+                    />
+                  )}
 
-      {/* Initial Clinic Setup Modal */}
-      <ClinicOnboardingModal
-        isOpen={showOnboarding}
-        initialSettings={clinicSettings}
-        onComplete={(newSettings) => {
-          saveSettings(newSettings);
-          setShowOnboarding(false);
-        }}
-      />
+                  <div className="text-left text-xs text-[#667085]" dir="ltr">
+                    {clinicSettings.clinicNameEn && (
+                      <p className="font-extrabold text-[#1F2933]">
+                        {clinicSettings.clinicNameEn}
+                      </p>
+                    )}
+                    {clinicSettings.doctorNameEn && (
+                      <p className="font-semibold text-[#1F2933]">
+                        {clinicSettings.doctorTitleEn || 'Dr.'} {clinicSettings.doctorNameEn}
+                      </p>
+                    )}
+                    <p className="text-[11px]">{specConfig.nameEn}</p>
+                    <p className="mt-1 text-[11px] font-semibold text-[#1F2933]">
+                      {clinicSettings.phone}
+                    </p>
+                  </div>
+                </div>
+              )}
 
-      {/* Slide-Out Clinic Registry & Settings Drawer */}
-      <GeminiSlideOutDrawer
-        isOpen={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        initialTab={drawerTab}
-        clinicSettings={clinicSettings}
-        onUpdateSettings={saveSettings}
-        patients={patients}
-        visits={visits}
-        onImportPatientsBatch={handleImportPatientsBatch}
-        onSelectPatientForVisit={handleStartVisitForArchivedPatient}
-        language={clinicSettings.language || 'ar'}
-      />
+              {/* ============================================================
+                  2. PATIENT DEMOGRAPHICS & VISIT METADATA BAR
+                 ============================================================ */}
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-[#F7F9F8] px-3.5 py-2.5 text-xs sm:grid-cols-4">
+                <div>
+                  <span className="text-[10px] font-bold text-[#667085]">اسم المراجع: </span>
+                  <strong className="block text-[#1F2933]">{visit.patientName}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold text-[#667085]">العمر والجنس: </span>
+                  <strong className="block text-[#1F2933]">
+                    {visit.patientAge} سنة • {visit.patientGender === 'male' ? 'ذكر' : 'أنثى'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold text-[#667085]">التاريخ: </span>
+                  <strong className="block text-[#1F2933]">{visit.visitDate}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold text-[#667085]">رقم الدور / الملف: </span>
+                  <strong className="block text-[#1F2933]">#{visit.queueNumber}</strong>
+                </div>
+              </div>
 
-      {/* Clinic Finance Analytics Modal */}
-      <ClinicFinanceAnalyticsModal
-        isOpen={financeOpen}
-        onClose={() => setFinanceOpen(false)}
-        clinicSettings={clinicSettings}
-        visits={visits}
-        expenses={expenses}
-        onAddExpense={(exp) => saveExpenses([exp, ...expenses])}
-        onRemoveExpense={(id) => saveExpenses(expenses.filter((e) => e.id !== id))}
-      />
+              {/* Vital Signs Strip (When Recorded) */}
+              {visit.vitalSigns &&
+                Object.values(visit.vitalSigns).some((val) => Boolean(val?.trim())) && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200/80 px-3 py-1.5 text-[11px] text-[#1F2933]">
+                    <span className="font-extrabold text-[#0F766E]">العلامات الحيوية:</span>
+                    {visit.vitalSigns.bp && <span>BP: {visit.vitalSigns.bp} mmHg</span>}
+                    {visit.vitalSigns.hr && <span>HR: {visit.vitalSigns.hr} bpm</span>}
+                    {visit.vitalSigns.temp && <span>Temp: {visit.vitalSigns.temp} °C</span>}
+                    {visit.vitalSigns.spo2 && <span>SpO₂: {visit.vitalSigns.spo2}%</span>}
+                    {visit.vitalSigns.weight && <span>Wt: {visit.vitalSigns.weight} kg</span>}
+                    {visit.vitalSigns.rbs && <span>RBS: {visit.vitalSigns.rbs} mg/dL</span>}
+                  </div>
+                )}
 
-      {/* Medical Prescription & Clinical Report Print Modal (A5 / A4) */}
-      {printPreviewState.visit && (
-        <PrescriptionPreviewModal
-          isOpen={printPreviewState.open}
-          onClose={() =>
-            setPrintPreviewState((prev) => ({ ...prev, open: false }))
-          }
-          clinicSettings={clinicSettings}
-          visit={printPreviewState.visit}
-          initialMode={printPreviewState.mode}
-          referralData={printPreviewState.visit.referralLetter}
-        />
-      )}
+              {/* ============================================================
+                  3. CLINICAL REPORT SECTION (A4 FULL REPORT)
+                 ============================================================ */}
+              {showClinicalBody && (
+                <div className="space-y-2.5 text-xs leading-relaxed">
+                  <div className="border-b border-slate-200 pb-1 text-sm font-black text-[#1F2933]">
+                    التقرير الطبي والملخص السريري (Clinical Consultation Report)
+                  </div>
+
+                  {visit.chiefComplaint && (
+                    <div>
+                      <strong className="text-[#0F766E]">الشكوى الرئيسية (Chief Complaint): </strong>
+                      <span>{visit.chiefComplaint}</span>
+                    </div>
+                  )}
+
+                  {visit.historyOfPresentIllness && (
+                    <div>
+                      <strong className="text-[#0F766E]">القصة المرضية (HPI): </strong>
+                      <span>{visit.historyOfPresentIllness}</span>
+                    </div>
+                  )}
+
+                  {visit.examinationFindings && (
+                    <div>
+                      <strong className="text-[#0F766E]">الفحص السريري (Examination): </strong>
+                      <span>{visit.examinationFindings}</span>
+                    </div>
+                  )}
+
+                  {visit.diagnosis && (
+                    <div className="rounded-lg border border-[#A7C4BC] bg-[#E6F4F1]/50 px-3 py-2">
+                      <strong className="text-[#0F766E]">التشخيص السريري (Diagnosis): </strong>
+                      <strong className="text-[#1F2933]">{visit.diagnosis}</strong>
+                    </div>
+                  )}
+
+                  {(visit.procedures || []).length > 0 && (
+                    <div>
+                      <strong className="text-[#0F766E]">الإجراءات السريرية المنفذة: </strong>
+                      <span>
+                        {visit.procedures.map((p) => p.name).join(' • ')}
+                      </span>
+                    </div>
+                  )}
+
+                  {(visit.diagnostics || []).length > 0 && (
+                    <div>
+                      <strong className="text-[#0F766E]">الفحوصات المختبرية والشعاعية المطلوبة: </strong>
+                      <ul className="mt-1 list-inside list-disc space-y-0.5">
+                        {visit.diagnostics.map((d) => (
+                          <li key={d.id}>
+                            <strong>{d.name}</strong>
+                            {d.urgency === 'urgent' ? ' (مستعجل)' : ''}
+                            {d.notes ? ` — ${d.notes}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Pediatrics Counseling & Growth Notes */}
+                  {visit.pediatricsData?.counselingNotes && (
+                    <div className="rounded-lg border border-slate-200 bg-[#F7F9F8] p-2.5">
+                      <strong className="block text-[#0F766E]">
+                        إرشادات رعاية الطفل والتثقيف للأهل:
+                      </strong>
+                      <pre className="mt-1 whitespace-pre-wrap font-sans text-[11px] text-[#1F2933]">
+                        {visit.pediatricsData.counselingNotes}
+                      </pre>
+                    </div>
+                  )}
+
+                  {/* Anatomical 3D Studio Snapshots & Clinical Pins */}
+                  {validSnapshots.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-[#F7F9F8] p-3">
+                      <div className="text-[11px] font-extrabold text-[#0F766E]">
+                        التأشير التشريحي التوضيحي (Anatomical Reference Diagram):
+                      </div>
+                      {validSnapshots.map((snap) => (
+                        <div key={snap.id} className="space-y-1.5">
+                          {snap.imageDataUrl && (
+                            <img
+                              src={snap.imageDataUrl}
+                              alt={snap.caption || 'Anatomical Diagram'}
+                              className="max-h-48 w-full rounded-lg border border-slate-200 object-contain bg-[#0B1220]"
+                            />
+                          )}
+                          {snap.pins.length > 0 && (
+                            <ul className="space-y-0.5 text-[11px]">
+                              {snap.pins.map((pin) => (
+                                <li key={pin.id}>
+                                  • <strong>{pin.structureNameAr}</strong>
+                                  {pin.note ? `: ${pin.note}` : ''}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ============================================================
+                  4. REFERRAL LETTER SECTION
+                 ============================================================ */}
+              {showReferralBody && (
+                <div className="space-y-3 rounded-xl border border-slate-200 p-4 text-xs leading-relaxed">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                    <h2 className="text-sm font-black text-[#1F2933]">
+                      كتاب تحويل طبي (Medical Referral Letter)
+                    </h2>
+                    {activeReferral?.urgency === 'urgent' && (
+                      <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-extrabold text-[#B42318]">
+                        حالة مستعجلة (URGENT)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <p>
+                      <strong>إلى الزميل المحترم / الجهة المحوّل إليها: </strong>
+                      {activeReferral?.referredTo ||
+                        activeReferral?.referredToDoctorName ||
+                        'الاستشاري المختص المحترم'}
+                    </p>
+                    {activeReferral?.targetSpecialty && (
+                      <p>
+                        <strong>الاختصاص المطلوب: </strong>
+                        {activeReferral.targetSpecialty}
+                      </p>
+                    )}
+                    <p>
+                      <strong>سبب التحويل: </strong>
+                      {activeReferral?.reasonForReferral ||
+                        'للتقييم التخصصي وإجراء اللازم'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-[#F7F9F8] p-3">
+                    <strong className="mb-1 block text-[#0F766E]">
+                      الملخص السريري للحالة:
+                    </strong>
+                    <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#1F2933]">
+                      {activeReferral?.clinicalSummary ||
+                        [
+                          visit.chiefComplaint && `الشكوى: ${visit.chiefComplaint}`,
+                          visit.examinationFindings && `الفحص: ${visit.examinationFindings}`,
+                          visit.diagnosis && `التشخيص: ${visit.diagnosis}`,
+                        ]
+                          .filter(Boolean)
+                          .join('\n') ||
+                        'مرفق تفاصيل الفحص السريري للمراجع أعلاه.'}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {/* ============================================================
+                  5. PRESCRIPTION (Rx) SECTION
+                 ============================================================ */}
+              {showPrescriptionBody && (
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex items-center gap-2 border-b border-slate-200 pb-1">
+                    <span
+                      style={{ color: primaryColor }}
+                      className="font-serif text-xl font-black italic"
+                    >
+                      ℞
+                    </span>
+                    <span className="text-xs font-extrabold text-[#1F2933]">
+                      الوصفة العلاجية (Medical Prescription)
+                    </span>
+                  </div>
+
+                  {(visit.prescriptions || []).length === 0 ? (
+                    <p className="py-6 text-center text-xs text-[#667085]">
+                      لا توجد أدوية مضافة في هذه الوصفة حتى الآن.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/80 rounded-xl border border-slate-200">
+                      {visit.prescriptions.map((rx, idx) => (
+                        <div
+                          key={rx.id}
+                          className="flex flex-wrap items-baseline justify-between gap-2 px-3.5 py-2.5 text-xs"
+                        >
+                          <div>
+                            <span className="ml-2 font-black text-[#0F766E]">{idx + 1}.</span>
+                            <strong className="text-sm text-[#1F2933]" dir="ltr">
+                              {rx.drugName}
+                            </strong>
+                            {rx.genericName && (
+                              <span className="mr-1.5 text-[11px] text-[#667085]" dir="ltr">
+                                ({rx.genericName})
+                              </span>
+                            )}
+                            {rx.instructions && (
+                              <p className="mt-0.5 pr-5 text-[11px] text-[#667085]">
+                                • {rx.instructions}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="text-left font-bold text-[#1F2933]">
+                            <span>{rx.dosage}</span>
+                            <span className="mx-1.5 text-[#667085]">|</span>
+                            <span>{rx.frequency}</span>
+                            <span className="mx-1.5 text-[#667085]">|</span>
+                            <span className="text-[#0F766E]">{rx.duration}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {visit.clinicalAdvice && (
+                    <div className="rounded-lg bg-[#F7F9F8] px-3 py-2 text-xs">
+                      <strong className="text-[#0F766E]">التعليمات للمريض: </strong>
+                      <span>{visit.clinicalAdvice}</span>
+                    </div>
+                  )}
+
+                  {visit.nextFollowUpDate && (
+                    <div className="text-xs font-bold text-[#1F2933]">
+                      موعد المراجعة القادمة: <span className="text-[#0F766E]">{visit.nextFollowUpDate}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* ==============================================================
+                6. SIGNATURE, STAMP & OFFICIAL CLINIC FOOTER
+               ============================================================== */}
+            <div className="mt-6 border-t border-slate-200 pt-3">
+              <div className="flex items-end justify-between gap-4">
+                <div className="space-y-0.5 text-[11px] text-[#667085]">
+                  <p>
+                    <strong>العنوان:</strong> {clinicSettings.city} — {clinicSettings.address}
+                  </p>
+                  <p>
+                    <strong>الهاتف:</strong> {clinicSettings.phone}
+                  </p>
+                  {visit.copilotOverrides && visit.copilotOverrides.length > 0 && (
+                    <p className="inline-flex items-center gap-1 text-[10px] text-[#067647]">
+                      <ShieldCheck className="h-3 w-3" />
+                      <span>تمت مراجعة وتوثيق تنبيهات السلامة الدوائية سريرياً</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-4 text-center">
+                  {design?.doctorStampDataUrl && design.showDoctorStamp !== false && (
+                    <img
+                      src={design.doctorStampDataUrl}
+                      alt="Doctor Stamp"
+                      className="h-14 w-14 object-contain opacity-90"
+                    />
+                  )}
+                  <div className="min-w-[140px]">
+                    {design?.doctorSignatureDataUrl &&
+                      design.showDoctorSignature !== false && (
+                        <img
+                          src={design.doctorSignatureDataUrl}
+                          alt="Doctor Signature"
+                          className="mx-auto mb-1 h-10 object-contain"
+                        />
+                      )}
+                    <div className="border-t border-slate-400 pt-1 text-[11px] font-extrabold text-[#1F2933]">
+                      توقيع وختم الطبيب
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
