@@ -75,31 +75,33 @@ export async function POST(req: NextRequest) {
           // ثانياً: مسار المتابعة العلاجية وتقييم جوجل (RECOVERY_FOLLOWUP) يعمل بالتوازي دون تعارض
           const recoveryRecord = findRecoveryByPhone(phone);
           if (recoveryRecord) {
-            const parsed = parsePatientRecoveryReply(textBody);
-            if (parsed) {
+            const parsedStatus = parsePatientRecoveryReply(textBody);
+            if (parsedStatus) {
               const updatedRecord = upsertServerRecoveryEntry({
                 ...recoveryRecord,
-                status: parsed.status,
-                patientReplyRaw: textBody,
-                reviewLinkSent: parsed.status === 'improved' ? true : recoveryRecord.reviewLinkSent,
-                doctorAlerted: parsed.status === 'same' ? true : recoveryRecord.doctorAlerted,
-                updatedAt: new Date().toISOString(),
+                recoveryStatus: parsedStatus,
+                lastPatientReply: textBody,
+                googleReviewSent:
+                  parsedStatus === 'improved' ? true : recoveryRecord.googleReviewSent,
+                urgentDoctorAlert:
+                  parsedStatus === 'same' ? true : recoveryRecord.urgentDoctorAlert,
               });
 
-              if (parsed.status === 'improved') {
-                const reviewMsg = buildGoogleReviewRewardMessage(
-                  updatedRecord.patientName,
-                  bucket.settings.clinicName,
-                  bucket.settings.googleReviewUrl
-                );
+              if (parsedStatus === 'improved') {
+                const reviewMsg = buildGoogleReviewRewardMessage({
+                  clinicName: bucket.settings.clinicName,
+                  patientName: updatedRecord.patientName,
+                  googleMapsUrl:
+                    updatedRecord.googleMapsUrl || bucket.settings.googleReviewUrl,
+                });
                 await dispatchWhatsAppCloudText(phone, reviewMsg, bucket.settings.phoneNumberId);
-              } else if (parsed.status === 'slight') {
+              } else if (parsedStatus === 'slight') {
                 await dispatchWhatsAppCloudText(
                   phone,
                   `شكراً لتواصلك ${updatedRecord.patientName}. يرجى الاستمرار على العلاج الموصوف، وسيقوم فريق ${bucket.settings.clinicName} بمتابعتك للاطمئنان الكامل.`,
                   bucket.settings.phoneNumberId
                 );
-              } else if (parsed.status === 'same') {
+              } else if (parsedStatus === 'same') {
                 await dispatchWhatsAppCloudText(
                   phone,
                   `سلامتك ${updatedRecord.patientName}. تم رفع تنبيه عاجل لـ ${bucket.settings.doctorName} لمراجعة حالتك والتواصل معك في أقرب وقت.`,
