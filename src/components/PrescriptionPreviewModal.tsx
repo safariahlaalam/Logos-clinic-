@@ -1,497 +1,1297 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
-  Printer,
-  X,
-  Pill,
+  Activity,
+  AlertOctagon,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardList,
   FileText,
-  FileCheck2,
-  Send,
-  Calendar,
-  Phone,
-  MapPin,
+  FlaskConical,
+  HeartPulse,
+  Microscope,
+  Pill,
+  Plus,
+  Printer,
+  Save,
+  Scan,
+  Settings,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+  UserCheck,
+  Users,
 } from 'lucide-react';
 import {
+  AnatomicalPinMark,
+  AnatomySnapshot,
+  AuditLogEntry,
   ClinicSettings,
+  ClinicalSignal,
   ClinicalVisit,
-  PrintDocumentMode,
-  ReferralLetterData,
+  CopilotOverrideRecord,
+  DiagnosticOrderItem,
+  PatientRecord,
+  PrescriptionItem,
+  UiLanguage,
 } from '@/types/logos';
 import { SPECIALTIES_CONFIG } from '@/config/specialties';
+import MedicalAiChatbot, { LogosCompanionOrb } from '@/components/ai/MedicalAiChatbot';
+import {
+  DrawerTabId,
+  GeminiSlideOutDrawer,
+} from '@/components/workspace/GeminiSlideOutDrawer';
+import { PediatricsCareTools } from '@/components/specialty/PediatricsCareTools';
 
-interface PrescriptionPreviewModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+const DentalJaw3D = dynamic(
+  () => import('@/components/specialty/DentalJaw3D').then((mod) => mod.DentalJaw3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-[#F7F9F8] text-xs font-semibold text-[#667085] dark:border-slate-800 dark:bg-[#111827] dark:text-slate-400">
+        جاري تحميل استوديو التصور التشريحي ثلاثي الأبعاد...
+      </div>
+    ),
+  }
+);
+
+export interface ConsultationWorkspaceProps {
   clinicSettings: ClinicSettings;
-  visit: ClinicalVisit;
-  initialMode?: PrintDocumentMode;
-  referralData?: ReferralLetterData;
+  onUpdateSettings: (next: ClinicSettings) => void;
+  patients: PatientRecord[];
+  visits: ClinicalVisit[];
+  activePatient: PatientRecord;
+  /** الزيارة النشطة القادمة من قائمة الانتظار (اختياري) */
+  activeVisit?: ClinicalVisit | null;
+  onBackToQueue?: () => void;
+  onUpdatePatient?: (updated: PatientRecord) => void;
+  onSelectPatient?: (patient: PatientRecord) => void;
+  onImportPatientsBatch?: (
+    newPatients: PatientRecord[],
+    newVisits: ClinicalVisit[]
+  ) => void;
+  onSaveVisit?: (visit: ClinicalVisit, updatedPatientPatch?: Partial<PatientRecord>) => void;
+  onPrintDocument?: (
+    visit: ClinicalVisit,
+    mode: 'prescription_only' | 'full_report_with_rx'
+  ) => void;
+  onRecordAuditLog?: (entry: AuditLogEntry) => void;
+  accentHex?: string;
 }
 
-export function PrescriptionPreviewModal({
-  isOpen,
-  onClose,
+export default function ConsultationWorkspace({
   clinicSettings,
-  visit,
-  initialMode = 'full_report_with_rx',
-  referralData,
-}: PrescriptionPreviewModalProps) {
-  const [mode, setMode] = useState<PrintDocumentMode>(initialMode);
+  onUpdateSettings,
+  patients,
+  visits,
+  activePatient,
+  activeVisit,
+  onBackToQueue,
+  onUpdatePatient,
+  onSelectPatient,
+  onImportPatientsBatch,
+  onSaveVisit,
+  onPrintDocument,
+  onRecordAuditLog,
+  accentHex = '#0F766E',
+}: ConsultationWorkspaceProps) {
+  const language: UiLanguage = clinicSettings.language || 'ar';
+  const isAr = language !== 'en';
+  const dir = isAr ? 'rtl' : 'ltr';
+  const reducedMotion = Boolean(clinicSettings.reducedMotion);
+
+  const specialty =
+    SPECIALTIES_CONFIG[clinicSettings.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
+
+  // ==========================================================================
+  // 1. Synchronized Clinical Signals & Drawer State
+  // ==========================================================================
+  const [activeSignals, setActiveSignals] = useState<ClinicalSignal[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTabId>('patients_archive');
+  const [suggestedAlternativeBanner, setSuggestedAlternativeBanner] = useState<string | null>(
+    null
+  );
+
+  // Critical Safety Gate Override State
+  const [showOverridePrompt, setShowOverridePrompt] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [recordedOverrides, setRecordedOverrides] = useState<CopilotOverrideRecord[]>(
+    activeVisit?.copilotOverrides || []
+  );
+  const [saveSuccessBanner, setSaveSuccessBanner] = useState<string | null>(null);
+
+  // ==========================================================================
+  // 2. Patient Clinical Safety Indicators (Weight, Pregnancy, eGFR, Hepatic)
+  // ==========================================================================
+  const [patientState, setPatientState] = useState<PatientRecord>(activePatient);
+  const [newAllergyInput, setNewAllergyInput] = useState('');
 
   useEffect(() => {
-    setMode(initialMode);
-  }, [initialMode, isOpen]);
+    setPatientState(activePatient);
+  }, [activePatient]);
 
-  if (!isOpen) return null;
-
-  const specConfig =
-    SPECIALTIES_CONFIG[clinicSettings.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
-  const activeReferral = referralData || visit.referralLetter;
-
-  const handlePrint = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
+  const updatePatientSafetyField = <K extends keyof PatientRecord>(
+    key: K,
+    value: PatientRecord[K]
+  ) => {
+    const updated: PatientRecord = {
+      ...patientState,
+      [key]: value,
+      updatedAt: new Date().toISOString(),
+    };
+    setPatientState(updated);
+    onUpdatePatient?.(updated);
   };
 
-  const showReportBody =
-    mode === 'full_report_without_rx' || mode === 'full_report_with_rx';
-  const showPrescriptions =
-    mode === 'prescription_only' || mode === 'full_report_with_rx';
-  const showReferral = mode === 'referral_letter';
+  // ==========================================================================
+  // 3. Active Consultation Clinical Fields & Anatomical Studio State
+  // ==========================================================================
+  const [vitalSigns, setVitalSigns] = useState({
+    bp: activeVisit?.vitalSigns?.bp || '',
+    hr: activeVisit?.vitalSigns?.hr || '',
+    temp: activeVisit?.vitalSigns?.temp || '',
+    spo2: activeVisit?.vitalSigns?.spo2 || '',
+    rr: activeVisit?.vitalSigns?.rr || '',
+    rbs: activeVisit?.vitalSigns?.rbs || '',
+    weight:
+      activeVisit?.vitalSigns?.weight ||
+      (activePatient.latestWeightKg ? String(activePatient.latestWeightKg) : ''),
+    height: activeVisit?.vitalSigns?.height || '',
+  });
+
+  const [chiefComplaint, setChiefComplaint] = useState(activeVisit?.chiefComplaint || '');
+  const [historyOfPresentIllness, setHistoryOfPresentIllness] = useState(
+    activeVisit?.historyOfPresentIllness || ''
+  );
+  const [examinationFindings, setExaminationFindings] = useState(
+    activeVisit?.examinationFindings || ''
+  );
+  const [diagnosis, setDiagnosis] = useState(activeVisit?.diagnosis || '');
+  const [clinicalAdvice, setClinicalAdvice] = useState(activeVisit?.clinicalAdvice || '');
+
+  const [anatomyPins, setAnatomyPins] = useState<AnatomicalPinMark[]>(
+    activeVisit?.anatomyPins || []
+  );
+  const [anatomySnapshots, setAnatomySnapshots] = useState<AnatomySnapshot[]>(
+    activeVisit?.anatomySnapshots || []
+  );
+  const [pediatricsData, setPediatricsData] = useState<ClinicalVisit['pediatricsData']>(
+    activeVisit?.pediatricsData
+  );
+
+  const [diagnostics, setDiagnostics] = useState<DiagnosticOrderItem[]>(
+    activeVisit?.diagnostics || []
+  );
+  const [newOrderName, setNewOrderName] = useState('');
+  const [newOrderType, setNewOrderType] = useState<'lab' | 'radiology' | 'pathology'>('lab');
+
+  const [prescriptions, setPrescriptions] = useState<PrescriptionItem[]>(
+    activeVisit?.prescriptions || []
+  );
+  const [rxDraft, setRxDraft] = useState({
+    drugName: '',
+    dosage: '',
+    frequency: isAr ? 'كل 8 ساعات' : 'TID (Every 8h)',
+    duration: isAr ? '5 أيام' : '5 days',
+    instructions: '',
+  });
+
+  // Sync form state whenever switching to a different activeVisit from the queue
+  useEffect(() => {
+    if (!activeVisit) return;
+    setVitalSigns({
+      bp: activeVisit.vitalSigns?.bp || '',
+      hr: activeVisit.vitalSigns?.hr || '',
+      temp: activeVisit.vitalSigns?.temp || '',
+      spo2: activeVisit.vitalSigns?.spo2 || '',
+      rr: activeVisit.vitalSigns?.rr || '',
+      rbs: activeVisit.vitalSigns?.rbs || '',
+      weight:
+        activeVisit.vitalSigns?.weight ||
+        (activePatient.latestWeightKg ? String(activePatient.latestWeightKg) : ''),
+      height: activeVisit.vitalSigns?.height || '',
+    });
+    setChiefComplaint(activeVisit.chiefComplaint || '');
+    setHistoryOfPresentIllness(activeVisit.historyOfPresentIllness || '');
+    setExaminationFindings(activeVisit.examinationFindings || '');
+    setDiagnosis(activeVisit.diagnosis || '');
+    setClinicalAdvice(activeVisit.clinicalAdvice || '');
+    setDiagnostics(activeVisit.diagnostics || []);
+    setPrescriptions(activeVisit.prescriptions || []);
+    setAnatomyPins(activeVisit.anatomyPins || []);
+    setAnatomySnapshots(activeVisit.anatomySnapshots || []);
+    setPediatricsData(activeVisit.pediatricsData);
+    setRecordedOverrides(activeVisit.copilotOverrides || []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVisit?.id]);
+
+  // ==========================================================================
+  // 4. Derived Safety & Orb-Bot Status
+  // ==========================================================================
+  const unacknowledgedCriticalSignals = useMemo(
+    () =>
+      activeSignals.filter(
+        (s) =>
+          s.severity === 'critical' &&
+          !s.acknowledgedAt &&
+          !recordedOverrides.some((ov) => ov.alertId === s.id)
+      ),
+    [activeSignals, recordedOverrides]
+  );
+
+  const warningSignalsCount = useMemo(
+    () => activeSignals.filter((s) => s.severity === 'high' || s.severity === 'caution').length,
+    [activeSignals]
+  );
+
+  const workspaceOrbMood = useMemo(() => {
+    if (unacknowledgedCriticalSignals.length > 0) return 'critical' as const;
+    if (warningSignalsCount > 0) return 'caution' as const;
+    if (activeSignals.length > 0) return 'insight' as const;
+    return 'idle' as const;
+  }, [unacknowledgedCriticalSignals.length, warningSignalsCount, activeSignals.length]);
+
+  // ==========================================================================
+  // 5. Handlers for Assistant Callbacks, Anatomy Studio & Clinical Actions
+  // ==========================================================================
+  const handleAddAnatomyPin = useCallback(
+    (pin: AnatomicalPinMark) => {
+      setAnatomyPins((prev) => {
+        const nextPins = [...prev, pin];
+        if (clinicSettings.autoAttach3DToReport) {
+          const autoSnap: AnatomySnapshot = {
+            id: `auto-snap-${Date.now()}`,
+            modelType: pin.modelType,
+            imageDataUrl: '',
+            pins: nextPins,
+            caption: isAr ? 'تأشير تشريحي تلقائي' : 'Auto Anatomical Marker',
+            createdAt: new Date().toISOString(),
+          };
+          setAnatomySnapshots([autoSnap]);
+        }
+        return nextPins;
+      });
+    },
+    [clinicSettings.autoAttach3DToReport, isAr]
+  );
+
+  const handleRemoveAnatomyPin = useCallback((pinId: string) => {
+    setAnatomyPins((prev) => prev.filter((p) => p.id !== pinId));
+  }, []);
+
+  const handleCaptureAnatomySnapshot = useCallback((snapshot: AnatomySnapshot) => {
+    setAnatomySnapshots((prev) => [...prev, snapshot]);
+  }, []);
+
+  const handleQuickAddOrderFromCopilot = useCallback(
+    (orderName: string, category: 'lab' | 'radiology' | 'histopathology') => {
+      const mappedType: DiagnosticOrderItem['type'] =
+        category === 'histopathology' ? 'pathology' : category;
+      setDiagnostics((prev) => {
+        if (prev.some((d) => d.name.toLowerCase() === orderName.toLowerCase())) {
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: mappedType,
+            name: orderName,
+            urgency: 'routine',
+          },
+        ];
+      });
+    },
+    []
+  );
+
+  const handleSuggestAlternativeFromCopilot = useCallback((alternativeText: string) => {
+    setSuggestedAlternativeBanner(alternativeText);
+  }, []);
+
+  const handleAddManualOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newOrderName.trim();
+    if (!trimmed) return;
+    setDiagnostics((prev) => [
+      ...prev,
+      {
+        id: `ord-${Date.now()}`,
+        type: newOrderType,
+        name: trimmed,
+        urgency: 'routine',
+      },
+    ]);
+    setNewOrderName('');
+  };
+
+  const handleAddMedication = (e: React.FormEvent) => {
+    e.preventDefault();
+    const drug = rxDraft.drugName.trim();
+    if (!drug) return;
+
+    const numericMatch = rxDraft.dosage.match(/(\d+(?:\.\d+)?)\s*(mg|g|mcg|iu|ml)?/i);
+    const dosageValue = numericMatch ? parseFloat(numericMatch[1]) : undefined;
+    const dosageUnit = numericMatch?.[2]?.toLowerCase();
+
+    const newItem: PrescriptionItem = {
+      id: `rx-${Date.now()}`,
+      drugName: drug,
+      dosage: rxDraft.dosage.trim(),
+      dosageValue,
+      dosageUnit,
+      frequency: rxDraft.frequency.trim(),
+      duration: rxDraft.duration.trim(),
+      instructions: rxDraft.instructions.trim() || undefined,
+    };
+
+    setPrescriptions((prev) => [...prev, newItem]);
+    setRxDraft({
+      drugName: '',
+      dosage: '',
+      frequency: isAr ? 'كل 8 ساعات' : 'TID (Every 8h)',
+      duration: isAr ? '5 أيام' : '5 days',
+      instructions: '',
+    });
+  };
+
+  const buildVisitPayload = (): ClinicalVisit => {
+    const nowIso = new Date().toISOString();
+    return {
+      id: activeVisit?.id || `vis-${Date.now()}`,
+      patientId: patientState.id,
+      patientName: patientState.fullName,
+      patientAge: patientState.age,
+      patientGender: patientState.gender,
+      patientPhone: patientState.phone,
+      specialtyId: clinicSettings.specialtyId,
+      visitKind: activeVisit?.visitKind || 'consultation',
+      queueNumber: activeVisit?.queueNumber || visits.length + 1,
+      status: 'completed',
+      visitDate: activeVisit?.visitDate || nowIso.slice(0, 10),
+      feeCharged: activeVisit?.feeCharged ?? clinicSettings.consultationFee,
+      chiefComplaint,
+      historyOfPresentIllness,
+      vitalSigns,
+      examinationFindings,
+      diagnosis,
+      procedures: activeVisit?.procedures || [],
+      diagnostics,
+      prescriptions,
+      clinicalAdvice,
+      anatomyPins,
+      anatomySnapshots,
+      pediatricsData,
+      copilotOverrides: recordedOverrides,
+      createdAt: activeVisit?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+  };
+
+  const handleFinalizeVisit = (printMode?: 'prescription_only' | 'full_report_with_rx') => {
+    if (unacknowledgedCriticalSignals.length > 0) {
+      setShowOverridePrompt(true);
+      return;
+    }
+
+    const visitRecord = buildVisitPayload();
+    onSaveVisit?.(visitRecord, patientState);
+
+    onRecordAuditLog?.({
+      id: `aud-${Date.now()}`,
+      action: printMode
+        ? printMode === 'prescription_only'
+          ? 'prescription_printed'
+          : 'report_printed'
+        : 'visit_saved',
+      actorName: clinicSettings.doctorName || 'Doctor',
+      targetLabel: `${patientState.fullName} (#${visitRecord.queueNumber})`,
+      details: diagnosis || chiefComplaint || 'Consultation completed',
+      createdAt: new Date().toISOString(),
+    });
+
+    if (printMode) {
+      onPrintDocument?.(visitRecord, printMode);
+    }
+    setSaveSuccessBanner(
+      isAr
+        ? 'تم حفظ المعاينة السريرية وتوثيق فحوصات الأمان بنجاح ✓'
+        : 'Clinical consultation saved and safety checks logged ✓'
+    );
+    setTimeout(() => setSaveSuccessBanner(null), 4000);
+  };
+
+  const handleConfirmCriticalOverride = () => {
+    if (!overrideReason.trim()) return;
+    const nowIso = new Date().toISOString();
+    const newOverrides: CopilotOverrideRecord[] = unacknowledgedCriticalSignals.map((sig) => ({
+      alertId: sig.id,
+      category:
+        sig.domain === 'allergy'
+          ? 'allergy_conflict'
+          : sig.domain === 'drug_interaction'
+            ? 'drug_interaction'
+            : sig.domain === 'medication_dose'
+              ? 'overdose'
+              : 'clinical_red_flag',
+      severity: 'critical_red',
+      offendingItems: sig.involvedItems || [sig.titleEn],
+      reason: overrideReason.trim(),
+      doctorName: clinicSettings.doctorName,
+      overriddenAt: nowIso,
+    }));
+
+    setRecordedOverrides((prev) => [...prev, ...newOverrides]);
+    onRecordAuditLog?.({
+      id: `aud-ov-${Date.now()}`,
+      action: 'copilot_alert_overridden',
+      actorName: clinicSettings.doctorName || 'Doctor',
+      targetLabel: patientState.fullName,
+      details: `Override reason: ${overrideReason.trim()}`,
+      createdAt: nowIso,
+    });
+    setShowOverridePrompt(false);
+    setOverrideReason('');
+  };
+
+  const openDrawerToTab = (tab: DrawerTabId) => {
+    setDrawerTab(tab);
+    setDrawerOpen(true);
+  };
+
+  const effectiveWeightKg = useMemo(() => {
+    const fromVital = parseFloat(String(vitalSigns.weight || '').replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(fromVital) && fromVital > 0) return fromVital;
+    if (pediatricsData?.weightKg && pediatricsData.weightKg > 0) return pediatricsData.weightKg;
+    return patientState.latestWeightKg;
+  }, [vitalSigns.weight, pediatricsData?.weightKg, patientState.latestWeightKg]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm print:static print:bg-white print:p-0">
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl print:max-h-none print:max-w-none print:rounded-none print:border-none print:shadow-none">
-        {/* Top Control Bar (Hidden when printing) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 print:hidden">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setMode('prescription_only')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                mode === 'prescription_only'
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <Pill className="h-3.5 w-3.5" />
-              <span>1. الوصفة فقط</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMode('full_report_without_rx')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                mode === 'full_report_without_rx'
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>2. التقرير الطبي بدون الأدوية</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMode('full_report_with_rx')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                mode === 'full_report_with_rx'
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <FileCheck2 className="h-3.5 w-3.5" />
-              <span>3. التقرير الطبي + الوصفة معاً</span>
-            </button>
-
-            {activeReferral && (
+    <div
+      dir={dir}
+      className="min-h-screen bg-[#F7F9F8] text-[#1F2933] dark:bg-[#0B1220] dark:text-slate-100"
+    >
+      {/* ===================================================================== */}
+      {/* 1. Calm Clinical Workspace Header Bar                                 */}
+      {/* ===================================================================== */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-[#111827]/95 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          {/* Clinic & Patient Identity */}
+          <div className="flex items-center gap-3">
+            {onBackToQueue && (
               <button
                 type="button"
-                onClick={() => setMode('referral_letter')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                  mode === 'referral_letter'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
-                }`}
+                onClick={onBackToQueue}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-extrabold text-[#1F2933] transition hover:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                <Send className="h-3.5 w-3.5" />
-                <span>ورقة التحويل</span>
+                {isAr ? <ArrowRight className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
+                <span>{isAr ? 'الاستقبال' : 'Queue'}</span>
               </button>
             )}
+
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F766E] dark:bg-teal-950 dark:text-teal-300">
+              <Stethoscope className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeVisit?.queueNumber !== undefined && (
+                  <span className="rounded-md bg-[#0F766E] px-2 py-0.5 text-[11px] font-black text-white">
+                    #{activeVisit.queueNumber}
+                  </span>
+                )}
+                <h1 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
+                  {patientState.fullName}
+                </h1>
+                <span className="rounded-md bg-[#F7F9F8] px-2 py-0.5 text-[11px] font-bold text-[#667085] dark:bg-slate-800 dark:text-slate-300">
+                  {patientState.fileNumber}
+                </span>
+                <span className="rounded-md bg-[#E6F4F1] px-2 py-0.5 text-[11px] font-bold text-[#0F766E] dark:bg-teal-950 dark:text-teal-300">
+                  {isAr ? specialty.nameAr : specialty.nameEn}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#667085] dark:text-slate-400">
+                {patientState.age} {isAr ? 'سنة' : 'yrs'} •{' '}
+                {patientState.gender === 'male'
+                  ? isAr
+                    ? 'ذكر'
+                    : 'Male'
+                  : isAr
+                    ? 'أنثى'
+                    : 'Female'}{' '}
+                • {clinicSettings.clinicName}
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Right Operations & Live Orb-Bot Safety Indicator */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
+                unacknowledgedCriticalSignals.length > 0
+                  ? 'border-[#B42318]/40 bg-rose-50 text-[#B42318] dark:bg-rose-950/40 dark:text-rose-200'
+                  : warningSignalsCount > 0
+                    ? 'border-[#B45309]/40 bg-amber-50 text-[#B45309] dark:bg-amber-950/40 dark:text-amber-200'
+                    : 'border-[#A7C4BC]/70 bg-[#E6F4F1]/70 text-[#0F766E] dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300'
+              }`}
+            >
+              <LogosCompanionOrb
+                mood={workspaceOrbMood}
+                size="sm"
+                reducedMotion={reducedMotion}
+                accentHex={accentHex}
+              />
+              <span>
+                {unacknowledgedCriticalSignals.length > 0
+                  ? isAr
+                    ? `${unacknowledgedCriticalSignals.length} إنذار سلامة حرج`
+                    : `${unacknowledgedCriticalSignals.length} Critical Safety Alert`
+                  : warningSignalsCount > 0
+                    ? isAr
+                      ? `${warningSignalsCount} تحذير سريري`
+                      : `${warningSignalsCount} Clinical Warning`
+                    : isAr
+                      ? 'مراقبة السلامة نشطة'
+                      : 'Safety Monitor Active'}
+              </span>
+            </div>
+
             <button
               type="button"
-              onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800"
+              onClick={() => openDrawerToTab('patients_archive')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#FFFFFF] px-3 py-2 text-xs font-bold text-[#1F2933] transition hover:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              <Printer className="h-4 w-4" />
-              <span>طباعة الآن (Print)</span>
+              <Users className="h-3.5 w-3.5 text-[#0F766E]" />
+              <span>{isAr ? 'سجل المراجعين' : 'Registry'}</span>
             </button>
+
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100"
+              onClick={() => openDrawerToTab('settings')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#FFFFFF] px-3 py-2 text-xs font-bold text-[#1F2933] transition hover:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              title={isAr ? 'إعدادات العيادة' : 'Clinic Settings'}
             >
-              <X className="h-4 w-4" />
+              <Settings className="h-3.5 w-3.5 text-[#667085]" />
             </button>
           </div>
         </div>
+      </header>
 
-        {/* Printable A4 Sheet */}
-        <div className="flex-1 overflow-y-auto bg-slate-100/70 p-4 sm:p-6 print:overflow-visible print:bg-white print:p-0">
-          <div className="mx-auto min-h-[260mm] w-full max-w-[210mm] rounded-xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm print:min-h-0 print:max-w-none print:rounded-none print:border-none print:p-4 print:shadow-none">
-            {/* Clinic & Doctor Header */}
-            {clinicSettings.showHeaderOnPrint !== false && (
-              <div
-                className="flex flex-wrap items-start justify-between gap-4 border-b-2 pb-4"
-                style={{ borderColor: specConfig.accentColor }}
-              >
-                <div>
-                  <h1
-                    className="text-xl font-extrabold"
-                    style={{ color: specConfig.accentColor }}
+      {/* ===================================================================== */}
+      {/* 2. Main Consultation Bento Grid                                       */}
+      {/* ===================================================================== */}
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 pb-28 sm:px-6">
+        {/* Patient Clinical Safety Parameters Strip */}
+        <section className="rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827]">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
+              <UserCheck className="h-4 w-4 text-[#0F766E]" />
+              <span>
+                {isAr
+                  ? 'محددات السلامة الدوائية للمريض (تُغذّي محرك الفحص الحتمي تلقائياً)'
+                  : 'Patient Medication Safety Modifiers (Feeds Deterministic Engine Live)'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {/* Allergies */}
+            <div className="rounded-xl border border-slate-200/80 bg-[#F7F9F8] p-2.5 dark:border-slate-700 dark:bg-slate-800/50">
+              <label className="mb-1 block text-[10px] font-extrabold text-[#B42318] dark:text-rose-400">
+                {isAr ? 'التحسس الدوائي (Allergies)' : 'Drug Allergies'}
+              </label>
+              <div className="mb-1.5 flex flex-wrap gap-1">
+                {(patientState.allergies || []).map((al) => (
+                  <span
+                    key={al}
+                    className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-[#B42318]"
                   >
-                    {clinicSettings.clinicName || 'عيادة لوغوس التخصصية'}
-                  </h1>
-                  <p className="mt-0.5 text-sm font-bold text-slate-900">
-                    {clinicSettings.doctorTitle} {clinicSettings.doctorName}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-600">
-                    {specConfig.nameAr} — {specConfig.nameEn}
-                  </p>
-                  {clinicSettings.subSpecialty && (
-                    <p className="text-[11px] text-slate-500">{clinicSettings.subSpecialty}</p>
-                  )}
-                </div>
+                    <span>{al}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePatientSafetyField(
+                          'allergies',
+                          patientState.allergies.filter((item) => item !== al)
+                        )
+                      }
+                      className="hover:opacity-70"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-1">
+                <input
+                  type="text"
+                  value={newAllergyInput}
+                  onChange={(e) => setNewAllergyInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (newAllergyInput.trim()) {
+                        updatePatientSafetyField('allergies', [
+                          ...(patientState.allergies || []),
+                          newAllergyInput.trim(),
+                        ]);
+                        setNewAllergyInput('');
+                      }
+                    }
+                  }}
+                  placeholder={
+                    isAr ? 'أضف تحسس (مثل Penicillin)...' : 'Add allergy (e.g. Penicillin)...'
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (newAllergyInput.trim()) {
+                      updatePatientSafetyField('allergies', [
+                        ...(patientState.allergies || []),
+                        newAllergyInput.trim(),
+                      ]);
+                      setNewAllergyInput('');
+                    }
+                  }}
+                  className="rounded-lg bg-[#0F766E] px-2 text-xs font-bold text-white"
+                >
+                  +
+                </button>
+              </div>
+            </div>
 
-                <div className="text-left text-xs text-slate-600 space-y-1">
-                  <div className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                    <Calendar className="h-3.5 w-3.5 text-teal-600" />
-                    <span>التاريخ: {visit.visitDate}</span>
-                  </div>
-                  {clinicSettings.phone && (
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Phone className="h-3.5 w-3.5 text-slate-400" />
-                      <span dir="ltr">{clinicSettings.phone}</span>
+            {/* Renal eGFR & Hepatic Impairment */}
+            <div className="rounded-xl border border-slate-200/80 bg-[#F7F9F8] p-2.5 dark:border-slate-700 dark:bg-slate-800/50">
+              <label className="mb-1 block text-[10px] font-extrabold text-[#667085] dark:text-slate-400">
+                {isAr ? 'وظائف الكلى (eGFR) والكبد' : 'Renal (eGFR) & Hepatic Status'}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={160}
+                  value={patientState.latestEgfr ?? ''}
+                  onChange={(e) =>
+                    updatePatientSafetyField(
+                      'latestEgfr',
+                      e.target.value ? Number(e.target.value) : undefined
+                    )
+                  }
+                  placeholder="eGFR (mL/min)"
+                  className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(patientState.hasHepaticImpairment)}
+                    onChange={(e) =>
+                      updatePatientSafetyField('hasHepaticImpairment', e.target.checked)
+                    }
+                    className="accent-[#0F766E]"
+                  />
+                  <span>{isAr ? 'قصور كبدي' : 'Hepatic Imp.'}</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Pregnancy & Lactation */}
+            <div className="rounded-xl border border-slate-200/80 bg-[#F7F9F8] p-2.5 dark:border-slate-700 dark:bg-slate-800/50">
+              <label className="mb-1 block text-[10px] font-extrabold text-[#667085] dark:text-slate-400">
+                {isAr ? 'الحمل والإرضاع' : 'Pregnancy & Lactation'}
+              </label>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold">
+                  <input
+                    type="checkbox"
+                    disabled={patientState.gender === 'male'}
+                    checked={Boolean(patientState.isPregnant)}
+                    onChange={(e) =>
+                      updatePatientSafetyField('isPregnant', e.target.checked)
+                    }
+                    className="accent-[#B42318]"
+                  />
+                  <span>{isAr ? 'حامل (Pregnant)' : 'Pregnant'}</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold">
+                  <input
+                    type="checkbox"
+                    disabled={patientState.gender === 'male'}
+                    checked={Boolean(patientState.isBreastfeeding)}
+                    onChange={(e) =>
+                      updatePatientSafetyField('isBreastfeeding', e.target.checked)
+                    }
+                    className="accent-[#B45309]"
+                  />
+                  <span>{isAr ? 'مرضع (Lactating)' : 'Lactating'}</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Chronic Medications Summary */}
+            <div className="rounded-xl border border-slate-200/80 bg-[#F7F9F8] p-2.5 dark:border-slate-700 dark:bg-slate-800/50">
+              <label className="mb-1 block text-[10px] font-extrabold text-[#667085] dark:text-slate-400">
+                {isAr ? 'الأدوية المزمنة الحالية' : 'Chronic Home Medications'}
+              </label>
+              <input
+                type="text"
+                value={(patientState.currentMedications || []).join(', ')}
+                onChange={(e) =>
+                  updatePatientSafetyField(
+                    'currentMedications',
+                    e.target.value
+                      .split(/[,،]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  )
+                }
+                placeholder={isAr ? 'مثال: Warfarin, Metformin' : 'e.g. Warfarin, Metformin'}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Row 1: Vital Signs & Clinical Notes */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Vital Signs Card */}
+          <section className="rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827] lg:col-span-5">
+            <div className="mb-3 flex items-center gap-2 border-b border-slate-100 pb-2.5 text-xs font-extrabold text-[#1F2933] dark:border-slate-800 dark:text-slate-100">
+              <HeartPulse className="h-4 w-4 text-[#0F766E]" />
+              <span>
+                {isAr ? 'العلامات الحيوية (Vital Signs)' : 'Vital Signs & Triage'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {[
+                { key: 'bp', label: 'BP (mmHg)', placeholder: '120/80' },
+                { key: 'hr', label: 'HR (bpm)', placeholder: '78' },
+                { key: 'temp', label: 'Temp (°C)', placeholder: '37.0' },
+                { key: 'spo2', label: 'SpO₂ (%)', placeholder: '98' },
+                { key: 'rr', label: 'RR (/min)', placeholder: '16' },
+                { key: 'rbs', label: 'RBS (mg/dL)', placeholder: '105' },
+                { key: 'weight', label: isAr ? 'الوزن (kg)' : 'Weight (kg)', placeholder: '70' },
+                { key: 'height', label: isAr ? 'الطول (cm)' : 'Height (cm)', placeholder: '172' },
+              ].map((field) => (
+                <div key={field.key}>
+                  <label className="mb-1 block text-[10px] font-bold text-[#667085] dark:text-slate-400">
+                    {field.label}
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={vitalSigns[field.key as keyof typeof vitalSigns]}
+                    onChange={(e) =>
+                      setVitalSigns((prev) => ({
+                        ...prev,
+                        [field.key]: e.target.value,
+                      }))
+                    }
+                    placeholder={field.placeholder}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-1.5 text-xs font-bold text-[#1F2933] outline-none transition focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Chief Complaint, Examination & Provisional Diagnosis Card */}
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827] lg:col-span-7">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5 text-xs font-extrabold text-[#1F2933] dark:border-slate-800 dark:text-slate-100">
+              <ClipboardList className="h-4 w-4 text-[#0F766E]" />
+              <span>
+                {isAr
+                  ? 'الشكوى الرئيسية، الفحص السريري، والتشخيص'
+                  : 'Chief Complaint, Examination & Provisional Diagnosis'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#667085] dark:text-slate-400">
+                  {isAr ? 'الشكوى الرئيسية (Chief Complaint)' : 'Chief Complaint'}
+                </label>
+                <input
+                  type="text"
+                  value={chiefComplaint}
+                  onChange={(e) => setChiefComplaint(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'اكتب الشكوى لتفعيل التشخيص التفريقي وعلامات الخطر...'
+                      : 'Enter chief complaint to trigger DDx & red-flag checks...'
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs text-[#1F2933] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#667085] dark:text-slate-400">
+                  {isAr ? 'التشخيص الأولي (Provisional Diagnosis)' : 'Provisional Diagnosis'}
+                </label>
+                <input
+                  type="text"
+                  value={diagnosis}
+                  onChange={(e) => setDiagnosis(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'اكتب التشخيص لاقتراح الفحوصات والعلاجات...'
+                      : 'Enter diagnosis for workup & treatment prompts...'
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold text-[#0F766E] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#667085] dark:text-slate-400">
+                  {isAr ? 'القصة المرضية (HPI)' : 'History of Present Illness'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={historyOfPresentIllness}
+                  onChange={(e) => setHistoryOfPresentIllness(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] p-2.5 text-xs text-[#1F2933] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#667085] dark:text-slate-400">
+                  {isAr ? 'موجودات الفحص السريري (Examination)' : 'Physical Examination'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={examinationFindings}
+                  onChange={(e) => setExaminationFindings(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] p-2.5 text-xs text-[#1F2933] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* =================================================================== */}
+        {/* Specialty Anatomical 3D Studio OR Pediatric Care Tools              */}
+        {/* =================================================================== */}
+        {specialty.enablePediatricsTools ? (
+          <PediatricsCareTools
+            patientAgeYears={patientState.age}
+            value={pediatricsData}
+            onChange={(nextPed) => {
+              setPediatricsData(nextPed);
+              if (nextPed.counselingNotes) {
+                setClinicalAdvice(nextPed.counselingNotes);
+              }
+            }}
+            onAddCalculatedDrugToPrescription={(rx) =>
+              setPrescriptions((prev) => [...prev, rx])
+            }
+          />
+        ) : (
+          specialty.primary3DModel !== 'none' && (
+            <DentalJaw3D
+              specialtyId={clinicSettings.specialtyId}
+              primaryModel={specialty.primary3DModel}
+              secondaryModel={specialty.secondary3DModel}
+              pins={anatomyPins}
+              onAddPin={handleAddAnatomyPin}
+              onRemovePin={handleRemoveAnatomyPin}
+              onCaptureSnapshot={handleCaptureAnatomySnapshot}
+              autoAttachToReport={clinicSettings.autoAttach3DToReport}
+            />
+          )
+        )}
+
+        {/* Row 2: Diagnostic Orders & Prescription Builder */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Diagnostic Workup Card */}
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827] lg:col-span-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
+                <FlaskConical className="h-4 w-4 text-[#0F766E]" />
+                <span>
+                  {isAr
+                    ? `التحاليل والأشعة والباثولوجي (${diagnostics.length})`
+                    : `Labs, Radiology & Pathology (${diagnostics.length})`}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddManualOrder} className="flex gap-1.5">
+              <select
+                value={newOrderType}
+                onChange={(e) =>
+                  setNewOrderType(e.target.value as 'lab' | 'radiology' | 'pathology')
+                }
+                className="rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-2 text-[11px] font-bold text-[#1F2933] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="lab">{isAr ? 'مختبر' : 'Lab'}</option>
+                <option value="radiology">{isAr ? 'أشعة' : 'Radiology'}</option>
+                <option value="pathology">{isAr ? 'باثولوجي' : 'Pathology'}</option>
+              </select>
+
+              <input
+                type="text"
+                value={newOrderName}
+                onChange={(e) => setNewOrderName(e.target.value)}
+                placeholder={isAr ? 'أضف فحصاً...' : 'Add diagnostic order...'}
+                className="flex-1 rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+              />
+
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center rounded-xl bg-[#0F766E] px-3 text-white transition hover:opacity-95"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </form>
+
+            <div className="space-y-1.5">
+              {diagnostics.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-[11px] text-[#667085] dark:border-slate-800 dark:text-slate-400">
+                  {isAr
+                    ? 'يمكنك إضافة الفحوصات يدوياً أو بنقرة واحدة من بطاقة مساعد LOGOS.'
+                    : 'Add orders manually or with one tap from LOGOS Assistant cards.'}
+                </p>
+              ) : (
+                diagnostics.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-[#F7F9F8] px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800/60"
+                  >
+                    <div className="flex items-center gap-2">
+                      {ord.type === 'radiology' ? (
+                        <Scan className="h-3.5 w-3.5 text-sky-600" />
+                      ) : ord.type === 'pathology' ? (
+                        <Microscope className="h-3.5 w-3.5 text-purple-600" />
+                      ) : (
+                        <Activity className="h-3.5 w-3.5 text-[#0F766E]" />
+                      )}
+                      <span className="font-bold">{ord.name}</span>
                     </div>
-                  )}
-                  {clinicSettings.address && (
-                    <div className="flex items-center justify-end gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                      <span>
-                        {clinicSettings.city ? `${clinicSettings.city} - ` : ''}
-                        {clinicSettings.address}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDiagnostics((prev) => prev.filter((item) => item.id !== ord.id))
+                      }
+                      className="text-[#667085] hover:text-[#B42318]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Prescription Builder (Rx) Card */}
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827] lg:col-span-7">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
+                <Pill className="h-4 w-4 text-[#0F766E]" />
+                <span>
+                  {isAr
+                    ? `الوصفة الطبية وفحص الأمان الدوائي الفوري (${prescriptions.length})`
+                    : `Prescription Builder & Real-Time Drug Safety (${prescriptions.length})`}
+                </span>
+              </div>
+            </div>
+
+            {suggestedAlternativeBanner && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#067647]/30 bg-emerald-50/80 px-3 py-2 text-xs text-[#067647] dark:bg-emerald-950/30 dark:text-emerald-300">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 shrink-0" />
+                  <span className="font-bold">
+                    {isAr ? 'البديل الآمن المقترح: ' : 'Suggested Safe Alternative: '}
+                    {suggestedAlternativeBanner}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRxDraft((prev) => ({
+                        ...prev,
+                        drugName: suggestedAlternativeBanner,
+                      }));
+                      setSuggestedAlternativeBanner(null);
+                    }}
+                    className="rounded-lg bg-[#067647] px-2.5 py-1 text-[10px] font-extrabold text-white"
+                  >
+                    {isAr ? 'تعبئة في المسودة' : 'Fill Draft'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSuggestedAlternativeBanner(null)}
+                    className="px-1 text-xs font-bold"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleAddMedication}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-12"
+            >
+              <input
+                type="text"
+                value={rxDraft.drugName}
+                onChange={(e) => setRxDraft({ ...rxDraft, drugName: e.target.value })}
+                placeholder={isAr ? 'اسم الدواء العلمي أو التجاري...' : 'Drug name...'}
+                className="rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 sm:col-span-4"
+              />
+              <input
+                type="text"
+                value={rxDraft.dosage}
+                onChange={(e) => setRxDraft({ ...rxDraft, dosage: e.target.value })}
+                placeholder={isAr ? 'الجرعة (500 mg)' : 'Dose (500 mg)'}
+                className="rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-2 text-xs outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 sm:col-span-2"
+              />
+              <input
+                type="text"
+                value={rxDraft.frequency}
+                onChange={(e) => setRxDraft({ ...rxDraft, frequency: e.target.value })}
+                placeholder={isAr ? 'التكرار' : 'Frequency'}
+                className="rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-2 text-xs outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 sm:col-span-3"
+              />
+              <input
+                type="text"
+                value={rxDraft.duration}
+                onChange={(e) => setRxDraft({ ...rxDraft, duration: e.target.value })}
+                placeholder={isAr ? 'المدة' : 'Duration'}
+                className="rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-2 text-xs outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 sm:col-span-2"
+              />
+              <button
+                type="submit"
+                className="flex items-center justify-center rounded-xl bg-[#0F766E] py-2 text-xs font-extrabold text-white transition hover:opacity-95 sm:col-span-1"
+                title={isAr ? 'إضافة للوصفة' : 'Add Medication'}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </form>
+
+            <div className="space-y-1.5">
+              {prescriptions.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-[11px] text-[#667085] dark:border-slate-800 dark:text-slate-400">
+                  {isAr
+                    ? 'أضف دواءً للبدء بالتحقق الحتمي من الجرعات القصوى، التحسس، والتداخلات الدوائية.'
+                    : 'Add a medication to trigger instant deterministic checks for max dose, allergies & interactions.'}
+                </p>
+              ) : (
+                prescriptions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-[#F7F9F8] px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800/60"
+                  >
+                    <div>
+                      <span className="font-extrabold text-[#1F2933] dark:text-slate-100">
+                        {item.drugName}
+                      </span>{' '}
+                      <span className="font-bold text-[#0F766E] dark:text-teal-400">
+                        {item.dosage}
+                      </span>
+                      <span className="mx-2 text-[#667085] dark:text-slate-400">•</span>
+                      <span className="text-[#667085] dark:text-slate-300">
+                        {item.frequency} ({item.duration})
                       </span>
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Patient Metadata Strip */}
-            <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs sm:grid-cols-4">
-              <div>
-                <span className="text-slate-500">اسم المريض: </span>
-                <strong className="text-slate-900">{visit.patientName}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">العمر / الجنس: </span>
-                <strong className="text-slate-900">
-                  {visit.patientAge} سنة ({visit.patientGender === 'male' ? 'ذكر' : 'أنثى'})
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500">رقم الدور / الملف: </span>
-                <strong className="text-slate-900">#{visit.queueNumber}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">نوع المستند: </span>
-                <strong style={{ color: specConfig.accentColor }}>
-                  {mode === 'prescription_only'
-                    ? 'وصفة طبية (Rx)'
-                    : mode === 'full_report_without_rx'
-                    ? 'تقرير طبي مفصل'
-                    : mode === 'referral_letter'
-                    ? 'ورقة تحويل طبي'
-                    : 'تقرير طبي + وصفة علاجية'}
-                </strong>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrescriptions((prev) => prev.filter((rx) => rx.id !== item.id))
+                      }
+                      className="text-[#667085] hover:text-[#B42318]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
 
-            {/* ============================================================
-                SECTION A: ورقة التحويل المنفصلة (Referral Letter)
-               ============================================================ */}
-            {showReferral && activeReferral && (
-              <div className="mt-6 space-y-4 text-sm leading-relaxed text-slate-800">
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2">
-                    <div>
-                      <span className="text-xs text-slate-500">إلى الزميل الدكتور: </span>
-                      <strong className="text-base text-indigo-950">
-                        {activeReferral.referredToDoctorName || 'المحترم'}
-                      </strong>
-                    </div>
-                    <span className="rounded-lg bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-800">
-                      اختصاص: {activeReferral.referredToSpecialty}
-                    </span>
-                  </div>
-                  {activeReferral.referredToHospitalOrClinic && (
-                    <p className="mt-1 text-xs text-slate-600">
-                      المؤسسة / العيادة: {activeReferral.referredToHospitalOrClinic}
-                    </p>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="font-semibold text-slate-900 whitespace-pre-line">
-                    {activeReferral.openingGreeting ||
-                      `تحية طيبة زميلي العزيز د. ${activeReferral.referredToDoctorName} المحترم،`}
-                  </p>
-                </div>
-
-                <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    تفاصيل الحالة المرضية (Clinical Summary)
-                  </h3>
-                  <p className="whitespace-pre-line text-xs leading-relaxed text-slate-800">
-                    {activeReferral.clinicalSummary ||
-                      [visit.chiefComplaint, visit.examinationFindings, visit.diagnosis]
-                        .filter(Boolean)
-                        .join('\n')}
-                  </p>
-                </div>
-
-                <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/30 p-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-amber-900">
-                    سبب التحويل المطلوب (Reason for Referral)
-                  </h3>
-                  <p className="whitespace-pre-line text-xs font-semibold leading-relaxed text-slate-900">
-                    {activeReferral.reasonForReferral}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* ============================================================
-                SECTION B: التقرير الطبي الكامل (بدون أو مع الأدوية)
-               ============================================================ */}
-            {showReportBody && (
-              <div className="mt-5 space-y-3.5 text-xs text-slate-800">
-                {visit.chiefComplaint && (
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <h3 className="font-bold text-slate-900">
-                      الشكوى الرئيسية والقصة المرضية (Chief Complaint & History)
-                    </h3>
-                    <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
-                      {visit.chiefComplaint}
-                      {visit.historyOfPresentIllness
-                        ? `\n${visit.historyOfPresentIllness}`
-                        : ''}
-                    </p>
-                  </div>
-                )}
-
-                {visit.examinationFindings && (
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <h3 className="font-bold text-slate-900">
-                      نتائج الفحص السريري (Clinical Examination)
-                    </h3>
-                    <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
-                      {visit.examinationFindings}
-                    </p>
-                  </div>
-                )}
-
-                {visit.diagnosis && (
-                  <div className="rounded-xl border border-teal-200 bg-teal-50/30 p-3">
-                    <h3 className="font-bold text-teal-950">
-                      التشخيص الطبي (Diagnosis)
-                    </h3>
-                    <p className="mt-1 font-semibold text-teal-900">{visit.diagnosis}</p>
-                  </div>
-                )}
-
-                {/* الإجراءات الطبية / الليزر / الحقن */}
-                {visit.procedures && visit.procedures.length > 0 && (
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <h3 className="mb-1.5 font-bold text-slate-900">
-                      الإجراءات المنفذة (Procedures & Interventions)
-                    </h3>
-                    <ul className="space-y-1 text-slate-700">
-                      {visit.procedures.map((proc) => (
-                        <li key={proc.id} className="flex items-center justify-between">
-                          <span>
-                            • <strong>{proc.name}</strong>
-                            {proc.deviceOrMaterial ? ` — (${proc.deviceOrMaterial})` : ''}
-                            {proc.targetArea ? ` [${proc.targetArea}]` : ''}
-                            {proc.parameters ? ` • ${proc.parameters}` : ''}
-                          </span>
-                          {proc.sessionNumber && (
-                            <span className="text-[11px] font-semibold text-slate-500">
-                              جلسة {proc.sessionNumber}/{proc.totalSessions || proc.sessionNumber}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* التحاليل والأشعة الموحدة */}
-                {visit.diagnostics && visit.diagnostics.length > 0 && (
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <h3 className="mb-1.5 font-bold text-slate-900">
-                      التحاليل المختبرية والفحوصات الشعاعية (Labs & Radiology)
-                    </h3>
-                    <ul className="space-y-1 text-slate-700">
-                      {visit.diagnostics.map((dg) => (
-                        <li key={dg.id}>
-                          • [{dg.type === 'radiology' ? 'أشعة' : 'تحليل'}] {dg.name}
-                          {dg.resultSummary ? ` — النتيجة: ${dg.resultSummary}` : ''}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* بيانات طب الأطفال إن وجدت */}
-                {visit.pediatricsData && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3">
-                    <h3 className="font-bold text-emerald-950">
-                      قياسات النمو وإرشادات طب الأطفال
-                    </h3>
-                    <p className="mt-1 text-slate-700">
-                      الوزن: <strong>{visit.pediatricsData.weightKg} كغم</strong> • الطول:{' '}
-                      <strong>{visit.pediatricsData.heightCm} سم</strong> • العمر:{' '}
-                      <strong>{visit.pediatricsData.ageMonths} شهر</strong>
-                    </p>
-                    {visit.pediatricsData.redFlagsChecked.length > 0 && (
-                      <div className="mt-2 rounded-lg bg-rose-50 p-2 text-[11px] text-rose-900">
-                        <strong>تنبيه للأهل (علامات تستدعي المراجعة الفورية):</strong>
-                        <ul className="mt-1 list-disc pr-4">
-                          {visit.pediatricsData.redFlagsChecked.map((rf) => (
-                            <li key={rf}>{rf}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* لقطات والتأشيرات التشريحية ثلاثية الأبعاد (فقط إذا أُرفقت أو فُعلت في الإعدادات) */}
-                {visit.anatomySnapshots && visit.anatomySnapshots.length > 0 && (
-                  <div className="rounded-xl border border-slate-200 p-3">
-                    <h3 className="mb-2 font-bold text-slate-900">
-                      المخطط التشريحي التوضيحي
-                    </h3>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {visit.anatomySnapshots.map((snap) => (
-                        <div key={snap.id} className="rounded-lg border border-slate-100 p-2">
-                          {snap.pins.map((p) => (
-                            <div key={p.id} className="text-[11px] text-slate-700">
-                              • <strong>{p.structureNameAr}</strong>
-                              {p.note ? `: ${p.note}` : ''}
-                            </div>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ============================================================
-                SECTION C: الوصفة العلاجية (Rx)
-               ============================================================ */}
-            {showPrescriptions && (
-              <div className="mt-5">
-                <div className="mb-2 flex items-center gap-2 border-b border-slate-200 pb-1.5">
-                  <span
-                    className="font-serif text-2xl font-black italic"
-                    style={{ color: specConfig.accentColor }}
-                  >
-                    Rx
-                  </span>
-                  <span className="text-xs font-bold text-slate-700">
-                    الوصفة العلاجية (Medications & Dosage)
-                  </span>
-                </div>
-
-                {visit.prescriptions && visit.prescriptions.length > 0 ? (
-                  <table className="w-full border-collapse text-right text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                        <th className="px-2.5 py-2 font-bold">#</th>
-                        <th className="px-2.5 py-2 font-bold">اسم الدواء (Drug Name)</th>
-                        <th className="px-2.5 py-2 font-bold">الجرعة والتكرار</th>
-                        <th className="px-2.5 py-2 font-bold">المدة والتعليمات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {visit.prescriptions.map((rx, idx) => (
-                        <tr key={rx.id}>
-                          <td className="px-2.5 py-2.5 font-bold text-slate-500">{idx + 1}</td>
-                          <td className="px-2.5 py-2.5" dir="ltr">
-                            <div className="font-bold text-slate-900 text-left">
-                              {rx.drugName}
-                            </div>
-                            {rx.genericName && (
-                              <div className="text-[10px] text-slate-400 text-left">
-                                ({rx.genericName})
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-2.5 py-2.5 font-semibold text-slate-800">
-                            {rx.dosage} — {rx.frequency}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-slate-600">
-                            {rx.duration}
-                            {rx.instructions ? ` (${rx.instructions})` : ''}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-                    لم يتم إدراج أدوية في هذه الوصفة.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Clinical Advice & Doctor Signature Footer */}
-            <div className="mt-8 flex flex-wrap items-end justify-between gap-4 border-t border-slate-200 pt-4 text-xs">
-              <div className="max-w-md space-y-1 text-slate-600">
-                {visit.clinicalAdvice && (
-                  <p>
-                    <strong className="text-slate-800">ملاحظات وإرشادات: </strong>
-                    {visit.clinicalAdvice}
-                  </p>
-                )}
-                {visit.nextFollowUpDate && (
-                  <p className="font-semibold text-teal-700">
-                    موعد المراجعة القادمة: {visit.nextFollowUpDate}
-                  </p>
-                )}
-              </div>
-
-              <div className="text-center">
-                <div className="h-10 w-36 border-b border-dashed border-slate-400" />
-                <p className="mt-1 font-bold text-slate-800">
-                  {clinicSettings.doctorTitle} {clinicSettings.doctorName}
-                </p>
-                <p className="text-[10px] text-slate-400">توقيع وختم الطبيب</p>
-              </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-[#667085] dark:text-slate-400">
+                {isAr ? 'التعليمات السريرية للمريض' : 'Patient Clinical Advice'}
+              </label>
+              <input
+                type="text"
+                value={clinicalAdvice}
+                onChange={(e) => setClinicalAdvice(e.target.value)}
+                placeholder={
+                  isAr
+                    ? 'الراحة، الإكثار من السوائل، والمراجعة عند ظهور أي أعراض إنذارية...'
+                    : 'Rest, hydration, and return immediately if warning symptoms develop...'
+                }
+                className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+              />
             </div>
-          </div>
+          </section>
         </div>
-      </div>
+
+        {/* =================================================================== */}
+        {/* 3. Pre-Finalize / Pre-Print Critical Clinical Safety Gate           */}
+        {/* =================================================================== */}
+        {unacknowledgedCriticalSignals.length > 0 && (
+          <section className="rounded-2xl border border-[#B42318]/50 bg-rose-50/90 p-4 dark:bg-rose-950/35">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-[#B42318]" />
+                <div>
+                  <h3 className="text-xs font-extrabold text-[#B42318] dark:text-rose-200">
+                    {isAr
+                      ? `بوابة الأمان السريري: يوجد (${unacknowledgedCriticalSignals.length}) إنذار خطر حرج غير مؤكّد`
+                      : `Clinical Safety Gate: ${unacknowledgedCriticalSignals.length} Unacknowledged Critical Alert(s)`}
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[#7A271A] dark:text-rose-300">
+                    {unacknowledgedCriticalSignals
+                      .map((s) => (isAr ? s.titleAr : s.titleEn))
+                      .join(' • ')}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowOverridePrompt((v) => !v)}
+                className="rounded-xl border border-[#B42318]/40 bg-white px-3 py-1.5 text-xs font-extrabold text-[#B42318] transition hover:bg-rose-100 dark:bg-slate-900 dark:text-rose-300"
+              >
+                {isAr ? 'تسجيل مبرر طبي للتجاوز' : 'Document Clinical Override'}
+              </button>
+            </div>
+
+            {showOverridePrompt && (
+              <div className="mt-3 flex flex-col gap-2 border-t border-[#B42318]/20 pt-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'اكتب المبرر الطبي لتجاوز التنبيه (مثال: الجرعة محسوبة بدقة تحت إشراف مباشر)...'
+                      : 'Enter clinical justification for override...'
+                  }
+                  className="flex-1 rounded-xl border border-[#B42318]/30 bg-white px-3 py-2 text-xs text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  disabled={!overrideReason.trim()}
+                  onClick={handleConfirmCriticalOverride}
+                  className="rounded-xl bg-[#B42318] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-40"
+                >
+                  {isAr ? 'توثيق التجاوز والمتابعة' : 'Record Override & Proceed'}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {saveSuccessBanner && (
+          <div className="flex items-center gap-2 rounded-xl bg-[#067647] px-4 py-3 text-xs font-bold text-white">
+            <CheckCircle2 className="h-4 w-4" />
+            <span>{saveSuccessBanner}</span>
+          </div>
+        )}
+
+        {/* Consultation Action Bar */}
+        <section className="flex flex-wrap items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => handleFinalizeVisit('prescription_only')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-[#FFFFFF] px-4 py-2.5 text-xs font-extrabold text-[#1F2933] transition hover:border-[#0F766E] dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
+          >
+            <Printer className="h-4 w-4 text-[#0F766E]" />
+            <span>{isAr ? 'طباعة الوصفة (A5)' : 'Print Prescription (A5)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleFinalizeVisit('full_report_with_rx')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-[#FFFFFF] px-4 py-2.5 text-xs font-extrabold text-[#1F2933] transition hover:border-[#0F766E] dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
+          >
+            <FileText className="h-4 w-4 text-[#0F766E]" />
+            <span>{isAr ? 'طباعة التقرير + الوصفة (A4)' : 'Print Report + Rx (A4)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleFinalizeVisit()}
+            style={{ backgroundColor: accentHex }}
+            className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:opacity-95"
+          >
+            <Save className="h-4 w-4" />
+            <span>{isAr ? 'حفظ وإنهاء المعاينة' : 'Save & Finalize Visit'}</span>
+          </button>
+        </section>
+      </main>
+
+      {/* ===================================================================== */}
+      {/* 4. Synchronized LOGOS Clinical Assistant (Orb-Bot) & Slide-Out Drawer */}
+      {/* ===================================================================== */}
+      <MedicalAiChatbot
+        specialty={specialty}
+        patientName={patientState.fullName}
+        patientAge={String(patientState.age)}
+        patientWeightKg={effectiveWeightKg}
+        patientGender={patientState.gender}
+        isPregnant={patientState.isPregnant}
+        isBreastfeeding={patientState.isBreastfeeding}
+        patientEgfr={patientState.latestEgfr}
+        hasHepaticImpairment={patientState.hasHepaticImpairment}
+        allergies={(patientState.allergies || []).join(', ')}
+        chronicDiseases={patientState.chronicDiseases}
+        chronicHomeMedications={patientState.currentMedications}
+        chiefComplaint={chiefComplaint}
+        historyOfPresentIllness={historyOfPresentIllness}
+        examNotes={examinationFindings}
+        currentDiagnosis={diagnosis}
+        currentMedications={prescriptions.map((rx) => ({
+          id: rx.id,
+          name: rx.drugName,
+          drugName: rx.drugName,
+          genericName: rx.genericName,
+          brandName: rx.brandName,
+          dosage: rx.dosage,
+          dosageValue: rx.dosageValue,
+          dosageUnit: rx.dosageUnit,
+          frequency: rx.frequency,
+          duration: rx.duration,
+          instructions: rx.instructions,
+        }))}
+        vitalSigns={vitalSigns}
+        selectedOrdersCount={diagnostics.length}
+        accentHex={accentHex}
+        language={language}
+        reducedMotion={reducedMotion}
+        onQuickAddOrder={handleQuickAddOrderFromCopilot}
+        onSuggestAlternativeMed={handleSuggestAlternativeFromCopilot}
+        onSignalsChange={setActiveSignals}
+      />
+
+      <GeminiSlideOutDrawer
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        initialTab={drawerTab}
+        clinicSettings={clinicSettings}
+        onUpdateSettings={onUpdateSettings}
+        patients={patients}
+        visits={visits}
+        onImportPatientsBatch={(newPatients, newVisits) => {
+          onImportPatientsBatch?.(newPatients, newVisits);
+        }}
+        onSelectPatientForVisit={(pat) => {
+          setPatientState(pat);
+          onSelectPatient?.(pat);
+        }}
+        language={language}
+        activeSignals={activeSignals}
+      />
     </div>
   );
 }
