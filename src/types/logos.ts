@@ -1,6 +1,24 @@
 // ============================================================================
-// Logos Clinic — Core Domain Types & Contracts (Phase 1 Upgraded)
+// LOGOS Clinic — Core Domain Types & Contracts (Batch 1 Upgraded — 100% Backwards Compatible)
 // ============================================================================
+
+export type UiLanguage = 'ar' | 'en';
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export interface BilingualText {
+  ar: string;
+  en: string;
+}
+
+export type WorkspaceSectionId =
+  | 'queue'
+  | 'consultation'
+  | 'patients'
+  | 'anatomy_or_pediatrics'
+  | 'print_studio'
+  | 'finance'
+  | 'import_legacy'
+  | 'settings';
 
 export type SubscriptionPlanId = 'starter' | 'pro' | 'pro_ai' | 'enterprise';
 
@@ -39,7 +57,7 @@ export type SpecialtyId =
   | 'psychiatry';
 
 // ============================================================================
-// 1. Print Document & Prescription Designer Settings
+// 1. Print Document & Prescription Designer Settings (Phase 11)
 // ============================================================================
 
 export type PrintTemplateStyle =
@@ -50,6 +68,8 @@ export type PrintTemplateStyle =
 
 export type PrintPaperSize = 'A5' | 'A4';
 
+export type PrintMarginPreset = 'compact' | 'standard' | 'spacious';
+
 export interface PrintDocumentDesignConfig {
   templateStyle: PrintTemplateStyle;
   primaryColor: string;
@@ -57,16 +77,23 @@ export interface PrintDocumentDesignConfig {
   arabicFont: 'IBM Plex Sans Arabic' | 'Cairo' | 'Tajawal';
   englishFont: 'Inter' | 'Plus Jakarta Sans' | 'Georgia';
   prescriptionPaperSize: PrintPaperSize; // الافتراضي A5 للوصفة
-  reportPaperSize: PrintPaperSize;       // الافتراضي A4 للتقرير والتحويل
+  reportPaperSize: PrintPaperSize; // الافتراضي A4 للتقرير والتحويل
   headerLayout: 'split_bilingual' | 'centered_emblem' | 'minimal_bar';
   showLogo: boolean;
   showWatermark: boolean;
+  watermarkOpacity?: number; // 0.03 - 0.14
   showDoctorSignature: boolean;
   showDoctorStamp: boolean;
   showQrCode: boolean;
-  qrCodeValue?: string;                  // رقم الهاتف أو رابط واتساب الحجز
+  showPatientBarcode?: boolean;
+  showClinicalSafetyBar?: boolean;
+  includeAnatomySnapshotOnReport?: boolean;
+  bilingualHeaders?: boolean;
+  marginPreset?: PrintMarginPreset;
+  qrCodeValue?: string; // رقم الهاتف أو رابط واتساب الحجز
   qrCodeLabel?: string;
   footerAddressLine?: string;
+  footerPhoneLine?: string;
   footerDisclaimerAr?: string;
   footerDisclaimerEn?: string;
   /** معرفات الصور المخزنة في IndexedDB لمنع امتلاء localStorage */
@@ -108,13 +135,18 @@ export interface ClinicSettings {
   whatsappBookingEnabled: boolean;
   workingDays: number[]; // 0 = Sun ... 6 = Sat
   shiftStart: string; // "15:00"
-  shiftEnd: string;   // "21:00"
+  shiftEnd: string; // "21:00"
   slotDurationMinutes: number;
-  /** إعدادات الواجهة والمساعد الذكي (لوغوس كوبايلوت) */
-  language?: 'ar' | 'en';
-  themeMode?: 'light' | 'dark' | 'system';
+  /** إعدادات الواجهة والمساعد الطبي السريري (LOGOS Clinical Assistant) */
+  language?: UiLanguage;
+  themeMode?: ThemeMode;
+  reducedMotion?: boolean;
+  keyboardShortcutsEnabled?: boolean;
   copilotEnabled?: boolean;
   copilotAutoSuggest?: boolean;
+  copilotSeverityThreshold?: CopilotAlertSeverity;
+  enablePediatricVisualEducation?: boolean;
+  defaultPrintMode?: PrintDocumentMode;
   /** قالب تصميم الوصفات والتقارير والتحويلات المحفوظ */
   printDesign?: PrintDocumentDesignConfig;
 }
@@ -124,17 +156,17 @@ export interface ClinicSettings {
 // ============================================================================
 
 export type Anatomy3DModelType =
-  | 'dental_jaw'          // طب الأسنان فقط (الفكين والأسنان)
-  | 'facial_anatomy'      // تشريح الوجه لأطباء الأسنان والتجميل (عضلات + العصب الخامس والسابع + أوعية)
-  | 'cardiac_heart'       // القلبية (حجرات، صمامات، شرايين تاجية)
-  | 'ocular_eye'          // العيون (القرنية، العدسة، الشبكية، العصب البصري)
-  | 'neuro_brain_spine'   // الجراحة العصبية وطب الأعصاب (الدماغ، الفصوص، العمود الفقري، المسارات)
-  | 'surgical_visceral'   // الجراحة العامة والباطنية المتخصصة (الأعضاء الداخلية والأوعية)
-  | 'orthopedic_msk'      // العظام والمفاصل (المفاصل، الأربطة، العمود الفقري)
-  | 'ent_airway'          // الأنف والأذن والحنجرة (الجيوب، الأذن، الحنجرة)
-  | 'urology_renal'       // البولية (الكلى، الحالب، المثانة، البروستات)
-  | 'obgyn_pelvic'        // النسائية والتوليد (الرحم، المبايض، الحوض)
-  | 'none';               // الاختصاصات غير الجراحية مثل طب الأطفال (تُستبدل بمخططات وأدوات طب الأطفال)
+  | 'dental_jaw' // طب الأسنان فقط (الفكين والأسنان)
+  | 'facial_anatomy' // تشريح الوجه لأطباء الأسنان والتجميل (عضلات + العصب الخامس والسابع + أوعية)
+  | 'cardiac_heart' // القلبية (حجرات، صمامات، شرايين تاجية)
+  | 'ocular_eye' // العيون (القرنية، العدسة، الشبكية، العصب البصري)
+  | 'neuro_brain_spine' // الجراحة العصبية وطب الأعصاب (الدماغ، الفصوص، العمود الفقري، المسارات)
+  | 'surgical_visceral' // الجراحة العامة والباطنية المتخصصة (الأعضاء الداخلية والأوعية)
+  | 'orthopedic_msk' // العظام والمفاصل (المفاصل، الأربطة، العمود الفقري)
+  | 'ent_airway' // الأنف والأذن والحنجرة (الجيوب، الأذن، الحنجرة)
+  | 'urology_renal' // البولية (الكلى، الحالب، المثانة، البروستات)
+  | 'obgyn_pelvic' // النسائية والتوليد (الرحم، المبايض، الحوض)
+  | 'none'; // الاختصاصات غير الجراحية مثل طب الأطفال (تُستبدل بمخططات وأدوات طب الأطفال)
 
 export type AnatomicalStructureCategory =
   | 'artery'
@@ -149,6 +181,25 @@ export type AnatomicalStructureCategory =
   | 'tooth'
   | 'ligament';
 
+export type DentalToothCondition =
+  | 'healthy'
+  | 'caries'
+  | 'filled'
+  | 'crown'
+  | 'rct'
+  | 'implant'
+  | 'missing'
+  | 'extraction_planned'
+  | 'fracture';
+
+export interface DentalToothRecord {
+  fdiNumber: string; // e.g., "11", "26", "48"
+  condition: DentalToothCondition;
+  surfaces?: ('M' | 'O' | 'D' | 'B' | 'L' | 'I')[];
+  note?: string;
+  updatedAt?: string;
+}
+
 export interface AnatomicalPinMark {
   id: string;
   modelType: Anatomy3DModelType;
@@ -157,6 +208,7 @@ export interface AnatomicalPinMark {
   structureNameEn: string;
   category: AnatomicalStructureCategory;
   position: [number, number, number];
+  severity?: 'normal' | 'finding' | 'lesion' | 'target';
   note?: string;
   color: string;
   createdAt: string;
@@ -169,6 +221,8 @@ export interface AnatomySnapshot {
   imageDataUrl: string;
   mediaAssetId?: string;
   pins: AnatomicalPinMark[];
+  layerVisibility?: Record<string, boolean>;
+  viewPreset?: string;
   caption?: string;
   createdAt: string;
 }
@@ -251,17 +305,32 @@ export interface AutocompleteItem {
   /** للتداخل السريري الذكي بين الاختصاصات (مثل الباطنية والجراحة العامة) */
   crossSpecialtyIds?: SpecialtyId[];
   priority?: number;
-  /** بيانات أمان دوائي مدمجة للتحقق الفوري بواسطة لوغوس كوبايلوت */
+  /** بيانات أمان دوائي مدمجة للتحقق الفوري بواسطة LOGOS Clinical Assistant */
   maxSingleDoseMg?: number;
   maxDailyDoseMg?: number;
   lethalDoseMg?: number;
+  pediatricMgPerKg?: number;
+  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated';
+  renalAdjustmentRequired?: boolean;
 }
 
 // ============================================================================
-// 6. Logos Copilot (لوغوس كوبايلوت — المساعد الطبي التفاعلي والتنبيهات الحمراء)
+// 6. LOGOS Clinical Assistant (المساعد الطبي التفاعلي — 4 مستويات خطورة)
 // ============================================================================
 
-export type CopilotAlertSeverity = 'info' | 'warning' | 'critical_red';
+/**
+ * مستويات الخطورة السريرية المتوافقة مع Phase 8.3:
+ * - info: معلومة سريرية / اقتراح مساند
+ * - caution / warning: تنبيه متوسط يتطلب مراجعة (warning محفوظ للتوافق العكسي)
+ * - high_risk: خطورة عالية (تعديل جرعة، تداخل مهم، حمل/كلى)
+ * - critical_red: خطر حرج / جرعة قاتلة / حساسية قاطعة (يتطلب تأكيد تجاوز)
+ */
+export type CopilotAlertSeverity =
+  | 'info'
+  | 'caution'
+  | 'warning'
+  | 'high_risk'
+  | 'critical_red';
 
 export type CopilotAlertCategory =
   | 'drug_interaction'
@@ -269,7 +338,11 @@ export type CopilotAlertCategory =
   | 'lethal_dose'
   | 'allergy_conflict'
   | 'pediatric_dose_error'
-  | 'clinical_red_flag';
+  | 'clinical_red_flag'
+  | 'pregnancy_lactation_risk'
+  | 'renal_hepatic_adjustment'
+  | 'duplicate_therapy'
+  | 'guideline_gap';
 
 export interface CopilotClinicalAlert {
   id: string;
@@ -282,7 +355,21 @@ export interface CopilotClinicalAlert {
   offendingItems: string[];
   safeAlternativeAr?: string;
   safeAlternativeEn?: string;
+  evidenceSource?: string;
   requiresOverride?: boolean;
+  acknowledgedBy?: string;
+  acknowledgedAt?: string;
+  overrideReason?: string;
+}
+
+export interface CopilotOverrideRecord {
+  alertId: string;
+  category: CopilotAlertCategory;
+  severity: CopilotAlertSeverity;
+  offendingItems: string[];
+  reason: string;
+  doctorName: string;
+  overriddenAt: string;
 }
 
 export interface CopilotQuickSuggestion {
@@ -297,7 +384,7 @@ export interface CopilotQuickSuggestion {
 }
 
 export interface CopilotLiveInsight {
-  status: 'idle' | 'analyzing' | 'ready' | 'alert_red';
+  status: 'idle' | 'listening' | 'analyzing' | 'ready' | 'caution' | 'alert_red';
   differentialDiagnoses: CopilotQuickSuggestion[];
   suggestedLabs: CopilotQuickSuggestion[];
   suggestedImaging: CopilotQuickSuggestion[];
@@ -305,11 +392,13 @@ export interface CopilotLiveInsight {
   suggestedTreatments: CopilotQuickSuggestion[];
   alerts: CopilotClinicalAlert[];
   clinicalNoteAr?: string;
+  clinicalNoteEn?: string;
+  redFlagsDetected?: string[];
   updatedAt: string;
 }
 
 // ============================================================================
-// 7. Pediatrics Visual & Clinical Charts Suite (بديل الـ 3D لطب الأطفال)
+// 7. Pediatrics Visual Education & Clinical Charts Suite (بديل الـ 3D لطب الأطفال)
 // ============================================================================
 
 export interface PediatricGrowthPoint {
@@ -357,6 +446,32 @@ export interface PediatricCalculatedDose {
   maxDailyLimitExceeded?: boolean;
 }
 
+export type PediatricVisualTopicCategory =
+  | 'fever_care'
+  | 'ors_hydration'
+  | 'inhaler_spacer'
+  | 'ear_eye_drops'
+  | 'danger_signs'
+  | 'nutrition_feeding'
+  | 'vaccination_aftercare';
+
+export interface PediatricVisualEducationCard {
+  id: string;
+  category: PediatricVisualTopicCategory;
+  titleAr: string;
+  titleEn: string;
+  keyStepsAr: string[];
+  keyStepsEn?: string[];
+  includedInPrint?: boolean;
+  sharedViaWhatsapp?: boolean;
+}
+
+export interface PediatricVitalCentiles {
+  hrStatus?: 'low' | 'normal' | 'high';
+  rrStatus?: 'low' | 'normal' | 'high';
+  bpStatus?: 'normal' | 'elevated' | 'hypertensive';
+}
+
 export interface PediatricsVisitData {
   sex?: 'male' | 'female';
   ageMonths: number;
@@ -378,6 +493,8 @@ export interface PediatricsVisitData {
   redFlagsChecked: string[];
   calculatedDoses: PediatricCalculatedDose[];
   growthHistory?: PediatricGrowthPoint[];
+  vitalCentiles?: PediatricVitalCentiles;
+  visualEducationShared?: PediatricVisualEducationCard[];
   dehydrationAssessment?: {
     level: 'none' | 'mild_moderate' | 'severe';
     score: number;
@@ -417,6 +534,7 @@ export interface PrescriptionItem {
   frequency: string;
   duration: string;
   instructions?: string;
+  route?: 'oral' | 'iv' | 'im' | 'sc' | 'topical' | 'inhalation' | 'ophthalmic' | 'otic' | 'rectal';
 }
 
 export interface DiagnosticOrderItem {
@@ -427,6 +545,7 @@ export interface DiagnosticOrderItem {
   urgency: 'routine' | 'urgent';
   notes?: string;
   resultSummary?: string;
+  isAbnormal?: boolean;
 }
 
 export interface ReferralLetterData {
@@ -445,10 +564,10 @@ export interface ReferralLetterData {
 }
 
 export type PrintDocumentMode =
-  | 'prescription_only'         // 1. طباعة الوصفة الطبية فقط (A5)
-  | 'full_report_without_rx'    // 2. طباعة ورقة المعاينة/الفحص الطبي فقط (A4)
-  | 'full_report_with_rx'       // 3. طباعة ورقة المعاينة + الوصفة الطبية معاً (A4)
-  | 'referral_letter';          // 4. طباعة ورقة التحويل التلقائي بالختم والتوقيع (A4)
+  | 'prescription_only' // 1. طباعة الوصفة الطبية فقط (A5)
+  | 'full_report_without_rx' // 2. طباعة ورقة المعاينة/الفحص الطبي فقط (A4)
+  | 'full_report_with_rx' // 3. طباعة ورقة المعاينة + الوصفة الطبية معاً (A4)
+  | 'referral_letter'; // 4. طباعة ورقة التحويل التلقائي بالختم والتوقيع (A4)
 
 /** نوع متوافق عكسياً مع سجل EMR القديم في src/lib/emr-db.ts */
 export interface StructuredPrescription {
@@ -507,6 +626,13 @@ export interface PatientRecord {
   phone: string;
   address?: string;
   bloodGroup?: string;
+  preferredLanguage?: UiLanguage;
+  /** مؤشرات سلامة دوائية فورية لـ LOGOS Clinical Assistant */
+  isPregnant?: boolean;
+  isBreastfeeding?: boolean;
+  latestWeightKg?: number;
+  latestEgfr?: number;
+  emergencyContact?: string;
   allergies: string[];
   chronicDiseases: string[];
   pastSurgeries: string[];
@@ -516,6 +642,12 @@ export interface PatientRecord {
   createdAt: string;
   updatedAt: string;
   importedFromLegacy?: boolean;
+}
+
+export interface VisitPrintLogItem {
+  mode: PrintDocumentMode;
+  paperSize: PrintPaperSize;
+  printedAt: string;
 }
 
 export interface ClinicalVisit {
@@ -554,8 +686,11 @@ export interface ClinicalVisit {
   nextFollowUpDate?: string;
   anatomyPins?: AnatomicalPinMark[];
   anatomySnapshots?: AnatomySnapshot[];
+  dentalChart?: DentalToothRecord[];
   pediatricsData?: PediatricsVisitData;
   referralLetter?: ReferralLetterData;
+  copilotOverrides?: CopilotOverrideRecord[];
+  printHistory?: VisitPrintLogItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -592,12 +727,15 @@ export interface AuditLogEntry {
   id: string;
   action:
     | 'visit_saved'
+    | 'visit_deleted'
     | 'prescription_printed'
     | 'report_printed'
+    | 'pediatric_handout_printed'
     | 'referral_created'
     | 'patient_created'
     | 'settings_updated'
     | 'copilot_alert_acknowledged'
+    | 'copilot_alert_overridden'
     | 'backup_exported'
     | 'backup_restored';
   actorName: string;
