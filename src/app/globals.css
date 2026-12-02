@@ -309,3 +309,223 @@ textarea {
     break-inside: avoid;
   }
 }
+/* ========================================================================== */
+/* Medical AI Co-Pilot Animations (Lightweight Pure CSS)                      */
+/* ========================================================================== */
+
+/* 1. الهالة المتنفسة للزر العائم (عادي / تحذير متوسط / تحذير عالي الخطورة) */
+@keyframes ai-breathe {
+  0%, 100% {
+    box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.16),
+      0 0 0 0 color-mix(in srgb, var(--ai-accent, #0f766e) 38%, transparent);
+  }
+  50% {
+    box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.22),
+      0 0 0 9px color-mix(in srgb, var(--ai-accent, #0f766e) 0%, transparent);
+  }
+}
+
+@keyframes ai-alert-amber {
+  0%, 100% {
+    box-shadow: 0 8px 24px -4px rgba(245, 158, 11, 0.28),
+      0 0 0 0 rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    box-shadow: 0 10px 28px -4px rgba(245, 158, 11, 0.35),
+      0 0 0 11px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes ai-alert-rose {
+  0%, 100% {
+    box-shadow: 0 8px 26px -4px rgba(225, 29, 72, 0.35),
+      0 0 0 0 rgba(225, 29, 72, 0.55);
+  }
+  50% {
+    box-shadow: 0 12px 30px -4px rgba(225, 29, 72, 0.45),
+      0 0 0 13px rgba(225, 29, 72, 0);
+  }
+}
+
+.animate-ai-breathe {
+  animation: ai-breathe 3s ease-in-out infinite;
+}
+
+.animate-ai-alert-amber {
+  animation: ai-alert-amber 1.8s ease-in-out infinite;
+}
+
+.animate-ai-alert-rose {
+  animation: ai-alert-rose 1.25s ease-in-out infinite;
+}
+
+/* 2. موجات التفكير (Siri-Style Waveform) + موجات المايك (Sonar Ripple) */
+@keyframes ai-wave {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1.25);
+    opacity: 1;
+  }
+}
+
+.animate-ai-wave {
+  transform-origin: center;
+  animation: ai-wave 0.85s ease-in-out infinite;
+}
+
+@keyframes ai-sonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.animate-ai-sonar {
+  animation: ai-sonar 1.3s cubic-bezier(0.2, 0.8, 0.4, 1) infinite;
+}
+
+/* 3. انبثاق واختفاء البطاقة الذكية (Spring Slide-Up Toast) + الشريط الزمني */
+@keyframes ai-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+    filter: blur(4px);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.01);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes ai-toast-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.95);
+    filter: blur(3px);
+  }
+}
+
+.animate-ai-toast-in {
+  animation: ai-toast-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-ai-toast-out {
+  animation: ai-toast-out 0.22s ease-in forwards;
+}
+
+@keyframes ai-progress-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-ai-progress {
+  transform-origin: right center;
+  animation-name: ai-progress-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* 4. تأثير المسح الضوئي (AI Shimmer / Scanning Border) */
+@keyframes ai-shimmer-sweep {
+  0% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(-120%);
+  }
+}
+
+.ai-shimmer-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.ai-shimmer-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    color-mix(in srgb, var(--ai-accent, #0f766e) 18%, white) 50%,
+    transparent 80%
+  );
+  animation: ai-shimmer-sweep 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* 5. التتابع السلس للبدائل والعناصر (Staggered Chips & Messages) */
+@keyframes ai-stagger-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-ai-stagger {
+  opacity: 0;
+  animation: ai-stagger-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 6. تحول نافذة الشات بسلاسة (Morph / Scale-in Panel) */
+@keyframes ai-panel-open {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.92);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes ai-panel-close {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.93);
+    filter: blur(5px);
+  }
+}
+
+.animate-ai-panel-open {
+  transform-origin: bottom left;
+  animation: ai-panel-open 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-ai-panel-close {
+  transform-origin: bottom left;
+  animation: ai-panel-close 0.18s ease-in forwards;
+}
+
