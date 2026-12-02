@@ -1,163 +1,196 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSpecialtyConfig } from '@/data/specialties';
-import { SpecialtyId } from '@/types/logos';
+import { getSpecialtyConfig } from '@/config/specialties';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
-interface ParsedScribePayload {
-  chiefComplaint: string;
-  historyOfPresentIllness: string;
-  examinationFindings: string;
-  diagnosis: string;
-  clinicalAdvice: string;
-  suggestedMedications: {
-    drugName: string;
-    dosage: string;
-    frequency: string;
-    duration: string;
-    instructions?: string;
-  }[];
-  suggestedDiagnostics: {
-    type: 'lab' | 'radiology' | 'pathology';
-    name: string;
-    urgency: 'routine' | 'urgent';
-  }[];
+export interface ScribeMedicationItem {
+  name: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions?: string;
 }
 
-function deterministicClinicalStructurer(
-  transcript: string,
-  specialtyId: SpecialtyId
-): ParsedScribePayload {
-  const spec = getSpecialtyConfig(specialtyId);
-  const clean = transcript.trim();
-  const sentences = clean
-    .split(/[.،\n؛]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+export interface ParsedScribePayload {
+  chiefComplaint: string;
+  symptoms: string[];
+  history: string;
+  examination: string;
+  diagnosis: string;
+  medications: ScribeMedicationItem[];
+  labs: string[];
+  notes: string;
+}
 
-  const chiefComplaint =
-    sentences[0] || spec.chiefComplaintsTemplates[0] || clean.slice(0, 140);
-
-  const historyOfPresentIllness =
-    sentences.length > 1
-      ? sentences.slice(0, 3).join('. ') + '.'
-      : `${clean} — تم توثيق القصة المرضية عبر المساعد السريري الذكي.`;
-
-  const examinationFindings =
-    spec.examinationTemplates[0] ||
-    'Conscious, alert, oriented, hemodynamically stable. Focused specialty examination documented.';
-
-  const lower = clean.toLowerCase();
-  const matchedDiagnosis =
-    spec.diagnosesTemplates.find((d) => {
-      const tokens = d.toLowerCase().split(/[\s—\-()/]+/);
-      return tokens.some((t) => t.length >= 4 && lower.includes(t));
-    }) ||
-    spec.diagnosesTemplates[0] ||
-    'Clinical Evaluation & Follow-up';
-
-  const matchedMeds = spec.commonMedications
-    .filter((m) => {
-      const drugTokens = `${m.drugName} ${m.genericName || ''}`.toLowerCase();
-      return lower.split(/\s+/).some((w) => w.length >= 4 && drugTokens.includes(w));
-    })
-    .slice(0, 3);
-
-  const finalMeds = (
-    matchedMeds.length > 0 ? matchedMeds : spec.commonMedications.slice(0, 2)
-  ).map((m) => ({
-    drugName: m.drugName,
-    dosage: m.dosage,
-    frequency: m.frequency,
-    duration: m.duration,
-    instructions: m.instructions,
-  }));
-
-  const finalDiagnostics = spec.commonDiagnostics.slice(0, 2).map((d) => ({
-    type: d.type,
-    name: d.name,
-    urgency: d.urgency || 'routine',
-  }));
-
-  return {
-    chiefComplaint,
-    historyOfPresentIllness,
-    examinationFindings,
-    diagnosis: matchedDiagnosis,
-    clinicalAdvice:
-      spec.clinicalAdviceTemplates[0] ||
-      'الالتزام بالخطة العلاجية الموصوفة والمراجعة في الموعد المحدد.',
-    suggestedMedications: finalMeds,
-    suggestedDiagnostics: finalDiagnostics,
+export interface VoiceFullReportResult {
+  chiefComplaint: string;
+  historyOfPresentIllness: string;
+  vitalSigns: {
+    bp?: string;
+    hr?: string;
+    temp?: string;
+    spo2?: string;
+    rr?: string;
   };
+  physicalExam: string;
+  differentialDiagnosis: string[];
+  primaryDiagnosis: string;
+  treatmentPlan: string;
+  prescriptions: ScribeMedicationItem[];
+  labOrders: string[];
+  followUp: string;
+  fullNarrativeReport: string;
+}
+
+function extractCleanJson<T>(rawText: string): T {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned) as T;
+}
+
+async function callLlmProvider(systemPrompt: string, userPrompt: string): Promise<string> {
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const openaiKey = process.env.OPENAI_API_KEY;
+
+  if (geminiKey) {
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const res = await fetch(
+      `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${geminiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: 'application/json',
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Gemini API Error (${res.status}): ${errText}`);
+    }
+
+    const json = await res.json();
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('Empty response from Gemini API');
+    return text;
+  }
+
+  if (openaiKey) {
+    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    const res = await fetch('[https://api.openai.com/v1/chat/completions](https://api.openai.com/v1/chat/completions)', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${openaiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`OpenAI API Error (${res.status}): ${errText}`);
+    }
+
+    const json = await res.json();
+    const text = json?.choices?.[0]?.message?.content;
+    if (!text) throw new Error('Empty response from OpenAI API');
+    return text;
+  }
+
+  throw new Error('Missing AI API key (GEMINI_API_KEY or OPENAI_API_KEY).');
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => null);
-    const transcript = String(body?.transcript || '').trim();
-    const specialtyId = (body?.specialtyId as SpecialtyId) || 'internal_medicine';
+    const body = await req.json();
+    const transcript: string = (body?.transcript || body?.text || '').trim();
+    const mode: string = body?.mode || 'standard';
+    const specialty = getSpecialtyConfig(body?.specialty);
+    const patientInfo = body?.patientInfo || {};
 
     if (!transcript) {
       return NextResponse.json(
-        { ok: false, error: 'النص الصوتي أو السريري فارغ.' },
+        { error: 'النص الصوتي أو السريري فارغ. يرجى تسجيل أو إدخال تفاصيل الفحص.' },
         { status: 400 }
       );
     }
 
-    const openAiKey = process.env.OPENAI_API_KEY?.trim();
-    if (openAiKey) {
-      try {
-        const spec = getSpecialtyConfig(specialtyId);
-        const prompt = `You are a senior clinical documentation scribe for ${spec.nameEn} (${spec.nameAr}).
-Convert the clinician's dictation into structured JSON with keys:
-chiefComplaint, historyOfPresentIllness, examinationFindings, diagnosis, clinicalAdvice,
-suggestedMedications (array of {drugName, dosage, frequency, duration, instructions}),
-suggestedDiagnostics (array of {type: "lab"|"radiology"|"pathology", name, urgency: "routine"|"urgent"}).
-Dictation: """${transcript}"""`;
+    if (mode === 'voice_full_report') {
+      const systemPrompt = `You are an expert clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}).
+Specialty clinical guidance: ${specialty.aiSystemPromptHint}
+Convert the clinician's spoken consultation transcript (which may mix Arabic, Iraqi dialect, and English medical terms) into a comprehensive, structured medical report.
+Keep medical drug names, lab tests, and clinical diagnoses accurate in English while preserving clear Arabic or bilingual clinical narratives as appropriate for an Iraqi/Arab clinic record.
+Return ONLY valid JSON matching this exact schema:
+{
+  "chiefComplaint": "string",
+  "historyOfPresentIllness": "string",
+  "vitalSigns": { "bp": "string", "hr": "string", "temp": "string", "spo2": "string", "rr": "string" },
+  "physicalExam": "string",
+  "differentialDiagnosis": ["string"],
+  "primaryDiagnosis": "string",
+  "treatmentPlan": "string",
+  "prescriptions": [{ "name": "string", "dosage": "string", "frequency": "string", "duration": "string", "instructions": "string" }],
+  "labOrders": ["string"],
+  "followUp": "string",
+  "fullNarrativeReport": "string"
+}`;
 
-        const aiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${openAiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: 'gpt-4o-mini',
-            response_format: { type: 'json_object' },
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.2,
-          }),
-        });
+      const userPrompt = `Patient Context: ${JSON.stringify(patientInfo)}\nSpecialty: ${specialty.nameEn}\nConsultation Transcript:\n${transcript}`;
+      const rawOutput = await callLlmProvider(systemPrompt, userPrompt);
+      const report = extractCleanJson<VoiceFullReportResult>(rawOutput);
 
-        if (aiRes.ok) {
-          const completion = await aiRes.json();
-          const content = completion?.choices?.[0]?.message?.content;
-          if (content) {
-            const parsed = JSON.parse(content) as ParsedScribePayload;
-            return NextResponse.json({
-              ok: true,
-              engine: 'openai_structured',
-              data: parsed,
-            });
-          }
-        }
-      } catch {
-        // Fallback to deterministic clinical structurer below
-      }
+      return NextResponse.json({
+        success: true,
+        mode: 'voice_full_report',
+        report,
+      });
     }
 
-    const structured = deterministicClinicalStructurer(transcript, specialtyId);
-    return NextResponse.json({
-      ok: true,
-      engine: 'logos_clinical_parser',
-      data: structured,
-    });
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: 'تعذر تحليل النص السريري.' },
-      { status: 500 }
+    // الوضع القياسي الافتراضي (ParsedScribePayload)
+    const standardSystemPrompt = `You are an expert medical scribe for LOGOS Clinic (${specialty.nameEn}).
+Specialty clinical guidance: ${specialty.aiSystemPromptHint}
+Extract structured clinical fields from the transcript (Arabic/English mixed).
+Return ONLY valid JSON matching this exact schema:
+{
+  "chiefComplaint": "string",
+  "symptoms": ["string"],
+  "history": "string",
+  "examination": "string",
+  "diagnosis": "string",
+  "medications": [{ "name": "string", "dosage": "string", "frequency": "string", "duration": "string", "instructions": "string" }],
+  "labs": ["string"],
+  "notes": "string"
+}`;
+
+    const rawOutput = await callLlmProvider(
+      standardSystemPrompt,
+      `Specialty: ${specialty.nameEn}\nTranscript:\n${transcript}`
     );
+    const data = extractCleanJson<ParsedScribePayload>(rawOutput);
+
+    return NextResponse.json({
+      success: true,
+      mode: 'standard',
+      data,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unexpected server error in /api/ai-scribe';
+    console.error('[AI-Scribe Error]:', message);
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
