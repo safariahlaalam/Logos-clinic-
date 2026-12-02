@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Activity,
   AlertOctagon,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   ClipboardList,
   FileText,
@@ -26,6 +28,7 @@ import {
 import {
   AnatomicalPinMark,
   AnatomySnapshot,
+  AuditLogEntry,
   ClinicSettings,
   ClinicalSignal,
   ClinicalVisit,
@@ -61,17 +64,21 @@ export interface ConsultationWorkspaceProps {
   patients: PatientRecord[];
   visits: ClinicalVisit[];
   activePatient: PatientRecord;
+  /** الزيارة النشطة القادمة من قائمة الانتظار (اختياري) */
+  activeVisit?: ClinicalVisit | null;
+  onBackToQueue?: () => void;
   onUpdatePatient?: (updated: PatientRecord) => void;
   onSelectPatient?: (patient: PatientRecord) => void;
   onImportPatientsBatch?: (
     newPatients: PatientRecord[],
     newVisits: ClinicalVisit[]
   ) => void;
-  onSaveVisit?: (visit: ClinicalVisit) => void;
+  onSaveVisit?: (visit: ClinicalVisit, updatedPatientPatch?: Partial<PatientRecord>) => void;
   onPrintDocument?: (
     visit: ClinicalVisit,
     mode: 'prescription_only' | 'full_report_with_rx'
   ) => void;
+  onRecordAuditLog?: (entry: AuditLogEntry) => void;
   accentHex?: string;
 }
 
@@ -81,11 +88,14 @@ export default function ConsultationWorkspace({
   patients,
   visits,
   activePatient,
+  activeVisit,
+  onBackToQueue,
   onUpdatePatient,
   onSelectPatient,
   onImportPatientsBatch,
   onSaveVisit,
   onPrintDocument,
+  onRecordAuditLog,
   accentHex = '#0F766E',
 }: ConsultationWorkspaceProps) {
   const language: UiLanguage = clinicSettings.language || 'ar';
@@ -97,7 +107,7 @@ export default function ConsultationWorkspace({
     SPECIALTIES_CONFIG[clinicSettings.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
 
   // ==========================================================================
-  // 1. Synchronized Clinical Signals & Drawer State (Phase 8.3)
+  // 1. Synchronized Clinical Signals & Drawer State
   // ==========================================================================
   const [activeSignals, setActiveSignals] = useState<ClinicalSignal[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -106,10 +116,12 @@ export default function ConsultationWorkspace({
     null
   );
 
-  // Critical Safety Gate Override Modal/Inline State
+  // Critical Safety Gate Override State
   const [showOverridePrompt, setShowOverridePrompt] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
-  const [recordedOverrides, setRecordedOverrides] = useState<CopilotOverrideRecord[]>([]);
+  const [recordedOverrides, setRecordedOverrides] = useState<CopilotOverrideRecord[]>(
+    activeVisit?.copilotOverrides || []
+  );
   const [saveSuccessBanner, setSaveSuccessBanner] = useState<string | null>(null);
 
   // ==========================================================================
@@ -118,8 +130,7 @@ export default function ConsultationWorkspace({
   const [patientState, setPatientState] = useState<PatientRecord>(activePatient);
   const [newAllergyInput, setNewAllergyInput] = useState('');
 
-  // Sync when activePatient prop changes externally
-  React.useEffect(() => {
+  useEffect(() => {
     setPatientState(activePatient);
   }, [activePatient]);
 
@@ -140,32 +151,47 @@ export default function ConsultationWorkspace({
   // 3. Active Consultation Clinical Fields & Anatomical Studio State
   // ==========================================================================
   const [vitalSigns, setVitalSigns] = useState({
-    bp: '',
-    hr: '',
-    temp: '',
-    spo2: '',
-    rr: '',
-    rbs: '',
-    weight: activePatient.latestWeightKg ? String(activePatient.latestWeightKg) : '',
-    height: '',
+    bp: activeVisit?.vitalSigns?.bp || '',
+    hr: activeVisit?.vitalSigns?.hr || '',
+    temp: activeVisit?.vitalSigns?.temp || '',
+    spo2: activeVisit?.vitalSigns?.spo2 || '',
+    rr: activeVisit?.vitalSigns?.rr || '',
+    rbs: activeVisit?.vitalSigns?.rbs || '',
+    weight:
+      activeVisit?.vitalSigns?.weight ||
+      (activePatient.latestWeightKg ? String(activePatient.latestWeightKg) : ''),
+    height: activeVisit?.vitalSigns?.height || '',
   });
 
-  const [chiefComplaint, setChiefComplaint] = useState('');
-  const [historyOfPresentIllness, setHistoryOfPresentIllness] = useState('');
-  const [examinationFindings, setExaminationFindings] = useState('');
-  const [diagnosis, setDiagnosis] = useState('');
-  const [clinicalAdvice, setClinicalAdvice] = useState('');
+  const [chiefComplaint, setChiefComplaint] = useState(activeVisit?.chiefComplaint || '');
+  const [historyOfPresentIllness, setHistoryOfPresentIllness] = useState(
+    activeVisit?.historyOfPresentIllness || ''
+  );
+  const [examinationFindings, setExaminationFindings] = useState(
+    activeVisit?.examinationFindings || ''
+  );
+  const [diagnosis, setDiagnosis] = useState(activeVisit?.diagnosis || '');
+  const [clinicalAdvice, setClinicalAdvice] = useState(activeVisit?.clinicalAdvice || '');
 
-  const [anatomyPins, setAnatomyPins] = useState<AnatomicalPinMark[]>([]);
-  const [anatomySnapshots, setAnatomySnapshots] = useState<AnatomySnapshot[]>([]);
-  const [pediatricsData, setPediatricsData] =
-    useState<ClinicalVisit['pediatricsData']>(undefined);
+  const [anatomyPins, setAnatomyPins] = useState<AnatomicalPinMark[]>(
+    activeVisit?.anatomyPins || []
+  );
+  const [anatomySnapshots, setAnatomySnapshots] = useState<AnatomySnapshot[]>(
+    activeVisit?.anatomySnapshots || []
+  );
+  const [pediatricsData, setPediatricsData] = useState<ClinicalVisit['pediatricsData']>(
+    activeVisit?.pediatricsData
+  );
 
-  const [diagnostics, setDiagnostics] = useState<DiagnosticOrderItem[]>([]);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticOrderItem[]>(
+    activeVisit?.diagnostics || []
+  );
   const [newOrderName, setNewOrderName] = useState('');
   const [newOrderType, setNewOrderType] = useState<'lab' | 'radiology' | 'pathology'>('lab');
 
-  const [prescriptions, setPrescriptions] = useState<PrescriptionItem[]>([]);
+  const [prescriptions, setPrescriptions] = useState<PrescriptionItem[]>(
+    activeVisit?.prescriptions || []
+  );
   const [rxDraft, setRxDraft] = useState({
     drugName: '',
     dosage: '',
@@ -173,6 +199,35 @@ export default function ConsultationWorkspace({
     duration: isAr ? '5 أيام' : '5 days',
     instructions: '',
   });
+
+  // Sync form state whenever switching to a different activeVisit from the queue
+  useEffect(() => {
+    if (!activeVisit) return;
+    setVitalSigns({
+      bp: activeVisit.vitalSigns?.bp || '',
+      hr: activeVisit.vitalSigns?.hr || '',
+      temp: activeVisit.vitalSigns?.temp || '',
+      spo2: activeVisit.vitalSigns?.spo2 || '',
+      rr: activeVisit.vitalSigns?.rr || '',
+      rbs: activeVisit.vitalSigns?.rbs || '',
+      weight:
+        activeVisit.vitalSigns?.weight ||
+        (activePatient.latestWeightKg ? String(activePatient.latestWeightKg) : ''),
+      height: activeVisit.vitalSigns?.height || '',
+    });
+    setChiefComplaint(activeVisit.chiefComplaint || '');
+    setHistoryOfPresentIllness(activeVisit.historyOfPresentIllness || '');
+    setExaminationFindings(activeVisit.examinationFindings || '');
+    setDiagnosis(activeVisit.diagnosis || '');
+    setClinicalAdvice(activeVisit.clinicalAdvice || '');
+    setDiagnostics(activeVisit.diagnostics || []);
+    setPrescriptions(activeVisit.prescriptions || []);
+    setAnatomyPins(activeVisit.anatomyPins || []);
+    setAnatomySnapshots(activeVisit.anatomySnapshots || []);
+    setPediatricsData(activeVisit.pediatricsData);
+    setRecordedOverrides(activeVisit.copilotOverrides || []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVisit?.id]);
 
   // ==========================================================================
   // 4. Derived Safety & Orb-Bot Status
@@ -307,24 +362,24 @@ export default function ConsultationWorkspace({
   const buildVisitPayload = (): ClinicalVisit => {
     const nowIso = new Date().toISOString();
     return {
-      id: `vis-${Date.now()}`,
+      id: activeVisit?.id || `vis-${Date.now()}`,
       patientId: patientState.id,
       patientName: patientState.fullName,
       patientAge: patientState.age,
       patientGender: patientState.gender,
       patientPhone: patientState.phone,
       specialtyId: clinicSettings.specialtyId,
-      visitKind: 'consultation',
-      queueNumber: visits.length + 1,
+      visitKind: activeVisit?.visitKind || 'consultation',
+      queueNumber: activeVisit?.queueNumber || visits.length + 1,
       status: 'completed',
-      visitDate: nowIso.slice(0, 10),
-      feeCharged: clinicSettings.consultationFee,
+      visitDate: activeVisit?.visitDate || nowIso.slice(0, 10),
+      feeCharged: activeVisit?.feeCharged ?? clinicSettings.consultationFee,
       chiefComplaint,
       historyOfPresentIllness,
       vitalSigns,
       examinationFindings,
       diagnosis,
-      procedures: [],
+      procedures: activeVisit?.procedures || [],
       diagnostics,
       prescriptions,
       clinicalAdvice,
@@ -332,7 +387,7 @@ export default function ConsultationWorkspace({
       anatomySnapshots,
       pediatricsData,
       copilotOverrides: recordedOverrides,
-      createdAt: nowIso,
+      createdAt: activeVisit?.createdAt || nowIso,
       updatedAt: nowIso,
     };
   };
@@ -344,7 +399,21 @@ export default function ConsultationWorkspace({
     }
 
     const visitRecord = buildVisitPayload();
-    onSaveVisit?.(visitRecord);
+    onSaveVisit?.(visitRecord, patientState);
+
+    onRecordAuditLog?.({
+      id: `aud-${Date.now()}`,
+      action: printMode
+        ? printMode === 'prescription_only'
+          ? 'prescription_printed'
+          : 'report_printed'
+        : 'visit_saved',
+      actorName: clinicSettings.doctorName || 'Doctor',
+      targetLabel: `${patientState.fullName} (#${visitRecord.queueNumber})`,
+      details: diagnosis || chiefComplaint || 'Consultation completed',
+      createdAt: new Date().toISOString(),
+    });
+
     if (printMode) {
       onPrintDocument?.(visitRecord, printMode);
     }
@@ -377,6 +446,14 @@ export default function ConsultationWorkspace({
     }));
 
     setRecordedOverrides((prev) => [...prev, ...newOverrides]);
+    onRecordAuditLog?.({
+      id: `aud-ov-${Date.now()}`,
+      action: 'copilot_alert_overridden',
+      actorName: clinicSettings.doctorName || 'Doctor',
+      targetLabel: patientState.fullName,
+      details: `Override reason: ${overrideReason.trim()}`,
+      createdAt: nowIso,
+    });
     setShowOverridePrompt(false);
     setOverrideReason('');
   };
@@ -389,8 +466,9 @@ export default function ConsultationWorkspace({
   const effectiveWeightKg = useMemo(() => {
     const fromVital = parseFloat(String(vitalSigns.weight || '').replace(/[^\d.]/g, ''));
     if (!Number.isNaN(fromVital) && fromVital > 0) return fromVital;
+    if (pediatricsData?.weightKg && pediatricsData.weightKg > 0) return pediatricsData.weightKg;
     return patientState.latestWeightKg;
-  }, [vitalSigns.weight, patientState.latestWeightKg]);
+  }, [vitalSigns.weight, pediatricsData?.weightKg, patientState.latestWeightKg]);
 
   return (
     <div
@@ -404,11 +482,27 @@ export default function ConsultationWorkspace({
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           {/* Clinic & Patient Identity */}
           <div className="flex items-center gap-3">
+            {onBackToQueue && (
+              <button
+                type="button"
+                onClick={onBackToQueue}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-extrabold text-[#1F2933] transition hover:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {isAr ? <ArrowRight className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
+                <span>{isAr ? 'الاستقبال' : 'Queue'}</span>
+              </button>
+            )}
+
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F766E] dark:bg-teal-950 dark:text-teal-300">
               <Stethoscope className="h-5 w-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
+                {activeVisit?.queueNumber !== undefined && (
+                  <span className="rounded-md bg-[#0F766E] px-2 py-0.5 text-[11px] font-black text-white">
+                    #{activeVisit.queueNumber}
+                  </span>
+                )}
                 <h1 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
                   {patientState.fullName}
                 </h1>
@@ -435,7 +529,6 @@ export default function ConsultationWorkspace({
 
           {/* Right Operations & Live Orb-Bot Safety Indicator */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Synchronized Orb-Bot Status Pill */}
             <div
               className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
                 unacknowledgedCriticalSignals.length > 0
@@ -491,7 +584,7 @@ export default function ConsultationWorkspace({
       {/* 2. Main Consultation Bento Grid                                       */}
       {/* ===================================================================== */}
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 pb-28 sm:px-6">
-        {/* Patient Clinical Safety Parameters Strip (Allergies, Pregnancy, Renal, Hepatic) */}
+        {/* Patient Clinical Safety Parameters Strip */}
         <section className="rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827]">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
@@ -549,7 +642,9 @@ export default function ConsultationWorkspace({
                       }
                     }
                   }}
-                  placeholder={isAr ? 'أضف تحسس (مثل Penicillin)...' : 'Add allergy (e.g. Penicillin)...'}
+                  placeholder={
+                    isAr ? 'أضف تحسس (مثل Penicillin)...' : 'Add allergy (e.g. Penicillin)...'
+                  }
                   className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
                 />
                 <button
@@ -604,7 +699,7 @@ export default function ConsultationWorkspace({
               </div>
             </div>
 
-            {/* Pregnancy & Lactation (for female patients) */}
+            {/* Pregnancy & Lactation */}
             <div className="rounded-xl border border-slate-200/80 bg-[#F7F9F8] p-2.5 dark:border-slate-700 dark:bg-slate-800/50">
               <label className="mb-1 block text-[10px] font-extrabold text-[#667085] dark:text-slate-400">
                 {isAr ? 'الحمل والإرضاع' : 'Pregnancy & Lactation'}
@@ -661,7 +756,7 @@ export default function ConsultationWorkspace({
           </div>
         </section>
 
-        {/* Row 1: Vital Signs & Clinical Notes (2-Column Bento) */}
+        {/* Row 1: Vital Signs & Clinical Notes */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Vital Signs Card */}
           <section className="rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827] lg:col-span-5">
@@ -787,7 +882,12 @@ export default function ConsultationWorkspace({
           <PediatricsCareTools
             patientAgeYears={patientState.age}
             value={pediatricsData}
-            onChange={setPediatricsData}
+            onChange={(nextPed) => {
+              setPediatricsData(nextPed);
+              if (nextPed.counselingNotes) {
+                setClinicalAdvice(nextPed.counselingNotes);
+              }
+            }}
             onAddCalculatedDrugToPrescription={(rx) =>
               setPrescriptions((prev) => [...prev, rx])
             }
@@ -807,7 +907,7 @@ export default function ConsultationWorkspace({
           )
         )}
 
-        {/* Row 2: Diagnostic Orders & Prescription Builder (2-Column Bento) */}
+        {/* Row 2: Diagnostic Orders & Prescription Builder */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Diagnostic Workup Card */}
           <section className="space-y-3 rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111827] lg:col-span-5">
