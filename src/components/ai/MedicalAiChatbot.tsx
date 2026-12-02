@@ -27,12 +27,19 @@ import {
 import {
   AiChatMessage,
   ClinicalSignal,
+  ClinicalSignalDomain,
   ClinicalSignalSeverity,
+  CopilotClinicalAlert,
   MedicationItem,
   OrbBotMood,
+  PrescriptionItem,
   UiLanguage,
 } from '@/types/logos';
 import { SpecialtyBlueprint } from '@/config/specialties';
+import {
+  runMedicationSafetyEngine,
+  MEDICATION_SAFETY_ENGINE_VERSION,
+} from '@/lib/medication-safety-engine';
 
 // ============================================================================
 // 1. Reusable Expressive "LOGOS Companion Orb-Bot" Character (SVG + GPU CSS)
@@ -123,7 +130,8 @@ export function LogosCompanionOrb({
     return 'logos-orb-float';
   }, [mood, reducedMotion]);
 
-  const showHappyEyes = (isHovered || mood === 'insight') && mood !== 'critical' && mood !== 'caution';
+  const showHappyEyes =
+    (isHovered || mood === 'insight') && mood !== 'critical' && mood !== 'caution';
 
   return (
     <div
@@ -158,7 +166,14 @@ export function LogosCompanionOrb({
         className="relative z-10 overflow-visible"
       >
         <defs>
-          <linearGradient id={`logos-shell-${mood}`} x1="8" y1="6" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+          <linearGradient
+            id={`logos-shell-${mood}`}
+            x1="8"
+            y1="6"
+            x2="40"
+            y2="44"
+            gradientUnits="userSpaceOnUse"
+          >
             <stop offset="0%" stopColor={palette.shellStart} />
             <stop offset="100%" stopColor={palette.shellEnd} />
           </linearGradient>
@@ -179,7 +194,11 @@ export function LogosCompanionOrb({
           cy="4"
           r="2.4"
           fill={palette.badge}
-          className={!reducedMotion && (mood === 'thinking' || mood === 'critical') ? 'logos-orb-node-blink' : ''}
+          className={
+            !reducedMotion && (mood === 'thinking' || mood === 'critical')
+              ? 'logos-orb-node-blink'
+              : ''
+          }
         />
 
         {/* Rounded Capsule Head / Bio-Orb Body */}
@@ -227,7 +246,6 @@ export function LogosCompanionOrb({
         >
           {showHappyEyes ? (
             <>
-              {/* Friendly Happy Arcs (^ ^) */}
               <path
                 d="M16.2 24.6C17.2 22.3 19.8 22.3 20.8 24.6"
                 stroke={palette.eye}
@@ -243,7 +261,6 @@ export function LogosCompanionOrb({
             </>
           ) : mood === 'critical' ? (
             <>
-              {/* Crisp Urgent Alert Eyes */}
               <rect x="16" y="21.4" width="4.4" height="4.6" rx="2.2" fill="#FCA5A5" />
               <rect x="27.6" y="21.4" width="4.4" height="4.6" rx="2.2" fill="#FCA5A5" />
               <path
@@ -255,13 +272,11 @@ export function LogosCompanionOrb({
             </>
           ) : mood === 'caution' ? (
             <>
-              {/* Focused Attentive Eyes */}
               <rect x="16" y="22.4" width="4.8" height="3" rx="1.5" fill="#FDE68A" />
               <rect x="27.2" y="22.4" width="4.8" height="3" rx="1.5" fill="#FDE68A" />
             </>
           ) : (
             <>
-              {/* Calm Pill Eyes */}
               <rect x="16.4" y="21" width="3.8" height="5.4" rx="1.9" fill={palette.eye} />
               <rect x="27.8" y="21" width="3.8" height="5.4" rx="1.9" fill={palette.eye} />
             </>
@@ -324,8 +339,11 @@ export interface MedicalAiChatbotProps {
   patientGender?: 'male' | 'female';
   isPregnant?: boolean;
   isBreastfeeding?: boolean;
+  patientEgfr?: number;
+  hasHepaticImpairment?: boolean;
   allergies?: string;
   chronicDiseases?: string[];
+  chronicHomeMedications?: string[];
   chiefComplaint?: string;
   historyOfPresentIllness?: string;
   examNotes?: string;
@@ -360,7 +378,7 @@ const TOAST_DURATION_MS = {
 };
 
 // ============================================================================
-// 3. Fast Local Deterministic Pre-Check (Runs in <3ms while typing)
+// 3. Fast In-Browser Deterministic Check (Medication Safety Engine + Vitals)
 // ============================================================================
 function normalizeLocal(val: string): string {
   return String(val || '')
@@ -371,27 +389,138 @@ function normalizeLocal(val: string): string {
     .trim();
 }
 
+function mapCopilotAlertToSignal(
+  alert: CopilotClinicalAlert,
+  specialtyId: SpecialtyBlueprint['id']
+): ClinicalSignal {
+  const severity: ClinicalSignalSeverity =
+    alert.severity === 'critical_red'
+      ? 'critical'
+      : alert.severity === 'high_risk'
+        ? 'high'
+        : alert.severity === 'warning' || alert.severity === 'caution'
+          ? 'caution'
+          : alert.category === 'unknown_safety_reference'
+            ? 'note'
+            : 'info';
+
+  const domain: ClinicalSignalDomain =
+    alert.category === 'allergy_conflict'
+      ? 'allergy'
+      : alert.category === 'drug_interaction'
+        ? 'drug_interaction'
+        : alert.category === 'duplicate_therapy'
+          ? 'duplicate_therapy'
+          : alert.category === 'unknown_safety_reference'
+            ? 'clinical_note'
+            : alert.category === 'missing_clinical_data'
+              ? 'documentation_reminder'
+              : 'medication_dose';
+
+  return {
+    id: alert.id,
+    severity,
+    domain,
+    specialtyId,
+    titleAr: alert.titleAr,
+    titleEn: alert.titleEn,
+    summaryAr: alert.messageAr,
+    summaryEn: alert.messageEn,
+    involvedItems: alert.offendingItems,
+    recommendedActionAr:
+      alert.recommendedActionAr ||
+      alert.safeAlternativeAr ||
+      'يرجى مراجعة الجرعة والتداخل الدوائي قبل الاعتماد.',
+    recommendedActionEn:
+      alert.recommendedActionEn ||
+      alert.safeAlternativeEn ||
+      'Review dosing and interactions before prescribing.',
+    safeAlternativeAr: alert.safeAlternativeAr,
+    safeAlternativeEn: alert.safeAlternativeEn,
+    evidenceSource: alert.evidenceSource,
+    source: 'medication_safety_engine',
+    requiresAcknowledgment: severity === 'critical' || Boolean(alert.requiresOverride),
+  };
+}
+
 function runInstantLocalSafetyCheck(params: {
   specialtyId: SpecialtyBlueprint['id'];
   patientAge?: string;
   patientWeightKg?: number;
+  patientGender?: 'male' | 'female';
   isPregnant?: boolean;
+  isBreastfeeding?: boolean;
+  patientEgfr?: number;
+  hasHepaticImpairment?: boolean;
   allergies?: string;
-  chiefComplaint?: string;
-  examNotes?: string;
-  currentDiagnosis?: string;
+  chronicDiseases?: string[];
+  chronicHomeMedications?: string[];
   currentMedications: MedicationItem[];
   vitalSigns?: MedicalAiChatbotProps['vitalSigns'];
 }): ClinicalSignal[] {
   const signals: ClinicalSignal[] = [];
-  const ageNum = params.patientAge ? parseFloat(params.patientAge.replace(/[^\d.]/g, '')) : null;
+
+  // 1. Parse Age & Weight
+  let ageYears: number | undefined;
+  if (params.patientAge && params.patientAge.trim()) {
+    const parsed = parseFloat(params.patientAge.replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(parsed)) {
+      ageYears =
+        params.patientAge.includes('شهر') || params.patientAge.toLowerCase().includes('m')
+          ? parsed / 12
+          : parsed;
+    }
+  }
   const weightKg =
     params.patientWeightKg ??
     (params.vitalSigns?.weight
       ? parseFloat(String(params.vitalSigns.weight).replace(/[^\d.]/g, '')) || undefined
       : undefined);
 
-  // A. Instant Vital Signs Red-Flag Check
+  // 2. Execute Independent Deterministic Medication Safety Engine v2.4.0 in-browser
+  const prescriptionItems: PrescriptionItem[] = params.currentMedications
+    .map((m, idx) => ({
+      id: m.id || `rx-live-${idx}`,
+      drugName: (m.drugName || m.name || '').trim(),
+      genericName: m.genericName,
+      brandName: m.brandName,
+      dosage: m.dosage || '',
+      dosageValue: m.dosageValue,
+      dosageUnit: m.dosageUnit,
+      frequency: m.frequency || '',
+      duration: m.duration || '',
+      instructions: m.instructions,
+    }))
+    .filter((p) => p.drugName.length > 0);
+
+  const allergiesArray = params.allergies
+    ? params.allergies
+        .split(/[,،;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  if (prescriptionItems.length > 0) {
+    const summary = runMedicationSafetyEngine(prescriptionItems, {
+      ageYears,
+      ageUnit: 'years',
+      gender: params.patientGender,
+      weightKg,
+      isPregnant: params.isPregnant,
+      isBreastfeeding: params.isBreastfeeding,
+      egfr: params.patientEgfr,
+      hasHepaticImpairment: params.hasHepaticImpairment,
+      allergies: allergiesArray,
+      chronicDiseases: params.chronicDiseases,
+      currentMedications: params.chronicHomeMedications,
+    });
+
+    for (const alert of summary.alerts) {
+      signals.push(mapCopilotAlertToSignal(alert, params.specialtyId));
+    }
+  }
+
+  // 3. Instant Vital Signs Red-Flag Check
   if (params.vitalSigns?.bp) {
     const m = String(params.vitalSigns.bp).match(/(\d{2,3})\s*[/\\-]\s*(\d{2,3})/);
     if (m) {
@@ -475,110 +604,6 @@ function runInstantLocalSafetyCheck(params: {
     }
   }
 
-  // B. Instant Medication & Allergy Checks
-  const allergiesNorm = normalizeLocal(params.allergies || '');
-  const meds = params.currentMedications.filter((m) => (m.name || m.drugName || '').trim());
-
-  for (const med of meds) {
-    const label = (med.name || med.drugName || '').trim();
-    const norm = normalizeLocal(`${label} ${med.dosage || ''}`);
-
-    // Penicillin allergy check
-    if (
-      /(penicillin|amoxicillin|augmentin|بنسلين|اموكسيسيلين|اوغمنتين)/.test(allergiesNorm) &&
-      /(amoxicillin|augmentin|co-amoxiclav|ampicillin|penicillin|اموكسيسيلين|اوغمنتين|بنسلين)/.test(norm)
-    ) {
-      signals.push({
-        id: `local-allergy-pen-${label}`,
-        severity: 'critical',
-        domain: 'allergy',
-        specialtyId: params.specialtyId,
-        titleAr: `تحسس دوائي قاطع: ${label}`,
-        titleEn: `Critical Drug Allergy Conflict: ${label}`,
-        summaryAr: 'المريض لديه تحسس موثق من البنسلين — خطر صدمة تحسسية (Anaphylaxis).',
-        summaryEn: 'Patient has documented Penicillin allergy — risk of anaphylaxis.',
-        involvedItems: [label],
-        recommendedActionAr: 'أوقف الدواء فوراً واستبدله بـ Azithromycin أو Clarithromycin.',
-        recommendedActionEn: 'Discontinue immediately and substitute with Azithromycin or Clarithromycin.',
-        safeAlternativeAr: 'Azithromycin 500 mg',
-        safeAlternativeEn: 'Azithromycin 500 mg',
-        source: 'medication_safety_engine',
-        requiresAcknowledgment: true,
-      });
-    }
-
-    // Aspirin in child <16
-    if (ageNum !== null && ageNum < 16 && /(aspirin|اسبرين)/.test(norm)) {
-      signals.push({
-        id: `local-ped-aspirin-${label}`,
-        severity: 'critical',
-        domain: 'medication_dose',
-        specialtyId: params.specialtyId,
-        titleAr: 'ممنوع للأطفال دون 16 سنة: Aspirin',
-        titleEn: 'Contraindicated in Pediatrics (<16y): Aspirin',
-        summaryAr: 'خطر متلازمة راي القاتلة (Reye Syndrome) لدى الأطفال والمراهقين.',
-        summaryEn: 'Risk of Reye Syndrome in children and adolescents.',
-        involvedItems: [label],
-        recommendedActionAr: 'استبدله بـ Paracetamol أو Ibuprofen حسب الوزن.',
-        recommendedActionEn: 'Replace with weight-based Paracetamol or Ibuprofen.',
-        safeAlternativeAr: 'Paracetamol 15 mg/kg/dose',
-        safeAlternativeEn: 'Paracetamol 15 mg/kg/dose',
-        source: 'medication_safety_engine',
-        requiresAcknowledgment: true,
-      });
-    }
-
-    // High single-dose Paracetamol check (>2000mg single or >4000mg)
-    if (/(paracetamol|panadol|adol|باراسيتامول|بنادول)/.test(norm)) {
-      const mgMatch = norm.match(/(\d+(?:\.\d+)?)\s*(mg|ملغ|مغ)/);
-      const gMatch = norm.match(/(\d+(?:\.\d+)?)\s*(g|غم|غرام)(?![a-z])/);
-      const doseMg = mgMatch
-        ? parseFloat(mgMatch[1])
-        : gMatch
-          ? parseFloat(gMatch[1]) * 1000
-          : null;
-      if (doseMg && doseMg >= 4000) {
-        signals.push({
-          id: `local-para-toxic-${label}-${doseMg}`,
-          severity: 'critical',
-          domain: 'medication_dose',
-          specialtyId: params.specialtyId,
-          titleAr: `جرعة سامة للكبد! (${label} — ${doseMg} mg)`,
-          titleEn: `Hepatotoxic Dose Alert! (${label} — ${doseMg} mg)`,
-          summaryAr: 'الجرعة المدخلة تتجاوز أو تساوي الحد اليومي الكامل في جرعة واحدة — خطر نخر كبدي حاد.',
-          summaryEn: 'Entered dose equals or exceeds full daily ceiling — acute hepatotoxicity risk.',
-          involvedItems: [label],
-          recommendedActionAr: 'خفّض الجرعة المفردة إلى 500–1000 mg كل 6 ساعات (بحد أقصى 4g/يوم).',
-          recommendedActionEn: 'Reduce single dose to 500–1000 mg q6h (max 4g/day).',
-          source: 'medication_safety_engine',
-          requiresAcknowledgment: true,
-        });
-      }
-    }
-  }
-
-  // C. Pediatric missing weight reminder
-  if (
-    (params.specialtyId === 'pediatrics' || (ageNum !== null && ageNum < 14)) &&
-    meds.length > 0 &&
-    !weightKg
-  ) {
-    signals.push({
-      id: 'local-ped-weight-note',
-      severity: 'caution',
-      domain: 'documentation_reminder',
-      specialtyId: params.specialtyId,
-      titleAr: 'تنبيه جرعات الأطفال: الوزن غير مدخل',
-      titleEn: 'Pediatric Dosing Caution: Weight Missing',
-      summaryAr: 'يُرجى إدخال وزن الطفل بالكيلوغرام للتحقق من الجرعة حسب الوزن (mg/kg).',
-      summaryEn: 'Enter patient weight in kg to verify weight-based dosing.',
-      recommendedActionAr: 'أدخل الوزن في شريط العلامات الحيوية.',
-      recommendedActionEn: 'Enter weight in vital signs bar.',
-      source: 'deterministic_rule',
-      requiresAcknowledgment: false,
-    });
-  }
-
   return signals;
 }
 
@@ -593,8 +618,11 @@ export default function MedicalAiChatbot({
   patientGender,
   isPregnant,
   isBreastfeeding,
+  patientEgfr,
+  hasHepaticImpairment,
   allergies,
   chronicDiseases,
+  chronicHomeMedications,
   chiefComplaint,
   historyOfPresentIllness,
   examNotes,
@@ -621,7 +649,9 @@ export default function MedicalAiChatbot({
 
   // Unified Clinical Signals & Physician Acknowledgments
   const [serverSignals, setServerSignals] = useState<ClinicalSignal[]>([]);
-  const [acknowledgedIds, setAcknowledgedIds] = useState<Record<string, { at: string; note?: string }>>({});
+  const [acknowledgedIds, setAcknowledgedIds] = useState<
+    Record<string, { at: string; note?: string }>
+  >({});
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
   const [ackNoteDraft, setAckNoteDraft] = useState('');
 
@@ -641,9 +671,13 @@ export default function MedicalAiChatbot({
       id: 'welcome-msg',
       role: 'assistant',
       content: isAr
-        ? `مرحباً دكتور. أنا مساعد LOGOS السريري لاختصاص (${specialty.nameAr}). أراقب تلقائياً الجرعات الدوائية، التحسس، العلامات الحيوية، وعلامات الخطر التخصصية، وأقترح التشخيص التفريقي والفحوصات المناسبة.`
-        : `Welcome, Doctor. I am your LOGOS Clinical Assistant for ${specialty.nameEn}. I continuously monitor medication doses, allergies, vitals, and specialty red flags while suggesting differentials and diagnostic workups.`,
-      sources: ['LOGOS Clinical Safety Engine', 'UpToDate Reference', 'BNF / Lexicomp'],
+        ? `مرحباً دكتور. أنا مساعد LOGOS السريري لاختصاص (${specialty.nameAr}). أعمل بمحرك الأمان الدوائي الحتمي (v${MEDICATION_SAFETY_ENGINE_VERSION}) لمراقبة الجرعات، التحسس، وظائف الكلى والكبد، العلامات الحيوية، وعلامات الخطر التخصصية.`
+        : `Welcome, Doctor. I am your LOGOS Clinical Assistant for ${specialty.nameEn}, powered by our Deterministic Medication Safety Engine (v${MEDICATION_SAFETY_ENGINE_VERSION}) to monitor doses, allergies, renal/hepatic limits, vitals, and specialty red flags.`,
+      sources: [
+        `LOGOS Medication Safety Engine v${MEDICATION_SAFETY_ENGINE_VERSION}`,
+        'UpToDate Reference',
+        'BNF / Lexicomp',
+      ],
       timestamp: new Date().toLocaleTimeString(isAr ? 'ar-IQ' : 'en-US', {
         hour: '2-digit',
         minute: '2-digit',
@@ -663,18 +697,21 @@ export default function MedicalAiChatbot({
   const toastRemainingMsRef = useRef<number>(0);
   const toastTimerStartRef = useRef<number>(0);
 
-  // Instant local deterministic signals (< 3ms)
+  // Instant in-browser deterministic signals (< 3ms, offline-capable)
   const localSignals = useMemo(
     () =>
       runInstantLocalSafetyCheck({
         specialtyId: specialty.id,
         patientAge,
         patientWeightKg,
+        patientGender,
         isPregnant,
+        isBreastfeeding,
+        patientEgfr,
+        hasHepaticImpairment,
         allergies,
-        chiefComplaint,
-        examNotes,
-        currentDiagnosis,
+        chronicDiseases,
+        chronicHomeMedications,
         currentMedications,
         vitalSigns,
       }),
@@ -682,11 +719,14 @@ export default function MedicalAiChatbot({
       specialty.id,
       patientAge,
       patientWeightKg,
+      patientGender,
       isPregnant,
+      isBreastfeeding,
+      patientEgfr,
+      hasHepaticImpairment,
       allergies,
-      chiefComplaint,
-      examNotes,
-      currentDiagnosis,
+      chronicDiseases,
+      chronicHomeMedications,
       currentMedications,
       vitalSigns,
     ]
@@ -751,7 +791,11 @@ export default function MedicalAiChatbot({
     if (unacknowledgedCriticalSignals.length > 0 || activeToast?.severity === 'critical') {
       return 'critical';
     }
-    if (warningSignals.length > 0 || activeToast?.severity === 'moderate' || activeToast?.severity === 'high') {
+    if (
+      warningSignals.length > 0 ||
+      activeToast?.severity === 'moderate' ||
+      activeToast?.severity === 'high'
+    ) {
       return 'caution';
     }
     if (streamingMsgId) return 'streaming';
@@ -804,7 +848,6 @@ export default function MedicalAiChatbot({
     };
   }, []);
 
-  // Typewriter streaming effect for new AI response
   useEffect(() => {
     if (!streamingMsgId) return;
     const target = messages.find((m) => m.id === streamingMsgId);
@@ -897,45 +940,58 @@ export default function MedicalAiChatbot({
     }, 180);
   };
 
-  // Surface instant local critical alerts as a non-dismissible toast if closed
+  // Surface instant local critical/high-risk alerts as a toast immediately (<3ms)
   useEffect(() => {
     if (!proactiveEnabled) return;
-    const topCrit = unacknowledgedCriticalSignals[0];
-    if (!topCrit) return;
-    const fp = `crit-sig::${topCrit.id}`;
+    const topPriority =
+      unacknowledgedCriticalSignals[0] ||
+      localSignals.find((s) => s.severity === 'high' && !acknowledgedIds[s.id]);
+    if (!topPriority) return;
+
+    const fp = `instant-sig::${topPriority.id}`;
     if (dismissedFingerprintsRef.current.has(fp)) return;
 
     setActiveToast((prev) => {
       if (prev?.fingerprint === fp) return prev;
+      if (prev?.severity === 'critical' && topPriority.severity !== 'critical') return prev;
       return {
-        id: `toast-${topCrit.id}`,
+        id: `toast-${topPriority.id}`,
         fingerprint: fp,
         type: 'signal-alert',
-        severity: 'critical',
-        title: isAr ? topCrit.titleAr : topCrit.titleEn,
-        summary: isAr ? topCrit.summaryAr : topCrit.summaryEn,
-        signal: topCrit,
-        sources: ['LOGOS Deterministic Safety Engine'],
+        severity: topPriority.severity === 'critical' ? 'critical' : 'high',
+        title: isAr ? topPriority.titleAr : topPriority.titleEn,
+        summary: isAr ? topPriority.summaryAr : topPriority.summaryEn,
+        signal: topPriority,
+        sources: [
+          topPriority.evidenceSource ||
+            `LOGOS Medication Safety Engine v${MEDICATION_SAFETY_ENGINE_VERSION}`,
+        ],
       };
     });
-  }, [proactiveEnabled, unacknowledgedCriticalSignals, isAr]);
+  }, [proactiveEnabled, unacknowledgedCriticalSignals, localSignals, acknowledgedIds, isAr]);
 
   // ============================================================================
   // Unified Live Clinical Analysis Listener (Debounced)
   // ============================================================================
   const contextSignature = useMemo(() => {
     const medsSig = currentMedications
-      .map((m) => `${(m.name || m.drugName || '').trim()}:${(m.dosage || '').trim()}:${(m.frequency || '').trim()}`)
+      .map(
+        (m) =>
+          `${(m.name || m.drugName || '').trim()}:${(m.dosage || '').trim()}:${(m.frequency || '').trim()}`
+      )
       .filter(Boolean)
       .join('|');
     const vitalsSig = vitalSigns
       ? `${vitalSigns.bp || ''}|${vitalSigns.hr || ''}|${vitalSigns.temp || ''}|${vitalSigns.spo2 || ''}|${vitalSigns.rbs || ''}|${vitalSigns.weight || ''}`
       : '';
-    return `${specialty.id}::${patientAge || ''}::${patientWeightKg || ''}::${allergies || ''}::${chiefComplaint || ''}::${examNotes || ''}::${currentDiagnosis || ''}::${medsSig}::${vitalsSig}::${selectedOrdersCount}`;
+    return `${specialty.id}::${patientAge || ''}::${patientWeightKg || ''}::${patientEgfr ?? ''}::${hasHepaticImpairment ? 1 : 0}::${isPregnant ? 1 : 0}::${allergies || ''}::${chiefComplaint || ''}::${examNotes || ''}::${currentDiagnosis || ''}::${medsSig}::${vitalsSig}::${selectedOrdersCount}`;
   }, [
     specialty.id,
     patientAge,
     patientWeightKg,
+    patientEgfr,
+    hasHepaticImpairment,
+    isPregnant,
     allergies,
     chiefComplaint,
     examNotes,
@@ -978,17 +1034,24 @@ export default function MedicalAiChatbot({
               gender: patientGender,
               isPregnant,
               isBreastfeeding,
+              egfr: patientEgfr,
+              hasHepaticImpairment,
               allergies,
               chronicDiseases,
+              currentMedications: chronicHomeMedications,
               chiefComplaint,
               historyOfPresentIllness,
               physicalExamination: examNotes,
               diagnosis: currentDiagnosis,
               vitalSigns,
               medications: currentMedications.map((m) => ({
+                id: m.id,
                 drugName: m.name || m.drugName || '',
                 genericName: m.genericName,
+                brandName: m.brandName,
                 dosage: m.dosage,
+                dosageValue: m.dosageValue,
+                dosageUnit: m.dosageUnit,
                 frequency: m.frequency,
                 duration: m.duration,
               })),
@@ -1007,7 +1070,6 @@ export default function MedicalAiChatbot({
             : [];
         setServerSignals(incomingSignals);
 
-        // Decide highest-priority contextual toast card
         const topAlertSignal = incomingSignals.find(
           (s) =>
             (s.severity === 'critical' || s.severity === 'high' || s.severity === 'caution') &&
@@ -1030,13 +1092,15 @@ export default function MedicalAiChatbot({
               title: isAr ? topAlertSignal.titleAr : topAlertSignal.titleEn,
               summary: isAr ? topAlertSignal.summaryAr : topAlertSignal.summaryEn,
               signal: topAlertSignal,
-              sources: ['LOGOS Clinical Safety Engine'],
+              sources: [
+                topAlertSignal.evidenceSource ||
+                  `LOGOS Medication Safety Engine v${MEDICATION_SAFETY_ENGINE_VERSION}`,
+              ],
             });
             return;
           }
         }
 
-        // Otherwise surface Differential Diagnosis or Orders Advisor toast
         if (Array.isArray(data?.differentials) && data.differentials.length > 0) {
           const fp = `diff::${specialty.id}::${normalizeLocal(chiefComplaint || '')}`;
           if (!dismissedFingerprintsRef.current.has(fp)) {
@@ -1092,11 +1156,11 @@ export default function MedicalAiChatbot({
           }
         }
       } catch {
-        // Silent background failure
+        // Silent background failure; local deterministic engine remains active
       } finally {
         endBackgroundAnalysis();
       }
-    }, 900);
+    }, 850);
 
     return () => clearTimeout(timer);
   }, [
@@ -1109,8 +1173,11 @@ export default function MedicalAiChatbot({
     patientGender,
     isPregnant,
     isBreastfeeding,
+    patientEgfr,
+    hasHepaticImpairment,
     allergies,
     chronicDiseases,
+    chronicHomeMedications,
     chiefComplaint,
     historyOfPresentIllness,
     examNotes,
@@ -1135,6 +1202,9 @@ export default function MedicalAiChatbot({
         detailedText += `\n• ${isAr ? 'البديل الآمن المقترح' : 'Safe Alternative'}: ${
           isAr ? s.safeAlternativeAr : s.safeAlternativeEn
         }`;
+      }
+      if (s.evidenceSource) {
+        detailedText += `\n• ${isAr ? 'المرجع' : 'Evidence Source'}: ${s.evidenceSource}`;
       }
     }
 
@@ -1289,17 +1359,24 @@ export default function MedicalAiChatbot({
             gender: patientGender,
             isPregnant,
             isBreastfeeding,
+            egfr: patientEgfr,
+            hasHepaticImpairment,
             allergies,
             chronicDiseases,
+            currentMedications: chronicHomeMedications,
             chiefComplaint,
             historyOfPresentIllness,
             physicalExamination: examNotes,
             diagnosis: currentDiagnosis,
             vitalSigns,
             medications: currentMedications.map((m) => ({
+              id: m.id,
               drugName: m.name || m.drugName || '',
               genericName: m.genericName,
+              brandName: m.brandName,
               dosage: m.dosage,
+              dosageValue: m.dosageValue,
+              dosageUnit: m.dosageUnit,
               frequency: m.frequency,
               duration: m.duration,
             })),
@@ -1317,7 +1394,7 @@ export default function MedicalAiChatbot({
 
       const replySources: string[] = Array.isArray(data?.sources)
         ? data.sources
-        : ['LOGOS Clinical Safety Engine', 'UpToDate Reference'];
+        : [`LOGOS Safety Engine v${MEDICATION_SAFETY_ENGINE_VERSION}`, 'UpToDate Reference'];
 
       const aiMsgId = `ai-${Date.now()}`;
       setMessages((prev) => [
@@ -1337,14 +1414,27 @@ export default function MedicalAiChatbot({
       setStreamingMsgId(aiMsgId);
       onAiUsed?.();
     } catch {
+      const offlineLines = localSignals.map(
+        (s) =>
+          `• [${s.severity.toUpperCase()}] ${isAr ? s.titleAr : s.titleEn}: ${
+            isAr ? s.summaryAr : s.summaryEn
+          }`
+      );
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: 'assistant',
-          content: isAr
-            ? 'حدث انقطاع في الاتصال بالمساعد الطبي. الفحص الحتمي المحلي للجرعات والعلامات الحيوية لا يزال نشطاً.'
-            : 'Network interruption. Local deterministic dose & vital-sign safety checks remain active.',
+          content:
+            offlineLines.length > 0
+              ? (isAr
+                  ? `يعمل النظام في وضع الأوفلاين الحتمي (v${MEDICATION_SAFETY_ENGINE_VERSION}):\n`
+                  : `Offline Deterministic Engine (v${MEDICATION_SAFETY_ENGINE_VERSION}) results:\n`) +
+                offlineLines.join('\n')
+              : isAr
+                ? 'تعذر الاتصال بالسحابة حالياً. محرك الأمان الدوائي المحلي نشط ولم يرصد مخالفات.'
+                : 'Cloud unavailable. Local deterministic safety engine is active with no alerts.',
+          sources: [`LOGOS Medication Safety Engine v${MEDICATION_SAFETY_ENGINE_VERSION}`],
           timestamp: new Date().toLocaleTimeString(isAr ? 'ar-IQ' : 'en-US', {
             hour: '2-digit',
             minute: '2-digit',
@@ -1391,7 +1481,7 @@ export default function MedicalAiChatbot({
         return {
           card: 'border-[#A7C4BC]/60 bg-[#E6F4F1]/50 dark:bg-teal-950/25 text-[#1F2933] dark:text-slate-200',
           badge: 'bg-[#A7C4BC] text-[#1F2933]',
-          label: isAr ? 'ملاحظة' : 'NOTE',
+          label: isAr ? 'ملاحظة مرجعية' : 'REF NOTE',
           Icon: FileText,
         };
       default:
@@ -1544,9 +1634,10 @@ export default function MedicalAiChatbot({
 
           {/* Card Body */}
           <div className="space-y-2.5 p-3.5 text-xs">
-            <p className="leading-relaxed text-[#1F2933] dark:text-slate-200">{activeToast.summary}</p>
+            <p className="leading-relaxed text-[#1F2933] dark:text-slate-200">
+              {activeToast.summary}
+            </p>
 
-            {/* Signal Details & Mandatory Acknowledgment for Critical Alerts */}
             {activeToast.signal && (
               <div className="space-y-2">
                 {activeToast.signal.involvedItems && activeToast.signal.involvedItems.length > 0 && (
@@ -1617,7 +1708,6 @@ export default function MedicalAiChatbot({
               </div>
             )}
 
-            {/* Differential Diagnosis Items */}
             {activeToast.type === 'differential' && activeToast.differentials && (
               <div className="space-y-1.5">
                 {activeToast.differentials.slice(0, 3).map((diff) => (
@@ -1649,7 +1739,6 @@ export default function MedicalAiChatbot({
               </div>
             )}
 
-            {/* Recommended Labs / Imaging / Histopathology */}
             {activeToast.type === 'orders-advisor' && (
               <div className="space-y-1.5">
                 {activeToast.recommendedLabs && activeToast.recommendedLabs.length > 0 && (
@@ -1675,28 +1764,29 @@ export default function MedicalAiChatbot({
                   </div>
                 )}
 
-                {activeToast.recommendedRadiology && activeToast.recommendedRadiology.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {activeToast.recommendedRadiology.slice(0, 3).map((rad) => {
-                      const isAdded = addedQuickOrders.has(`radiology:${rad}`);
-                      return (
-                        <button
-                          key={rad}
-                          type="button"
-                          onClick={() => handleQuickAddOrder(rad, 'radiology')}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
-                            isAdded
-                              ? 'border-[#067647]/40 bg-emerald-50 text-[#067647]'
-                              : 'border-[#0F766E]/30 bg-[#E6F4F1]/70 text-[#0F766E] hover:border-[#0F766E] dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300'
-                          }`}
-                        >
-                          {isAdded ? <Check className="h-2.5 w-2.5" /> : <span>+</span>}
-                          <span>{rad}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                {activeToast.recommendedRadiology &&
+                  activeToast.recommendedRadiology.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {activeToast.recommendedRadiology.slice(0, 3).map((rad) => {
+                        const isAdded = addedQuickOrders.has(`radiology:${rad}`);
+                        return (
+                          <button
+                            key={rad}
+                            type="button"
+                            onClick={() => handleQuickAddOrder(rad, 'radiology')}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                              isAdded
+                                ? 'border-[#067647]/40 bg-emerald-50 text-[#067647]'
+                                : 'border-[#0F766E]/30 bg-[#E6F4F1]/70 text-[#0F766E] hover:border-[#0F766E] dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300'
+                            }`}
+                          >
+                            {isAdded ? <Check className="h-2.5 w-2.5" /> : <span>+</span>}
+                            <span>{rad}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                 {activeToast.recommendedHistopathology &&
                   activeToast.recommendedHistopathology.length > 0 && (
@@ -1717,7 +1807,6 @@ export default function MedicalAiChatbot({
               </div>
             )}
 
-            {/* Footer Action Row */}
             <div className="flex items-center justify-between border-t border-slate-100 pt-2 dark:border-slate-800">
               <button
                 type="button"
@@ -1744,7 +1833,6 @@ export default function MedicalAiChatbot({
             </div>
           </div>
 
-          {/* Auto-hide progress bar (Non-critical only) */}
           {activeToastDuration && !reducedMotion && (
             <div className="h-[3px] w-full bg-slate-100 dark:bg-slate-800">
               <div
@@ -1847,11 +1935,11 @@ export default function MedicalAiChatbot({
               />
               <div>
                 <h3 className="text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
-                  {isAr ? 'LOGOS Clinical Assistant' : 'LOGOS Clinical Assistant'}
+                  LOGOS Clinical Assistant
                 </h3>
                 <p className="text-[10px] text-[#667085] dark:text-slate-400">
-                  {isAr ? specialty.nameAr : specialty.nameEn} •{' '}
-                  {isAr ? 'دعم قرار سريري تفاعلي' : 'Interactive Clinical Copilot'}
+                  {isAr ? specialty.nameAr : specialty.nameEn} • v
+                  {MEDICATION_SAFETY_ENGINE_VERSION}
                 </p>
               </div>
             </div>
@@ -1905,12 +1993,13 @@ export default function MedicalAiChatbot({
           {/* Active Clinical Alerts & Signals Tray with Severity Filter Tabs */}
           {mergedSignals.length > 0 && (
             <div className="border-b border-slate-200 bg-[#F7F9F8]/80 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/60">
-              {/* Filter Tabs */}
               <div className="mb-2 flex items-center gap-1 overflow-x-auto">
                 {[
                   {
                     id: 'all' as SignalFilterTab,
-                    label: isAr ? `الكل (${mergedSignals.length})` : `All (${mergedSignals.length})`,
+                    label: isAr
+                      ? `الكل (${mergedSignals.length})`
+                      : `All (${mergedSignals.length})`,
                   },
                   {
                     id: 'critical' as SignalFilterTab,
@@ -1927,7 +2016,7 @@ export default function MedicalAiChatbot({
                   {
                     id: 'notes' as SignalFilterTab,
                     label: isAr
-                      ? `تنبيهات وملاحظات (${infoAndNoteSignals.length})`
+                      ? `ملاحظات (${infoAndNoteSignals.length})`
                       : `Notes (${infoAndNoteSignals.length})`,
                   },
                 ].map((tab) => (
@@ -1946,7 +2035,6 @@ export default function MedicalAiChatbot({
                 ))}
               </div>
 
-              {/* Scrollable Signals List */}
               <div className="max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
                 {filteredSignals.map((sig) => {
                   const style = getSeverityBadgeStyle(sig.severity);
@@ -1964,7 +2052,9 @@ export default function MedicalAiChatbot({
                           <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className={`rounded px-1.5 py-0.2 text-[9px] font-extrabold ${style.badge}`}>
+                              <span
+                                className={`rounded px-1.5 py-0.2 text-[9px] font-extrabold ${style.badge}`}
+                              >
                                 {style.label}
                               </span>
                               <span className="font-extrabold">
@@ -1981,7 +2071,6 @@ export default function MedicalAiChatbot({
                           </div>
                         </div>
 
-                        {/* Mandatory Acknowledgment Control for Critical Signals */}
                         {sig.requiresAcknowledgment && !isAck && (
                           <button
                             type="button"
