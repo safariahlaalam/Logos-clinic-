@@ -1,30 +1,34 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import dynamic from 'next/dynamic';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Stethoscope,
-  FlaskConical,
-  Pill,
-  Mic,
-  Send,
-  Printer,
-  FileText,
-  FileCheck2,
-  CheckCircle2,
+  Sparkles,
   Plus,
   Trash2,
-  ArrowRight,
-  Save,
-  Sparkles,
+  Printer,
+  Send,
   AlertTriangle,
   ShieldAlert,
-  Sliders,
+  CheckCircle2,
+  Calendar,
+  Activity,
+  Pill,
+  FlaskConical,
+  Scan,
   Microscope,
-  Building2,
-  Copy,
+  Scissors,
+  Baby,
+  Bone,
   Check,
-  HeartPulse,
+  Save,
+  User,
+  Clock,
+  ClipboardCheck,
+  Wand2,
+  Calculator,
+  Syringe,
+  TrendingUp,
 } from 'lucide-react';
 import {
   ClinicSettings,
@@ -32,1544 +36,1726 @@ import {
   PatientRecord,
   PrescriptionItem,
   DiagnosticOrderItem,
-  PrintDocumentMode,
-  VoiceFullReportResult,
-  ReferralLetterData,
+  ProcedureEntry,
   AnatomicalPinMark,
-  AnatomySnapshot,
-  BeforeAfterPhotoPair,
-  SessionTrackerState,
+  DentalToothRecord,
+  PediatricsVisitData,
+  PrintDocumentMode,
+  UiLanguage,
+  VoiceFullReportResult,
+  AutocompleteItem,
+  VisitPrintLogItem,
+  ReferralLetterData,
 } from '@/types/logos';
-import {
-  SPECIALTIES_CONFIG,
-  isBeforeAfterAllowedForSpecialty,
-  lookupDrugSafetySpec,
-} from '@/config/specialties';
+import { SPECIALTIES_CONFIG } from '@/config/specialties';
 import { SmartAutocompleteInput } from '@/components/ui/SmartAutocompleteInput';
-import { PediatricsCareTools } from '@/components/specialty/PediatricsCareTools';
-import { AestheticBeforeAfterPanel } from '@/components/specialty/AestheticBeforeAfterPanel';
-import { VoiceFullReportModal } from '@/components/ai/VoiceFullReportModal';
+import { DentalJaw3D } from '@/components/specialty/DentalJaw3D';
 import { ReferralSheetModal } from '@/components/workspace/ReferralSheetModal';
-import { PrescriptionPreviewModal } from '@/components/PrescriptionPreviewModal';
+import { VoiceFullReportModal } from '@/components/ai/VoiceFullReportModal';
+import { PrescriptionPreviewModal } from '@/components/print/PrescriptionPreviewModal';
 
-const DentalJaw3D = dynamic(
-  () => import('@/components/specialty/DentalJaw3D').then((mod) => mod.DentalJaw3D),
+// ============================================================================
+// 1. Deterministic Clinical Safety & Dose Engine (Real-time Guardrails)
+// ============================================================================
+
+interface SafetyWarning {
+  id: string;
+  severity: 'critical' | 'high' | 'moderate';
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+}
+
+const KNOWN_INTERACTIONS: {
+  drugA: string[];
+  drugB: string[];
+  severity: 'critical' | 'high';
+  ar: string;
+  en: string;
+}[] = [
   {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-[#F7F9F8] text-xs font-semibold text-[#667085]">
-        جاري تحميل استوديو التصور التشريحي ثلاثي الأبعاد...
-      </div>
-    ),
-  }
-);
+    drugA: ['aspirin', 'warfarin', 'plavix', 'clopidogrel', 'eliquis', 'xarelto'],
+    drugB: ['ibuprofen', 'brufen', 'diclofenac', 'cataflam', 'voltaren', 'celebrex', 'naproxen', 'ketoprofen', 'mobic'],
+    severity: 'critical',
+    ar: 'تداخل خطير: الجمع بين مميعات الدم ومضادات الالتهاب غير الستيرويدية (NSAIDs) يضاعف خطر النزيف الهضمي.',
+    en: 'Critical Interaction: Combining anticoagulants/antiplatelets with NSAIDs significantly increases GI bleeding risk.',
+  },
+  {
+    drugA: ['sildenafil', 'viagra', 'tadalafil', 'cialis'],
+    drugB: ['nitroglycerin', 'isosorbide', 'monoket', 'angised'],
+    severity: 'critical',
+    ar: 'ممنوع قطعي (خطر هبوط ضغط حاد ومهدد للحياة): الجمع بين موسعات الشرايين التاجية (Nitrates) ومثبطات PDE5.',
+    en: 'Contraindicated (Life-threatening hypotension): Co-administration of Nitrates and PDE5 inhibitors.',
+  },
+  {
+    drugA: ['ciprofloxacin', 'ciproxin', 'levofloxacin', 'tavanic', 'azithromycin', 'zithromax'],
+    drugB: ['amiodarone', 'cordarone', 'escitalopram', 'cipralex', 'domperidone', 'motilium'],
+    severity: 'high',
+    ar: 'تحذير نظم القلب (QT Prolongation): احتمال تطاول فترة QT واضطراب نظم القلب.',
+    en: 'Cardiac Rhythm Warning: Potential additive QT interval prolongation risk.',
+  },
+  {
+    drugA: ['metformin', 'glucophage'],
+    drugB: ['contrast', 'iohexol'],
+    severity: 'high',
+    ar: 'تنبيه كلوي: إيقاف Metformin مؤقتاً قبل وبعد الأشعة بالصبغة لتجنب الحماض اللبني.',
+    en: 'Renal Precaution: Hold Metformin around iodinated contrast studies to prevent lactic acidosis.',
+  },
+  {
+    drugA: ['spironolactone', 'aldactone'],
+    drugB: ['losartan', 'valsartan', 'lisinopril', 'enalapril', 'captopril', 'ramipril', 'entresto'],
+    severity: 'high',
+    ar: 'تنبيه فرط بوتاسيوم الدم (Hyperkalemia): مراقبة البوتاسيوم ووظائف الكلى عند الجمع بين ACEi/ARB و Spironolactone.',
+    en: 'Hyperkalemia Risk: Monitor serum K+ and renal function when combining ACEi/ARB with Spironolactone.',
+  },
+];
 
-interface DoctorWorkspaceProps {
+function parseDoseMg(dosageStr: string): number | null {
+  if (!dosageStr) return null;
+  const normalized = dosageStr.trim().toLowerCase();
+  const numMatch = normalized.match(/(\d+(?:\.\d+)?)/);
+  if (!numMatch) return null;
+  const val = parseFloat(numMatch[1]);
+  if (Number.isNaN(val)) return null;
+
+  if (/\b(?:mcg|µg|ug)\b/.test(normalized)) {
+    return val / 1000;
+  }
+  if (!/\bmg\b/.test(normalized) && /(?:\d|\s)(?:g|gm|غرام)\b/.test(normalized)) {
+    return val * 1000;
+  }
+  return val;
+}
+
+function estimateDailyDosesCount(freqStr: string): number {
+  const f = (freqStr || '').toLowerCase();
+  if (f.includes('4') || f.includes('كل 6') || f.includes('qid')) return 4;
+  if (f.includes('3') || f.includes('ثلاث') || f.includes('كل 8') || f.includes('tid')) return 3;
+  if (f.includes('2') || f.includes('مرتين') || f.includes('كل 12') || f.includes('bid')) return 2;
+  return 1;
+}
+
+function runDeterministicSafetyEngine(
+  prescriptions: PrescriptionItem[],
+  patient?: PatientRecord,
+  specialtyCatalog?: {
+    drugName: string;
+    maxSingleDoseMg?: number;
+    maxDailyDoseMg?: number;
+    lethalDoseMg?: number;
+    pediatricMgPerKg?: number;
+  }[],
+  patientWeightKg?: number
+): SafetyWarning[] {
+  const warnings: SafetyWarning[] = [];
+  const allergies = (patient?.allergies || []).map((a) => a.toLowerCase().trim());
+
+  for (const rx of prescriptions) {
+    const drugLower = rx.drugName.toLowerCase();
+
+    // 1. Allergy check (require >= 3 chars to avoid spurious single-letter hits)
+    for (const allergyLower of allergies) {
+      if (allergyLower.length < 3) continue;
+      if (
+        allergyLower.includes(drugLower) ||
+        drugLower.includes(allergyLower) ||
+        (allergyLower.includes('penicillin') &&
+          (drugLower.includes('amoxicillin') ||
+            drugLower.includes('augmentin') ||
+            drugLower.includes('ampicillin'))) ||
+        (allergyLower.includes('nsaid') &&
+          (drugLower.includes('ibuprofen') ||
+            drugLower.includes('brufen') ||
+            drugLower.includes('diclofenac') ||
+            drugLower.includes('cataflam')))
+      ) {
+        warnings.push({
+          id: `allergy-${rx.id}-${allergyLower}`,
+          severity: 'critical',
+          titleAr: `تنبيه تحسس دوائي: ${rx.drugName}`,
+          titleEn: `Drug Allergy Alert: ${rx.drugName}`,
+          detailAr: `المريض لديه حساسية مسجلة تجاه (${allergyLower}). يُرجى استبدال الدواء فوراً.`,
+          detailEn: `Patient has documented allergy to (${allergyLower}). Replace medication immediately.`,
+        });
+      }
+    }
+
+    // 2. Dose & Lethal Ceiling check against catalog
+    const catalogMatch = specialtyCatalog?.find((c) =>
+      drugLower.includes(c.drugName.toLowerCase().split(' ')[0])
+    );
+    const singleMg = parseDoseMg(rx.dosage);
+    if (catalogMatch && singleMg !== null) {
+      const dailyCount = estimateDailyDosesCount(rx.frequency);
+      const totalDailyMg = singleMg * dailyCount;
+
+      if (catalogMatch.lethalDoseMg && totalDailyMg >= catalogMatch.lethalDoseMg * 0.75) {
+        warnings.push({
+          id: `lethal-${rx.id}`,
+          severity: 'critical',
+          titleAr: `تحذير جرعة سامة / خطرة: ${rx.drugName}`,
+          titleEn: `Toxic / Lethal Dose Threshold Alert: ${rx.drugName}`,
+          detailAr: `الجرعة اليومية المحسوبة (${totalDailyMg} mg) تقترب أو تتجاوز الحد السمي المسموح.`,
+          detailEn: `Calculated daily dose (${totalDailyMg} mg) approaches/exceeds toxic threshold.`,
+        });
+      } else if (catalogMatch.maxDailyDoseMg && totalDailyMg > catalogMatch.maxDailyDoseMg) {
+        warnings.push({
+          id: `maxdose-${rx.id}`,
+          severity: 'high',
+          titleAr: `تجاوز الجرعة اليومية القصوى: ${rx.drugName}`,
+          titleEn: `Max Daily Dose Exceeded: ${rx.drugName}`,
+          detailAr: `الجرعة اليومية (${totalDailyMg} mg) أعلى من الحد الأقصى (${catalogMatch.maxDailyDoseMg} mg/day).`,
+          detailEn: `Daily dose (${totalDailyMg} mg) exceeds max recommended (${catalogMatch.maxDailyDoseMg} mg/day).`,
+        });
+      }
+
+      if (
+        patient &&
+        patient.age < 14 &&
+        patientWeightKg &&
+        catalogMatch.pediatricMgPerKg
+      ) {
+        const expectedPedDose = Math.round(catalogMatch.pediatricMgPerKg * patientWeightKg);
+        if (singleMg > expectedPedDose * 1.4) {
+          warnings.push({
+            id: `ped-dose-${rx.id}`,
+            severity: 'high',
+            titleAr: `تنبيه جرعة أطفال حسب الوزن (${patientWeightKg} كغم): ${rx.drugName}`,
+            titleEn: `Pediatric Weight-Based Dose Alert (${patientWeightKg} kg): ${rx.drugName}`,
+            detailAr: `الجرعة الموصوفة (${singleMg} mg) أعلى من الجرعة القياسية المحسوبة للوزن (~${expectedPedDose} mg).`,
+            detailEn: `Prescribed dose (${singleMg} mg) exceeds standard weight-based dose (~${expectedPedDose} mg).`,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Drug-to-Drug Interaction Checks
+  for (let i = 0; i < prescriptions.length; i++) {
+    for (let j = i + 1; j < prescriptions.length; j++) {
+      const d1 = prescriptions[i].drugName.toLowerCase();
+      const d2 = prescriptions[j].drugName.toLowerCase();
+      for (const rule of KNOWN_INTERACTIONS) {
+        const match1 =
+          rule.drugA.some((k) => d1.includes(k)) &&
+          rule.drugB.some((k) => d2.includes(k));
+        const match2 =
+          rule.drugB.some((k) => d1.includes(k)) &&
+          rule.drugA.some((k) => d2.includes(k));
+        if (match1 || match2) {
+          warnings.push({
+            id: `ddi-${prescriptions[i].id}-${prescriptions[j].id}`,
+            severity: rule.severity,
+            titleAr: `تداخل دوائي: ${prescriptions[i].drugName} + ${prescriptions[j].drugName}`,
+            titleEn: `Drug Interaction: ${prescriptions[i].drugName} + ${prescriptions[j].drugName}`,
+            detailAr: rule.ar,
+            detailEn: rule.en,
+          });
+        }
+      }
+    }
+  }
+
+  return warnings;
+}
+
+// ============================================================================
+// 2. DoctorWorkspace Component
+// ============================================================================
+
+export interface DoctorWorkspaceProps {
   clinicSettings: ClinicSettings;
   visit: ClinicalVisit;
   patient?: PatientRecord;
-  onSaveVisit: (
-    updatedVisit: ClinicalVisit,
-    updatedPatientPatch?: Partial<PatientRecord>
-  ) => void;
-  onBackToQueue: () => void;
-  /** فتح نافذة مصمم الوصفة والتقرير الطبي المخصص */
-  onOpenPrescriptionDesigner?: () => void;
+  language?: UiLanguage;
+  onSaveVisit: (updatedVisit: ClinicalVisit, markCompleted?: boolean) => void;
+  onUpdateSettings?: (next: ClinicSettings) => void;
+  onOpen3DModal?: () => void;
+  onOpenPediatricTools?: () => void;
 }
-
-type ConsultationStep = 1 | 2 | 3 | 4;
 
 export function DoctorWorkspace({
   clinicSettings,
   visit,
   patient,
+  language = 'ar',
   onSaveVisit,
-  onBackToQueue,
-  onOpenPrescriptionDesigner,
+  onUpdateSettings,
+  onOpen3DModal,
+  onOpenPediatricTools,
 }: DoctorWorkspaceProps) {
-  const [step, setStep] = useState<ConsultationStep>(1);
-  const [draftVisit, setDraftVisit] = useState<ClinicalVisit>(visit);
+  const isAr = language === 'ar';
+  const dir = isAr ? 'rtl' : 'ltr';
 
-  // Patient clinical safety profile (Allergies, Chronic Diseases, Weight)
-  const [allergiesText, setAllergiesText] = useState<string>(
-    (patient?.allergies || []).join('، ')
-  );
-  const [chronicConditionsText, setChronicConditionsText] = useState<string>(
-    (patient?.chronicConditions || []).join('، ')
-  );
-  const [patientWeightKg, setPatientWeightKg] = useState<string>(
-    visit.pediatricsData?.weightKg
-      ? String(visit.pediatricsData.weightKg)
-      : (patient as any)?.weightKg
-      ? String((patient as any).weightKg)
-      : ''
-  );
+  const specialtyId = visit.specialtyId || clinicSettings.specialtyId;
+  const specialtyConfig =
+    SPECIALTIES_CONFIG[specialtyId] || SPECIALTIES_CONFIG.general_surgery;
 
-  // Patient aesthetic gallery & session trackers
-  const [beforeAfterGallery, setBeforeAfterGallery] = useState<BeforeAfterPhotoPair[]>(
-    patient?.beforeAfterGallery || []
+  // Clinical Form State
+  const [chiefComplaint, setChiefComplaint] = useState(visit.chiefComplaint || '');
+  const [historyOfPresentIllness, setHistoryOfPresentIllness] = useState(
+    visit.historyOfPresentIllness || ''
   );
-  const [sessionTrackers, setSessionTrackers] = useState<SessionTrackerState[]>(
-    patient?.sessionTrackers || []
+  const [examinationFindings, setExaminationFindings] = useState(
+    visit.examinationFindings || ''
+  );
+  const [diagnosis, setDiagnosis] = useState(visit.diagnosis || '');
+  const [icdCode, setIcdCode] = useState(visit.icdCode || '');
+  const [clinicalAdvice, setClinicalAdvice] = useState(visit.clinicalAdvice || '');
+  const [nextFollowUpDate, setNextFollowUpDate] = useState(
+    visit.nextFollowUpDate || ''
   );
 
-  // Unified Labs, Radiology & Pathology input state
-  const [diagType, setDiagType] = useState<'lab' | 'radiology' | 'pathology'>('lab');
-  const [diagName, setDiagName] = useState('');
-  const [diagUrgency, setDiagUrgency] = useState<'routine' | 'urgent'>('routine');
-  const [diagNotes, setDiagNotes] = useState('');
+  // Vitals
+  const [bp, setBp] = useState(visit.vitalSigns?.bp || '');
+  const [hr, setHr] = useState(visit.vitalSigns?.hr || '');
+  const [temp, setTemp] = useState(visit.vitalSigns?.temp || '');
+  const [spo2, setSpo2] = useState(visit.vitalSigns?.spo2 || '');
+  const [patientWeightKg, setPatientWeightKg] = useState<number | undefined>(() => {
+    if (typeof patient?.latestWeightKg === 'number') return patient.latestWeightKg;
+    if (typeof visit.pediatricsData?.weightKg === 'number') {
+      return visit.pediatricsData.weightKg;
+    }
+    const parsed = parseFloat(visit.vitalSigns?.weight || '');
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  });
 
-  // Prescription input state
-  const [drugName, setDrugName] = useState('');
-  const [genericName, setGenericName] = useState('');
-  const [dosage, setDosage] = useState('');
-  const [frequency, setFrequency] = useState('مرتين يومياً');
-  const [duration, setDuration] = useState('5 أيام');
-  const [instructions, setInstructions] = useState('بعد الطعام');
-
-  // Inline Referral Tab state (auto-synced with clinical notes)
-  const [refToDoctorOrHospital, setRefToDoctorOrHospital] = useState(
-    visit.referralLetter?.referredTo || ''
+  // Lists: Prescriptions, Diagnostics, Procedures
+  const [prescriptions, setPrescriptions] = useState<PrescriptionItem[]>(
+    visit.prescriptions || []
   );
-  const [refTargetSpecialty, setRefTargetSpecialty] = useState(
-    visit.referralLetter?.targetSpecialty || ''
+  const [diagnostics, setDiagnostics] = useState<DiagnosticOrderItem[]>(
+    visit.diagnostics || []
   );
-  const [refReason, setRefReason] = useState(
-    visit.referralLetter?.reasonForReferral || 'للتقييم التخصصي وإجراء اللازم'
+  const [procedures, setProcedures] = useState<ProcedureEntry[]>(
+    visit.procedures || []
   );
-  const [refUrgency, setRefUrgency] = useState<'routine' | 'urgent'>(
-    (visit.referralLetter?.urgency as 'routine' | 'urgent') || 'routine'
+
+  // Dental & 3D Anatomy State
+  const [dentalChart, setDentalChart] = useState<DentalToothRecord[]>(
+    visit.dentalChart || []
   );
-  const [refCustomSummary, setRefCustomSummary] = useState<string>('');
-  const [refSummaryManuallyEdited, setRefSummaryManuallyEdited] = useState(false);
-  const [copiedReferral, setCopiedReferral] = useState(false);
+  const [anatomyPins, setAnatomyPins] = useState<AnatomicalPinMark[]>(
+    visit.anatomyPins || []
+  );
 
-  // Modals state
-  const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
-  const [isReferralModalOpen, setIsReferralModalOpen] = useState(false);
-  const [printModalState, setPrintModalState] = useState<{
-    open: boolean;
-    mode: PrintDocumentMode;
-  }>({ open: false, mode: 'full_report_with_rx' });
+  // Draft inputs for quick addition
+  const [newDrugName, setNewDrugName] = useState('');
+  const [newDrugDosage, setNewDrugDosage] = useState('');
+  const [newDrugFreq, setNewDrugFreq] = useState('مرتين يومياً (كل 12 ساعة)');
+  const [newDrugDuration, setNewDrugDuration] = useState('5 أيام');
+  const [newDrugInstructions, setNewDrugInstructions] = useState('بعد الطعام');
 
-  const [savedFeedback, setSavedFeedback] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const isInitialMount = useRef(true);
+  const [newLabInput, setNewLabInput] = useState('');
+  const [newRadInput, setNewRadInput] = useState('');
+  const [newPathInput, setNewPathInput] = useState('');
+  const [newProcInput, setNewProcInput] = useState('');
 
+  // Modals State
+  const [showVoiceModal, setShowVoiceModal] = useState(false);
+  const [showReferralModal, setShowReferralModal] = useState(false);
+  const [printPreviewMode, setPrintPreviewMode] =
+    useState<PrintDocumentMode | null>(null);
+  const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  // Sync state when active visit changes
   useEffect(() => {
-    setDraftVisit(visit);
-    setRefToDoctorOrHospital(visit.referralLetter?.referredTo || '');
-    setRefTargetSpecialty(visit.referralLetter?.targetSpecialty || '');
-    setRefReason(
-      visit.referralLetter?.reasonForReferral || 'للتقييم التخصصي وإجراء اللازم'
-    );
-    setRefSummaryManuallyEdited(false);
-  }, [visit]);
+    setChiefComplaint(visit.chiefComplaint || '');
+    setHistoryOfPresentIllness(visit.historyOfPresentIllness || '');
+    setExaminationFindings(visit.examinationFindings || '');
+    setDiagnosis(visit.diagnosis || '');
+    setIcdCode(visit.icdCode || '');
+    setClinicalAdvice(visit.clinicalAdvice || '');
+    setNextFollowUpDate(visit.nextFollowUpDate || '');
+    setBp(visit.vitalSigns?.bp || '');
+    setHr(visit.vitalSigns?.hr || '');
+    setTemp(visit.vitalSigns?.temp || '');
+    setSpo2(visit.vitalSigns?.spo2 || '');
 
+    if (typeof patient?.latestWeightKg === 'number') {
+      setPatientWeightKg(patient.latestWeightKg);
+    } else if (typeof visit.pediatricsData?.weightKg === 'number') {
+      setPatientWeightKg(visit.pediatricsData.weightKg);
+    } else {
+      const parsed = parseFloat(visit.vitalSigns?.weight || '');
+      setPatientWeightKg(Number.isFinite(parsed) && parsed > 0 ? parsed : undefined);
+    }
+
+    setPrescriptions(visit.prescriptions || []);
+    setDiagnostics(visit.diagnostics || []);
+    setProcedures(visit.procedures || []);
+    setDentalChart(visit.dentalChart || []);
+    setAnatomyPins(visit.anatomyPins || []);
+  }, [visit.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Real-time Safety Engine Warnings
+  const safetyWarnings = useMemo(
+    () =>
+      runDeterministicSafetyEngine(
+        prescriptions,
+        patient,
+        specialtyConfig.commonMedications,
+        patientWeightKg
+      ),
+    [prescriptions, patient, specialtyConfig.commonMedications, patientWeightKg]
+  );
+
+  // Build updated visit payload
+  const buildUpdatedVisit = useCallback(
+    (markCompleted = false): ClinicalVisit => {
+      const updatedPediatricsData: PediatricsVisitData | undefined =
+        specialtyConfig.enablePediatricsTools || visit.pediatricsData
+          ? {
+              ...(visit.pediatricsData || {}),
+              ...(patientWeightKg !== undefined
+                ? { weightKg: patientWeightKg }
+                : {}),
+            }
+          : undefined;
+
+      return {
+        ...visit,
+        chiefComplaint,
+        historyOfPresentIllness,
+        examinationFindings,
+        diagnosis,
+        icdCode,
+        clinicalAdvice,
+        nextFollowUpDate,
+        vitalSigns: {
+          ...visit.vitalSigns,
+          bp,
+          hr,
+          temp,
+          spo2,
+          ...(patientWeightKg !== undefined
+            ? { weight: String(patientWeightKg) }
+            : {}),
+        },
+        prescriptions,
+        diagnostics,
+        procedures,
+        dentalChart,
+        anatomyPins,
+        ...(updatedPediatricsData
+          ? { pediatricsData: updatedPediatricsData }
+          : {}),
+        status: markCompleted ? 'completed' : visit.status,
+        updatedAt: new Date().toISOString(),
+      };
+    },
+    [
+      visit,
+      specialtyConfig.enablePediatricsTools,
+      patientWeightKg,
+      chiefComplaint,
+      historyOfPresentIllness,
+      examinationFindings,
+      diagnosis,
+      icdCode,
+      clinicalAdvice,
+      nextFollowUpDate,
+      bp,
+      hr,
+      temp,
+      spo2,
+      prescriptions,
+      diagnostics,
+      procedures,
+      dentalChart,
+      anatomyPins,
+    ]
+  );
+
+  // Silent Auto-Save (Debounced 2s)
   useEffect(() => {
-    if (patient) {
-      setBeforeAfterGallery(patient.beforeAfterGallery || []);
-      setSessionTrackers(patient.sessionTrackers || []);
-      setAllergiesText((patient.allergies || []).join('، '));
-      setChronicConditionsText((patient.chronicConditions || []).join('، '));
-    }
-  }, [patient]);
-
-  const specConfig =
-    SPECIALTIES_CONFIG[clinicSettings.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
-
-  // ==========================================================================
-  // Auto-Generated Referral Summary from Doctor's Clinical Notes
-  // ==========================================================================
-  const autoCompiledClinicalSummary = useMemo(() => {
-    const lines: string[] = [];
-    if (draftVisit.chiefComplaint?.trim()) {
-      lines.push(`• الشكوى الرئيسية (Chief Complaint): ${draftVisit.chiefComplaint.trim()}`);
-    }
-    if (draftVisit.historyOfPresentIllness?.trim()) {
-      lines.push(`• القصة المرضية (HPI): ${draftVisit.historyOfPresentIllness.trim()}`);
-    }
-    if (draftVisit.examinationFindings?.trim()) {
-      lines.push(`• الفحص السريري (Examination): ${draftVisit.examinationFindings.trim()}`);
-    }
-    if (draftVisit.diagnosis?.trim()) {
-      lines.push(`• التشخيص المبدئي (Diagnosis): ${draftVisit.diagnosis.trim()}`);
-    }
-    if ((draftVisit.procedures || []).length > 0) {
-      lines.push(
-        `• الإجراءات المنفذة: ${(draftVisit.procedures || []).map((p) => p.name).join('، ')}`
-      );
-    }
-    if ((draftVisit.diagnostics || []).length > 0) {
-      lines.push(
-        `• التحاليل والأشعة المطلوبة: ${(draftVisit.diagnostics || [])
-          .map((d) => d.name)
-          .join('، ')}`
-      );
-    }
-    if ((draftVisit.prescriptions || []).length > 0) {
-      lines.push(
-        `• العلاج الموصوف حالياً: ${(draftVisit.prescriptions || [])
-          .map((r) => `${r.drugName} (${r.dosage} - ${r.frequency})`)
-          .join('، ')}`
-      );
-    }
-    if (allergiesText.trim()) {
-      lines.push(`• الحساسية الدوائية/الغذائية: ${allergiesText.trim()}`);
-    }
-    if (chronicConditionsText.trim()) {
-      lines.push(`• الأمراض المزمنة: ${chronicConditionsText.trim()}`);
-    }
-    return lines.join('\n');
+    const timer = setTimeout(() => {
+      onSaveVisit(buildUpdatedVisit(false), false);
+    }, 2000);
+    return () => clearTimeout(timer);
   }, [
-    draftVisit.chiefComplaint,
-    draftVisit.historyOfPresentIllness,
-    draftVisit.examinationFindings,
-    draftVisit.diagnosis,
-    draftVisit.procedures,
-    draftVisit.diagnostics,
-    draftVisit.prescriptions,
-    allergiesText,
-    chronicConditionsText,
-  ]);
+    chiefComplaint,
+    historyOfPresentIllness,
+    examinationFindings,
+    diagnosis,
+    clinicalAdvice,
+    nextFollowUpDate,
+    bp,
+    hr,
+    temp,
+    spo2,
+    patientWeightKg,
+    prescriptions,
+    diagnostics,
+    procedures,
+    dentalChart,
+    anatomyPins,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!refSummaryManuallyEdited) {
-      setRefCustomSummary(autoCompiledClinicalSummary);
+  const handleManualSave = (markCompleted = false) => {
+    const updated = buildUpdatedVisit(markCompleted);
+    onSaveVisit(updated, markCompleted);
+    setSavedToast(
+      markCompleted
+        ? isAr
+          ? 'تم إنهاء المعاينة وحفظ السجل الطبي بنجاح ✓'
+          : 'Consultation completed & saved ✓'
+        : isAr
+        ? 'تم حفظ التعديلات في السجل الطبي ✓'
+        : 'Changes saved ✓'
+    );
+    setTimeout(() => setSavedToast(null), 3000);
+  };
+
+  // Add Medication Handler
+  const handleAddMedication = (preset?: {
+    drugName: string;
+    form?: string;
+    dosage: string;
+    frequency: string;
+    duration: string;
+    instructions?: string;
+  }) => {
+    const name = preset ? preset.drugName : newDrugName.trim();
+    if (!name) return;
+
+    const item: PrescriptionItem = {
+      id: `rx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      drugName: name,
+      form: preset?.form || 'Tab',
+      dosage: preset ? preset.dosage : newDrugDosage.trim() || '1 Tab',
+      frequency: preset ? preset.frequency : newDrugFreq.trim() || 'مرتين يومياً',
+      duration: preset ? preset.duration : newDrugDuration.trim() || '5 أيام',
+      instructions: preset ? preset.instructions : newDrugInstructions.trim(),
+    };
+    setPrescriptions((prev) => [...prev, item]);
+    if (!preset) {
+      setNewDrugName('');
+      setNewDrugDosage('');
     }
-  }, [autoCompiledClinicalSummary, refSummaryManuallyEdited]);
+  };
 
-  // ==========================================================================
-  // Real-Time Drug Safety & Allergy Check (للتنبيه الفوري أثناء وصف العلاج)
-  // ==========================================================================
-  const currentDrugSafetyAlert = useMemo(() => {
-    if (!drugName.trim()) return null;
-    const alerts: { level: 'danger' | 'warning'; message: string }[] = [];
-
-    // 1. Check Patient Allergies
-    const allergiesList = allergiesText
-      .split(/[,،\n]+/)
-      .map((a) => a.trim().toLowerCase())
-      .filter(Boolean);
-    const drugLower = `${drugName} ${genericName}`.toLowerCase();
-
-    for (const allergy of allergiesList) {
-      if (
-        drugLower.includes(allergy) ||
-        (allergy.includes('penicillin') &&
-          (drugLower.includes('augmentin') ||
-            drugLower.includes('amoxicillin') ||
-            drugLower.includes('ampicillin'))) ||
-        (allergy.includes('بنسلين') &&
-          (drugLower.includes('augmentin') || drugLower.includes('amoxicillin'))) ||
-        (allergy.includes('nsaid') &&
-          (drugLower.includes('brufen') ||
-            drugLower.includes('cataflam') ||
-            drugLower.includes('voltaren') ||
-            drugLower.includes('arcoxia')))
-      ) {
-        alerts.push({
-          level: 'danger',
-          message: `تنبيه حساسية دوائية: المريض لديه حساسية مسجلة تجاه (${allergy})!`,
-        });
-      }
-    }
-
-    // 2. Check Max / Lethal Dose thresholds
-    const spec = lookupDrugSafetySpec(drugName);
-    const numericMgMatch = dosage.match(/(\d+(?:\.\d+)?)\s*mg/i);
-    if (spec && numericMgMatch) {
-      const singleMg = parseFloat(numericMgMatch[1]);
-      if (spec.lethalDoseMg && singleMg >= spec.lethalDoseMg) {
-        alerts.push({
-          level: 'danger',
-          message: `تحذير حرج (جرعة قاتلة محتملة): الجرعة المدخلة (${singleMg} mg) تتجاوز الحد السمي القاتل لدواء ${spec.drugName}!`,
-        });
-      } else if (spec.maxSingleDoseMg && singleMg > spec.maxSingleDoseMg) {
-        alerts.push({
-          level: 'warning',
-          message: `تجاوز الجرعة القصوى المفردة: الحد الأقصى الموصى به لـ ${spec.drugName} هو ${spec.maxSingleDoseMg} mg للجرعة الواحدة.`,
-        });
-      }
-    }
-
-    return alerts.length > 0 ? alerts : null;
-  }, [drugName, genericName, dosage, allergiesText]);
-
-  // ==========================================================================
-  // Live Sync to Logos Copilot & Debounced Auto-Save to IndexedDB
-  // ==========================================================================
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('logos:clinical-context', {
-          detail: {
-            specialtyId: clinicSettings.specialtyId,
-            visit: draftVisit,
-            allergies: allergiesText
-              .split(/[,،\n]+/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-            chronicConditions: chronicConditionsText
-              .split(/[,،\n]+/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-            weightKg: patientWeightKg ? parseFloat(patientWeightKg) : undefined,
-          },
-        })
-      );
-    }
-
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
+  // Add Diagnostic Order Handler
+  const handleAddDiagnostic = (
+    type: 'lab' | 'radiology' | 'pathology',
+    nameVal: string,
+    urgency: 'routine' | 'urgent' = 'routine'
+  ) => {
+    const clean = nameVal.trim();
+    if (!clean) return;
+    if (
+      diagnostics.some(
+        (d) => d.type === type && d.name.toLowerCase() === clean.toLowerCase()
+      )
+    ) {
       return;
     }
-
-    setSavedFeedback('saving');
-    const timer = setTimeout(() => {
-      const updated: ClinicalVisit = {
-        ...draftVisit,
-        updatedAt: new Date().toISOString(),
-      };
-      onSaveVisit(updated, {
-        allergies: allergiesText
-          .split(/[,،\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        chronicConditions: chronicConditionsText
-          .split(/[,،\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        beforeAfterGallery,
-        sessionTrackers,
-        updatedAt: new Date().toISOString(),
-      });
-      setSavedFeedback('saved');
-    }, 750);
-
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftVisit, allergiesText, chronicConditionsText, beforeAfterGallery, sessionTrackers]);
-
-  // ==========================================================================
-  // Handlers: 3D Anatomy Pins & Optional Snapshot Attachment
-  // ==========================================================================
-  const handleAddAnatomyPin = (pin: AnatomicalPinMark) => {
-    const nextPins = [...(draftVisit.anatomyPins || []), pin];
-    let nextSnapshots = draftVisit.anatomySnapshots || [];
-
-    if (clinicSettings.autoAttach3DToReport) {
-      const autoSnap: AnatomySnapshot = {
-        id: `auto-snap-${Date.now()}`,
-        modelType: pin.modelType,
-        imageDataUrl: '',
-        pins: nextPins,
-        caption: 'تأشير تشريحي تلقائي',
-        createdAt: new Date().toISOString(),
-      };
-      nextSnapshots = [autoSnap];
-    }
-
-    setDraftVisit({
-      ...draftVisit,
-      anatomyPins: nextPins,
-      anatomySnapshots: nextSnapshots,
-    });
-  };
-
-  const handleRemoveAnatomyPin = (pinId: string) => {
-    const nextPins = (draftVisit.anatomyPins || []).filter((p) => p.id !== pinId);
-    setDraftVisit({
-      ...draftVisit,
-      anatomyPins: nextPins,
-    });
-  };
-
-  const handleCaptureAnatomySnapshot = (snapshot: AnatomySnapshot) => {
-    setDraftVisit({
-      ...draftVisit,
-      anatomySnapshots: [...(draftVisit.anatomySnapshots || []), snapshot],
-    });
-  };
-
-  // ==========================================================================
-  // Handlers: Unified Labs, Radiology & Pathology
-  // ==========================================================================
-  const handleAddDiagnostic = () => {
-    if (!diagName.trim()) return;
-    const item: DiagnosticOrderItem = {
-      id: `dg-${Date.now()}`,
-      type: diagType as DiagnosticOrderItem['type'],
-      name: diagName.trim(),
-      urgency: diagUrgency,
-      notes: diagNotes.trim() || undefined,
-    };
-    setDraftVisit({
-      ...draftVisit,
-      diagnostics: [...(draftVisit.diagnostics || []), item],
-    });
-    setDiagName('');
-    setDiagNotes('');
-  };
-
-  const handleRemoveDiagnostic = (id: string) => {
-    setDraftVisit({
-      ...draftVisit,
-      diagnostics: (draftVisit.diagnostics || []).filter((d) => d.id !== id),
-    });
-  };
-
-  // ==========================================================================
-  // Handlers: Medications / Prescription
-  // ==========================================================================
-  const handleAddPrescription = () => {
-    if (!drugName.trim()) return;
-    const rx: PrescriptionItem = {
-      id: `rx-${Date.now()}`,
-      drugName: drugName.trim(),
-      genericName: genericName.trim() || undefined,
-      dosage: dosage.trim() || '1 حبة',
-      frequency: frequency.trim() || 'مرتين يومياً',
-      duration: duration.trim() || '5 أيام',
-      instructions: instructions.trim() || undefined,
-    };
-    setDraftVisit({
-      ...draftVisit,
-      prescriptions: [...(draftVisit.prescriptions || []), rx],
-    });
-    setDrugName('');
-    setGenericName('');
-    setDosage('');
-  };
-
-  const handleRemovePrescription = (id: string) => {
-    setDraftVisit({
-      ...draftVisit,
-      prescriptions: (draftVisit.prescriptions || []).filter((r) => r.id !== id),
-    });
-  };
-
-  // ==========================================================================
-  // Handler: Apply Voice-to-Full-Report AI Result
-  // ==========================================================================
-  const handleApplyVoiceFullReport = (res: VoiceFullReportResult) => {
-    setDraftVisit((prev) => ({
+    setDiagnostics((prev) => [
       ...prev,
-      chiefComplaint: res.chiefComplaint || prev.chiefComplaint,
-      historyOfPresentIllness: res.historyOfPresentIllness || prev.historyOfPresentIllness,
-      examinationFindings: res.physicalExamination || prev.examinationFindings,
-      diagnosis: res.provisionalDiagnosis || prev.diagnosis,
-      procedures:
-        res.proceduresPerformed.length > 0
-          ? [...(prev.procedures || []), ...res.proceduresPerformed]
-          : prev.procedures,
-      diagnostics:
-        res.diagnosticOrders.length > 0
-          ? [...(prev.diagnostics || []), ...res.diagnosticOrders]
-          : prev.diagnostics,
-      prescriptions:
-        res.medications.length > 0
-          ? [...(prev.prescriptions || []), ...res.medications]
-          : prev.prescriptions,
-      clinicalAdvice: res.treatmentPlanAndAdvice || prev.clinicalAdvice,
-    }));
+      {
+        id: `diag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type,
+        name: clean,
+        urgency,
+      },
+    ]);
+    if (type === 'lab') setNewLabInput('');
+    if (type === 'radiology') setNewRadInput('');
+    if (type === 'pathology') setNewPathInput('');
   };
 
-  // ==========================================================================
-  // Handler: Save Visit & Trigger Print
-  // ==========================================================================
-  const persistCurrentVisit = (markCompleted = false) => {
-    const updated: ClinicalVisit = {
-      ...draftVisit,
-      status: markCompleted ? 'completed' : draftVisit.status,
-      updatedAt: new Date().toISOString(),
+  // Add Procedure Handler
+  const handleAddProcedure = (procTemplate?: Omit<ProcedureEntry, 'id'>) => {
+    const name = procTemplate ? procTemplate.name : newProcInput.trim();
+    if (!name) return;
+
+    const newProc: ProcedureEntry = {
+      id: `proc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      category: procTemplate?.category || 'general_procedure',
+      deviceOrMaterial: procTemplate?.deviceOrMaterial,
+      targetArea: procTemplate?.targetArea,
+      parameters: procTemplate?.parameters,
+      fee: procTemplate?.fee,
     };
-    setDraftVisit(updated);
-    onSaveVisit(updated, {
-      allergies: allergiesText
-        .split(/[,،\n]+/)
-        .map((s) => s.trim())
-        .filter(Boolean),
-      chronicConditions: chronicConditionsText
-        .split(/[,،\n]+/)
-        .map((s) => s.trim())
-        .filter(Boolean),
-      beforeAfterGallery,
-      sessionTrackers,
-      updatedAt: new Date().toISOString(),
-    });
-    setSavedFeedback('saved');
+    setProcedures((prev) => [...prev, newProc]);
+    if (!procTemplate) setNewProcInput('');
   };
 
-  const handleOpenPrintMode = (mode: PrintDocumentMode) => {
-    persistCurrentVisit(true);
-    setPrintModalState({ open: true, mode });
-  };
-
-  const handleSaveReferral = (refData: ReferralLetterData, triggerPrint: boolean) => {
-    const updated: ClinicalVisit = {
-      ...draftVisit,
-      referralLetter: refData,
-      updatedAt: new Date().toISOString(),
-    };
-    setDraftVisit(updated);
-    onSaveVisit(updated);
-    if (triggerPrint) {
-      setPrintModalState({ open: true, mode: 'referral_letter' });
+  // Apply AI Voice-to-Full-Report Output
+  const handleApplyVoiceReport = (result: VoiceFullReportResult) => {
+    if (result.chiefComplaint) setChiefComplaint(result.chiefComplaint);
+    if (result.historyOfPresentIllness) {
+      setHistoryOfPresentIllness(result.historyOfPresentIllness);
     }
+    if (result.physicalExamination) {
+      setExaminationFindings(result.physicalExamination);
+    }
+    if (result.provisionalDiagnosis) setDiagnosis(result.provisionalDiagnosis);
+    if (result.treatmentPlanAndAdvice) {
+      setClinicalAdvice(result.treatmentPlanAndAdvice);
+    }
+    if (result.followUpDate) setNextFollowUpDate(result.followUpDate);
+
+    if (result.medications && result.medications.length > 0) {
+      const mappedMeds: PrescriptionItem[] = result.medications.map((m, idx) => ({
+        ...m,
+        id: m.id || `voice-med-${Date.now()}-${idx}`,
+      }));
+      setPrescriptions((prev) => [...prev, ...mappedMeds]);
+    }
+    if (result.diagnosticOrders && result.diagnosticOrders.length > 0) {
+      const mappedDiags: DiagnosticOrderItem[] = result.diagnosticOrders.map(
+        (d, idx) => ({
+          ...d,
+          id: d.id || `voice-diag-${Date.now()}-${idx}`,
+        })
+      );
+      setDiagnostics((prev) => [...prev, ...mappedDiags]);
+    }
+    if (result.proceduresPerformed && result.proceduresPerformed.length > 0) {
+      const mappedProcs: ProcedureEntry[] = result.proceduresPerformed.map(
+        (p, idx) => ({
+          ...p,
+          id: p.id || `voice-proc-${Date.now()}-${idx}`,
+        })
+      );
+      setProcedures((prev) => [...prev, ...mappedProcs]);
+    }
+    setShowVoiceModal(false);
+    setSavedToast(
+      isAr
+        ? 'تم تفريغ التقرير الصوتي الذكي في الحقول السريرية بنجاح ✨'
+        : 'AI Voice Report populated into clinical fields ✨'
+    );
+    setTimeout(() => setSavedToast(null), 3500);
   };
 
-  const handlePrintInlineReferral = () => {
-    const refData: ReferralLetterData = {
-      referredTo: refToDoctorOrHospital.trim() || 'الزميل الاستشاري المحترم / المستشفى التخصصي',
-      targetSpecialty: refTargetSpecialty.trim() || 'الاختصاص المعني',
-      reasonForReferral: refReason.trim() || 'للتقييم التخصصي وإجراء اللازم',
-      clinicalSummary: refCustomSummary.trim() || autoCompiledClinicalSummary,
-      urgency: refUrgency,
-      referralDate: new Date().toISOString().slice(0, 10),
+  // Copy Referral Summary to Clipboard
+  const handleCopyReferralSummary = () => {
+    const clinicName = clinicSettings.clinicName || 'عيادة LOGOS الطبية';
+    const doctorName = clinicSettings.doctorName || 'الطبيب';
+    const text = [
+      `تحويل طبي من: ${clinicName} — ${doctorName}`,
+      `المريض: ${visit.patientName} | العمر: ${visit.patientAge} | الجنس: ${
+        visit.patientGender === 'male' ? 'ذكر' : 'أنثى'
+      }`,
+      `الشكوى الرئيسية: ${chiefComplaint || '-'}`,
+      `موجودات الفحص: ${examinationFindings || '-'}`,
+      `التشخيص الأولي: ${diagnosis || '-'}`,
+      diagnostics.length > 0
+        ? `الفحوصات المطلوبة: ${diagnostics.map((d) => d.name).join('، ')}`
+        : '',
+      prescriptions.length > 0
+        ? `العلاج الموصوف: ${prescriptions
+            .map((p) => `${p.drugName} (${p.dosage})`)
+            .join('، ')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setSavedToast(
+      isAr
+        ? 'تم نسخ ملخص التحويل الطبي إلى الحافظة ✓'
+        : 'Referral summary copied to clipboard ✓'
+    );
+    setTimeout(() => setSavedToast(null), 3000);
+  };
+
+  // Open Print Preview Modal
+  const openPrintStudio = (mode: PrintDocumentMode) => {
+    const updated = buildUpdatedVisit(false);
+    onSaveVisit(updated, false);
+    setPrintPreviewMode(mode);
+  };
+
+  const handleUpdateVisitPrintHistory = (
+    _visitId: string,
+    logItem: VisitPrintLogItem,
+    referralDraft?: ReferralLetterData
+  ) => {
+    const current = buildUpdatedVisit(false);
+    const updated: ClinicalVisit = {
+      ...current,
+      printHistory: [...(current.printHistory || []), logItem],
+      ...(referralDraft ? { referralLetter: referralDraft } : {}),
+      updatedAt: new Date().toISOString(),
     };
-    handleSaveReferral(refData, true);
+    onSaveVisit(updated, false);
   };
 
-  const handleCopyReferralText = () => {
-    const fullText = [
-      `تحويل طبي من: ${clinicSettings.clinicNameAr} — د. ${clinicSettings.doctorNameAr}`,
-      `إلى: ${refToDoctorOrHospital || 'الزميل الاستشاري المحترم'} (${refTargetSpecialty || 'الاختصاص المعني'})`,
-      `المريض: ${draftVisit.patientName} (${draftVisit.patientAge} سنة)`,
-      `سبب التحويل: ${refReason}`,
-      `--- الملخص السريري ---`,
-      refCustomSummary || autoCompiledClinicalSummary,
-    ].join('\n');
-    navigator.clipboard?.writeText(fullText);
-    setCopiedReferral(true);
-    setTimeout(() => setCopiedReferral(false), 2000);
-  };
+  const labItems = diagnostics.filter((d) => d.type === 'lab');
+  const radItems = diagnostics.filter((d) => d.type === 'radiology');
+  const pathItems = diagnostics.filter((d) => d.type === 'pathology');
 
   return (
-    <div className="space-y-3.5">
-      {/* ====================================================================
-          1. TOP PATIENT HEADER & QUICK ACTIONS (هادئ ومرتب)
-         ==================================================================== */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBackToQueue}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-            title="العودة لقائمة الانتظار"
-          >
-            <ArrowRight className="h-4 w-4" />
-            <span>القائمة</span>
-          </button>
-
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-lg bg-teal-600 px-2 py-0.5 text-xs font-black text-white">
-                #{draftVisit.queueNumber}
-              </span>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                {draftVisit.patientName}
-              </h2>
-              <span className="text-xs text-slate-500">
-                ({draftVisit.patientAge} سنة •{' '}
-                {draftVisit.patientGender === 'male' ? 'ذكر' : 'أنثى'})
-              </span>
-              {savedFeedback === 'saved' && (
-                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  حُفظ تلقائياً ✓
-                </span>
-              )}
-              {savedFeedback === 'saving' && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                  جاري الحفظ...
-                </span>
-              )}
+    <div dir={dir} className="space-y-5 pb-20">
+      {/* ===================================================================== */}
+      {/* 1. Top Patient Clinical Header & Action Ribbon                        */}
+      {/* ===================================================================== */}
+      <div className="rounded-3xl border border-slate-200/80 bg-[#FFFFFF] p-4 shadow-sm dark:border-slate-800 dark:bg-[#111827] sm:p-5">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          {/* Patient Identity & Critical Allergies */}
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#E6F4F1] text-[#0F766E] dark:bg-teal-950/60 dark:text-teal-300">
+              <User className="h-6 w-6" />
             </div>
-            <p className="text-[11px] text-slate-500">
-              الاختصاص: <strong style={{ color: specConfig.accentColor }}>{specConfig.nameAr}</strong>
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-extrabold text-[#1F2933] dark:text-slate-100">
+                  {visit.patientName}
+                </h1>
+                <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-[#667085] dark:bg-slate-800 dark:text-slate-300">
+                  #{patient?.fileNumber || visit.queueNumber}
+                </span>
+                <span className="rounded-lg bg-[#E6F4F1] px-2.5 py-0.5 text-xs font-bold text-[#0F766E] dark:bg-teal-950/60 dark:text-teal-300">
+                  {visit.patientAge}{' '}
+                  {patient?.ageUnit === 'months'
+                    ? isAr
+                      ? 'شهر'
+                      : 'mo'
+                    : isAr
+                    ? 'سنة'
+                    : 'yrs'}{' '}
+                  •{' '}
+                  {visit.patientGender === 'male'
+                    ? isAr
+                      ? 'ذكر'
+                      : 'Male'
+                    : isAr
+                    ? 'أنثى'
+                    : 'Female'}
+                </span>
+              </div>
+
+              {/* Allergies & Chronic Badges */}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {patient?.allergies && patient.allergies.length > 0 ? (
+                  patient.allergies.map((allergy) => (
+                    <span
+                      key={allergy}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#FEF3F2] px-2.5 py-0.5 text-[11px] font-bold text-[#B42318] dark:bg-rose-950/60 dark:text-rose-300"
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      {isAr ? `تحسس: ${allergy}` : `Allergy: ${allergy}`}
+                    </span>
+                  ))
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF3] px-2.5 py-0.5 text-[11px] font-semibold text-[#067647] dark:bg-emerald-950/50 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" />
+                    {isAr
+                      ? 'لا توجد حساسية دوائية مسجلة (NKDA)'
+                      : 'No Known Drug Allergies'}
+                  </span>
+                )}
+
+                {patient?.chronicDiseases?.map((cd) => (
+                  <span
+                    key={cd}
+                    className="rounded-full bg-[#FFFAEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B54708] dark:bg-amber-950/50 dark:text-amber-300"
+                  >
+                    {cd}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Clinical Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Voice-to-Full-Report AI */}
+            <button
+              type="button"
+              onClick={() => setShowVoiceModal(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-l from-[#0F766E] to-[#0284C7] px-3.5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:opacity-95"
+            >
+              <Wand2 className="h-4 w-4" />
+              <span>{isAr ? 'تقرير صوتي ذكي AI' : 'AI Voice Report'}</span>
+            </button>
+
+            {/* 3D Interactive Anatomy Button */}
+            {specialtyConfig.primary3DModel !== 'none' && onOpen3DModal && (
+              <button
+                type="button"
+                onClick={onOpen3DModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0284C7]/30 bg-[#0284C7]/10 px-3.5 py-2.5 text-xs font-bold text-[#0284C7] transition hover:bg-[#0284C7]/20 dark:text-sky-300"
+              >
+                <Bone className="h-4 w-4" />
+                <span>{isAr ? 'المجسم التشريحي 3D' : '3D Anatomy'}</span>
+              </button>
+            )}
+
+            {/* Pediatrics Growth & Dose Suite Button */}
+            {specialtyConfig.enablePediatricsTools && onOpenPediatricTools && (
+              <button
+                type="button"
+                onClick={onOpenPediatricTools}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F766E]/30 bg-[#E6F4F1] px-3.5 py-2.5 text-xs font-bold text-[#0F766E] transition hover:bg-[#0F766E]/20 dark:bg-teal-950/60 dark:text-teal-300"
+              >
+                <Baby className="h-4 w-4" />
+                <span>
+                  {isAr ? 'مخططات النمو وجرعات الأطفال' : 'Pediatrics Suite'}
+                </span>
+              </button>
+            )}
+
+            {/* Referral Sheet */}
+            <button
+              type="button"
+              onClick={() => setShowReferralModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2.5 text-xs font-bold text-[#1F2933] transition hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Send className="h-3.5 w-3.5 text-[#0F766E]" />
+              <span>{isAr ? 'ورقة تحويل' : 'Referral'}</span>
+            </button>
+
+            {/* Save & Complete */}
+            <button
+              type="button"
+              onClick={() => handleManualSave(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0D655E]"
+            >
+              <Check className="h-4 w-4" />
+              <span>{isAr ? 'إنهاء وحفظ الزيارة' : 'Complete Visit'}</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsVoiceModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-700"
-          >
-            <Mic className="h-3.5 w-3.5" />
-            <span>التقرير الصوتي AI</span>
-          </button>
+        {/* Toast feedback */}
+        {savedToast && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#ECFDF3] px-3.5 py-2 text-xs font-bold text-[#067647] dark:bg-emerald-950/60 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{savedToast}</span>
+          </div>
+        )}
 
-          {onOpenPrescriptionDesigner && (
-            <button
-              type="button"
-              onClick={onOpenPrescriptionDesigner}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-              title="تخصيص قالب الوصفة والختم والشعار"
-            >
-              <Sliders className="h-3.5 w-3.5 text-teal-600" />
-              <span className="hidden sm:inline">مصمم الوصفة</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => persistCurrentVisit(false)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
-          >
-            <Save className="h-3.5 w-3.5 text-teal-600" />
-            <span>حفظ</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ====================================================================
-          2. PINNED PATIENT CLINICAL SAFETY BAR (الحساسية والأمراض المزمنة والوزن)
-         ==================================================================== */}
-      <div
-        className={`grid grid-cols-1 gap-2.5 rounded-2xl border px-4 py-2.5 md:grid-cols-12 ${
-          allergiesText.trim()
-            ? 'border-rose-200 bg-rose-50/60'
-            : 'border-slate-200/80 bg-slate-50/70'
-        }`}
-      >
-        <div className="flex items-center gap-2 md:col-span-5">
-          <ShieldAlert
-            className={`h-4 w-4 shrink-0 ${
-              allergiesText.trim() ? 'text-rose-600' : 'text-slate-400'
-            }`}
-          />
-          <input
-            type="text"
-            value={allergiesText}
-            onChange={(e) => setAllergiesText(e.target.value)}
-            placeholder="الحساسية الدوائية / الغذائية (مثل: Penicillin, NSAIDs)..."
-            className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs focus:outline-none ${
-              allergiesText.trim()
-                ? 'border-rose-300 font-semibold text-rose-900'
-                : 'border-slate-200 text-slate-700'
-            }`}
-          />
-        </div>
-
-        <div className="flex items-center gap-2 md:col-span-5">
-          <HeartPulse className="h-4 w-4 shrink-0 text-amber-600" />
-          <input
-            type="text"
-            value={chronicConditionsText}
-            onChange={(e) => setChronicConditionsText(e.target.value)}
-            placeholder="الأمراض المزمنة (مثل: سكري، ضغط، ربو، قصور كلى)..."
-            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-teal-500 focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-1.5 md:col-span-2">
-          <span className="shrink-0 text-[11px] font-semibold text-slate-500">الوزن:</span>
-          <input
-            type="number"
-            min="1"
-            max="300"
-            value={patientWeightKg}
-            onChange={(e) => setPatientWeightKg(e.target.value)}
-            placeholder="كغم"
-            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-slate-800 focus:border-teal-500 focus:outline-none"
-          />
-        </div>
-      </div>
-
-      {/* ====================================================================
-          3. 4-SECTION WORKFLOW BAR:
-             الهيستوري والاكزامينيشن | اللابس والأشعة | المديكيشن | التحويل الطبي
-         ==================================================================== */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs sm:grid-cols-4">
-        {[
-          {
-            id: 1 as ConsultationStep,
-            title: '1. الهيستوري والاكزامينيشن',
-            shortTitle: 'الهيستوري والفحص',
-            icon: Stethoscope,
-            badge: draftVisit.diagnosis ? '✓' : undefined,
-          },
-          {
-            id: 2 as ConsultationStep,
-            title: '2. اللابس والأشعة والنسيج',
-            shortTitle: 'اللابس والأشعة',
-            icon: FlaskConical,
-            badge:
-              (draftVisit.diagnostics || []).length > 0
-                ? String((draftVisit.diagnostics || []).length)
-                : undefined,
-          },
-          {
-            id: 3 as ConsultationStep,
-            title: '3. المديكيشن والطباعة',
-            shortTitle: 'المديكيشن والطباعة',
-            icon: Pill,
-            badge:
-              (draftVisit.prescriptions || []).length > 0
-                ? String((draftVisit.prescriptions || []).length)
-                : undefined,
-          },
-          {
-            id: 4 as ConsultationStep,
-            title: '4. التحويل الطبي (Referral)',
-            shortTitle: 'التحويل الطبي',
-            icon: Send,
-            badge: draftVisit.referralLetter ? '✓' : undefined,
-          },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = step === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setStep(item.id)}
-              className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition-all ${
-                active
-                  ? item.id === 4
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-50/80 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <Icon
-                className={`h-4 w-4 shrink-0 ${
-                  active
-                    ? 'text-white'
-                    : item.id === 4
-                    ? 'text-indigo-600'
-                    : 'text-teal-600'
-                }`}
-              />
-              <span className="hidden md:inline">{item.title}</span>
-              <span className="md:hidden">{item.shortTitle}</span>
-              {item.badge && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                    active ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ====================================================================
-          STEP 1: الهيستوري والاكزامينيشن والتشخيص والمجسم 3D
-         ==================================================================== */}
-      {step === 1 && (
-        <div className="space-y-4">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            {/* Row 1: Chief Complaint & History of Present Illness */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <SmartAutocompleteInput
-                label="الشكوى الرئيسية (Chief Complaint)"
-                value={draftVisit.chiefComplaint}
-                onChange={(val) => setDraftVisit({ ...draftVisit, chiefComplaint: val })}
-                fieldType="chiefComplaint"
-                specialtyId={clinicSettings.specialtyId}
-                multiline
-                rows={2}
-                placeholder="اكتب حرفين للاختيار من +200 شكوى سريرية..."
-              />
-
-              <SmartAutocompleteInput
-                label="القصة المرضية المفصلة (History of Present Illness)"
-                value={draftVisit.historyOfPresentIllness || ''}
-                onChange={(val) =>
-                  setDraftVisit({ ...draftVisit, historyOfPresentIllness: val })
-                }
-                fieldType="historyOfPresentIllness"
-                specialtyId={clinicSettings.specialtyId}
-                multiline
-                rows={2}
-                placeholder="اكتب حرفين لإدراج تفاصيل القصة المرضية..."
+        {/* Vitals Quick Bar */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3.5 sm:grid-cols-5 dark:border-slate-800">
+          <div className="flex items-center gap-2 rounded-xl bg-[#F7F9F8] px-3 py-2 dark:bg-slate-800/70">
+            <Activity className="h-4 w-4 text-rose-500" />
+            <div className="w-full">
+              <span className="block text-[10px] font-semibold text-[#667085]">
+                BP (mmHg)
+              </span>
+              <input
+                type="text"
+                value={bp}
+                onChange={(e) => setBp(e.target.value)}
+                placeholder="120/80"
+                className="w-full bg-transparent text-xs font-bold text-[#1F2933] outline-none dark:text-slate-100"
               />
             </div>
+          </div>
 
-            {/* Row 2: Clinical Examination & Provisional Diagnosis */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <SmartAutocompleteInput
-                label="نتائج الفحص السريري (Clinical Examination)"
-                value={draftVisit.examinationFindings}
-                onChange={(val) =>
-                  setDraftVisit({ ...draftVisit, examinationFindings: val })
-                }
-                fieldType="examinationFindings"
-                specialtyId={clinicSettings.specialtyId}
-                multiline
-                rows={2}
-                placeholder="اكتب حرفين لإدراج علامات الفحص السريري..."
-              />
-
-              <SmartAutocompleteInput
-                label="التشخيص والتشخيص التفريقي (Diagnosis & Differential)"
-                value={draftVisit.diagnosis}
-                onChange={(val) => setDraftVisit({ ...draftVisit, diagnosis: val })}
-                fieldType="diagnosis"
-                specialtyId={clinicSettings.specialtyId}
-                multiline
-                rows={2}
-                placeholder="اكتب حرفين للبحث في التشخيصات وأكواد ICD-10..."
+          <div className="flex items-center gap-2 rounded-xl bg-[#F7F9F8] px-3 py-2 dark:bg-slate-800/70">
+            <Clock className="h-4 w-4 text-amber-500" />
+            <div className="w-full">
+              <span className="block text-[10px] font-semibold text-[#667085]">
+                HR (bpm)
+              </span>
+              <input
+                type="text"
+                value={hr}
+                onChange={(e) => setHr(e.target.value)}
+                placeholder="78"
+                className="w-full bg-transparent text-xs font-bold text-[#1F2933] outline-none dark:text-slate-100"
               />
             </div>
+          </div>
 
-            {/* Row 3: Clinical Advice & Next Follow-Up */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-              <div className="md:col-span-9">
+          <div className="flex items-center gap-2 rounded-xl bg-[#F7F9F8] px-3 py-2 dark:bg-slate-800/70">
+            <Activity className="h-4 w-4 text-orange-500" />
+            <div className="w-full">
+              <span className="block text-[10px] font-semibold text-[#667085]">
+                Temp (°C)
+              </span>
+              <input
+                type="text"
+                value={temp}
+                onChange={(e) => setTemp(e.target.value)}
+                placeholder="37.0"
+                className="w-full bg-transparent text-xs font-bold text-[#1F2933] outline-none dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl bg-[#F7F9F8] px-3 py-2 dark:bg-slate-800/70">
+            <Activity className="h-4 w-4 text-sky-500" />
+            <div className="w-full">
+              <span className="block text-[10px] font-semibold text-[#667085]">
+                SpO₂ (%)
+              </span>
+              <input
+                type="text"
+                value={spo2}
+                onChange={(e) => setSpo2(e.target.value)}
+                placeholder="98%"
+                className="w-full bg-transparent text-xs font-bold text-[#1F2933] outline-none dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl bg-[#F7F9F8] px-3 py-2 dark:bg-slate-800/70">
+            <Calculator className="h-4 w-4 text-[#0F766E]" />
+            <div className="w-full">
+              <span className="block text-[10px] font-semibold text-[#667085]">
+                {isAr ? 'الوزن (kg)' : 'Weight (kg)'}
+              </span>
+              <input
+                type="number"
+                step="0.1"
+                value={patientWeightKg ?? ''}
+                onChange={(e) =>
+                  setPatientWeightKg(
+                    e.target.value ? Number(e.target.value) : undefined
+                  )
+                }
+                placeholder="70"
+                className="w-full bg-transparent text-xs font-bold text-[#1F2933] outline-none dark:text-slate-100"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 2. Real-time LOGOS Clinical Safety Engine Banner                      */}
+      {/* ===================================================================== */}
+      {safetyWarnings.length > 0 && (
+        <div className="space-y-2 rounded-3xl border border-[#B42318]/30 bg-[#FEF3F2] p-4 shadow-sm dark:border-rose-800/60 dark:bg-rose-950/40">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-[#B42318] dark:text-rose-300">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            <span>
+              {isAr
+                ? `تنبيهات محرك السلامة الدوائية (${safetyWarnings.length})`
+                : `LOGOS Clinical Safety Alerts (${safetyWarnings.length})`}
+            </span>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            {safetyWarnings.map((w) => (
+              <div
+                key={w.id}
+                className="rounded-2xl border border-[#B42318]/20 bg-white/90 p-3 text-xs dark:border-rose-800/50 dark:bg-slate-900/80"
+              >
+                <p className="font-extrabold text-[#B42318] dark:text-rose-300">
+                  {isAr ? w.titleAr : w.titleEn}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#1F2933] dark:text-slate-300">
+                  {isAr ? w.detailAr : w.detailEn}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 3. Main Two-Column Clinical Consultation Grid                         */}
+      {/* ===================================================================== */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        {/* LEFT/PRIMARY COLUMN (7 cols): Clinical Notes, Diagnosis & Procedures */}
+        <div className="space-y-5 xl:col-span-7">
+          {/* Card A: Chief Complaint, HPI, Examination & Diagnosis */}
+          <div className="space-y-4 rounded-3xl border border-slate-200/80 bg-[#FFFFFF] p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Stethoscope className="h-4 w-4 text-[#0F766E]" />
+                <h2 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
+                  {isAr
+                    ? 'التقييم السريري والفحص والتشخيص'
+                    : 'Clinical Assessment, Examination & Diagnosis'}
+                </h2>
+              </div>
+              <span className="rounded-lg bg-[#E6F4F1] px-2.5 py-1 text-[11px] font-bold text-[#0F766E] dark:bg-teal-950/60 dark:text-teal-300">
+                {isAr ? specialtyConfig.nameAr : specialtyConfig.nameEn}
+              </span>
+            </div>
+
+            {/* Chief Complaint */}
+            <SmartAutocompleteInput
+              id="field-chief-complaint"
+              label={
+                isAr
+                  ? 'الشكوى الرئيسية (Chief Complaint)'
+                  : 'Chief Complaint'
+              }
+              field="chiefComplaint"
+              specialtyId={specialtyId}
+              value={chiefComplaint}
+              onChange={setChiefComplaint}
+              placeholder={
+                isAr
+                  ? 'اكتب أو اختر الشكوى الرئيسية للمريض...'
+                  : 'Enter or select chief complaint...'
+              }
+              language={language}
+              dir={dir}
+            />
+
+            {/* History of Present Illness */}
+            <SmartAutocompleteInput
+              id="field-hpi"
+              label={
+                isAr
+                  ? 'القصة المرضية المفصلة (History of Present Illness)'
+                  : 'History of Present Illness (HPI)'
+              }
+              field="historyOfPresentIllness"
+              specialtyId={specialtyId}
+              value={historyOfPresentIllness}
+              onChange={setHistoryOfPresentIllness}
+              placeholder={
+                isAr
+                  ? 'تفاصيل بداية الأعراض ومدتها وشدتها...'
+                  : 'Onset, duration, course, aggravating/relieving factors...'
+              }
+              multiline
+              rows={2}
+              language={language}
+              dir={dir}
+            />
+
+            {/* Physical Examination */}
+            <SmartAutocompleteInput
+              id="field-exam"
+              label={
+                isAr
+                  ? 'موجودات الفحص السريري (Physical Examination)'
+                  : 'Physical Examination Findings'
+              }
+              field="examinationFindings"
+              specialtyId={specialtyId}
+              value={examinationFindings}
+              onChange={setExaminationFindings}
+              placeholder={
+                isAr
+                  ? 'نتائج الفحص السريري والعلامات الموضعية...'
+                  : 'Systemic and localized physical examination findings...'
+              }
+              multiline
+              rows={2}
+              language={language}
+              dir={dir}
+            />
+
+            {/* Diagnosis & ICD-10 */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+              <div className="sm:col-span-3">
                 <SmartAutocompleteInput
-                  label="التعليمات والإرشادات الطبية للمريض (Clinical Advice)"
-                  value={draftVisit.clinicalAdvice}
-                  onChange={(val) => setDraftVisit({ ...draftVisit, clinicalAdvice: val })}
-                  fieldType="clinicalAdvice"
-                  specialtyId={clinicSettings.specialtyId}
-                  placeholder="اختر أو اكتب النصائح والتعليمات العلاجية..."
+                  id="field-diagnosis"
+                  label={
+                    isAr
+                      ? 'التشخيص الأولي / النهائي (Diagnosis)'
+                      : 'Provisional / Final Diagnosis'
+                  }
+                  field="diagnosis"
+                  specialtyId={specialtyId}
+                  value={diagnosis}
+                  onChange={setDiagnosis}
+                  onSelectItem={(item: AutocompleteItem) => {
+                    if (item.icdCode) setIcdCode(item.icdCode);
+                  }}
+                  placeholder={
+                    isAr
+                      ? 'ابحث عن التشخيص أو اختر من القائمة...'
+                      : 'Search diagnosis or select from templates...'
+                  }
+                  language={language}
+                  dir={dir}
                 />
               </div>
-
-              <div className="md:col-span-3">
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  موعد المراجعة القادمة
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#667085] dark:text-slate-300">
+                  ICD-10
                 </label>
                 <input
-                  type="date"
-                  value={draftVisit.nextFollowUpDate || ''}
-                  onChange={(e) =>
-                    setDraftVisit({ ...draftVisit, nextFollowUpDate: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800"
+                  type="text"
+                  value={icdCode}
+                  onChange={(e) => setIcdCode(e.target.value)}
+                  placeholder="e.g. K04.0"
+                  dir="ltr"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2.5 font-mono text-xs font-bold text-[#1F2933] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
                 />
               </div>
             </div>
           </div>
 
-          {/* 1. لوحة طب الأطفال التفاعلية (بديل الـ 3D لطب الأطفال) */}
-          {specConfig.enablePediatricsTools && (
-            <PediatricsCareTools
-              patientAgeYears={draftVisit.patientAge}
-              value={draftVisit.pediatricsData}
-              onChange={(pedData) =>
-                setDraftVisit({ ...draftVisit, pediatricsData: pedData })
-              }
-              onAddCalculatedDrugToPrescription={(rx) =>
-                setDraftVisit((prev) => ({
-                  ...prev,
-                  prescriptions: [...(prev.prescriptions || []), rx],
-                }))
-              }
-            />
+          {/* Card B: Interactive 3D Dental Jaw Chart (Automatically shown for Dentistry) */}
+          {specialtyId === 'dentistry' && (
+            <div className="rounded-3xl border border-slate-200/80 bg-[#FFFFFF] p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+              <DentalJaw3D
+                records={dentalChart}
+                onChangeRecords={setDentalChart}
+                language={language}
+              />
+            </div>
           )}
 
-          {/* 2. المجسم ثلاثي الأبعاد المخصص للاختصاص (Lazy-Loaded) */}
-          {!specConfig.enablePediatricsTools && specConfig.primary3DModel !== 'none' && (
-            <DentalJaw3D
-              specialtyId={clinicSettings.specialtyId}
-              primaryModel={specConfig.primary3DModel}
-              secondaryModel={specConfig.secondary3DModel}
-              pins={draftVisit.anatomyPins || []}
-              onAddPin={handleAddAnatomyPin}
-              onRemovePin={handleRemoveAnatomyPin}
-              onCaptureSnapshot={handleCaptureAnatomySnapshot}
-              autoAttachToReport={clinicSettings.autoAttach3DToReport}
-            />
-          )}
+          {/* Card C: Specialty Procedures, Lasers & Aesthetic Injections */}
+          <div className="space-y-4 rounded-3xl border border-slate-200/80 bg-[#FFFFFF] p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                {specialtyConfig.enableLaserAndInjections ? (
+                  <Syringe className="h-4 w-4 text-[#0284C7]" />
+                ) : (
+                  <Scissors className="h-4 w-4 text-[#0F766E]" />
+                )}
+                <h2 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
+                  {specialtyConfig.enableLaserAndInjections
+                    ? isAr
+                      ? 'الإجراءات، أجهزة الليزر، والحقن التجميلية/العلاجية'
+                      : 'Procedures, Laser Devices & Injections'
+                    : isAr
+                    ? 'الإجراءات الطبية والتداخلات المنفذة'
+                    : 'Clinical Procedures & Interventions'}
+                </h2>
+              </div>
+              <span className="text-[11px] font-semibold text-[#667085]">
+                {procedures.length}{' '}
+                {isAr ? 'إجراء مسجل' : 'recorded'}
+              </span>
+            </div>
 
-          {/* 3. معرض قبل وبعد وقسم الليزر والحقن (محصور بالتجميل والأسنان والجلدية فقط) */}
-          {isBeforeAfterAllowedForSpecialty(clinicSettings.specialtyId) && (
-            <AestheticBeforeAfterPanel
-              specialtyId={clinicSettings.specialtyId}
-              patientId={draftVisit.patientId}
-              visitId={draftVisit.id}
-              procedures={draftVisit.procedures || []}
-              onChangeProcedures={(procs) =>
-                setDraftVisit({ ...draftVisit, procedures: procs })
-              }
-              beforeAfterGallery={beforeAfterGallery}
-              onChangeGallery={setBeforeAfterGallery}
-              sessionTrackers={sessionTrackers}
-              onChangeSessionTrackers={setSessionTrackers}
-            />
-          )}
+            {/* One-Click Specialty Procedure Chips */}
+            {specialtyConfig.proceduresTemplates.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {specialtyConfig.proceduresTemplates.slice(0, 8).map((tpl, i) => (
+                  <button
+                    key={`${tpl.name}-${i}`}
+                    type="button"
+                    onClick={() => handleAddProcedure(tpl)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-1.5 text-[11px] font-bold text-[#1F2933] transition hover:border-[#0F766E] hover:bg-[#E6F4F1] hover:text-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Plus className="h-3 w-3 text-[#0F766E]" />
+                    <span>{tpl.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
-          {/* 4. إجراءات سريرية سريعة لبقية الاختصاصات */}
-          {!isBeforeAfterAllowedForSpecialty(clinicSettings.specialtyId) &&
-            specConfig.proceduresTemplates.length > 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <h3 className="mb-2.5 text-xs font-bold text-slate-800">
-                  الإجراءات السريرية والتشخيصية ({specConfig.nameAr})
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {specConfig.proceduresTemplates.map((pt, idx) => {
-                    const exists = (draftVisit.procedures || []).some(
-                      (p) => p.name === pt.name
-                    );
-                    return (
+            {/* Custom Procedure Autocomplete Input */}
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <SmartAutocompleteInput
+                  id="field-procedures"
+                  field="procedures"
+                  specialtyId={specialtyId}
+                  value={newProcInput}
+                  onChange={setNewProcInput}
+                  onSelectItem={(item) => {
+                    handleAddProcedure({
+                      name: item.value,
+                      category: 'general_procedure',
+                      deviceOrMaterial: item.defaultDoseOrDetail,
+                    });
+                  }}
+                  placeholder={
+                    isAr
+                      ? 'أضف إجراءً أو جهاز ليزر أو جلسة...'
+                      : 'Add procedure, laser device, or session...'
+                  }
+                  language={language}
+                  dir={dir}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAddProcedure()}
+                className="inline-flex h-[42px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-bold text-white transition hover:bg-[#0D655E]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{isAr ? 'إضافة' : 'Add'}</span>
+              </button>
+            </div>
+
+            {/* Recorded Procedures List */}
+            {procedures.length > 0 && (
+              <div className="space-y-2">
+                {procedures.map((proc) => (
+                  <div
+                    key={proc.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-[#F7F9F8] px-3.5 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-800/70"
+                  >
+                    <div>
+                      <p className="font-extrabold text-[#1F2933] dark:text-slate-100">
+                        {proc.name}
+                      </p>
+                      {(proc.deviceOrMaterial || proc.parameters) && (
+                        <p className="mt-0.5 text-[11px] text-[#667085] dark:text-slate-400">
+                          {[proc.deviceOrMaterial, proc.parameters]
+                            .filter(Boolean)
+                            .join(' • ')}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {typeof proc.fee === 'number' && proc.fee > 0 && (
+                        <span className="rounded-lg bg-[#E6F4F1] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0F766E] dark:bg-teal-950/60 dark:text-teal-300">
+                          {proc.fee.toLocaleString()} {clinicSettings.currency}
+                        </span>
+                      )}
                       <button
-                        key={idx}
                         type="button"
-                        onClick={() => {
-                          if (exists) {
-                            setDraftVisit({
-                              ...draftVisit,
-                              procedures: (draftVisit.procedures || []).filter(
-                                (p) => p.name !== pt.name
-                              ),
-                            });
-                          } else {
-                            setDraftVisit({
-                              ...draftVisit,
-                              procedures: [
-                                ...(draftVisit.procedures || []),
-                                { id: `proc-${Date.now()}-${idx}`, ...pt },
-                              ],
-                            });
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                          exists
-                            ? 'bg-teal-600 text-white'
-                            : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-teal-50'
-                        }`}
+                        onClick={() =>
+                          setProcedures((prev) =>
+                            prev.filter((p) => p.id !== proc.id)
+                          )
+                        }
+                        className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        title={isAr ? 'حذف' : 'Remove'}
                       >
-                        {exists ? (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        ) : (
-                          <Plus className="h-3.5 w-3.5" />
-                        )}
-                        <span>{pt.name}</span>
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                    );
-                  })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Card D: Diagnostic Orders (Labs, Radiology & Histopathology) */}
+          <div className="space-y-4 rounded-3xl border border-slate-200/80 bg-[#FFFFFF] p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="h-4 w-4 text-[#0284C7]" />
+                <h2 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
+                  {isAr
+                    ? 'طلبات التحاليل المختبرية، الأشعة، والفحص النسيجي'
+                    : 'Laboratory, Radiology & Histopathology Orders'}
+                </h2>
+              </div>
+              <span className="text-[11px] font-semibold text-[#667085]">
+                {diagnostics.length} {isAr ? 'فحص' : 'orders'}
+              </span>
+            </div>
+
+            {/* Quick Specialty Diagnostics Chips */}
+            {specialtyConfig.commonDiagnostics.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {specialtyConfig.commonDiagnostics.map((d, idx) => (
+                  <button
+                    key={`${d.name}-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      handleAddDiagnostic(d.type, d.name, d.urgency || 'routine')
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-1 text-[11px] font-semibold text-[#1F2933] transition hover:border-[#0284C7] hover:bg-sky-50 hover:text-[#0284C7] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Plus className="h-3 w-3 text-[#0284C7]" />
+                    <span>{d.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 3 Dedicated Diagnostic Order Inputs */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {/* Labs */}
+              <div className="space-y-2 rounded-2xl border border-slate-200/70 bg-[#F7F9F8]/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0F766E]">
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'التحاليل (Labs)' : 'Laboratory'}</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="flex-1">
+                    <SmartAutocompleteInput
+                      id="diag-lab-input"
+                      field="labs"
+                      specialtyId={specialtyId}
+                      value={newLabInput}
+                      onChange={setNewLabInput}
+                      onSelectItem={(item) => handleAddDiagnostic('lab', item.value)}
+                      placeholder={isAr ? 'تحليل...' : 'Lab test...'}
+                      language={language}
+                      dir={dir}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAddDiagnostic('lab', newLabInput)}
+                    className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F766E] text-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {labItems.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-[#1F2933] shadow-sm dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <span>{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDiagnostics((prev) =>
+                            prev.filter((x) => x.id !== item.id)
+                          )
+                        }
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Radiology */}
+              <div className="space-y-2 rounded-2xl border border-slate-200/70 bg-[#F7F9F8]/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0284C7]">
+                  <Scan className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'الأشعة والسونار' : 'Radiology'}</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="flex-1">
+                    <SmartAutocompleteInput
+                      id="diag-rad-input"
+                      field="radiology"
+                      specialtyId={specialtyId}
+                      value={newRadInput}
+                      onChange={setNewRadInput}
+                      onSelectItem={(item) =>
+                        handleAddDiagnostic('radiology', item.value)
+                      }
+                      placeholder={isAr ? 'أشعة / سونار / MRI...' : 'Imaging...'}
+                      language={language}
+                      dir={dir}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAddDiagnostic('radiology', newRadInput)}
+                    className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl bg-[#0284C7] text-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {radItems.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-[#1F2933] shadow-sm dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <span>{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDiagnostics((prev) =>
+                            prev.filter((x) => x.id !== item.id)
+                          )
+                        }
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pathology */}
+              <div className="space-y-2 rounded-2xl border border-slate-200/70 bg-[#F7F9F8]/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-purple-700 dark:text-purple-300">
+                  <Microscope className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'الفحص النسيجي / الخزعة' : 'Pathology'}</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="flex-1">
+                    <SmartAutocompleteInput
+                      id="diag-path-input"
+                      field="pathology"
+                      specialtyId={specialtyId}
+                      value={newPathInput}
+                      onChange={setNewPathInput}
+                      onSelectItem={(item) =>
+                        handleAddDiagnostic('pathology', item.value)
+                      }
+                      placeholder={isAr ? 'خزعة / زرع...' : 'Biopsy / Path...'}
+                      language={language}
+                      dir={dir}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAddDiagnostic('pathology', newPathInput)}
+                    className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl bg-purple-700 text-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pathItems.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-[#1F2933] shadow-sm dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <span>{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDiagnostics((prev) =>
+                            prev.filter((x) => x.id !== item.id)
+                          )
+                        }
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* RIGHT/SECONDARY COLUMN (5 cols): Smart Prescription & Print Studio  */}
+        {/* =================================================================== */}
+        <div className="space-y-5 xl:col-span-5">
+          {/* Card E: Prescription Builder */}
+          <div className="space-y-4 rounded-3xl border border-slate-200/80 bg-[#FFFFFF] p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E6F4F1] font-serif text-base font-black text-[#0F766E] dark:bg-teal-950/60 dark:text-teal-300">
+                  Rx
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
+                    {isAr
+                      ? 'الوصفة الطبية الذكية (Smart Rx)'
+                      : 'Smart Medical Prescription'}
+                  </h2>
+                  <p className="text-[11px] text-[#667085]">
+                    {isAr
+                      ? 'فحص تلقائي للتداخلات والجرعات والحساسية'
+                      : 'Real-time interaction, allergy & dose guardrails'}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-[#E6F4F1] px-2.5 py-0.5 text-xs font-extrabold text-[#0F766E] dark:bg-teal-950/60 dark:text-teal-300">
+                {prescriptions.length}
+              </span>
+            </div>
+
+            {/* One-Click Common Specialty Medications */}
+            {specialtyConfig.commonMedications.length > 0 && (
+              <div>
+                <span className="mb-1.5 block text-[11px] font-bold text-[#667085]">
+                  {isAr
+                    ? 'إضافة سريعة لأدوية الاختصاص الشائعة:'
+                    : 'Quick-Add Common Specialty Medications:'}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {specialtyConfig.commonMedications.map((med, idx) => (
+                    <button
+                      key={`${med.drugName}-${idx}`}
+                      type="button"
+                      onClick={() => handleAddMedication(med)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#0F766E]/25 bg-[#E6F4F1]/60 px-2.5 py-1 text-[11px] font-bold text-[#0F766E] transition hover:bg-[#0F766E] hover:text-white dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300"
+                    >
+                      <Pill className="h-3 w-3" />
+                      <span>{med.drugName}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
 
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="rounded-xl bg-teal-600 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-teal-700"
-            >
-              التالي: اللابس والأشعة والنسيج ←
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ====================================================================
-          STEP 2: اللابس والأشعة والفحص النسيجي (Labs, Radiology & Pathology)
-         ==================================================================== */}
-      {step === 2 && (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <FlaskConical className="h-5 w-5 text-sky-600" />
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  التحاليل المختبرية والأشعة والفحوصات النسيجية
-                </h3>
-                <p className="text-xs text-slate-500">
-                  اختر نوع الفحص ثم ابحث بالإكمال التلقائي لإضافته فوراً
-                </p>
-              </div>
-            </div>
-
-            <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setDiagType('lab')}
-                className={`rounded-lg px-3 py-1 font-bold transition ${
-                  diagType === 'lab' ? 'bg-sky-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                تحليل مختبري (Lab)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDiagType('radiology')}
-                className={`rounded-lg px-3 py-1 font-bold transition ${
-                  diagType === 'radiology' ? 'bg-indigo-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                أشعة / سونار / رنين
-              </button>
-              <button
-                type="button"
-                onClick={() => setDiagType('pathology')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold transition ${
-                  diagType === 'pathology' ? 'bg-purple-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                <Microscope className="h-3.5 w-3.5" />
-                <span>نسيجي (Histopathology)</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="md:col-span-6">
+            {/* Add Custom Medication Form */}
+            <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-[#F7F9F8] p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
               <SmartAutocompleteInput
-                label={
-                  diagType === 'lab'
-                    ? 'اسم التحليل المختبري'
-                    : diagType === 'radiology'
-                    ? 'اسم الفحص الشعاعي'
-                    : 'اسم الخزعة أو الفحص النسيجي'
-                }
-                value={diagName}
-                onChange={setDiagName}
-                fieldType={
-                  diagType === 'lab'
-                    ? 'labs'
-                    : diagType === 'radiology'
-                    ? 'radiology'
-                    : 'pathology'
-                }
-                specialtyId={clinicSettings.specialtyId}
-                placeholder={
-                  diagType === 'lab'
-                    ? 'CBC, HbA1c, Ferritin, LFT, RFT...'
-                    : diagType === 'radiology'
-                    ? 'Ultrasound, CT Scan, MRI, OPG...'
-                    : 'Excisional Biopsy, FNAC, Pap Smear...'
-                }
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">الأولوية</label>
-              <select
-                value={diagUrgency}
-                onChange={(e) => setDiagUrgency(e.target.value as 'routine' | 'urgent')}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
-              >
-                <option value="routine">اعتيادي (Routine)</option>
-                <option value="urgent">مستعجل (Urgent)</option>
-              </select>
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">ملاحظة</label>
-              <input
-                type="text"
-                value={diagNotes}
-                onChange={(e) => setDiagNotes(e.target.value)}
-                placeholder="صائم / مع صبغة..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
-              />
-            </div>
-
-            <div className="flex items-end md:col-span-2">
-              <button
-                type="button"
-                onClick={handleAddDiagnostic}
-                className="flex w-full items-center justify-center gap-1 rounded-xl bg-sky-600 py-2.5 text-xs font-bold text-white hover:bg-sky-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>إضافة</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Quick One-Click Specialty Diagnostics */}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {specConfig.commonDiagnostics.map((cd, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() =>
-                  setDraftVisit({
-                    ...draftVisit,
-                    diagnostics: [
-                      ...(draftVisit.diagnostics || []),
-                      {
-                        id: `dg-q-${Date.now()}-${i}`,
-                        type: cd.type as DiagnosticOrderItem['type'],
-                        name: cd.name,
-                        urgency: cd.urgency || 'routine',
-                      },
-                    ],
-                  })
-                }
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50"
-              >
-                <Sparkles className="h-3 w-3 text-sky-600" />
-                <span>+ {cd.name}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Added Diagnostics List */}
-          {(draftVisit.diagnostics || []).length > 0 && (
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              {(draftVisit.diagnostics || []).map((dg) => {
-                const typeStr = String(dg.type);
-                return (
-                  <div
-                    key={dg.id}
-                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded px-2 py-0.5 text-[10px] font-bold text-white ${
-                          typeStr === 'radiology'
-                            ? 'bg-indigo-600'
-                            : typeStr === 'pathology'
-                            ? 'bg-purple-600'
-                            : 'bg-sky-600'
-                        }`}
-                      >
-                        {typeStr === 'radiology'
-                          ? 'أشعة'
-                          : typeStr === 'pathology'
-                          ? 'نسيجي'
-                          : 'تحليل'}
-                      </span>
-                      <span className="font-bold text-slate-900">{dg.name}</span>
-                      {dg.urgency === 'urgent' && (
-                        <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
-                          مستعجل
-                        </span>
-                      )}
-                      {dg.notes && <span className="text-slate-500">({dg.notes})</span>}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveDiagnostic(dg.id)}
-                      className="text-rose-500 hover:text-rose-700"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between pt-2">
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700"
-            >
-              → السابق: الهيستوري والاكزامينيشن
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep(3)}
-              className="rounded-xl bg-teal-600 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-teal-700"
-            >
-              التالي: المديكيشن والطباعة ←
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ====================================================================
-          STEP 3: المديكيشن + أيقونة الطباعة الثلاثية في النهاية وقبل التحويل
-         ==================================================================== */}
-      {step === 3 && (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <Pill className="h-5 w-5 text-teal-600" />
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  الوصفة العلاجية (Medications) والطباعة المعتمدة
-                </h3>
-                <p className="text-xs text-slate-500">
-                  أضف الأدوية مع فحص الجرعات والحساسية تلقائياً ثم اختر نمط الطباعة
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Add Medication Form */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="md:col-span-4">
-              <SmartAutocompleteInput
-                label="اسم الدواء (إكمال تلقائي فوري)"
-                value={drugName}
-                onChange={setDrugName}
-                onSelectSuggestion={(item) => {
-                  const matched = specConfig.commonMedications.find(
-                    (m) => m.drugName === item.value
-                  );
-                  if (matched) {
-                    setGenericName(matched.genericName || '');
-                    setDosage(matched.dosage);
-                    setFrequency(matched.frequency);
-                    setDuration(matched.duration);
-                    setInstructions(matched.instructions || 'بعد الطعام');
-                  } else if (item.labelAr) {
-                    setGenericName(item.labelAr);
+                id="rx-drug-name"
+                field="medications"
+                specialtyId={specialtyId}
+                value={newDrugName}
+                onChange={setNewDrugName}
+                onSelectItem={(item) => {
+                  setNewDrugName(item.value);
+                  if (item.defaultDoseOrDetail) {
+                    setNewDrugDosage(item.defaultDoseOrDetail);
                   }
                 }}
-                fieldType="medications"
-                specialtyId={clinicSettings.specialtyId}
+                placeholder={
+                  isAr
+                    ? 'اكتب اسم الدواء التجاري أو العلمي...'
+                    : 'Search brand or generic drug name...'
+                }
+                language={language}
                 dir="ltr"
-                placeholder="Augmentin, Panadol, Concor..."
               />
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={newDrugDosage}
+                  onChange={(e) => setNewDrugDosage(e.target.value)}
+                  placeholder={isAr ? 'الجرعة (500 mg)' : 'Dose (500 mg)'}
+                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#1F2933] outline-none focus:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <input
+                  type="text"
+                  value={newDrugFreq}
+                  onChange={(e) => setNewDrugFreq(e.target.value)}
+                  placeholder={isAr ? 'التكرار (مرتين يومياً)' : 'Frequency'}
+                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#1F2933] outline-none focus:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <input
+                  type="text"
+                  value={newDrugDuration}
+                  onChange={(e) => setNewDrugDuration(e.target.value)}
+                  placeholder={isAr ? 'المدة (5 أيام)' : 'Duration'}
+                  className="col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#1F2933] outline-none focus:border-[#0F766E] sm:col-span-1 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newDrugInstructions}
+                  onChange={(e) => setNewDrugInstructions(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'تعليمات الاستخدام (بعد الطعام، صباحاً...)'
+                      : 'Instructions (After meals...)'
+                  }
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1F2933] outline-none focus:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddMedication()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0D655E]"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{isAr ? 'إضافة للوصفة' : 'Add Rx'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="md:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">الجرعة</label>
-              <input
-                type="text"
-                value={dosage}
-                onChange={(e) => setDosage(e.target.value)}
-                placeholder="500 mg / 1 حبة"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
-              />
-            </div>
+            {/* Active Prescription Items List */}
+            {prescriptions.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 py-8 text-center text-xs text-[#667085] dark:border-slate-800">
+                {isAr
+                  ? 'لم يتم إضافة أي دواء للوصفة بعد. اختر من الأدوية أعلاه أو اكتب اسم الدواء.'
+                  : 'No medications added yet. Select a quick template or type a drug name above.'}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {prescriptions.map((rx, idx) => (
+                  <div
+                    key={rx.id}
+                    className="group relative rounded-2xl border border-slate-200/90 bg-[#F7F9F8]/60 p-3.5 transition hover:border-[#0F766E]/40 dark:border-slate-800 dark:bg-slate-900/60"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0F766E] text-[11px] font-extrabold text-white">
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <p
+                            dir="ltr"
+                            className="text-left text-xs font-extrabold text-[#1F2933] dark:text-slate-100"
+                          >
+                            {rx.drugName}{' '}
+                            {rx.dosage && (
+                              <span className="font-bold text-[#0F766E] dark:text-teal-400">
+                                ({rx.dosage})
+                              </span>
+                            )}
+                          </p>
+                          <p className="mt-1 text-[11px] font-semibold text-[#667085] dark:text-slate-300">
+                            {rx.frequency} • {rx.duration}
+                            {rx.instructions ? ` — ${rx.instructions}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrescriptions((prev) =>
+                            prev.filter((item) => item.id !== rx.id)
+                          )
+                        }
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                        title={isAr ? 'حذف الدواء' : 'Remove medication'}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
-            <div className="md:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">التكرار</label>
-              <input
-                type="text"
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value)}
-                placeholder="مرتين يومياً"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
+            {/* Clinical Advice & Next Follow-Up */}
+            <div className="space-y-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+              <SmartAutocompleteInput
+                id="field-clinical-advice"
+                label={
+                  isAr
+                    ? 'الإرشادات الطبية والتعليمات للمريض'
+                    : 'Clinical Advice & Patient Instructions'
+                }
+                field="clinicalAdvice"
+                specialtyId={specialtyId}
+                value={clinicalAdvice}
+                onChange={setClinicalAdvice}
+                placeholder={
+                  isAr
+                    ? 'تعليمات الحمية، الراحة، وعلامات المراجعة الطارئة...'
+                    : 'Lifestyle advice, precautions, and return warnings...'
+                }
+                multiline
+                rows={2}
+                language={language}
+                dir={dir}
               />
-            </div>
 
-            <div className="md:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">المدة</label>
-              <input
-                type="text"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                placeholder="5 أيام"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
-              />
-            </div>
-
-            <div className="flex items-end md:col-span-2">
-              <button
-                type="button"
-                onClick={handleAddPrescription}
-                className="flex w-full items-center justify-center gap-1 rounded-xl bg-teal-600 py-2.5 text-xs font-bold text-white hover:bg-teal-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>إضافة دواء</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-[#0F766E]" />
+                  <label className="text-xs font-bold text-[#667085]">
+                    {isAr ? 'موعد المراجعة القادم:' : 'Next Follow-up:'}
+                  </label>
+                </div>
+                <input
+                  type="date"
+                  value={nextFollowUpDate}
+                  onChange={(e) => setNextFollowUpDate(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-1.5 text-xs font-bold text-[#1F2933] outline-none focus:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Instant Drug Safety & Allergy Warning Box */}
-          {currentDrugSafetyAlert && (
-            <div className="space-y-1.5">
-              {currentDrugSafetyAlert.map((al, idx) => (
-                <div
-                  key={idx}
-                  className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold ${
-                    al.level === 'danger'
-                      ? 'border-rose-300 bg-rose-50 text-rose-800'
-                      : 'border-amber-300 bg-amber-50 text-amber-900'
-                  }`}
-                >
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>{al.message}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Current Prescription Items */}
-          {(draftVisit.prescriptions || []).length > 0 && (
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              {(draftVisit.prescriptions || []).map((rx, idx) => (
-                <div
-                  key={rx.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
-                >
-                  <div>
-                    <span className="ml-2 font-black text-teal-700">{idx + 1}.</span>
-                    <strong className="text-slate-900" dir="ltr">
-                      {rx.drugName}
-                    </strong>
-                    {rx.genericName && (
-                      <span className="mr-1.5 text-[11px] text-slate-400" dir="ltr">
-                        ({rx.genericName})
-                      </span>
-                    )}
-                    <span className="mr-2 text-slate-600">
-                      — {rx.dosage} • {rx.frequency} • {rx.duration}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemovePrescription(rx.id)}
-                    className="text-rose-500 hover:text-rose-700"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* ================================================================
-              أيقونة الطباعة الثلاثية في نهاية المديكيشن وقبل التحويل مباشرة
-             ================================================================ */}
-          <div className="mt-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h4 className="flex items-center gap-2 text-xs font-extrabold text-teal-950">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-600 text-white shadow-xs">
-                  <Printer className="h-4 w-4" />
-                </span>
-                <span>أيقونة الطباعة الثلاثية (اختر وثيقة الطباعة فوراً):</span>
-              </h4>
-
-              {onOpenPrescriptionDesigner && (
-                <button
-                  type="button"
-                  onClick={onOpenPrescriptionDesigner}
-                  className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-50"
-                >
-                  <Sliders className="h-3 w-3" />
-                  <span>تعديل تصميم الوصفة والختم</span>
-                </button>
-              )}
+          {/* Card F: Unified Print & Export Studio (3 Clear Modes + Referral Copy) */}
+          <div className="space-y-3 rounded-3xl border border-[#0F766E]/25 bg-gradient-to-br from-[#E6F4F1]/70 to-white p-5 shadow-sm dark:border-teal-900/60 dark:from-teal-950/30 dark:to-[#111827]">
+            <div className="flex items-center gap-2">
+              <Printer className="h-4 w-4 text-[#0F766E]" />
+              <h3 className="text-sm font-extrabold text-[#1F2933] dark:text-slate-100">
+                {isAr
+                  ? 'خيارات الطباعة الفورية والمعاينة'
+                  : 'Instant Print & Export Options'}
+              </h3>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {/* Mode 1: Prescription Only */}
               <button
                 type="button"
-                onClick={() => handleOpenPrintMode('prescription_only')}
-                className="flex items-center justify-center gap-2 rounded-xl border border-teal-300 bg-white px-4 py-3 text-xs font-bold text-teal-900 shadow-xs transition hover:bg-teal-600 hover:text-white"
+                onClick={() => openPrintStudio('prescription_only')}
+                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#0F766E]/30 bg-white p-3 text-center shadow-sm transition hover:border-[#0F766E] hover:bg-[#0F766E] hover:text-white dark:border-teal-800 dark:bg-slate-900 dark:text-slate-100"
               >
-                <Pill className="h-4 w-4" />
-                <span>1. طباعة الوصفة فقط</span>
+                <Pill className="h-5 w-5 text-[#0F766E] group-hover:text-white" />
+                <span className="text-xs font-extrabold">
+                  {isAr ? 'طباعة الوصفة فقط' : 'Print Rx Only'}
+                </span>
+                <span className="text-[10px] opacity-75">A5 / A4 Rx</span>
+              </button>
+
+              {/* Mode 2: Full Report WITHOUT Rx */}
+              <button
+                type="button"
+                onClick={() => openPrintStudio('full_report_without_rx')}
+                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-3 text-center shadow-sm transition hover:border-[#0284C7] hover:bg-[#0284C7] hover:text-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <ClipboardCheck className="h-5 w-5 text-[#0284C7]" />
+                <span className="text-xs font-extrabold">
+                  {isAr ? 'ورقة المعاينة والتقرير' : 'Report Without Rx'}
+                </span>
+                <span className="text-[10px] opacity-75">
+                  {isAr ? 'تقرير طبي بدون وصفة' : 'Clinical Report Only'}
+                </span>
+              </button>
+
+              {/* Mode 3: Full Report WITH Rx */}
+              <button
+                type="button"
+                onClick={() => openPrintStudio('full_report_with_rx')}
+                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-3 text-center shadow-sm transition hover:border-[#0F766E] hover:bg-[#0F766E] hover:text-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <Sparkles className="h-5 w-5 text-amber-500" />
+                <span className="text-xs font-extrabold">
+                  {isAr ? 'التقرير + الوصفة معاً' : 'Full Report + Rx'}
+                </span>
+                <span className="text-[10px] opacity-75">
+                  {isAr ? 'تقرير شامل مع العلاج' : 'Combined A4 Sheet'}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCopyReferralSummary}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-bold text-[#1F2933] transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <TrendingUp className="h-3.5 w-3.5 text-[#0F766E]" />
+                <span>
+                  {isAr
+                    ? 'نسخ ملخص التحويل (واتساب / نصي)'
+                    : 'Copy Referral Text'}
+                </span>
               </button>
 
               <button
                 type="button"
-                onClick={() => handleOpenPrintMode('full_report_without_rx')}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-800 shadow-xs transition hover:bg-slate-800 hover:text-white"
+                onClick={() => handleManualSave(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-[11px] font-bold text-white transition hover:bg-slate-800 dark:bg-slate-700"
               >
-                <FileText className="h-4 w-4" />
-                <span>2. طباعة التقرير الطبي فقط</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleOpenPrintMode('full_report_with_rx')}
-                className="flex items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 text-xs font-bold text-white shadow-xs transition hover:bg-teal-700"
-              >
-                <FileCheck2 className="h-4 w-4" />
-                <span>3. طباعة التقرير والوصفة معاً</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700"
-            >
-              → السابق: اللابس والأشعة
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStep(4)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>التالي: ورقة التحويل الطبي ←</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ====================================================================
-          STEP 4: التحويل الطبي الذكي (ينسخ تلقائياً كل ما كتبه الطبيب + الختم واللوغو)
-         ==================================================================== */}
-      {step === 4 && (
-        <div className="space-y-4 rounded-2xl border border-indigo-200/80 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                <Building2 className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  ورقة التحويل الطبي الذكية (Auto-Populated Medical Referral)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  تم نسخ الهيستوري، الفحص، التشخيص، التحاليل، والأدوية تلقائياً مع شعار وختم العيادة
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setRefSummaryManuallyEdited(false);
-                  setRefCustomSummary(autoCompiledClinicalSummary);
-                }}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-              >
-                إعادة مزامنة الملاحظات
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsReferralModalOpen(true)}
-                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
-              >
-                نافذة التحويل الموسعة
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="md:col-span-4">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                الجهة المحوّل إليها (الطبيب / المستشفى)
-              </label>
-              <input
-                type="text"
-                value={refToDoctorOrHospital}
-                onChange={(e) => setRefToDoctorOrHospital(e.target.value)}
-                placeholder="د. ... / مستشفى ... / مركز الأشعة"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-
-            <div className="md:col-span-3">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                الاختصاص المطلوب
-              </label>
-              <input
-                type="text"
-                value={refTargetSpecialty}
-                onChange={(e) => setRefTargetSpecialty(e.target.value)}
-                placeholder="الجراحة العامة / القلبية / الرنين..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-
-            <div className="md:col-span-3">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                سبب التحويل
-              </label>
-              <input
-                type="text"
-                value={refReason}
-                onChange={(e) => setRefReason(e.target.value)}
-                placeholder="للتقييم التخصصي وإجراء اللازم..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                درجة الاستعجال
-              </label>
-              <select
-                value={refUrgency}
-                onChange={(e) => setRefUrgency(e.target.value as 'routine' | 'urgent')}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
-              >
-                <option value="routine">اعتيادي (Routine)</option>
-                <option value="urgent">طارئ / مستعجل (Urgent)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              ملخص الحالة السريرية المنسوخ تلقائياً (قابل للتعديل قبل الطباعة)
-            </label>
-            <textarea
-              rows={6}
-              value={refCustomSummary}
-              onChange={(e) => {
-                setRefSummaryManuallyEdited(true);
-                setRefCustomSummary(e.target.value);
-              }}
-              placeholder="سيظهر هنا تلقائياً كل ما كتبته في الشكوى والقصة والفحص والتشخيص والتحاليل والأدوية..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-xs leading-relaxed text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setStep(3)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700"
-            >
-              → السابق: المديكيشن
-            </button>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyReferralText}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                {copiedReferral ? (
-                  <>
-                    <Check className="h-4 w-4 text-emerald-600" />
-                    <span>تم نسخ نص التحويل</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    <span>نسخ نص التحويل</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePrintInlineReferral}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
-              >
-                <Printer className="h-4 w-4" />
-                <span>طباعة ورقة التحويل مع الختم والشعار</span>
+                <Save className="h-3.5 w-3.5" />
+                <span>{isAr ? 'حفظ مسودة' : 'Save Draft'}</span>
               </button>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* 4. Modals: AI Voice Report, Referral Sheet & Print Preview Studio     */}
+      {/* ===================================================================== */}
+      {showVoiceModal && (
+        <VoiceFullReportModal
+          isOpen={showVoiceModal}
+          onClose={() => setShowVoiceModal(false)}
+          specialtyId={specialtyId}
+          language={language}
+          onApplyReport={handleApplyVoiceReport}
+        />
       )}
 
-      {/* Modals */}
-      <VoiceFullReportModal
-        isOpen={isVoiceModalOpen}
-        onClose={() => setIsVoiceModalOpen(false)}
-        specialtyId={clinicSettings.specialtyId}
-        patientName={draftVisit.patientName}
-        patientAge={draftVisit.patientAge}
-        patientGender={draftVisit.patientGender}
-        onApplyReport={handleApplyVoiceFullReport}
-      />
+      {showReferralModal && (
+        <ReferralSheetModal
+          isOpen={showReferralModal}
+          onClose={() => setShowReferralModal(false)}
+          visit={buildUpdatedVisit(false)}
+          patient={patient}
+          clinicSettings={clinicSettings}
+          language={language}
+        />
+      )}
 
-      <ReferralSheetModal
-        isOpen={isReferralModalOpen}
-        onClose={() => setIsReferralModalOpen(false)}
-        clinicSettings={clinicSettings}
-        visit={draftVisit}
-        initialReferral={draftVisit.referralLetter}
-        onSaveAndPrint={handleSaveReferral}
-      />
-
-      <PrescriptionPreviewModal
-        isOpen={printModalState.open}
-        onClose={() => setPrintModalState({ ...printModalState, open: false })}
-        clinicSettings={clinicSettings}
-        visit={draftVisit}
-        initialMode={printModalState.mode}
-        referralData={draftVisit.referralLetter}
-      />
+      {printPreviewMode !== null && (
+        <PrescriptionPreviewModal
+          isOpen={true}
+          onClose={() => setPrintPreviewMode(null)}
+          visit={buildUpdatedVisit(false)}
+          patient={patient}
+          clinicSettings={clinicSettings}
+          initialMode={printPreviewMode}
+          language={language}
+          onUpdateSettings={onUpdateSettings}
+          onUpdateVisitPrintHistory={handleUpdateVisitPrintHistory}
+        />
+      )}
     </div>
   );
 }
+
+export default DoctorWorkspace;
