@@ -3,18 +3,29 @@ import {
   VoiceFullReportResult,
   ImportedPatientRecord,
   SpecialtyId,
+  ClinicalSignal,
+  ClinicalSignalSeverity,
 } from '@/types/logos';
 import { SPECIALTIES_CONFIG } from '@/config/specialties';
 
 // ============================================================================
-// Types for Logos Copilot Live Engine & Chat
+// Types for LOGOS Clinical Assistant Engine & Chat
 // ============================================================================
 export type CopilotAlertSeverity = 'critical_red' | 'warning_amber' | 'info_teal';
 
 export interface CopilotSafetyAlert {
   id: string;
   severity: CopilotAlertSeverity;
-  category: 'ddi' | 'overdose' | 'lethal_dose' | 'allergy' | 'age_contraindication' | 'renal_clinical';
+  category:
+    | 'ddi'
+    | 'overdose'
+    | 'lethal_dose'
+    | 'allergy'
+    | 'age_contraindication'
+    | 'renal_clinical'
+    | 'vital_signs'
+    | 'specialty_red_flag'
+    | 'duplicate_therapy';
   title: string;
   message: string;
   drugsInvolved: string[];
@@ -33,6 +44,7 @@ export interface CopilotSuggestionItem {
 export interface CopilotLiveAnalysisResponse {
   status: 'critical' | 'caution' | 'active' | 'idle';
   alerts: CopilotSafetyAlert[];
+  signals: ClinicalSignal[];
   differentialDiagnoses: CopilotSuggestionItem[];
   recommendedLabs: CopilotSuggestionItem[];
   recommendedImaging: CopilotSuggestionItem[];
@@ -43,31 +55,50 @@ export interface CopilotLiveAnalysisResponse {
 
 interface PatientClinicalContext {
   specialtyId?: SpecialtyId;
-  age?: number;
+  patientName?: string;
+  age?: number | string;
   ageUnit?: 'years' | 'months' | 'days';
   weightKg?: number;
+  egfr?: number;
   gender?: 'male' | 'female';
   isPregnant?: boolean;
-  allergies?: string[];
+  isBreastfeeding?: boolean;
+  allergies?: string[] | string;
   chronicDiseases?: string[];
   currentMedications?: string[];
   chiefComplaint?: string;
   historyOfPresentIllness?: string;
   physicalExamination?: string;
+  examNotes?: string;
   diagnosis?: string;
-  medications?: Array<{
-    drugName: string;
-    genericName?: string;
-    dosage?: string;
-    frequency?: string;
-    duration?: string;
-  }>;
+  vitalSigns?: {
+    bp?: string;
+    hr?: string;
+    temp?: string;
+    rr?: string;
+    spo2?: string;
+    weight?: string;
+    height?: string;
+    rbs?: string;
+  };
+  medications?: Array<
+    | string
+    | {
+        drugName?: string;
+        name?: string;
+        genericName?: string;
+        dosage?: string;
+        frequency?: string;
+        duration?: string;
+      }
+  >;
 }
 
-const CLINICAL_DISCLAIMER = 'دعم قرار سريري — يرجى التحقق الطبي قبل الاعتماد';
+const CLINICAL_DISCLAIMER_AR = 'دعم قرار سريري — يرجى التحقق الطبي قبل الاعتماد';
+const CLINICAL_DISCLAIMER_EN = 'Clinical decision support — verify before use';
 
 // ============================================================================
-// Text Normalization & Chatter Filtering
+// Text & Input Normalization
 // ============================================================================
 function normalizeText(text: string): string {
   return String(text || '')
@@ -104,6 +135,99 @@ function stripNonClinicalChatter(text: string): string {
   return out.replace(/\s{2,}/g, ' ').trim();
 }
 
+function normalizeContext(raw: PatientClinicalContext = {}): {
+  specialtyId: SpecialtyId;
+  ageYears: number | null;
+  weightKg: number | null;
+  egfr: number | null;
+  gender?: 'male' | 'female';
+  isPregnant: boolean;
+  isBreastfeeding: boolean;
+  allergies: string[];
+  chronicDiseases: string[];
+  currentMedications: string[];
+  chiefComplaint: string;
+  historyOfPresentIllness: string;
+  physicalExamination: string;
+  diagnosis: string;
+  vitalSigns: NonNullable<PatientClinicalContext['vitalSigns']>;
+  medications: Array<{
+    drugName: string;
+    genericName?: string;
+    dosage?: string;
+    frequency?: string;
+    duration?: string;
+  }>;
+} {
+  let parsedAge: number | null = null;
+  if (typeof raw.age === 'number' && !Number.isNaN(raw.age)) {
+    parsedAge =
+      raw.ageUnit === 'months'
+        ? raw.age / 12
+        : raw.ageUnit === 'days'
+          ? raw.age / 365
+          : raw.age;
+  } else if (typeof raw.age === 'string' && raw.age.trim()) {
+    const num = parseFloat(raw.age.replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(num)) {
+      parsedAge =
+        raw.age.includes('شهر') || raw.age.toLowerCase().includes('m') ? num / 12 : num;
+    }
+  }
+
+  const parsedWeight =
+    typeof raw.weightKg === 'number' && raw.weightKg > 0
+      ? raw.weightKg
+      : raw.vitalSigns?.weight
+        ? parseFloat(String(raw.vitalSigns.weight).replace(/[^\d.]/g, '')) || null
+        : null;
+
+  const allergiesList = Array.isArray(raw.allergies)
+    ? raw.allergies.filter(Boolean)
+    : typeof raw.allergies === 'string' && raw.allergies.trim()
+      ? raw.allergies
+          .split(/[,،;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+  const medsList = Array.isArray(raw.medications)
+    ? raw.medications
+        .map((m) => {
+          if (typeof m === 'string') {
+            return { drugName: m.trim(), dosage: m.trim() };
+          }
+          return {
+            drugName: String(m.drugName || m.name || '').trim(),
+            genericName: m.genericName,
+            dosage: m.dosage || '',
+            frequency: m.frequency || '',
+            duration: m.duration || '',
+          };
+        })
+        .filter((m) => m.drugName.length > 0)
+    : [];
+
+  return {
+    specialtyId: raw.specialtyId || 'general_surgery',
+    ageYears: parsedAge,
+    weightKg: parsedWeight,
+    egfr: typeof raw.egfr === 'number' ? raw.egfr : null,
+    gender: raw.gender,
+    isPregnant: Boolean(raw.isPregnant),
+    isBreastfeeding: Boolean(raw.isBreastfeeding),
+    allergies: allergiesList,
+    chronicDiseases: Array.isArray(raw.chronicDiseases) ? raw.chronicDiseases : [],
+    currentMedications: Array.isArray(raw.currentMedications) ? raw.currentMedications : [],
+    chiefComplaint: String(raw.chiefComplaint || '').trim(),
+    historyOfPresentIllness: String(raw.historyOfPresentIllness || '').trim(),
+    physicalExamination: String(raw.physicalExamination || raw.examNotes || '').trim(),
+    diagnosis: String(raw.diagnosis || '').trim(),
+    vitalSigns: raw.vitalSigns || {},
+    medications: medsList,
+  };
+}
+
 // ============================================================================
 // Unified LLM Caller (Supports OpenAI & Gemini seamlessly)
 // ============================================================================
@@ -113,7 +237,6 @@ async function callClinicalLLM(
 ): Promise<string | null> {
   const { jsonMode = false, temperature = 0.15 } = options;
 
-  // 1. OpenAI
   if (process.env.OPENAI_API_KEY) {
     try {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -135,11 +258,10 @@ async function callClinicalLLM(
         if (typeof content === 'string' && content.trim()) return content.trim();
       }
     } catch {
-      // Fallback to Gemini or local engine
+      // Fallback to Gemini or local deterministic engine
     }
   }
 
-  // 2. Gemini
   if (process.env.GEMINI_API_KEY) {
     try {
       const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
@@ -161,7 +283,7 @@ async function callClinicalLLM(
         if (typeof content === 'string' && content.trim()) return content.trim();
       }
     } catch {
-      // Fallback to local engine
+      // Fallback to local deterministic engine
     }
   }
 
@@ -179,7 +301,251 @@ function safeJsonParse<T>(raw: string | null): T | null {
 }
 
 // ============================================================================
-// Deterministic Clinical Safety Engine (Allergies + DDI + Overdose/Lethal Dose)
+// 1. Vital Signs & Critical Parameters Safety Rules (Deterministic)
+// ============================================================================
+function evaluateVitalSignsSignals(
+  vitals: NonNullable<PatientClinicalContext['vitalSigns']>,
+  ageYears: number | null
+): ClinicalSignal[] {
+  const signals: ClinicalSignal[] = [];
+
+  // Blood Pressure
+  if (vitals.bp) {
+    const bpMatch = String(vitals.bp).match(/(\d{2,3})\s*[/\\-]\s*(\d{2,3})/);
+    if (bpMatch) {
+      const sbp = parseInt(bpMatch[1], 10);
+      const dbp = parseInt(bpMatch[2], 10);
+      if (sbp >= 180 || dbp >= 120) {
+        signals.push({
+          id: `vital-bp-crisis-${sbp}-${dbp}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr: `أزمة ارتفاع ضغط دم حاد (${sbp}/${dbp} mmHg)`,
+          titleEn: `Hypertensive Crisis (${sbp}/${dbp} mmHg)`,
+          summaryAr: 'قراءة ضغط الدم مرتفعة بشكل حرج وتستدعي تقييم أذية الأعضاء الانتهائية فوراً.',
+          summaryEn: 'Critically elevated blood pressure requiring immediate end-organ evaluation.',
+          involvedItems: [`BP: ${sbp}/${dbp} mmHg`],
+          recommendedActionAr: 'أعد القياس بعد 5 دقائق، افحص علامات أذية القلب/الدماغ/الكلى، وابدأ بروتوكول الطوارئ.',
+          recommendedActionEn: 'Repeat reading in 5 min, assess for end-organ damage, initiate urgent management.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      } else if (sbp < 90 || dbp < 55) {
+        signals.push({
+          id: `vital-bp-low-${sbp}-${dbp}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr: `هبوط حاد في ضغط الدم (${sbp}/${dbp} mmHg)`,
+          titleEn: `Severe Hypotension (${sbp}/${dbp} mmHg)`,
+          summaryAr: 'خطر صدمة دورانية أو نقص تروية للأعضاء الحيوية.',
+          summaryEn: 'Risk of circulatory shock and vital organ hypoperfusion.',
+          involvedItems: [`BP: ${sbp}/${dbp} mmHg`],
+          recommendedActionAr: 'قيّم علامات الصدمة والنزف والإنتان فوراً وأمّن مدخلاً وريدياً.',
+          recommendedActionEn: 'Evaluate immediately for shock, hemorrhage, or sepsis and secure IV access.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      } else if (sbp >= 145 || dbp >= 95) {
+        signals.push({
+          id: `vital-bp-elevated-${sbp}-${dbp}`,
+          severity: 'caution',
+          domain: 'vital_signs',
+          titleAr: `ارتفاع ضغط الدم (${sbp}/${dbp} mmHg)`,
+          titleEn: `Elevated Blood Pressure (${sbp}/${dbp} mmHg)`,
+          summaryAr: 'ضغط الدم أعلى من النطاق الطبيعي؛ يُنصح بتأكيده ومراعاته عند وصف الأدوية رافعة الضغط.',
+          summaryEn: 'Blood pressure is above normal range; confirm reading and avoid pressor medications.',
+          involvedItems: [`BP: ${sbp}/${dbp} mmHg`],
+          recommendedActionAr: 'تجنب مضادات الاحتقان الفموية وراجع الخطة الخافضة للضغط.',
+          recommendedActionEn: 'Avoid systemic decongestants and review antihypertensive plan.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: false,
+        });
+      }
+    }
+  }
+
+  // Oxygen Saturation (SpO2)
+  if (vitals.spo2) {
+    const spo2 = parseFloat(String(vitals.spo2).replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(spo2) && spo2 > 0 && spo2 <= 100) {
+      if (spo2 < 90) {
+        signals.push({
+          id: `vital-spo2-crit-${spo2}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr: `نقص أكسجة دموي حاد (SpO₂ ${spo2}%)`,
+          titleEn: `Severe Hypoxemia (SpO₂ ${spo2}%)`,
+          summaryAr: 'تشبع الأكسجين دون 90% يمثل حالة طوارئ تنفسية تستوجب تدخلاً فورياً.',
+          summaryEn: 'Oxygen saturation below 90% is a respiratory emergency requiring immediate intervention.',
+          involvedItems: [`SpO₂: ${spo2}%`],
+          recommendedActionAr: 'ابدأ الأكسجين العلاجي فوراً، افحص مجرى الهواء والرئتين، وقيّم الحاجة للإحالة الطارئة.',
+          recommendedActionEn: 'Administer supplemental oxygen immediately, assess airway/lungs, and consider urgent transfer.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      } else if (spo2 <= 93) {
+        signals.push({
+          id: `vital-spo2-warn-${spo2}`,
+          severity: 'caution',
+          domain: 'vital_signs',
+          titleAr: `انخفاض تشبع الأكسجين (SpO₂ ${spo2}%)`,
+          titleEn: `Borderline Low Oxygen Saturation (SpO₂ ${spo2}%)`,
+          summaryAr: 'تشبع الأكسجين منخفض نسبياً ويتطلب تقييم الجهاز التنفسي.',
+          summaryEn: 'Oxygen saturation is borderline low and warrants respiratory assessment.',
+          involvedItems: [`SpO₂: ${spo2}%`],
+          recommendedActionAr: 'تحقق من وضعية المجس وافحص الأصوات التنفسية ومعدل التنفس.',
+          recommendedActionEn: 'Verify probe placement and auscultate lungs / check respiratory rate.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: false,
+        });
+      }
+    }
+  }
+
+  // Heart Rate (HR)
+  if (vitals.hr) {
+    const hr = parseFloat(String(vitals.hr).replace(/[^\d.]/g, ''));
+    const isChild = ageYears !== null && ageYears < 12;
+    if (!Number.isNaN(hr) && hr > 0) {
+      if ((!isChild && (hr > 130 || hr < 45)) || (isChild && (hr > 170 || hr < 60))) {
+        signals.push({
+          id: `vital-hr-crit-${hr}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr: `اضطراب حاد في معدل النبض (${hr} نبضة/دقيقة)`,
+          titleEn: `Critical Heart Rate (${hr} bpm)`,
+          summaryAr: 'معدل النبض خارج الحدود الآمنة ويستوجب تخطيط قلب ECG وتقييم الاستقرار الهيموديناميكي.',
+          summaryEn: 'Heart rate is critically abnormal; perform 12-lead ECG and assess hemodynamic stability.',
+          involvedItems: [`HR: ${hr} bpm`],
+          recommendedActionAr: 'أجرِ تخطيط قلب فوري وراجع الأدوية المؤثرة على النظم القلبي.',
+          recommendedActionEn: 'Obtain immediate 12-lead ECG and review rate/rhythm-altering medications.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      } else if (!isChild && (hr > 105 || hr < 55)) {
+        signals.push({
+          id: `vital-hr-warn-${hr}`,
+          severity: 'caution',
+          domain: 'vital_signs',
+          titleAr: `تغير ملحوظ في النبض (${hr} نبضة/دقيقة)`,
+          titleEn: `Abnormal Heart Rate (${hr} bpm)`,
+          summaryAr: hr > 105 ? 'تسرع نبض يتطلب استبعاد الحمى، الجفاف، الألم، أو فرط الدرقية.' : 'بطء نبض يتطلب مراجعة حاصرات بيتا.',
+          summaryEn: hr > 105 ? 'Tachycardia noted; evaluate for fever, dehydration, pain, or thyrotoxicosis.' : 'Bradycardia noted; review beta-blockers or conduction disease.',
+          involvedItems: [`HR: ${hr} bpm`],
+          recommendedActionAr: 'اربط النبض ببقية العلامات الحيوية والأدوية الحالية.',
+          recommendedActionEn: 'Correlate with blood pressure, temperature, and current medications.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: false,
+        });
+      }
+    }
+  }
+
+  // Temperature
+  if (vitals.temp) {
+    const temp = parseFloat(String(vitals.temp).replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(temp) && temp > 25 && temp < 45) {
+      if (temp >= 40.0 || temp < 35.0 || (ageYears !== null && ageYears < 0.25 && temp >= 38.0)) {
+        signals.push({
+          id: `vital-temp-crit-${temp}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr:
+            ageYears !== null && ageYears < 0.25 && temp >= 38.0
+              ? `حمى حرجة لدى رضيع دون 3 أشهر (${temp}°C)`
+              : `اضطراب حاد في درجة الحرارة (${temp}°C)`,
+          titleEn: `Critical Temperature (${temp}°C)`,
+          summaryAr: 'درجة الحرارة تستدعي تقييماً عاجلاً لاستبعاد الإنتان أو ضربة الحرارة أو انخفاض الحرارة الشديد.',
+          summaryEn: 'Temperature requires urgent evaluation for sepsis, hyperpyrexia, or hypothermia.',
+          involvedItems: [`Temp: ${temp}°C`],
+          recommendedActionAr: 'ابدأ إجراءات التبريد/التدفئة المناسبة واستقصِ بؤرة الإنتان فوراً.',
+          recommendedActionEn: 'Initiate temperature stabilization and urgent sepsis/infection workup.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      } else if (temp >= 38.5) {
+        signals.push({
+          id: `vital-temp-warn-${temp}`,
+          severity: 'caution',
+          domain: 'vital_signs',
+          titleAr: `حمى مرتفعة (${temp}°C)`,
+          titleEn: `High Fever (${temp}°C)`,
+          summaryAr: 'ارتفاع حرارة يستدعي تعويض السوائل وتحديد المصدر الالتهابي.',
+          summaryEn: 'High fever requiring hydration and identification of infectious source.',
+          involvedItems: [`Temp: ${temp}°C`],
+          recommendedActionAr: 'احسب جرعة خافض الحرارة بدقة (خصوصاً حسب الوزن لدى الأطفال).',
+          recommendedActionEn: 'Verify accurate antipyretic dosing (weight-based for pediatrics).',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: false,
+        });
+      }
+    }
+  }
+
+  // Respiratory Rate (RR)
+  if (vitals.rr) {
+    const rr = parseFloat(String(vitals.rr).replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(rr) && rr > 0 && (rr > 30 || rr < 8)) {
+      signals.push({
+        id: `vital-rr-crit-${rr}`,
+        severity: 'critical',
+        domain: 'vital_signs',
+        titleAr: `اضطراب حاد في معدل التنفس (${rr} نفس/دقيقة)`,
+        titleEn: `Critical Respiratory Rate (${rr} breaths/min)`,
+        summaryAr: 'معدل التنفس يدل على ضائقة تنفسية حادة أو تثبيط تنفسي.',
+        summaryEn: 'Respiratory rate indicates severe respiratory distress or depression.',
+        involvedItems: [`RR: ${rr}/min`],
+        recommendedActionAr: 'افحص تشبع الأكسجين ومجرى الهواء فوراً.',
+        recommendedActionEn: 'Assess SpO2 and airway patency immediately.',
+        source: 'deterministic_rule',
+        requiresAcknowledgment: true,
+      });
+    }
+  }
+
+  // Blood Glucose (RBS)
+  if (vitals.rbs) {
+    const rbs = parseFloat(String(vitals.rbs).replace(/[^\d.]/g, ''));
+    if (!Number.isNaN(rbs) && rbs > 0) {
+      if (rbs < 65) {
+        signals.push({
+          id: `vital-rbs-low-${rbs}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr: `هبوط سكر الدم الحاد (${rbs} mg/dL)`,
+          titleEn: `Severe Hypoglycemia (${rbs} mg/dL)`,
+          summaryAr: 'خطر غيبوبة نقص السكر وأذية عصبية — يتطلب تصحيحاً فورياً.',
+          summaryEn: 'Risk of hypoglycemic coma and neuroglycopenia — immediate glucose correction required.',
+          involvedItems: [`RBS: ${rbs} mg/dL`],
+          recommendedActionAr: 'أعطِ كربوهيدرات سريعة الامتصاص أو Dextrose وريدي فوراً وأعد القياس خلال 15 دقيقة.',
+          recommendedActionEn: 'Administer fast-acting glucose or IV Dextrose immediately and recheck in 15 min.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      } else if (rbs >= 300) {
+        signals.push({
+          id: `vital-rbs-high-${rbs}`,
+          severity: 'critical',
+          domain: 'vital_signs',
+          titleAr: `ارتفاع سكر الدم الشديد (${rbs} mg/dL)`,
+          titleEn: `Severe Hyperglycemia (${rbs} mg/dL)`,
+          summaryAr: 'يستوجب استبعاد الحماض الكيتوني السكري (DKA) أو فرط الأسمولية (HHS).',
+          summaryEn: 'Must rule out Diabetic Ketoacidosis (DKA) or Hyperosmolar Hyperglycemic State (HHS).',
+          involvedItems: [`RBS: ${rbs} mg/dL`],
+          recommendedActionAr: 'افحص كيتونات البول/الدم والشوارد وغازات الدم عند وجود أعراض.',
+          recommendedActionEn: 'Check urine/blood ketones, electrolytes, and venous blood gas if symptomatic.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      }
+    }
+  }
+
+  return signals;
+}
+
+// ============================================================================
+// 2. Deterministic Medication Safety Engine (Allergies + DDI + Overdose/Lethal)
 // ============================================================================
 interface DrugThresholdRule {
   keywords: string[];
@@ -516,19 +882,13 @@ function parseSingleDoseAmount(text: string, expectedUnit: 'mg' | 'iu' = 'mg'): 
   const mgMatch = norm.match(/(\d+(?:\.\d+)?)\s*(mg|ملغ|مغ)/i);
   if (mgMatch) return parseFloat(mgMatch[1]);
 
-  // Fallback bare number if drug dosage field is just "5000"
   const bare = norm.match(/^(\d+(?:\.\d+)?)$/);
   return bare ? parseFloat(bare[1]) : null;
 }
 
-function getAgeInYears(age?: number, unit?: 'years' | 'months' | 'days'): number | null {
-  if (typeof age !== 'number' || Number.isNaN(age)) return null;
-  if (unit === 'months') return age / 12;
-  if (unit === 'days') return age / 365;
-  return age;
-}
-
-function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert[] {
+function evaluateClinicalSafety(
+  ctx: ReturnType<typeof normalizeContext>
+): CopilotSafetyAlert[] {
   const alerts: CopilotSafetyAlert[] = [];
   const seenIds = new Set<string>();
 
@@ -538,17 +898,15 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
     alerts.push(alert);
   };
 
-  const rxMeds = (ctx.medications || []).filter((m) => m.drugName?.trim());
-  const currentMedStrings = (ctx.currentMedications || []).filter(Boolean);
   const allDrugRecords = [
-    ...rxMeds.map((m) => ({
+    ...ctx.medications.map((m) => ({
       name: m.drugName,
       norm: normalizeText(`${m.drugName} ${m.genericName || ''}`),
       dosage: m.dosage || '',
       frequency: m.frequency || '',
       fromCurrentList: false,
     })),
-    ...currentMedStrings.map((s) => ({
+    ...ctx.currentMedications.map((s) => ({
       name: s,
       norm: normalizeText(s),
       dosage: s,
@@ -557,9 +915,8 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
     })),
   ];
 
-  const allergiesNorm = (ctx.allergies || []).map(normalizeText).filter(Boolean);
-  const ageYears = getAgeInYears(ctx.age, ctx.ageUnit);
-  const weightKg = typeof ctx.weightKg === 'number' && ctx.weightKg > 0 ? ctx.weightKg : null;
+  const allergiesNorm = ctx.allergies.map(normalizeText).filter(Boolean);
+  const { ageYears, weightKg } = ctx;
 
   // 1. Allergy Checks
   for (const med of allDrugRecords) {
@@ -587,14 +944,33 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
     }
   }
 
-  // 2. Drug-to-Drug Interactions (DDI)
+  // 2. Duplicate NSAID / Paracetamol Therapy Check
+  const nsaidMeds = allDrugRecords.filter(
+    (d) =>
+      !d.fromCurrentList &&
+      /(ibuprofen|diclofenac|voltaren|naproxen|ketorolac|meloxicam|celecoxib|mefenamic|بروفين|فولتارين)/.test(
+        d.norm
+      )
+  );
+  if (nsaidMeds.length >= 2) {
+    pushAlert({
+      id: `dup-nsaid-${nsaidMeds.map((m) => m.name).join('-')}`,
+      severity: 'critical_red',
+      category: 'duplicate_therapy',
+      title: 'تكرار علاجي خطير: الجمع بين مسكنين من فئة NSAIDs',
+      message: 'الجمع بين أكثر من مضاد التهاب غير ستيرويدي يضاعف خطر القرحة الهضمية النازفة والقصور الكلوي دون فائدة إضافية.',
+      drugsInvolved: nsaidMeds.map((m) => m.name),
+      safeAlternative: 'الاكتفاء بمسكن NSAID واحد أو دمجه مع Paracetamol',
+    });
+  }
+
+  // 3. Drug-to-Drug Interactions (DDI)
   for (const rule of DDI_RULES) {
     const matchA = allDrugRecords.find((d) =>
       rule.groupA.some((k) => d.norm.includes(normalizeText(k)))
     );
     const matchB = allDrugRecords.find(
-      (d) =>
-        d !== matchA && rule.groupB.some((k) => d.norm.includes(normalizeText(k)))
+      (d) => d !== matchA && rule.groupB.some((k) => d.norm.includes(normalizeText(k)))
     );
     if (matchA && matchB) {
       pushAlert({
@@ -609,7 +985,7 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
     }
   }
 
-  // 3. Overdose & Lethal Dose Checks (Adult + Pediatric Weight-Based)
+  // 4. Overdose & Lethal Dose Checks (Adult + Pediatric Weight-Based)
   for (const med of allDrugRecords) {
     if (med.fromCurrentList) continue;
     const rule = DRUG_DOSE_LIMITS.find((r) =>
@@ -625,7 +1001,6 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
     const freqMult = parseFrequencyMultiplier(med.frequency);
     const dailyDose = singleDose * freqMult;
 
-    // Pediatric weight-based check first
     if (ageYears !== null && ageYears < 14 && weightKg && rule.maxPedMgPerKgDay && unit === 'mg') {
       const maxPedDaily = rule.maxPedMgPerKgDay * weightKg;
       const lethalPedDaily = (rule.lethalPedMgPerKg || rule.maxPedMgPerKgDay * 2.5) * weightKg;
@@ -657,7 +1032,6 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
       }
     }
 
-    // Adult / absolute limits
     if (dailyDose >= rule.lethalMg) {
       pushAlert({
         id: `lethal-${med.name}`,
@@ -683,7 +1057,7 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
     }
   }
 
-  // 4. Pediatric & Pregnancy Contraindications
+  // 5. Pediatric & Pregnancy Contraindications
   if (ageYears !== null && ageYears < 16) {
     for (const med of allDrugRecords) {
       if (med.fromCurrentList) continue;
@@ -754,108 +1128,378 @@ function evaluateClinicalSafety(ctx: PatientClinicalContext): CopilotSafetyAlert
 }
 
 // ============================================================================
-// Local Fast Contextual Engine (Chief Complaint -> DDx, Diagnosis -> Workup/Rx)
+// 3. Specialty-Specific Red-Flag & Clinical Notes Engine (Phase 8.2.D & E)
+// ============================================================================
+function evaluateSpecialtyRedFlagsAndNotes(
+  ctx: ReturnType<typeof normalizeContext>
+): ClinicalSignal[] {
+  const signals: ClinicalSignal[] = [];
+  const textBlob = normalizeText(
+    `${ctx.chiefComplaint} ${ctx.historyOfPresentIllness} ${ctx.physicalExamination} ${ctx.diagnosis}`
+  );
+  const medsBlob = normalizeText(ctx.medications.map((m) => m.drugName).join(' '));
+
+  // Pediatric weight check before prescribing
+  if (
+    (ctx.specialtyId === 'pediatrics' || (ctx.ageYears !== null && ctx.ageYears < 14)) &&
+    ctx.medications.length > 0 &&
+    !ctx.weightKg
+  ) {
+    signals.push({
+      id: 'ped-missing-weight-rx',
+      severity: 'caution',
+      domain: 'documentation_reminder',
+      specialtyId: ctx.specialtyId,
+      titleAr: 'وزن الطفل غير مسجل للتحقق من الجرعات',
+      titleEn: 'Pediatric Weight Missing for Dose Verification',
+      summaryAr: 'تم إدخال أدوية لطفل دون توثيق الوزن بالكيلوغرام، مما يمنع التحقق الدقيق من سقف الجرعة (mg/kg/day).',
+      summaryEn: 'Medications entered for a pediatric patient without documented weight in kg.',
+      recommendedActionAr: 'أدخل وزن الطفل في العلامات الحيوية لتفعيل حساب الجرعة الآمنة تلقائياً.',
+      recommendedActionEn: 'Enter patient weight in vital signs to enable automated mg/kg safety verification.',
+      source: 'deterministic_rule',
+      requiresAcknowledgment: false,
+    });
+  }
+
+  // Specialty-specific red flag detectors
+  if (textBlob.length >= 3) {
+    // Cardiology / Acute Chest Pain
+    if (
+      /(chest pain|الم صدر|وجع صدر|ضغط بالصدر|ذبحة)/.test(textBlob) &&
+      /(sweating|diaphoresis|تعرق|ضيق نفس|dyspnea|radiation|كتف|فك|hypotension)/.test(textBlob)
+    ) {
+      signals.push({
+        id: 'redflag-acs',
+        severity: 'critical',
+        domain: 'specialty_red_flag',
+        specialtyId: ctx.specialtyId,
+        titleAr: 'علامة خطر قلبية: اشتباه متلازمة الشريان التاجي الحادة (ACS)',
+        titleEn: 'Cardiac Red Flag: Suspected Acute Coronary Syndrome (ACS)',
+        summaryAr: 'ألم صدري مترافق مع أعراض جهازية/تنفسية يستوجب تخطيط قلب فوري خلال 10 دقائق وقياس Troponin.',
+        summaryEn: 'Chest pain with autonomic/respiratory features requires immediate 12-lead ECG (<10 min) and Troponin.',
+        recommendedActionAr: 'أجرِ ECG فوري، قيّم العلامات الحيوية، واستبعد احتشاء عضلة القلب قبل أي إجراء آخر.',
+        recommendedActionEn: 'Perform immediate 12-lead ECG, check vitals, and rule out MI.',
+        source: 'deterministic_rule',
+        requiresAcknowledgment: true,
+      });
+    }
+
+    // Dentistry red flags
+    if (ctx.specialtyId === 'dentistry') {
+      if (/(trismus|dysphagia|صعوبة بلع|تورم تحت اللسان|ludwig|انتفاخ رقبه|حراره)/.test(textBlob)) {
+        signals.push({
+          id: 'redflag-dental-ludwig',
+          severity: 'critical',
+          domain: 'specialty_red_flag',
+          specialtyId: 'dentistry',
+          titleAr: 'إنذار طوارئ أسنان: انتشار التهاب مسافات الرقبة العميقة / Ludwig Angina',
+          titleEn: 'Dental Emergency: Deep Neck Space Infection / Airway Risk',
+          summaryAr: 'وجود ضزز (Trismus) أو صعوبة بلع أو تورم قاع الفم يهدد مجرى الهواء ويستدعي إحالة جراحية عاجلة.',
+          summaryEn: 'Trismus, dysphagia, or floor-of-mouth swelling threatens the airway and requires urgent maxillofacial/hospital transfer.',
+          recommendedActionAr: 'قيّم مجرى الهواء فوراً ولا تكتفِ بالمضادات الفموية وحدها.',
+          recommendedActionEn: 'Assess airway patency immediately and arrange urgent surgical drainage.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      }
+      if (
+        /(extraction|خلع|جراحه|surgical)/.test(textBlob) &&
+        (ctx.currentMedications.some((m) => /(warfarin|clopidogrel|apixaban|rivaroxaban|aspirin)/i.test(m)) ||
+          /(warfarin|clopidogrel|apixaban|rivaroxaban)/.test(medsBlob))
+      ) {
+        signals.push({
+          id: 'caution-dental-anticoag',
+          severity: 'high',
+          domain: 'specialty_red_flag',
+          specialtyId: 'dentistry',
+          titleAr: 'تنبيه نزف جراحي: مريض يتناول مميعات دم',
+          titleEn: 'Bleeding Risk Alert: Patient on Anticoagulant / Antiplatelet Therapy',
+          summaryAr: 'الإجراء السني الجراحي يتطلب فحص INR الحديث وتجهيز وسائل الإرقاء الموضعي (Surgicel / Tranexamic acid).',
+          summaryEn: 'Surgical dental extraction requires recent INR check and local hemostatic measures.',
+          recommendedActionAr: 'تحقق من INR قبل الخلع وجهّز خياطة وإرقاءً موضعياً.',
+          recommendedActionEn: 'Verify recent INR prior to extraction and prepare local hemostasis.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: false,
+        });
+      }
+    }
+
+    // OB/GYN red flags
+    if (ctx.specialtyId === 'obgyn' || ctx.isPregnant) {
+      if (
+        /(bleeding|نزف|نزيف)/.test(textBlob) &&
+        /(abdominal pain|الم بطن|مغص شديد|دوخه|syncope)/.test(textBlob)
+      ) {
+        signals.push({
+          id: 'redflag-obgyn-ectopic',
+          severity: 'critical',
+          domain: 'specialty_red_flag',
+          specialtyId: 'obgyn',
+          titleAr: 'إنذار نسائية حرج: استبعاد الحمل خارج الرحم أو انفصال المشيمة',
+          titleEn: 'OB/GYN Critical Red Flag: Rule Out Ectopic Pregnancy / Abruption',
+          summaryAr: 'ترافق الألم البطني مع النزف المهبلي يستدعي فحص سونار عاجل وتقييم العلامات الحيوية.',
+          summaryEn: 'Abdominal pain with vaginal bleeding requires urgent ultrasound and hemodynamic evaluation.',
+          recommendedActionAr: 'أجرِ سونار حوضي فوري واختبار حمل كمي β-hCG وفحص زمرة الدم.',
+          recommendedActionEn: 'Perform urgent pelvic ultrasound, quantitative β-hCG, and blood typing.',
+          source: 'deterministic_rule',
+          requiresAcknowledgment: true,
+        });
+      }
+    }
+
+    // Neurology / Neurosurgery red flags
+    if (/(weakness|ضعف نصفي|facial droop|انحراف فم|aphasia|ثقل لسان|thunderclap|صداع مفاجئ عنيف)/.test(textBlob)) {
+      signals.push({
+        id: 'redflag-neuro-stroke',
+        severity: 'critical',
+        domain: 'specialty_red_flag',
+        specialtyId: ctx.specialtyId,
+        titleAr: 'علامة خطر عصبية حادة: اشتباه جلطة دماغية (Stroke) أو نزف تحت العنكبوتية',
+        titleEn: 'Neurological Red Flag: Acute Stroke / Subarachnoid Hemorrhage Alert',
+        summaryAr: 'الأعراض العصبية البؤرية المفاجئة أو الصداع الصاعق تتطلب تصوير CT دماغ طارئ ضمن النافذة الذهبية.',
+        summaryEn: 'Sudden focal neurological deficit or thunderclap headache requires emergent non-contrast head CT.',
+        recommendedActionAr: 'وثّق وقت بداية الأعراض بدقة وأحِل المريض فوراً للتصوير المقطعي الطارئ.',
+        recommendedActionEn: 'Document exact symptom onset time and arrange immediate emergent head CT.',
+        source: 'deterministic_rule',
+        requiresAcknowledgment: true,
+      });
+    }
+
+    // Ophthalmology red flags
+    if (ctx.specialtyId === 'ophthalmology' && /(sudden vision loss|فقدان بصر مفاجئ|halos|هالات|painful red eye|الم عين شديد)/.test(textBlob)) {
+      signals.push({
+        id: 'redflag-ophth-glaucoma',
+        severity: 'critical',
+        domain: 'specialty_red_flag',
+        specialtyId: 'ophthalmology',
+        titleAr: 'طوارئ عيون: اشتباه زرق حاد مغلق الزاوية أو انسداد شرياني شبكي',
+        titleEn: 'Ophthalmology Emergency: Acute Angle-Closure Glaucoma / Retinal Ischemia',
+        summaryAr: 'ألم العين الحاد مع الهالات أو فقدان البصر المفاجئ يهدد العصب البصري خلال ساعات.',
+        summaryEn: 'Acute painful eye with halos or sudden vision loss threatens permanent vision within hours.',
+        recommendedActionAr: 'قِس ضغط العين (IOP) فوراً وافحص الحدقة وقاع العين.',
+        recommendedActionEn: 'Measure intraocular pressure (IOP) immediately and examine pupil/fundus.',
+        source: 'deterministic_rule',
+        requiresAcknowledgment: true,
+      });
+    }
+
+    // Urology red flags
+    if (ctx.specialtyId === 'urology' && /(scrotal pain|الم خصيه|تورم خصيه|testicular)/.test(textBlob)) {
+      signals.push({
+        id: 'redflag-uro-torsion',
+        severity: 'critical',
+        domain: 'specialty_red_flag',
+        specialtyId: 'urology',
+        titleAr: 'طوارئ مسالك بولية: استبعاد انفتال الخصية (Testicular Torsion)',
+        titleEn: 'Urology Emergency: Rule Out Testicular Torsion (<6h Window)',
+        summaryAr: 'الألم الصفني الحاد وحيد الجانب يتطلب استبعاد الانفتال جراحياً أو بالدوبلر فوراً.',
+        summaryEn: 'Acute unilateral scrotal pain requires immediate Doppler / surgical evaluation to salvage testis.',
+        recommendedActionAr: 'لا تؤخر التقييم الجراحي بانتظار التحاليل الروتينية.',
+        recommendedActionEn: 'Do not delay urgent surgical/Doppler evaluation.',
+        source: 'deterministic_rule',
+        requiresAcknowledgment: true,
+      });
+    }
+  }
+
+  // Standard clinical reminder / note (Info / Note)
+  if (ctx.medications.length > 0 && ctx.allergies.length === 0) {
+    signals.push({
+      id: 'note-undocumented-allergies',
+      severity: 'info',
+      domain: 'documentation_reminder',
+      specialtyId: ctx.specialtyId,
+      titleAr: 'تذكير توثيقي: حالة التحسس الدوائي غير محددة',
+      titleEn: 'Documentation Reminder: Drug Allergy Status Not Recorded',
+      summaryAr: 'لا توجد حساسية دوائية مسجلة في ملف المريض؛ يُستحسن تأكيد عدم وجود تحسس (NKDA) قبل اعتماد الوصفة.',
+      summaryEn: 'No allergies documented in patient profile; confirm NKDA before finalizing prescription.',
+      recommendedActionAr: 'اسأل المريض عن التحسس الدوائي أو ثبّت (لا يوجد تحسس معروف).',
+      recommendedActionEn: 'Confirm drug allergy history or record NKDA.',
+      source: 'deterministic_rule',
+      requiresAcknowledgment: false,
+    });
+  }
+
+  // Honest safety reference check for unrecognized medications
+  for (const med of ctx.medications) {
+    const norm = normalizeText(`${med.drugName} ${med.genericName || ''}`);
+    const isKnownInDoseDb = DRUG_DOSE_LIMITS.some((r) =>
+      r.keywords.some((k) => norm.includes(normalizeText(k)))
+    );
+    const isKnownInAllergyDb = ALLERGY_CLASSES.some((c) =>
+      c.drugKeywords.some((k) => norm.includes(normalizeText(k)))
+    );
+    const isKnownInDdiDb = DDI_RULES.some(
+      (d) =>
+        d.groupA.some((k) => norm.includes(normalizeText(k))) ||
+        d.groupB.some((k) => norm.includes(normalizeText(k)))
+    );
+    if (!isKnownInDoseDb && !isKnownInAllergyDb && !isKnownInDdiDb && med.drugName.length >= 3) {
+      signals.push({
+        id: `note-unknown-ref-${med.drugName}`,
+        severity: 'note',
+        domain: 'clinical_note',
+        specialtyId: ctx.specialtyId,
+        titleAr: `ملاحظة مرجعية: ${med.drugName}`,
+        titleEn: `Reference Note: ${med.drugName}`,
+        summaryAr: 'بيانات السقف الجرعي المرجعية غير مكتملة لهذا المستحضر في القاعدة المحلية — يُرجى التحقق من الجرعة يدوياً.',
+        summaryEn: 'Insufficient local dose-ceiling reference data for this agent — verify dosing manually.',
+        involvedItems: [med.drugName],
+        recommendedActionAr: 'راجع النشرة الدوائية المعتمدة أو BNF/Lexicomp للجرعة الدقيقة.',
+        recommendedActionEn: 'Verify exact dosing against BNF / Lexicomp reference.',
+        source: 'deterministic_rule',
+        requiresAcknowledgment: false,
+      });
+    }
+  }
+
+  return signals;
+}
+
+function mapAlertsToClinicalSignals(
+  alerts: CopilotSafetyAlert[],
+  specialtyId: SpecialtyId
+): ClinicalSignal[] {
+  return alerts.map((a) => {
+    const severity: ClinicalSignalSeverity =
+      a.severity === 'critical_red'
+        ? 'critical'
+        : a.severity === 'warning_amber'
+          ? 'caution'
+          : 'info';
+    const domain =
+      a.category === 'allergy'
+        ? 'allergy'
+        : a.category === 'ddi'
+          ? 'drug_interaction'
+          : a.category === 'duplicate_therapy'
+            ? 'duplicate_therapy'
+            : 'medication_dose';
+
+    return {
+      id: a.id,
+      severity,
+      domain,
+      specialtyId,
+      titleAr: a.title,
+      titleEn: a.title,
+      summaryAr: a.message,
+      summaryEn: a.message,
+      involvedItems: a.drugsInvolved,
+      recommendedActionAr:
+        a.recommendedDose || a.safeAlternative || 'راجع الجرعة والتداخل الدوائي قبل الاعتماد.',
+      recommendedActionEn:
+        a.recommendedDose || a.safeAlternative || 'Review dosage and interaction before prescribing.',
+      safeAlternativeAr: a.safeAlternative,
+      safeAlternativeEn: a.safeAlternative,
+      source: 'medication_safety_engine',
+      requiresAcknowledgment: severity === 'critical',
+    };
+  });
+}
+
+// ============================================================================
+// 4. Local Fast Contextual Engine (Chief Complaint -> DDx, Diagnosis -> Workup)
 // ============================================================================
 interface ComplaintDdxRule {
   keywords: string[];
-  ddx: Array<{ label: string; detail: string }>;
+  ddx: Array<{ label: string; detail: string; probability?: 'مرتفع' | 'متوسط' | 'يجب استبعاده'; redFlags?: string }>;
 }
 
 const COMPLAINT_DDX_MAP: ComplaintDdxRule[] = [
   {
     keywords: ['chest pain', 'الم صدر', 'وجع صدر', 'الم في الصدر', 'ضغط بالصدر'],
     ddx: [
-      { label: 'Acute Coronary Syndrome (ACS / MI)', detail: 'استبعد الجلطة القلبية فوراً (ECG + Troponin)' },
-      { label: 'Pulmonary Embolism (PE)', detail: 'عند ضيق التنفس وتسرع النبض' },
-      { label: 'GERD / Esophageal Spasm', detail: 'يزداد بعد الأكل أو الاستلقاء' },
-      { label: 'Musculoskeletal Chest Pain (Costochondritis)', detail: 'ألم موضعي يزداد بالضغط' },
+      { label: 'Acute Coronary Syndrome (ACS / MI)', detail: 'استبعد الجلطة القلبية فوراً (ECG + Troponin)', probability: 'يجب استبعاده', redFlags: 'تعرق بارد، ضيق نفس، انتشار للذراع الأيسر أو الفك' },
+      { label: 'Pulmonary Embolism (PE)', detail: 'عند ضيق التنفس وتسرع النبض', probability: 'يجب استبعاده', redFlags: 'انخفاض SpO2، نفث دموي، جراحة حديثة' },
+      { label: 'GERD / Esophageal Spasm', detail: 'يزداد بعد الأكل أو الاستلقاء', probability: 'متوسط' },
+      { label: 'Musculoskeletal Chest Pain (Costochondritis)', detail: 'ألم موضعي يزداد بالضغط', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['rlq', 'right lower', 'اسفل يمين البطن', 'الجانب الايمن السفلي', 'زائده'],
     ddx: [
-      { label: 'Acute Appendicitis', detail: 'ألم ينتقل للربع السفلي الأيمن + غثيان' },
-      { label: 'Ureteric Stone (Right)', detail: 'مغص كلوي يمتد للمغبن + بيلة دموية' },
-      { label: 'Ovarian Cyst Torsion / Ectopic Pregnancy', detail: 'استبعد الحمل خارج الرحم لدى الإناث' },
-      { label: 'Mesenteric Lymphadenitis', detail: 'شائع بعد التهاب فيروسي لدى الأطفال' },
+      { label: 'Acute Appendicitis', detail: 'ألم ينتقل للربع السفلي الأيمن + غثيان', probability: 'مرتفع', redFlags: 'صلابة جدار البطن أو ارتداد ألم حاد (Peritonitis)' },
+      { label: 'Ureteric Stone (Right)', detail: 'مغص كلوي يمتد للمغبن + بيلة دموية', probability: 'متوسط' },
+      { label: 'Ovarian Cyst Torsion / Ectopic Pregnancy', detail: 'استبعد الحمل خارج الرحم لدى الإناث', probability: 'يجب استبعاده', redFlags: 'نزف مهبلي أو هبوط ضغط' },
+      { label: 'Mesenteric Lymphadenitis', detail: 'شائع بعد التهاب فيروسي لدى الأطفال', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['ruq', 'right upper', 'اعلى يمين البطن', 'مراره', 'مغص مراري'],
     ddx: [
-      { label: 'Acute Calculous Cholecystitis', detail: 'علامة ميرفي موجبة + ألم بعد دسم' },
-      { label: 'Biliary Colic / Choledocholithiasis', detail: 'يرقان أو ارتفاع ALP/Bilirubin' },
-      { label: 'Peptic Ulcer Disease (PUD)', detail: 'حرقة شرسوفية متكررة' },
-      { label: 'Acute Hepatitis', detail: 'ارتفاع إنزيمات الكبد ALT/AST' },
+      { label: 'Acute Calculous Cholecystitis', detail: 'علامة ميرفي موجبة + ألم بعد دسم', probability: 'مرتفع' },
+      { label: 'Biliary Colic / Choledocholithiasis', detail: 'يرقان أو ارتفاع ALP/Bilirubin', probability: 'متوسط', redFlags: 'ثلاثي شاركو: حمى + يرقان + ألم (Cholangitis)' },
+      { label: 'Peptic Ulcer Disease (PUD)', detail: 'حرقة شرسوفية متكررة', probability: 'متوسط' },
+      { label: 'Acute Hepatitis', detail: 'ارتفاع إنزيمات الكبد ALT/AST', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['abdominal pain', 'الم بطن', 'وجع بطن', 'مغص', 'انتفاخ بطن', 'abdominal distension'],
     ddx: [
-      { label: 'Acute Gastroenteritis', detail: 'مغص مع إسهال أو إقياء' },
-      { label: 'Acute Appendicitis', detail: 'مراقبة توضع الألم في RLQ' },
-      { label: 'Intestinal Obstruction', detail: 'انتفاخ + إمساك مطلق + إقياء' },
-      { label: 'Peptic Ulcer / Gastritis', detail: 'ألم شرسوفي مرتبط بالطعام' },
-      { label: 'Renal Colic / UTI', detail: 'فحص إدرار وسونار بطن' },
+      { label: 'Acute Gastroenteritis', detail: 'مغص مع إسهال أو إقياء', probability: 'مرتفع' },
+      { label: 'Acute Appendicitis', detail: 'مراقبة توضع الألم في RLQ', probability: 'يجب استبعاده' },
+      { label: 'Intestinal Obstruction', detail: 'انتفاخ + إمساك مطلق + إقياء', probability: 'يجب استبعاده' },
+      { label: 'Peptic Ulcer / Gastritis', detail: 'ألم شرسوفي مرتبط بالطعام', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['fever', 'حمي', 'سخونه', 'حراره', 'ارتفاع حراره'],
     ddx: [
-      { label: 'Acute Viral URTI', detail: 'سعال أو رشح أو التهاب حلق' },
-      { label: 'Urinary Tract Infection (UTI)', detail: 'حرقة بول أو ألم خاصرة' },
-      { label: 'Community-Acquired Pneumonia', detail: 'سعال منتج + تسرع تنفس' },
-      { label: 'Acute Tonsillitis / Otitis Media', detail: 'فحص الحلق والأذن' },
+      { label: 'Acute Viral URTI', detail: 'سعال أو رشح أو التهاب حلق', probability: 'مرتفع' },
+      { label: 'Urinary Tract Infection (UTI)', detail: 'حرقة بول أو ألم خاصرة', probability: 'متوسط' },
+      { label: 'Community-Acquired Pneumonia', detail: 'سعال منتج + تسرع تنفس', probability: 'متوسط' },
+      { label: 'Acute Tonsillitis / Otitis Media', detail: 'فحص الحلق والأذن', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['headache', 'صداع', 'الم راس', 'وجع راس'],
     ddx: [
-      { label: 'Migraine', detail: 'صداع نابض نصف رأسي + رهاب ضوء' },
-      { label: 'Tension-Type Headache', detail: 'ضغط ثنائي الجانب حول الرأس' },
-      { label: 'Hypertensive Urgency', detail: 'قياس ضغط الدم فوراً' },
-      { label: 'Acute Sinusitis', detail: 'ألم جبهي يزداد بالانحناء للأمام' },
+      { label: 'Migraine', detail: 'صداع نابض نصف رأسي + رهاب ضوء', probability: 'مرتفع' },
+      { label: 'Tension-Type Headache', detail: 'ضغط ثنائي الجانب حول الرأس', probability: 'مرتفع' },
+      { label: 'Hypertensive Urgency', detail: 'قياس ضغط الدم فوراً', probability: 'يجب استبعاده' },
+      { label: 'Acute Sinusitis', detail: 'ألم جبهي يزداد بالانحناء للأمام', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['dyspnea', 'shortness of breath', 'ضيق نفس', 'ضيق تنفس', 'كتمه', 'صفير'],
     ddx: [
-      { label: 'Bronchial Asthma Exacerbation', detail: 'صفير زفيري + تاريخ ربو' },
-      { label: 'Acute Decompensated Heart Failure', detail: 'خراخر قاعدية + وذمة ساقين' },
-      { label: 'Pneumonia', detail: 'حمى + سعال + نقص أكسجة' },
-      { label: 'Pulmonary Embolism', detail: 'بداية مفاجئة + تسرع نبض' },
+      { label: 'Bronchial Asthma Exacerbation', detail: 'صفير زفيري + تاريخ ربو', probability: 'مرتفع' },
+      { label: 'Acute Decompensated Heart Failure', detail: 'خراخر قاعدية + وذمة ساقين', probability: 'يجب استبعاده' },
+      { label: 'Pneumonia', detail: 'حمى + سعال + نقص أكسجة', probability: 'متوسط' },
+      { label: 'Pulmonary Embolism', detail: 'بداية مفاجئة + تسرع نبض', probability: 'يجب استبعاده' },
     ],
   },
   {
     keywords: ['dysuria', 'حرقه بول', 'الم تبول', 'كثرة تبول', 'التهاب مجاري'],
     ddx: [
-      { label: 'Acute Uncomplicated Cystitis (UTI)', detail: 'حرقة وإلحاح بولي بدون حمى' },
-      { label: 'Acute Pyelonephritis', detail: 'حمى + ألم خاصرة + قشعريرة' },
-      { label: 'Urolithiasis (Renal/Ureteric Stone)', detail: 'مغص حاد + بيلة دموية' },
+      { label: 'Acute Uncomplicated Cystitis (UTI)', detail: 'حرقة وإلحاح بولي بدون حمى', probability: 'مرتفع' },
+      { label: 'Acute Pyelonephritis', detail: 'حمى + ألم خاصرة + قشعريرة', probability: 'يجب استبعاده' },
+      { label: 'Urolithiasis (Renal/Ureteric Stone)', detail: 'مغص حاد + بيلة دموية', probability: 'متوسط' },
     ],
   },
   {
-    keywords: ['toothache', 'الم سن', 'وجع سن', 'انتفاخ خد', 'خضار', 'لثه'],
+    keywords: ['toothache', 'الم سن', 'وجع سن', 'انتفاخ خد', 'لثه'],
     ddx: [
-      { label: 'Irreversible Pulpitis', detail: 'ألم عفوي ليلي مستمر مع البارد/الحار' },
-      { label: 'Periapical Abscess', detail: 'ألم بالقرع والعض + تورم محتمل' },
-      { label: 'Pericoronitis', detail: 'التهاب اللثة حول ضرس العقل' },
+      { label: 'Irreversible Pulpitis', detail: 'ألم عفوي ليلي مستمر مع البارد/الحار', probability: 'مرتفع' },
+      { label: 'Periapical Abscess', detail: 'ألم بالقرع والعض + تورم محتمل', probability: 'متوسط' },
+      { label: 'Pericoronitis', detail: 'التهاب اللثة حول ضرس العقل', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['blurred vision', 'غواش', 'ضعف نظر', 'احمرار عين', 'الم عين'],
     ddx: [
-      { label: 'Acute Angle-Closure Glaucoma', detail: 'طوارئ: ألم حاد + هالات + ارتفاع IOP' },
-      { label: 'Bacterial / Allergic Conjunctivitis', detail: 'احمرار + إفرازات أو حكة' },
-      { label: 'Corneal Abrasion / Keratitis', detail: 'فحص بالفلوريسين والمصباح الشقي' },
+      { label: 'Acute Angle-Closure Glaucoma', detail: 'طوارئ: ألم حاد + هالات + ارتفاع IOP', probability: 'يجب استبعاده' },
+      { label: 'Bacterial / Allergic Conjunctivitis', detail: 'احمرار + إفرازات أو حكة', probability: 'مرتفع' },
+      { label: 'Corneal Abrasion / Keratitis', detail: 'فحص بالفلوريسين والمصباح الشقي', probability: 'متوسط' },
     ],
   },
   {
     keywords: ['diarrhea', 'اسهال', 'تقيؤ', 'استفراغ', 'جفاف'],
     ddx: [
-      { label: 'Acute Viral Gastroenteritis', detail: 'تقييم درجة الجفاف (ORS أولوية)' },
-      { label: 'Bacterial Dysentery', detail: 'إسهال دموي/مخاطي + حمى مرتفعة' },
-      { label: 'Intussusception (Pediatrics)', detail: 'مغص متقطع حاد + براز جيلي الكشمش' },
+      { label: 'Acute Viral Gastroenteritis', detail: 'تقييم درجة الجفاف (ORS أولوية)', probability: 'مرتفع' },
+      { label: 'Bacterial Dysentery', detail: 'إسهال دموي/مخاطي + حمى مرتفعة', probability: 'متوسط' },
+      { label: 'Intussusception (Pediatrics)', detail: 'مغص متقطع حاد + براز جيلي الكشمش', probability: 'يجب استبعاده' },
     ],
   },
 ];
@@ -975,22 +1619,24 @@ const DIAGNOSIS_WORKUP_MAP: DiagnosisWorkupRule[] = [
   },
 ];
 
-function buildLocalContextualSuggestions(ctx: PatientClinicalContext): Omit<
-  CopilotLiveAnalysisResponse,
-  'status' | 'alerts' | 'disclaimer'
-> {
+function buildLocalContextualSuggestions(ctx: ReturnType<typeof normalizeContext>) {
   const complaintBlob = normalizeText(
-    `${ctx.chiefComplaint || ''} ${ctx.historyOfPresentIllness || ''} ${ctx.physicalExamination || ''}`
+    `${ctx.chiefComplaint} ${ctx.historyOfPresentIllness} ${ctx.physicalExamination}`
   );
-  const diagnosisBlob = normalizeText(ctx.diagnosis || '');
+  const diagnosisBlob = normalizeText(ctx.diagnosis);
 
   const differentialDiagnoses: CopilotSuggestionItem[] = [];
+  const rawDifferentials: Array<{
+    condition: string;
+    probability: 'مرتفع' | 'متوسط' | 'يجب استبعاده';
+    keySigns: string;
+    redFlags?: string;
+  }> = [];
   const recommendedLabs: CopilotSuggestionItem[] = [];
   const recommendedImaging: CopilotSuggestionItem[] = [];
   const recommendedHistopathology: CopilotSuggestionItem[] = [];
   const recommendedTreatments: CopilotSuggestionItem[] = [];
 
-  // 1. Differential Diagnosis from Chief Complaint
   if (complaintBlob.length >= 2) {
     const seenDdx = new Set<string>();
     for (const rule of COMPLAINT_DDX_MAP) {
@@ -1005,12 +1651,17 @@ function buildLocalContextualSuggestions(ctx: PatientClinicalContext): Omit<
             insertTarget: 'diagnosis',
             payload: { diagnosis: item.label },
           });
+          rawDifferentials.push({
+            condition: item.label,
+            probability: item.probability || 'متوسط',
+            keySigns: item.detail,
+            redFlags: item.redFlags,
+          });
         }
       }
     }
   }
 
-  // 2. Labs / Imaging / Histopathology / Treatment from Diagnosis (or fallback complaint)
   const targetForWorkup = diagnosisBlob.length >= 2 ? diagnosisBlob : complaintBlob;
   if (targetForWorkup.length >= 2) {
     const seenLabs = new Set<string>();
@@ -1047,7 +1698,7 @@ function buildLocalContextualSuggestions(ctx: PatientClinicalContext): Omit<
             id: `histo-${seenHisto.size}`,
             label: histo,
             insertTarget: 'histopathology',
-            payload: { type: 'lab', name: histo, urgency: 'routine' },
+            payload: { type: 'pathology', name: histo, urgency: 'routine' },
           });
         }
         for (const tx of rule.treatments) {
@@ -1067,6 +1718,7 @@ function buildLocalContextualSuggestions(ctx: PatientClinicalContext): Omit<
 
   return {
     differentialDiagnoses: differentialDiagnoses.slice(0, 6),
+    rawDifferentials: rawDifferentials.slice(0, 5),
     recommendedLabs: recommendedLabs.slice(0, 6),
     recommendedImaging: recommendedImaging.slice(0, 4),
     recommendedHistopathology: recommendedHistopathology.slice(0, 3),
@@ -1088,10 +1740,18 @@ export async function POST(req: NextRequest) {
     if (mode === 'legacy_patient_import') {
       const rawRows: Record<string, unknown>[] = Array.isArray(body.rows) ? body.rows : [];
       const specialtyId: SpecialtyId = body.specialtyId || 'general_surgery';
+      const customMapping: Record<string, string> =
+        body.columnMapping && typeof body.columnMapping === 'object' ? body.columnMapping : {};
 
       const mappedRecords: ImportedPatientRecord[] = rawRows.map((row, index) => {
         const keys = Object.keys(row);
-        const findVal = (candidates: string[]): string => {
+        const findMappedOrFuzzy = (targetField: string, candidates: string[]): string => {
+          const explicitCol = Object.entries(customMapping).find(
+            ([, mappedTarget]) => mappedTarget === targetField
+          )?.[0];
+          if (explicitCol && row[explicitCol] !== undefined) {
+            return String(row[explicitCol] ?? '').trim();
+          }
           for (const k of keys) {
             const norm = k.toLowerCase().trim();
             if (candidates.some((c) => norm.includes(c))) {
@@ -1102,21 +1762,23 @@ export async function POST(req: NextRequest) {
         };
 
         const fullName =
-          findVal(['name', 'patient', 'اسم', 'المريض', 'المراجع', 'الاسم']) ||
+          findMappedOrFuzzy('fullName', ['name', 'patient', 'اسم', 'المريض', 'المراجع', 'الاسم']) ||
           `مراجع مستورد #${index + 1}`;
-        const rawAge = findVal(['age', 'عمر', 'العمر', 'سنة', 'مواليد']);
+        const rawAge = findMappedOrFuzzy('age', ['age', 'عمر', 'العمر', 'سنة', 'مواليد']);
         const parsedAge = parseInt(rawAge.replace(/[^\d]/g, ''), 10) || 30;
-        const rawGender = findVal(['gender', 'sex', 'جنس', 'الجنس']).toLowerCase();
+        const rawGender = findMappedOrFuzzy('gender', ['gender', 'sex', 'جنس', 'الجنس']).toLowerCase();
         const gender: 'male' | 'female' =
           rawGender.includes('f') || rawGender.includes('انثى') || rawGender.includes('أنثى')
             ? 'female'
             : 'male';
-        const phone = findVal(['phone', 'mobile', 'tel', 'هاتف', 'موبايل', 'رقم']);
-        const diagnosis = findVal(['diag', 'dx', 'تشخيص', 'التشخيص', 'الحالة']);
-        const complaint = findVal(['complaint', 'cc', 'شكوى', 'الشكوى', 'ملاحظات', 'note']);
-        const treatment = findVal(['rx', 'med', 'drug', 'treat', 'علاج', 'دواء', 'وصفة']);
+        const phone = findMappedOrFuzzy('phone', ['phone', 'mobile', 'tel', 'هاتف', 'موبايل', 'رقم']);
+        const diagnosis = findMappedOrFuzzy('diagnosis', ['diag', 'dx', 'تشخيص', 'التشخيص', 'الحالة']);
+        const complaint = findMappedOrFuzzy('chiefComplaint', ['complaint', 'cc', 'شكوى', 'الشكوى', 'ملاحظات', 'note']);
+        const treatment = findMappedOrFuzzy('medications', ['rx', 'med', 'drug', 'treat', 'علاج', 'دواء', 'وصفة']);
+        const allergiesRaw = findMappedOrFuzzy('allergies', ['allerg', 'تحسس', 'حساسية']);
         const visitDate =
-          findVal(['date', 'تاريخ', 'الزيارة']) || new Date().toISOString().slice(0, 10);
+          findMappedOrFuzzy('visitDate', ['date', 'تاريخ', 'الزيارة']) ||
+          new Date().toISOString().slice(0, 10);
 
         const knownKeys = [
           'name', 'patient', 'اسم', 'المريض', 'المراجع', 'الاسم',
@@ -1126,11 +1788,13 @@ export async function POST(req: NextRequest) {
           'diag', 'dx', 'تشخيص', 'التشخيص',
           'complaint', 'cc', 'شكوى', 'الشكوى',
           'rx', 'med', 'drug', 'treat', 'علاج', 'دواء', 'وصفة',
+          'allerg', 'تحسس', 'حساسية',
           'date', 'تاريخ',
         ];
 
         const unmappedRawFields: Record<string, string> = {};
         for (const k of keys) {
+          if (customMapping[k] && customMapping[k] !== 'ignore') continue;
           const norm = k.toLowerCase().trim();
           if (!knownKeys.some((ck) => norm.includes(ck)) && String(row[k] ?? '').trim()) {
             unmappedRawFields[k] = String(row[k]).trim();
@@ -1151,7 +1815,9 @@ export async function POST(req: NextRequest) {
             ageUnit: 'years',
             gender,
             phone: phone || '07700000000',
-            allergies: [],
+            allergies: allergiesRaw
+              ? allergiesRaw.split(/[,،;]+/).map((s) => s.trim()).filter(Boolean)
+              : [],
             chronicDiseases: [],
             pastSurgeries: [],
             currentMedications: treatment ? [treatment] : [],
@@ -1180,41 +1846,64 @@ export async function POST(req: NextRequest) {
     }
 
     // ========================================================================
-    // MODE 2: محرك لوغوس كوبايلوت الحي (Live Contextual Clinical Engine)
+    // MODE 2: محرك LOGOS Clinical Assistant الحي (يدعم كافة الأنماط)
     // ========================================================================
-    if (mode === 'copilot_live_analysis') {
-      const ctx: PatientClinicalContext = body.context || {};
-      const specialtyId: SpecialtyId = ctx.specialtyId || body.specialtyId || 'general_surgery';
-      const specConfig = SPECIALTIES_CONFIG[specialtyId] || SPECIALTIES_CONFIG.general_surgery;
+    if (
+      mode === 'copilot_live_analysis' ||
+      mode === 'drug-alternatives' ||
+      mode === 'differential' ||
+      mode === 'orders-advisor'
+    ) {
+      const rawCtx: PatientClinicalContext = {
+        ...(body.patientContext || {}),
+        ...(body.context || {}),
+        specialtyId:
+          body.context?.specialtyId ||
+          body.patientContext?.specialtyId ||
+          body.specialtyId ||
+          'general_surgery',
+      };
+      const ctx = normalizeContext(rawCtx);
+      const specConfig =
+        SPECIALTIES_CONFIG[ctx.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
 
-      // 1. فحص الأمان الدوائي الحتمي (فوري 100% ولا يعتمد على توفر الإنترنت)
-      const alerts = evaluateClinicalSafety(ctx);
+      // 1. فحص الأمان الدوائي والعلامات الحيوية وحالات الخطر التخصصية حتمياً
+      const medAlerts = evaluateClinicalSafety(ctx);
+      const vitalSignals = evaluateVitalSignsSignals(ctx.vitalSigns, ctx.ageYears);
+      const specialtyAndNoteSignals = evaluateSpecialtyRedFlagsAndNotes(ctx);
+      const medSignals = mapAlertsToClinicalSignals(medAlerts, ctx.specialtyId);
+
+      const allSignals: ClinicalSignal[] = [
+        ...medSignals,
+        ...vitalSignals,
+        ...specialtyAndNoteSignals,
+      ];
 
       // 2. الاقتراحات السريرية المحلية الفورية
-      let suggestions = buildLocalContextualSuggestions(ctx);
+      const suggestions = buildLocalContextualSuggestions(ctx);
 
       const hasClinicalInput = Boolean(
-        ctx.chiefComplaint?.trim() ||
-          ctx.diagnosis?.trim() ||
-          ctx.physicalExamination?.trim() ||
-          (ctx.medications && ctx.medications.length > 0)
+        ctx.chiefComplaint ||
+          ctx.diagnosis ||
+          ctx.physicalExamination ||
+          ctx.medications.length > 0
       );
 
       // 3. إثراء ذكي عبر LLM فقط عند وجود نص سريري وعدم كفاية المطابقة المحلية
       const needsAiEnrichment =
         hasClinicalInput &&
         (suggestions.differentialDiagnoses.length === 0 ||
-          (ctx.diagnosis?.trim() && suggestions.recommendedLabs.length === 0)) &&
+          (ctx.diagnosis && suggestions.recommendedLabs.length === 0)) &&
         Boolean(process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY);
 
       if (needsAiEnrichment) {
-        const aiPrompt = `You are Logos Copilot, a concise clinical decision support engine (${specConfig.nameEn}).
+        const aiPrompt = `You are LOGOS Clinical Assistant, a concise clinical decision support engine (${specConfig.nameEn}).
 Return ONLY valid JSON with concise clinical items (NO prose, NO fluff).
-Patient: Age ${ctx.age ?? 'N/A'} ${ctx.ageUnit || 'years'}, Weight ${ctx.weightKg ?? 'N/A'} kg, Gender ${ctx.gender || 'N/A'}, Allergies: ${(ctx.allergies || []).join(', ') || 'None'}, Chronic: ${(ctx.chronicDiseases || []).join(', ') || 'None'}.
-Chief Complaint: ${ctx.chiefComplaint || ''}
-Exam: ${ctx.physicalExamination || ''}
-Diagnosis: ${ctx.diagnosis || ''}
-Medications: ${(ctx.medications || []).map((m) => `${m.drugName} ${m.dosage || ''} ${m.frequency || ''}`).join('; ')}
+Patient: Age ${ctx.ageYears ?? 'N/A'} years, Weight ${ctx.weightKg ?? 'N/A'} kg, Gender ${ctx.gender || 'N/A'}, Allergies: ${ctx.allergies.join(', ') || 'None'}, Chronic: ${ctx.chronicDiseases.join(', ') || 'None'}.
+Chief Complaint: ${ctx.chiefComplaint}
+Exam: ${ctx.physicalExamination}
+Diagnosis: ${ctx.diagnosis}
+Medications: ${ctx.medications.map((m) => `${m.drugName} ${m.dosage || ''} ${m.frequency || ''}`).join('; ')}
 
 JSON Schema:
 {
@@ -1255,6 +1944,11 @@ JSON Schema:
                 insertTarget: 'diagnosis',
                 payload: { diagnosis: d.label },
               }));
+            suggestions.rawDifferentials = parsed.differentialDiagnoses.slice(0, 4).map((d) => ({
+              condition: d.label,
+              probability: 'متوسط',
+              keySigns: d.detail || '',
+            }));
           }
           if (suggestions.recommendedLabs.length === 0 && Array.isArray(parsed.recommendedLabs)) {
             suggestions.recommendedLabs = parsed.recommendedLabs.slice(0, 5).map((l, i) => ({
@@ -1287,7 +1981,7 @@ JSON Schema:
                 id: `ai-histo-${i}`,
                 label: h,
                 insertTarget: 'histopathology',
-                payload: { type: 'lab', name: h, urgency: 'routine' },
+                payload: { type: 'pathology', name: h, urgency: 'routine' },
               }));
           }
           if (
@@ -1307,7 +2001,7 @@ JSON Schema:
           if (Array.isArray(parsed.extraAlerts)) {
             parsed.extraAlerts.slice(0, 3).forEach((a, i) => {
               if (a.title && a.message) {
-                alerts.push({
+                const newAlert: CopilotSafetyAlert = {
                   id: `ai-alert-${i}-${a.title}`,
                   severity: a.severity === 'critical_red' ? 'critical_red' : 'warning_amber',
                   category: a.category || 'ddi',
@@ -1315,6 +2009,25 @@ JSON Schema:
                   message: a.message,
                   drugsInvolved: Array.isArray(a.drugsInvolved) ? a.drugsInvolved : [],
                   safeAlternative: a.safeAlternative,
+                };
+                medAlerts.push(newAlert);
+                allSignals.push({
+                  id: newAlert.id,
+                  severity: newAlert.severity === 'critical_red' ? 'critical' : 'caution',
+                  domain: 'drug_interaction',
+                  specialtyId: ctx.specialtyId,
+                  titleAr: newAlert.title,
+                  titleEn: newAlert.title,
+                  summaryAr: newAlert.message,
+                  summaryEn: newAlert.message,
+                  involvedItems: newAlert.drugsInvolved,
+                  recommendedActionAr:
+                    newAlert.safeAlternative || 'تحقق سريرياً قبل الاعتماد.',
+                  recommendedActionEn:
+                    newAlert.safeAlternative || 'Verify clinically before prescribing.',
+                  safeAlternativeAr: newAlert.safeAlternative,
+                  source: 'ai_clinical_review',
+                  requiresAcknowledgment: newAlert.severity === 'critical_red',
                 });
               }
             });
@@ -1322,13 +2035,16 @@ JSON Schema:
         }
       }
 
-      const hasCritical = alerts.some((a) => a.severity === 'critical_red');
-      const hasWarning = alerts.some((a) => a.severity === 'warning_amber');
+      const hasCritical = allSignals.some((s) => s.severity === 'critical');
+      const hasWarning = allSignals.some(
+        (s) => s.severity === 'high' || s.severity === 'caution'
+      );
       const hasSuggestions =
         suggestions.differentialDiagnoses.length > 0 ||
         suggestions.recommendedLabs.length > 0 ||
         suggestions.recommendedImaging.length > 0 ||
-        suggestions.recommendedTreatments.length > 0;
+        suggestions.recommendedTreatments.length > 0 ||
+        allSignals.length > 0;
 
       const status: CopilotLiveAnalysisResponse['status'] = hasCritical
         ? 'critical'
@@ -1340,45 +2056,91 @@ JSON Schema:
 
       const analysis: CopilotLiveAnalysisResponse = {
         status,
-        alerts,
-        ...suggestions,
-        disclaimer: CLINICAL_DISCLAIMER,
+        alerts: medAlerts,
+        signals: allSignals,
+        differentialDiagnoses: suggestions.differentialDiagnoses,
+        recommendedLabs: suggestions.recommendedLabs,
+        recommendedImaging: suggestions.recommendedImaging,
+        recommendedHistopathology: suggestions.recommendedHistopathology,
+        recommendedTreatments: suggestions.recommendedTreatments,
+        disclaimer: `${CLINICAL_DISCLAIMER_AR} | ${CLINICAL_DISCLAIMER_EN}`,
       };
 
-      return NextResponse.json({ success: true, analysis });
+      // حقول التوافق العكسي مع الاستدعاءات القديمة لـ MedicalAiChatbot
+      return NextResponse.json({
+        success: true,
+        analysis,
+        signals: allSignals,
+        hasAlert: medAlerts.length > 0 || hasCritical || hasWarning,
+        severity: hasCritical ? 'high' : hasWarning ? 'moderate' : 'info',
+        alerts: medAlerts.map((a) => ({
+          severity: a.severity === 'critical_red' ? 'high' : 'moderate',
+          title: a.title,
+          mechanism: a.message,
+          alternatives: a.safeAlternative ? [a.safeAlternative] : [],
+        })),
+        differentials: suggestions.rawDifferentials,
+        summary: ctx.chiefComplaint
+          ? `تحليل أولي للشكوى: ${ctx.chiefComplaint}`
+          : 'التشخيص التفريقي المقترح',
+        labs: suggestions.recommendedLabs.map((l) => l.label),
+        radiology: suggestions.recommendedImaging.map((i) => i.label),
+        histopathology: suggestions.recommendedHistopathology.map((h) => h.label),
+        rationale: 'الاستقصاءات الموصى بها بناءً على المعطيات السريرية:',
+        sources: ['LOGOS Deterministic Safety Rules', 'UpToDate Clinical Reference', 'BNF / Lexicomp'],
+        disclaimer: CLINICAL_DISCLAIMER_AR,
+      });
     }
 
     // ========================================================================
-    // MODE 3: محادثة لوغوس كوبايلوت السريرية المباشرة (Copilot Chat)
+    // MODE 3: محادثة LOGOS Clinical Assistant المباشرة
     // ========================================================================
-    if (mode === 'copilot_chat') {
-      const message = String(body.message || '').trim();
-      const ctx: PatientClinicalContext = body.context || {};
-      const specialtyId: SpecialtyId = ctx.specialtyId || body.specialtyId || 'general_surgery';
-      const specConfig = SPECIALTIES_CONFIG[specialtyId] || SPECIALTIES_CONFIG.general_surgery;
+    if (mode === 'copilot_chat' || mode === 'clinical-chat') {
+      const message = String(body.message || body.question || '').trim();
+      const rawCtx: PatientClinicalContext = {
+        ...(body.patientContext || {}),
+        ...(body.context || {}),
+        specialtyId:
+          body.context?.specialtyId ||
+          body.patientContext?.specialtyId ||
+          body.specialtyId ||
+          'general_surgery',
+      };
+      const ctx = normalizeContext(rawCtx);
+      const specConfig =
+        SPECIALTIES_CONFIG[ctx.specialtyId] || SPECIALTIES_CONFIG.general_surgery;
 
       if (!message) {
         return NextResponse.json({ success: false, error: 'الرسالة فارغة' }, { status: 400 });
       }
 
       const safetyAlerts = evaluateClinicalSafety(ctx);
+      const vitalSignals = evaluateVitalSignsSignals(ctx.vitalSigns, ctx.ageYears);
+      const specialtySignals = evaluateSpecialtyRedFlagsAndNotes(ctx);
+      const allSignals: ClinicalSignal[] = [
+        ...mapAlertsToClinicalSignals(safetyAlerts, ctx.specialtyId),
+        ...vitalSignals,
+        ...specialtySignals,
+      ];
       const localHints = buildLocalContextualSuggestions(ctx);
 
-      const chatPrompt = `You are Logos Copilot, a concise Arabic/English clinical decision-support assistant for a physician in ${specConfig.nameEn} (${specConfig.nameAr}).
+      const chatPrompt = `You are LOGOS Clinical Assistant, a concise Arabic/English clinical decision-support assistant for a physician in ${specConfig.nameEn} (${specConfig.nameAr}).
 Rules:
 - Be direct, structured in brief clinical bullet points, zero fluff or greetings.
 - Use English medical terms alongside clear Arabic explanations.
-- Highlight any drug safety/allergy/overdose risks immediately if present.
+- Highlight any drug safety/allergy/overdose/vital-sign/red-flag risks immediately if present.
+- Never fabricate lethal dose thresholds; state if reference data is incomplete.
 
 Active Patient Context:
-- Age/Sex/Weight: ${ctx.age ?? '-'} ${ctx.ageUnit || 'y'} / ${ctx.gender || '-'} / ${ctx.weightKg ? `${ctx.weightKg}kg` : '-'}
-- Allergies: ${(ctx.allergies || []).join(', ') || 'None'}
-- Chronic Diseases: ${(ctx.chronicDiseases || []).join(', ') || 'None'}
+- Age/Sex/Weight: ${ctx.ageYears ?? '-'} y / ${ctx.gender || '-'} / ${ctx.weightKg ? `${ctx.weightKg}kg` : '-'}
+- Allergies: ${ctx.allergies.join(', ') || 'None'}
+- Chronic Diseases: ${ctx.chronicDiseases.join(', ') || 'None'}
+- Vitals: BP ${ctx.vitalSigns.bp || '-'}, HR ${ctx.vitalSigns.hr || '-'}, Temp ${ctx.vitalSigns.temp || '-'}, SpO2 ${ctx.vitalSigns.spo2 || '-'}, RBS ${ctx.vitalSigns.rbs || '-'}
 - Chief Complaint: ${ctx.chiefComplaint || '-'}
 - Examination: ${ctx.physicalExamination || '-'}
 - Diagnosis: ${ctx.diagnosis || '-'}
-- Active Rx: ${(ctx.medications || []).map((m) => `${m.drugName} ${m.dosage || ''} ${m.frequency || ''}`).join('; ') || 'None'}
-- Active Safety Alerts: ${safetyAlerts.map((a) => `${a.title}: ${a.message}`).join(' | ') || 'None'}
+- Active Rx: ${ctx.medications.map((m) => `${m.drugName} ${m.dosage || ''} ${m.frequency || ''}`).join('; ') || 'None'}
+- Active Clinical Signals: ${allSignals.map((s) => `[${s.severity.toUpperCase()}] ${s.titleAr}: ${s.summaryAr}`).join(' | ') || 'None'}
 
 Physician Question: ${message}`;
 
@@ -1388,22 +2150,30 @@ Physician Question: ${message}`;
         return NextResponse.json({
           success: true,
           reply: aiReply,
+          answer: aiReply,
           alerts: safetyAlerts,
-          disclaimer: CLINICAL_DISCLAIMER,
+          signals: allSignals,
+          sources: ['LOGOS Clinical Knowledge Base', 'UpToDate Reference', 'BNF / Lexicomp'],
+          disclaimer: CLINICAL_DISCLAIMER_AR,
         });
       }
 
       // رد محلي سريري مختصر عند عدم وجود مفتاح API
       const lines: string[] = [];
-      if (safetyAlerts.length > 0) {
-        lines.push('تنبيهات أمان دوائي نشطة:');
-        safetyAlerts.forEach((a) => {
-          lines.push(`• ${a.title}: ${a.message}${a.safeAlternative ? ` (البديل: ${a.safeAlternative})` : ''}`);
+      const criticalAndWarn = allSignals.filter((s) =>
+        ['critical', 'high', 'caution'].includes(s.severity)
+      );
+      if (criticalAndWarn.length > 0) {
+        lines.push('⚠️ تنبيهات الأمان السريري النشطة:');
+        criticalAndWarn.forEach((s) => {
+          lines.push(
+            `• ${s.titleAr}: ${s.summaryAr} — الإجراء المقترح: ${s.recommendedActionAr}`
+          );
         });
       }
       if (localHints.differentialDiagnoses.length > 0) {
         lines.push(
-          `التشخيصات التفريقية الأقرب: ${localHints.differentialDiagnoses.map((d) => d.label).join('، ')}`
+          `• التشخيصات التفريقية الأقرب: ${localHints.differentialDiagnoses.map((d) => d.label).join('، ')}`
         );
       }
       if (localHints.recommendedLabs.length > 0 || localHints.recommendedImaging.length > 0) {
@@ -1411,19 +2181,23 @@ Physician Question: ${message}`;
           ...localHints.recommendedLabs.map((l) => l.label),
           ...localHints.recommendedImaging.map((i) => i.label),
         ];
-        lines.push(`الفحوصات المقترحة: ${workup.join('، ')}`);
+        lines.push(`• الفحوصات المقترحة: ${workup.join('، ')}`);
       }
       if (lines.length === 0) {
         lines.push(
-          `لم تتوفر مفاتيح الذكاء الاصطناعي السحابية حالياً؛ اكتب الشكوى أو التشخيص أو الدواء داخل الحقول السريرية لتفعيل التحليل التفريقي وفحص التداخلات والجرعات تلقائياً (${specConfig.nameAr}).`
+          `لم تتوفر مفاتيح الذكاء الاصطناعي السحابية حالياً؛ اكتب الشكوى أو العلامات الحيوية أو التشخيص أو الدواء داخل الحقول السريرية لتفعيل الفحص الحتمي الفوري للتداخلات والجرعات وعلامات الخطر (${specConfig.nameAr}).`
         );
       }
 
+      const fallbackReply = lines.join('\n');
       return NextResponse.json({
         success: true,
-        reply: lines.join('\n'),
+        reply: fallbackReply,
+        answer: fallbackReply,
         alerts: safetyAlerts,
-        disclaimer: CLINICAL_DISCLAIMER,
+        signals: allSignals,
+        sources: ['LOGOS Deterministic Safety Engine', 'NICE / UpToDate Protocols'],
+        disclaimer: CLINICAL_DISCLAIMER_AR,
       });
     }
 
