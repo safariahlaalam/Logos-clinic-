@@ -1,44 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSpecialtyConfig } from '@/config/specialties';
-
-export interface ScribeMedicationItem {
-  name: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
-  instructions?: string;
-}
-
-export interface ParsedScribePayload {
-  chiefComplaint: string;
-  symptoms: string[];
-  history: string;
-  examination: string;
-  diagnosis: string;
-  medications: ScribeMedicationItem[];
-  labs: string[];
-  notes: string;
-}
-
-export interface VoiceFullReportResult {
-  chiefComplaint: string;
-  historyOfPresentIllness: string;
-  vitalSigns: {
-    bp?: string;
-    hr?: string;
-    temp?: string;
-    spo2?: string;
-    rr?: string;
-  };
-  physicalExam: string;
-  differentialDiagnosis: string[];
-  primaryDiagnosis: string;
-  treatmentPlan: string;
-  prescriptions: ScribeMedicationItem[];
-  labOrders: string[];
-  followUp: string;
-  fullNarrativeReport: string;
-}
+import { getSpecialtyConfig } from '@/data/specialties';
+import { SpecialtyId } from '@/types/logos';
 
 function extractCleanJson<T>(rawText: string): T {
   const cleaned = rawText
@@ -49,7 +11,7 @@ function extractCleanJson<T>(rawText: string): T {
   return JSON.parse(cleaned) as T;
 }
 
-async function callLlmProvider(systemPrompt: string, userPrompt: string): Promise<string> {
+async function callAiModel(systemPrompt: string, userPrompt: string): Promise<string> {
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
 
@@ -118,79 +80,75 @@ async function callLlmProvider(systemPrompt: string, userPrompt: string): Promis
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const transcript: string = (body?.transcript || body?.text || '').trim();
-    const mode: string = body?.mode || 'standard';
-    const specialty = getSpecialtyConfig(body?.specialty);
-    const patientInfo = body?.patientInfo || {};
+    const transcript: string = (body?.transcript || '').trim();
+    const specialtyId: SpecialtyId = body?.specialtyId || 'internal_medicine';
+    const specialty = getSpecialtyConfig(specialtyId);
+    const patient = body?.patient || {};
+    const currentVitals = body?.currentVitals || {};
 
     if (!transcript) {
       return NextResponse.json(
-        { error: 'النص الصوتي أو السريري فارغ. يرجى تسجيل أو إدخال تفاصيل الفحص.' },
+        { ok: false, error: 'النص السريري فارغ.' },
         { status: 400 }
       );
     }
 
-    if (mode === 'voice_full_report') {
-      const systemPrompt = `You are an expert clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}).
-Specialty clinical guidance: ${specialty.aiSystemPromptHint}
-Convert the clinician's spoken consultation transcript (which may mix Arabic, Iraqi dialect, and English medical terms) into a comprehensive, structured medical report.
-Keep medical drug names, lab tests, and clinical diagnoses accurate in English while preserving clear Arabic or bilingual clinical narratives as appropriate for an Iraqi/Arab clinic record.
+    const systemPrompt = `You are an expert clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}).
+Convert the doctor's spoken or written consultation notes (which may mix Iraqi/Arabic dialect and English medical terms) into a clean, accurate, structured clinical record.
+Keep medication names, dosages, and lab/imaging order names accurate in English, while preserving clear clinical descriptions.
 Return ONLY valid JSON matching this exact schema:
 {
   "chiefComplaint": "string",
   "historyOfPresentIllness": "string",
-  "vitalSigns": { "bp": "string", "hr": "string", "temp": "string", "spo2": "string", "rr": "string" },
-  "physicalExam": "string",
-  "differentialDiagnosis": ["string"],
-  "primaryDiagnosis": "string",
-  "treatmentPlan": "string",
-  "prescriptions": [{ "name": "string", "dosage": "string", "frequency": "string", "duration": "string", "instructions": "string" }],
-  "labOrders": ["string"],
-  "followUp": "string",
-  "fullNarrativeReport": "string"
-}`;
-
-      const userPrompt = `Patient Context: ${JSON.stringify(patientInfo)}\nSpecialty: ${specialty.nameEn}\nConsultation Transcript:\n${transcript}`;
-      const rawOutput = await callLlmProvider(systemPrompt, userPrompt);
-      const report = extractCleanJson<VoiceFullReportResult>(rawOutput);
-
-      return NextResponse.json({
-        success: true,
-        mode: 'voice_full_report',
-        report,
-      });
-    }
-
-    // الوضع القياسي الافتراضي (ParsedScribePayload)
-    const standardSystemPrompt = `You are an expert medical scribe for LOGOS Clinic (${specialty.nameEn}).
-Specialty clinical guidance: ${specialty.aiSystemPromptHint}
-Extract structured clinical fields from the transcript (Arabic/English mixed).
-Return ONLY valid JSON matching this exact schema:
-{
-  "chiefComplaint": "string",
-  "symptoms": ["string"],
-  "history": "string",
-  "examination": "string",
+  "examinationFindings": "string",
   "diagnosis": "string",
-  "medications": [{ "name": "string", "dosage": "string", "frequency": "string", "duration": "string", "instructions": "string" }],
-  "labs": ["string"],
-  "notes": "string"
+  "clinicalAdvice": "string",
+  "vitalSigns": {
+    "bp": "string",
+    "hr": "string",
+    "temp": "string",
+    "spo2": "string",
+    "rr": "string",
+    "rbs": "string",
+    "weight": "string"
+  },
+  "prescriptions": [
+    {
+      "drugName": "string",
+      "genericName": "string",
+      "dosage": "string",
+      "frequency": "string",
+      "duration": "string",
+      "instructions": "string"
+    }
+  ],
+  "diagnostics": [
+    {
+      "type": "lab",
+      "name": "string",
+      "urgency": "routine"
+    }
+  ]
 }`;
 
-    const rawOutput = await callLlmProvider(
-      standardSystemPrompt,
-      `Specialty: ${specialty.nameEn}\nTranscript:\n${transcript}`
-    );
-    const data = extractCleanJson<ParsedScribePayload>(rawOutput);
+    const userPrompt = `Specialty: ${specialty.nameEn} (${specialty.nameAr})
+Patient Info: ${JSON.stringify(patient)}
+Current Vitals: ${JSON.stringify(currentVitals)}
+Consultation Transcript:
+${transcript}`;
+
+    const raw = await callAiModel(systemPrompt, userPrompt);
+    const report = extractCleanJson(raw);
 
     return NextResponse.json({
-      success: true,
-      mode: 'standard',
-      data,
+      ok: true,
+      report,
+      data: report,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unexpected server error in /api/ai-scribe';
+    const message =
+      error instanceof Error ? error.message : 'Unexpected error in /api/ai-scribe';
     console.error('[AI-Scribe Error]:', message);
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
