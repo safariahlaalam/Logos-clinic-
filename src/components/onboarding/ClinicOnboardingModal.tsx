@@ -1,3 +1,4 @@
+// src/components/onboarding/ClinicOnboardingModal.tsx
 'use client';
 
 import React, { useMemo, useState } from 'react';
@@ -24,6 +25,10 @@ import {
   UiLanguage,
 } from '@/types/logos';
 import { SPECIALTIES_CONFIG } from '@/config/specialties';
+import {
+  saveActiveStaffSession,
+  generateCryptographicRandomHex,
+} from '@/lib/license-guard';
 
 export type WorkspaceRole = 'doctor' | 'receptionist';
 
@@ -170,14 +175,14 @@ export default function ClinicOnboardingModal({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const selectedSpecialty = useMemo(
-    () => SPECIALTIES_CONFIG[specialtyId],
-    [specialtyId]
-  );
-
   const allSpecialties = useMemo(
     () => Object.values(SPECIALTIES_CONFIG),
     []
+  );
+
+  const selectedSpecialty = useMemo(
+    () => SPECIALTIES_CONFIG[specialtyId] || allSpecialties[0],
+    [specialtyId, allSpecialties]
   );
 
   if (!isOpen) return null;
@@ -271,8 +276,9 @@ export default function ClinicOnboardingModal({
       enablePediatricVisualEducation: isPediatrics,
     };
 
+    const resolvedRole: WorkspaceRole = enableRoleSeparation ? activeRole : 'doctor';
     const roleConfig: ClinicRoleSecurityConfig = {
-      activeRole: enableRoleSeparation ? activeRole : 'doctor',
+      activeRole: resolvedRole,
       enableRoleSeparation,
       doctorPin: enableRoleSeparation && doctorPin.trim() ? doctorPin.trim() : undefined,
       receptionistPin:
@@ -284,6 +290,23 @@ export default function ClinicOnboardingModal({
     };
 
     saveStoredRoleConfig(roleConfig);
+    saveActiveStaffSession({
+      staffId:
+        resolvedRole === 'doctor'
+          ? `DOC-${generateCryptographicRandomHex(4)}`
+          : `RCP-${generateCryptographicRandomHex(4)}`,
+      staffName:
+        resolvedRole === 'doctor'
+          ? finalSettings.doctorName
+          : roleConfig.receptionistName || 'موظف الاستقبال',
+      role: resolvedRole,
+      clinicId: `CLN-${generateCryptographicRandomHex(4)}`,
+      clinicName: finalSettings.clinicName,
+      specialtyId: finalSettings.specialtyId,
+      sessionToken: `SES-${generateCryptographicRandomHex(12)}`,
+      joinedAt: new Date().toISOString(),
+    });
+
     onRoleConfigured?.(roleConfig);
     onComplete(finalSettings);
   };
@@ -448,29 +471,31 @@ export default function ClinicOnboardingModal({
                 </select>
 
                 {/* Dynamic Specialty Capabilities Preview */}
-                <div className="mt-2.5 rounded-xl bg-brand/5 border border-brand/20 p-3 flex flex-wrap items-center gap-2 text-xs">
-                  <Sparkles className="w-4 h-4 text-brand shrink-0" />
-                  <span className="font-bold text-ink">
-                    سيُفعّل تلقائياً لاختصاص {selectedSpecialty.nameAr}:
-                  </span>
-                  {selectedSpecialty.enablePediatricsTools ? (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
-                      مخططات النمو WHO + حاسبة الجرعات + بطاقات التثقيف البصري للأهل
+                {selectedSpecialty && (
+                  <div className="mt-2.5 rounded-xl bg-brand/5 border border-brand/20 p-3 flex flex-wrap items-center gap-2 text-xs">
+                    <Sparkles className="w-4 h-4 text-brand shrink-0" />
+                    <span className="font-bold text-ink">
+                      سيُفعّل تلقائياً لاختصاص {selectedSpecialty.nameAr}:
                     </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full bg-brand/15 text-brand font-semibold">
-                      مجسم تشريحي 3D: {selectedSpecialty.primary3DModel}
-                      {selectedSpecialty.secondary3DModel
-                        ? ` + ${selectedSpecialty.secondary3DModel}`
-                        : ''}
-                    </span>
-                  )}
-                  {selectedSpecialty.enableBeforeAfterGallery && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold">
-                      معرض صور قبل وبعد + الليزر والحقن
-                    </span>
-                  )}
-                </div>
+                    {selectedSpecialty.enablePediatricsTools ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                        مخططات النمو WHO + حاسبة الجرعات + بطاقات التثقيف البصري للأهل
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-full bg-brand/15 text-brand font-semibold">
+                        مجسم تشريحي 3D: {selectedSpecialty.primary3DModel}
+                        {selectedSpecialty.secondary3DModel
+                          ? ` + ${selectedSpecialty.secondary3DModel}`
+                          : ''}
+                      </span>
+                    )}
+                    {selectedSpecialty.enableBeforeAfterGallery && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold">
+                        معرض صور قبل وبعد + الليزر والحقن
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -685,7 +710,7 @@ export default function ClinicOnboardingModal({
                   </div>
                 </label>
 
-                {!selectedSpecialty.enablePediatricsTools && (
+                {!selectedSpecialty?.enablePediatricsTools && (
                   <label className="flex items-start gap-3 p-3.5 rounded-xl bg-surface border border-border cursor-pointer hover:border-brand/40 transition">
                     <input
                       type="checkbox"
@@ -929,7 +954,7 @@ export default function ClinicOnboardingModal({
                   <div>
                     <h3 className="text-base font-extrabold text-ink">{clinicName}</h3>
                     <p className="text-xs text-ink-muted">
-                      {doctorTitle} {doctorName} — {selectedSpecialty.nameAr}
+                      {doctorTitle} {doctorName} — {selectedSpecialty?.nameAr}
                     </p>
                   </div>
                 </div>
@@ -951,9 +976,9 @@ export default function ClinicOnboardingModal({
                   <div className="rounded-xl bg-surface p-3 border border-border">
                     <span className="text-ink-muted block mb-1">الوحدة التخصصية المفعّلة</span>
                     <span className="text-brand font-bold">
-                      {selectedSpecialty.enablePediatricsTools
+                      {selectedSpecialty?.enablePediatricsTools
                         ? 'مخططات WHO + التثقيف البصري للأطفال'
-                        : `المجسم التشريحي 3D (${selectedSpecialty.primary3DModel})`}
+                        : `المجسم التشريحي 3D (${selectedSpecialty?.primary3DModel})`}
                     </span>
                   </div>
                   <div className="rounded-xl bg-surface p-3 border border-border">
