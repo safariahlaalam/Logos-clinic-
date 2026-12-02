@@ -1,5 +1,6 @@
 // ============================================================================
-// LOGOS Clinic — Core Domain Types & Contracts (Batch 1 Upgraded — 100% Backwards Compatible)
+// LOGOS Clinic — Core Domain Types & Clinical Architecture Contracts
+// Upgraded (Phase 1–16 + Mandatory Clinical Intelligence) — 100% Backwards Compatible
 // ============================================================================
 
 export type UiLanguage = 'ar' | 'en';
@@ -57,6 +58,98 @@ export type SpecialtyId =
   | 'psychiatry';
 
 // ============================================================================
+// 0. RBAC, Roles, Navigation & Licensing Contracts (Phases 3, 9, 10)
+// ============================================================================
+
+export type UserRole = 'doctor' | 'receptionist' | 'clinic_admin';
+
+export type WorkspaceEnvironment = 'doctor' | 'reception';
+
+export type ClinicalConsultationSectionId =
+  | 'history'
+  | 'examination'
+  | 'investigations'
+  | 'medications'
+  | 'procedures';
+
+export type SecondaryNavDestinationId =
+  | 'today_registry'
+  | 'patient_archive'
+  | 'import_center'
+  | 'clinic_settings'
+  | 'general_settings'
+  | 'clinic_profile'
+  | 'staff_permissions'
+  | 'subscription_account'
+  | 'financial_reports'
+  | 'audit_logs'
+  | 'integrations'
+  | 'specialty_config'
+  | 'print_templates'
+  | 'help_support';
+
+export type PermissionKey =
+  | 'queue:view'
+  | 'queue:manage'
+  | 'patients:register'
+  | 'patients:view_demographics'
+  | 'patients:view_clinical_records'
+  | 'consultation:read'
+  | 'consultation:write'
+  | 'prescriptions:write'
+  | 'procedures:write'
+  | 'investigations:order'
+  | 'copilot:access'
+  | 'referrals:create'
+  | 'print:clinical_documents'
+  | 'billing:view_basic'
+  | 'finance:view_reports'
+  | 'import:execute'
+  | 'settings:manage'
+  | 'staff:manage'
+  | 'audit:view';
+
+export interface ClinicStaffMember {
+  id: string;
+  fullName: string;
+  role: UserRole;
+  specialtyId?: SpecialtyId;
+  subSpecialty?: string;
+  phone?: string;
+  email?: string;
+  isActive: boolean;
+  invitationCode?: string;
+  invitedAt?: string;
+  joinedAt?: string;
+}
+
+export interface UserSessionContext {
+  userId: string;
+  clinicId: string;
+  displayName: string;
+  role: UserRole;
+  activeEnvironment: WorkspaceEnvironment;
+  specialtyId?: SpecialtyId;
+  permissions: PermissionKey[];
+  sessionStartedAt: string;
+}
+
+export interface LicenseActivationRecord {
+  licenseId: string;
+  clinicId: string;
+  planId: SubscriptionPlanId;
+  status: 'active' | 'expired' | 'revoked' | 'trial' | 'mock_dev';
+  issuedAt: string;
+  expiresAt: string;
+  maxAuthorizedUsers: number;
+  activeDevicesCount?: number;
+  signatureVerifiedServerSide: boolean;
+  isMockCredential: boolean;
+  credentialFingerprint: string;
+  renewalUrl?: string;
+}
+
+// ============================================================================
 // 1. Print Document & Prescription Designer Settings (Phase 11)
 // ============================================================================
 
@@ -76,12 +169,12 @@ export interface PrintDocumentDesignConfig {
   accentColor: string;
   arabicFont: 'IBM Plex Sans Arabic' | 'Cairo' | 'Tajawal';
   englishFont: 'Inter' | 'Plus Jakarta Sans' | 'Georgia';
-  prescriptionPaperSize: PrintPaperSize; // الافتراضي A5 للوصفة
-  reportPaperSize: PrintPaperSize; // الافتراضي A4 للتقرير والتحويل
+  prescriptionPaperSize: PrintPaperSize;
+  reportPaperSize: PrintPaperSize;
   headerLayout: 'split_bilingual' | 'centered_emblem' | 'minimal_bar';
   showLogo: boolean;
   showWatermark: boolean;
-  watermarkOpacity?: number; // 0.03 - 0.14
+  watermarkOpacity?: number;
   showDoctorSignature: boolean;
   showDoctorStamp: boolean;
   showQrCode: boolean;
@@ -90,24 +183,22 @@ export interface PrintDocumentDesignConfig {
   includeAnatomySnapshotOnReport?: boolean;
   bilingualHeaders?: boolean;
   marginPreset?: PrintMarginPreset;
-  qrCodeValue?: string; // رقم الهاتف أو رابط واتساب الحجز
+  qrCodeValue?: string;
   qrCodeLabel?: string;
   footerAddressLine?: string;
   footerPhoneLine?: string;
   footerDisclaimerAr?: string;
   footerDisclaimerEn?: string;
-  /** معرفات الصور المخزنة في IndexedDB لمنع امتلاء localStorage */
   clinicLogoAssetId?: string;
   doctorSignatureAssetId?: string;
   doctorStampAssetId?: string;
-  /** حقول اختيارية مؤقتة للمعاينة السريعة أو التوافق العكسي */
   clinicLogoDataUrl?: string;
   doctorSignatureDataUrl?: string;
   doctorStampDataUrl?: string;
 }
 
 // ============================================================================
-// 2. Clinic Settings & Onboarding (كشفية موحدة + تصميم الوصفة + كوبايلوت)
+// 2. Clinic Settings & Onboarding
 // ============================================================================
 
 export interface ClinicSettings {
@@ -125,19 +216,14 @@ export interface ClinicSettings {
   address: string;
   city: string;
   currency: 'IQD' | 'USD';
-  /** كشفية موحدة واحدة فقط (بدون تقسيم مراجع جديد/قديم) */
   consultationFee: number;
-  /** إضافة لقطات/نقاط المجسم ثلاثي الأبعاد إلى التقرير الطبي اختيارياً */
   autoAttach3DToReport: boolean;
-  /** إظهار اسم العيادة والطبيب في ترويسة الوصفة والتقرير */
   showHeaderOnPrint: boolean;
-  /** السماح بالحجز الذاتي عبر واتساب */
   whatsappBookingEnabled: boolean;
-  workingDays: number[]; // 0 = Sun ... 6 = Sat
-  shiftStart: string; // "15:00"
-  shiftEnd: string; // "21:00"
+  workingDays: number[];
+  shiftStart: string;
+  shiftEnd: string;
   slotDurationMinutes: number;
-  /** إعدادات الواجهة والمساعد الطبي السريري (LOGOS Clinical Assistant) */
   language?: UiLanguage;
   themeMode?: ThemeMode;
   reducedMotion?: boolean;
@@ -147,26 +233,29 @@ export interface ClinicSettings {
   copilotSeverityThreshold?: CopilotAlertSeverity;
   enablePediatricVisualEducation?: boolean;
   defaultPrintMode?: PrintDocumentMode;
-  /** قالب تصميم الوصفات والتقارير والتحويلات المحفوظ */
   printDesign?: PrintDocumentDesignConfig;
+  clinicId?: string;
+  receptionInviteCode?: string;
+  staffMembers?: ClinicStaffMember[];
+  licenseRecord?: LicenseActivationRecord;
 }
 
 // ============================================================================
-// 3. 3D Anatomy & Dental Jaw Models (تخصيص دقيق لكل اختصاص)
+// 3. 3D Anatomy & Dental Jaw Models (Phase 6 — Anatomical Visualization Studio)
 // ============================================================================
 
 export type Anatomy3DModelType =
-  | 'dental_jaw' // طب الأسنان فقط (الفكين والأسنان)
-  | 'facial_anatomy' // تشريح الوجه لأطباء الأسنان والتجميل (عضلات + العصب الخامس والسابع + أوعية)
-  | 'cardiac_heart' // القلبية (حجرات، صمامات، شرايين تاجية)
-  | 'ocular_eye' // العيون (القرنية، العدسة، الشبكية، العصب البصري)
-  | 'neuro_brain_spine' // الجراحة العصبية وطب الأعصاب (الدماغ، الفصوص، العمود الفقري، المسارات)
-  | 'surgical_visceral' // الجراحة العامة والباطنية المتخصصة (الأعضاء الداخلية والأوعية)
-  | 'orthopedic_msk' // العظام والمفاصل (المفاصل، الأربطة، العمود الفقري)
-  | 'ent_airway' // الأنف والأذن والحنجرة (الجيوب، الأذن، الحنجرة)
-  | 'urology_renal' // البولية (الكلى، الحالب، المثانة، البروستات)
-  | 'obgyn_pelvic' // النسائية والتوليد (الرحم، المبايض، الحوض)
-  | 'none'; // الاختصاصات غير الجراحية مثل طب الأطفال (تُستبدل بمخططات وأدوات طب الأطفال)
+  | 'dental_jaw'
+  | 'facial_anatomy'
+  | 'cardiac_heart'
+  | 'ocular_eye'
+  | 'neuro_brain_spine'
+  | 'surgical_visceral'
+  | 'orthopedic_msk'
+  | 'ent_airway'
+  | 'urology_renal'
+  | 'obgyn_pelvic'
+  | 'none';
 
 export type AnatomicalStructureCategory =
   | 'artery'
@@ -181,6 +270,34 @@ export type AnatomicalStructureCategory =
   | 'tooth'
   | 'ligament';
 
+export interface AnatomicalStructureInfo {
+  id: string;
+  meshName?: string;
+  nameAr: string;
+  nameEn: string;
+  category: AnatomicalStructureCategory;
+  descriptionAr: string;
+  descriptionEn: string;
+  clinicalRelevanceAr: string;
+  clinicalRelevanceEn: string;
+  layerKey?: string;
+}
+
+export interface AnatomyAssetManifestEntry {
+  modelType: Anatomy3DModelType;
+  titleAr: string;
+  titleEn: string;
+  glbAssetUrl?: string;
+  compression?: 'draco' | 'meshopt' | 'none';
+  sourceAttribution: string;
+  licenseName: string;
+  assetStatus: 'external_glb_configured' | 'requires_licensed_glb_asset' | 'fallback_2d_only';
+  disclaimerAr: string;
+  disclaimerEn: string;
+  availableViews: ('anterior' | 'posterior' | 'lateral_left' | 'lateral_right' | 'sectional')[];
+  structures: AnatomicalStructureInfo[];
+}
+
 export type DentalToothCondition =
   | 'healthy'
   | 'caries'
@@ -193,7 +310,7 @@ export type DentalToothCondition =
   | 'fracture';
 
 export interface DentalToothRecord {
-  fdiNumber: string; // e.g., "11", "26", "48"
+  fdiNumber: string;
   condition: DentalToothCondition;
   surfaces?: ('M' | 'O' | 'D' | 'B' | 'L' | 'I')[];
   note?: string;
@@ -217,18 +334,18 @@ export interface AnatomicalPinMark {
 export interface AnatomySnapshot {
   id: string;
   modelType: Anatomy3DModelType;
-  /** قد يُخزن الرابط المضغوط أو معرف IndexedDB */
   imageDataUrl: string;
   mediaAssetId?: string;
   pins: AnatomicalPinMark[];
   layerVisibility?: Record<string, boolean>;
   viewPreset?: string;
   caption?: string;
+  isEducationalModelOnly?: boolean;
   createdAt: string;
 }
 
 // ============================================================================
-// 4. Procedures, Lasers, Injections & Before/After Gallery
+// 4. Specialty Procedures, Lasers, Injections & Before/After Gallery (Phase 4.7)
 // ============================================================================
 
 export type AestheticProcedureCategory =
@@ -238,6 +355,55 @@ export type AestheticProcedureCategory =
   | 'dental_procedure'
   | 'skin_therapy'
   | 'general_procedure';
+
+export type ProcedureStatus = 'planned' | 'performed' | 'cancelled';
+
+export type ProcedureLaterality =
+  | 'left'
+  | 'right'
+  | 'bilateral'
+  | 'midline'
+  | 'not_applicable';
+
+export type ProcedureConsentStatus =
+  | 'obtained'
+  | 'pending'
+  | 'waived'
+  | 'not_required';
+
+export type ProcedureConditionalFieldKey =
+  | 'anatomicalSite'
+  | 'laterality'
+  | 'technique'
+  | 'anesthesia'
+  | 'deviceOrMaterial'
+  | 'parameters'
+  | 'findings'
+  | 'complications'
+  | 'consentStatus'
+  | 'sessionTracker'
+  | 'followUpInstructions';
+
+export interface SpecialtyProcedureCatalogItem {
+  id: string;
+  specialtyId: SpecialtyId;
+  subSpecialtyTag?: string;
+  nameAr: string;
+  nameEn: string;
+  category: AestheticProcedureCategory;
+  procedureCode?: string;
+  defaultDeviceOrMaterial?: string;
+  defaultTargetArea?: string;
+  defaultParameters?: string;
+  defaultAnesthesia?: string;
+  defaultTechnique?: string;
+  defaultFollowUpAr?: string;
+  defaultFollowUpEn?: string;
+  defaultFee?: number;
+  requiresConsent?: boolean;
+  relevantFields: ProcedureConditionalFieldKey[];
+  keywords?: string[];
+}
 
 export interface ProcedureEntry {
   id: string;
@@ -251,6 +417,22 @@ export interface ProcedureEntry {
   totalSessions?: number;
   fee?: number;
   notes?: string;
+  catalogItemId?: string;
+  procedureCode?: string;
+  status?: ProcedureStatus;
+  indication?: string;
+  anatomicalSite?: string;
+  laterality?: ProcedureLaterality;
+  technique?: string;
+  anesthesia?: string;
+  findings?: string;
+  complications?: string;
+  consentStatus?: ProcedureConsentStatus;
+  operatorName?: string;
+  performedAt?: string;
+  followUpInstructions?: string;
+  includeInReport?: boolean;
+  includeInBilling?: boolean;
 }
 
 export interface BeforeAfterPhotoPair {
@@ -276,7 +458,7 @@ export interface SessionTrackerState {
 }
 
 // ============================================================================
-// 5. Smart Autocomplete / Typeahead Dictionary (+200 خيار لكل حقل واختصاص)
+// 5. Clinical Terminology, Phrase Templates & Autocomplete Architecture
 // ============================================================================
 
 export type ClinicalFieldKey =
@@ -291,6 +473,59 @@ export type ClinicalFieldKey =
   | 'medications'
   | 'clinicalAdvice';
 
+export type ExtendedClinicalFieldKey =
+  | ClinicalFieldKey
+  | 'pastMedicalHistory'
+  | 'pastSurgicalHistory'
+  | 'medicationHistory'
+  | 'drugAllergies'
+  | 'familyHistory'
+  | 'socialHistory'
+  | 'specialtyHistory'
+  | 'differentialDiagnosis'
+  | 'otherInvestigations'
+  | 'treatmentPlan'
+  | 'followUpPlan'
+  | 'referralReason'
+  | 'procedureNotes';
+
+export type ClinicalReviewStatus =
+  | 'clinically_reviewed'
+  | 'draft_reference'
+  | 'local_clinic_custom';
+
+export type SafetyReferenceStatus =
+  | 'verified_monograph'
+  | 'clinical_guideline'
+  | 'unknown';
+
+export interface TerminologyCatalogMetadata {
+  catalogId: string;
+  specialtyId: SpecialtyId | 'shared';
+  version: string;
+  sourceAttribution: string;
+  licenseInfo: string;
+  lastUpdated: string;
+  reviewStatus: ClinicalReviewStatus;
+  entryCount: number;
+}
+
+export interface ClinicalPhraseTemplate {
+  id: string;
+  fieldType: ExtendedClinicalFieldKey;
+  specialtyIds: (SpecialtyId | 'shared')[];
+  titleAr: string;
+  titleEn: string;
+  category: string;
+  bodyAr: string;
+  bodyEn: string;
+  tags?: string[];
+  keywords?: string[];
+  isStructuredSoap?: boolean;
+  sourceAttribution?: string;
+  reviewStatus?: ClinicalReviewStatus;
+}
+
 export interface AutocompleteItem {
   id: string;
   value: string;
@@ -298,33 +533,52 @@ export interface AutocompleteItem {
   labelEn?: string;
   category?: string;
   fieldType?: ClinicalFieldKey;
+  extendedFieldType?: ExtendedClinicalFieldKey;
   defaultDoseOrDetail?: string;
   icdCode?: string;
+  canonicalId?: string;
+  snomedCode?: string;
+  genericDrugId?: string;
   keywords?: string[];
+  synonyms?: string[];
+  abbreviations?: string[];
   specialtyIds?: SpecialtyId[];
-  /** للتداخل السريري الذكي بين الاختصاصات (مثل الباطنية والجراحة العامة) */
   crossSpecialtyIds?: SpecialtyId[];
   priority?: number;
-  /** بيانات أمان دوائي مدمجة للتحقق الفوري بواسطة LOGOS Clinical Assistant */
+  isTemplate?: boolean;
+  templateBody?: string;
+  sourceAttribution?: string;
+  reviewStatus?: ClinicalReviewStatus;
+  safetyReferenceStatus?: SafetyReferenceStatus;
+  doseLimitSource?: string;
   maxSingleDoseMg?: number;
   maxDailyDoseMg?: number;
   lethalDoseMg?: number;
   pediatricMgPerKg?: number;
-  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated';
+  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
+  lactationRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
   renalAdjustmentRequired?: boolean;
+  renalAdjustmentNote?: string;
+  hepaticAdjustmentRequired?: boolean;
+  hepaticAdjustmentNote?: string;
+}
+
+export interface ClinicalFieldCoverageReportItem {
+  specialtyId: SpecialtyId;
+  fieldKey: ExtendedClinicalFieldKey;
+  autocompleteCount: number;
+  templateCount: number;
+  hasAutocomplete: boolean;
+  hasPhraseTemplates: boolean;
+  hasContextualAiValidation: boolean;
+  hasMedicationSafetyEngine: boolean;
+  status: 'covered' | 'partial' | 'missing';
 }
 
 // ============================================================================
-// 6. LOGOS Clinical Assistant (المساعد الطبي التفاعلي — 4 مستويات خطورة)
+// 6. LOGOS Clinical Assistant & Independent Medication Safety Engine
 // ============================================================================
 
-/**
- * مستويات الخطورة السريرية المتوافقة مع Phase 8.3:
- * - info: معلومة سريرية / اقتراح مساند
- * - caution / warning: تنبيه متوسط يتطلب مراجعة (warning محفوظ للتوافق العكسي)
- * - high_risk: خطورة عالية (تعديل جرعة، تداخل مهم، حمل/كلى)
- * - critical_red: خطر حرج / جرعة قاتلة / حساسية قاطعة (يتطلب تأكيد تجاوز)
- */
 export type CopilotAlertSeverity =
   | 'info'
   | 'caution'
@@ -342,20 +596,39 @@ export type CopilotAlertCategory =
   | 'pregnancy_lactation_risk'
   | 'renal_hepatic_adjustment'
   | 'duplicate_therapy'
-  | 'guideline_gap';
+  | 'guideline_gap'
+  | 'missing_clinical_data'
+  | 'clinical_contradiction'
+  | 'duplicate_investigation'
+  | 'unknown_safety_reference'
+  | 'concentration_mismatch';
+
+export type MedicationRiskClassification =
+  | 'known_contraindication'
+  | 'major_interaction'
+  | 'dose_related_toxicity'
+  | 'potential_interaction_review'
+  | 'duplicate_active_ingredient'
+  | 'allergy_match'
+  | 'unknown_or_insufficient_data';
 
 export interface CopilotClinicalAlert {
   id: string;
   category: CopilotAlertCategory;
   severity: CopilotAlertSeverity;
+  riskClassification?: MedicationRiskClassification;
   titleAr: string;
   titleEn: string;
   messageAr: string;
   messageEn: string;
   offendingItems: string[];
+  recommendedActionAr?: string;
+  recommendedActionEn?: string;
   safeAlternativeAr?: string;
   safeAlternativeEn?: string;
   evidenceSource?: string;
+  ruleId?: string;
+  isDeterministicRule?: boolean;
   requiresOverride?: boolean;
   acknowledgedBy?: string;
   acknowledgedAt?: string;
@@ -375,6 +648,7 @@ export interface CopilotOverrideRecord {
 export interface CopilotQuickSuggestion {
   id: string;
   targetField: ClinicalFieldKey;
+  extendedTargetField?: ExtendedClinicalFieldKey;
   label: string;
   labelAr?: string;
   detail?: string;
@@ -385,20 +659,35 @@ export interface CopilotQuickSuggestion {
 
 export interface CopilotLiveInsight {
   status: 'idle' | 'listening' | 'analyzing' | 'ready' | 'caution' | 'alert_red';
+  activeSection?: ClinicalConsultationSectionId;
   differentialDiagnoses: CopilotQuickSuggestion[];
   suggestedLabs: CopilotQuickSuggestion[];
   suggestedImaging: CopilotQuickSuggestion[];
   suggestedPathology: CopilotQuickSuggestion[];
   suggestedTreatments: CopilotQuickSuggestion[];
+  suggestedScoringSystems?: string[];
   alerts: CopilotClinicalAlert[];
   clinicalNoteAr?: string;
   clinicalNoteEn?: string;
   redFlagsDetected?: string[];
+  disclaimerEn?: string;
+  disclaimerAr?: string;
   updatedAt: string;
 }
 
+export interface MedicationSafetyValidationSummary {
+  checkedAt: string;
+  engineVersion: string;
+  hasCriticalAlerts: boolean;
+  hasHighRiskAlerts: boolean;
+  hasUnknownReferences: boolean;
+  alerts: CopilotClinicalAlert[];
+  checkedDrugCount: number;
+  unknownDrugs: string[];
+}
+
 // ============================================================================
-// 7. Pediatrics Visual Education & Clinical Charts Suite (بديل الـ 3D لطب الأطفال)
+// 7. Pediatrics Visual Education Studio & Clinical Charts Suite (Phase 7)
 // ============================================================================
 
 export interface PediatricGrowthPoint {
@@ -438,7 +727,7 @@ export interface PediatricMilestoneCheck {
 export interface PediatricCalculatedDose {
   drugName: string;
   doseMgPerKg: string;
-  concentrationLabel?: string; // مثل: 120 mg / 5 mL
+  concentrationLabel?: string;
   calculatedMgPerDose?: number;
   calculatedMlPerDose?: number;
   calculatedVolumeOrDose: string;
@@ -455,11 +744,44 @@ export type PediatricVisualTopicCategory =
   | 'nutrition_feeding'
   | 'vaccination_aftercare';
 
+export type PediatricEducationStudioCategory =
+  | 'infant_care'
+  | 'breastfeeding'
+  | 'formula_feeding'
+  | 'infant_nutrition'
+  | 'child_nutrition'
+  | 'growth_development'
+  | 'developmental_milestones'
+  | 'vaccination_schedules'
+  | 'fever_management'
+  | 'respiratory_infections'
+  | 'gastrointestinal_conditions'
+  | 'skin_conditions'
+  | 'childhood_rashes'
+  | 'common_pediatric_infections'
+  | 'dehydration'
+  | 'oral_dental_hygiene'
+  | 'sleep_hygiene'
+  | 'injury_prevention'
+  | 'urgent_warning_signs'
+  | 'common_pediatric_procedures';
+
 export interface PediatricVisualEducationCard {
   id: string;
   category: PediatricVisualTopicCategory;
+  studioCategory?: PediatricEducationStudioCategory;
   titleAr: string;
   titleEn: string;
+  captionAr?: string;
+  captionEn?: string;
+  explanationAr?: string;
+  explanationEn?: string;
+  ageGroupAr?: string;
+  ageGroupEn?: string;
+  clinicalTopic?: string;
+  illustrationKey?: string;
+  licenseAttribution?: string;
+  isEducationalOnly?: boolean;
   keyStepsAr: string[];
   keyStepsEn?: string[];
   includedInPrint?: boolean;
@@ -502,7 +824,7 @@ export interface PediatricsVisitData {
   };
   painAssessment?: {
     scale: 'wong_baker' | 'flacc';
-    score: number; // 0-10
+    score: number;
     interpretation: string;
   };
   bilirubinAssessment?: {
@@ -522,30 +844,58 @@ export interface PediatricsVisitData {
 }
 
 // ============================================================================
-// 8. Medications, Labs/Radiology/Pathology, Referral & Print Modes
+// 8. Medications, Unified Investigations, Referral & Print Center
 // ============================================================================
 
 export interface PrescriptionItem {
   id: string;
   drugName: string;
+  brandName?: string;
   genericName?: string;
-  form?: string; // Tab, Cap, Syrup, Vial, Cream, Drops, Inhaler
+  form?: string;
   dosage: string;
+  dosageValue?: number;
+  dosageUnit?: 'mg' | 'mcg' | 'g' | 'ml' | 'IU' | 'drops' | 'puffs' | 'units' | 'tab' | 'other';
   frequency: string;
   duration: string;
+  quantity?: string;
+  refills?: number;
   instructions?: string;
-  route?: 'oral' | 'iv' | 'im' | 'sc' | 'topical' | 'inhalation' | 'ophthalmic' | 'otic' | 'rectal';
+  route?:
+    | 'oral'
+    | 'iv'
+    | 'im'
+    | 'sc'
+    | 'topical'
+    | 'inhalation'
+    | 'ophthalmic'
+    | 'otic'
+    | 'rectal'
+    | 'sublingual'
+    | 'intranasal';
+  isWeightBased?: boolean;
+  concentrationLabel?: string;
 }
+
+export type DiagnosticOrderStatus = 'requested' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface DiagnosticOrderItem {
   id: string;
   type: 'lab' | 'radiology' | 'pathology';
+  extendedCategory?: 'lab' | 'radiology' | 'histopathology' | 'other';
   name: string;
   code?: string;
+  clinicalIndication?: string;
   urgency: 'routine' | 'urgent';
+  priority?: 'routine' | 'urgent' | 'stat';
+  status?: DiagnosticOrderStatus;
+  orderSetName?: string;
   notes?: string;
   resultSummary?: string;
   isAbnormal?: boolean;
+  attachmentAssetIds?: string[];
+  orderedAt?: string;
+  completedAt?: string;
 }
 
 export interface ReferralLetterData {
@@ -554,22 +904,30 @@ export interface ReferralLetterData {
   referredToSpecialty: string;
   referredToHospitalOrClinic?: string;
   urgency?: 'routine' | 'urgent' | 'emergency';
+  language?: UiLanguage | 'bilingual';
   openingGreeting: string;
   clinicalSummary: string;
   reasonForReferral: string;
+  additionalComments?: string;
   attachedDiagnostics?: string[];
   includeDoctorSignature?: boolean;
   includeDoctorStamp?: boolean;
+  detachedFromVisitRecord?: boolean;
   createdAt: string;
 }
 
 export type PrintDocumentMode =
-  | 'prescription_only' // 1. طباعة الوصفة الطبية فقط (A5)
-  | 'full_report_without_rx' // 2. طباعة ورقة المعاينة/الفحص الطبي فقط (A4)
-  | 'full_report_with_rx' // 3. طباعة ورقة المعاينة + الوصفة الطبية معاً (A4)
-  | 'referral_letter'; // 4. طباعة ورقة التحويل التلقائي بالختم والتوقيع (A4)
+  | 'prescription_only'
+  | 'full_report_without_rx'
+  | 'full_report_with_rx'
+  | 'referral_letter';
 
-/** نوع متوافق عكسياً مع سجل EMR القديم في src/lib/emr-db.ts */
+export type PrintCenterDocumentType =
+  | PrintDocumentMode
+  | 'complete_consultation_report'
+  | 'procedure_report'
+  | 'patient_education_handout';
+
 export interface StructuredPrescription {
   chiefComplaint?: string;
   historyOfPresentIllness?: string;
@@ -583,7 +941,7 @@ export interface StructuredPrescription {
 }
 
 // ============================================================================
-// 9. Voice-to-Full-Report AI (التقرير الصوتي الكامل بعد الغربلة الذكية)
+// 9. Voice-to-Full-Report AI
 // ============================================================================
 
 export interface VoiceFullReportResult {
@@ -603,7 +961,7 @@ export interface VoiceFullReportResult {
 }
 
 // ============================================================================
-// 10. Patient Record, Visit, Queue, Media Assets & Audit Logs
+// 10. Patient Record, Visit, Structured History/Exam, Queue & Audit Logs
 // ============================================================================
 
 export type VisitKind = 'consultation' | 'follow_up' | 'procedure' | 'lab_radiology_only';
@@ -616,6 +974,31 @@ export type QueueStatus =
   | 'cancelled'
   | 'no_show';
 
+export interface StructuredHistoryNotes {
+  pastMedicalHistory?: string;
+  pastSurgicalHistory?: string;
+  medicationHistory?: string;
+  drugAllergiesNotes?: string;
+  familyHistory?: string;
+  socialHistory?: string;
+  specialtySpecificHistory?: string;
+}
+
+export interface ClinicalScoringEntry {
+  id: string;
+  scaleName: string;
+  scoreValue: string | number;
+  interpretation: string;
+  recordedAt: string;
+}
+
+export interface StructuredExaminationNotes {
+  generalExamination?: string;
+  systemSpecificExamination?: string;
+  specialtySpecificExamination?: string;
+  scoringResults?: ClinicalScoringEntry[];
+}
+
 export interface PatientRecord {
   id: string;
   fileNumber: string;
@@ -627,11 +1010,11 @@ export interface PatientRecord {
   address?: string;
   bloodGroup?: string;
   preferredLanguage?: UiLanguage;
-  /** مؤشرات سلامة دوائية فورية لـ LOGOS Clinical Assistant */
   isPregnant?: boolean;
   isBreastfeeding?: boolean;
   latestWeightKg?: number;
   latestEgfr?: number;
+  hasHepaticImpairment?: boolean;
   emergencyContact?: string;
   allergies: string[];
   chronicDiseases: string[];
@@ -642,11 +1025,26 @@ export interface PatientRecord {
   createdAt: string;
   updatedAt: string;
   importedFromLegacy?: boolean;
+  schemaVersion?: number;
+}
+
+export interface ReceptionSafePatientView {
+  id: string;
+  fileNumber: string;
+  fullName: string;
+  age: number;
+  ageUnit?: 'years' | 'months';
+  gender: 'male' | 'female';
+  phone: string;
+  address?: string;
+  createdAt: string;
 }
 
 export interface VisitPrintLogItem {
   mode: PrintDocumentMode;
+  documentType?: PrintCenterDocumentType;
   paperSize: PrintPaperSize;
+  language?: UiLanguage | 'bilingual';
   printedAt: string;
 }
 
@@ -662,10 +1060,12 @@ export interface ClinicalVisit {
   queueNumber: number;
   status: QueueStatus;
   visitDate: string;
-  /** مبلغ الكشفية أو الإجراء (لا يُعرض 0 دينار لزيارات التحليل فقط) */
   feeCharged?: number;
+  paymentStatus?: 'paid' | 'unpaid' | 'partial' | 'exempt';
+  assignedDoctorName?: string;
   chiefComplaint: string;
   historyOfPresentIllness: string;
+  structuredHistory?: StructuredHistoryNotes;
   vitalSigns?: {
     bp?: string;
     hr?: string;
@@ -677,7 +1077,9 @@ export interface ClinicalVisit {
     rbs?: string;
   };
   examinationFindings: string;
+  structuredExamination?: StructuredExaminationNotes;
   diagnosis: string;
+  differentialDiagnoses?: string[];
   icdCode?: string;
   procedures: ProcedureEntry[];
   diagnostics: DiagnosticOrderItem[];
@@ -693,6 +1095,7 @@ export interface ClinicalVisit {
   printHistory?: VisitPrintLogItem[];
   createdAt: string;
   updatedAt: string;
+  schemaVersion?: number;
 }
 
 export type MediaAssetKind =
@@ -701,12 +1104,13 @@ export type MediaAssetKind =
   | 'doctor_stamp'
   | 'before_after'
   | 'anatomy_snapshot'
-  | 'attachment';
+  | 'attachment'
+  | 'imported_source_file';
 
 export interface MediaAssetRecord {
   id: string;
   kind: MediaAssetKind;
-  ownerId: string; // clinic | patientId | visitId
+  ownerId: string;
   mimeType: string;
   dataUrl: string;
   sizeBytes: number;
@@ -716,7 +1120,7 @@ export interface MediaAssetRecord {
 }
 
 export interface ClinicalDraftSnapshot {
-  draftKey: string; // visitId أو patientId
+  draftKey: string;
   visitId: string;
   patientId: string;
   payload: Partial<ClinicalVisit>;
@@ -737,15 +1141,20 @@ export interface AuditLogEntry {
     | 'copilot_alert_acknowledged'
     | 'copilot_alert_overridden'
     | 'backup_exported'
-    | 'backup_restored';
+    | 'backup_restored'
+    | 'legacy_import_dry_run'
+    | 'legacy_import_committed'
+    | 'legacy_import_rolled_back'
+    | 'role_access_denied';
   actorName: string;
+  actorRole?: UserRole;
   targetLabel: string;
   details?: string;
   createdAt: string;
 }
 
 // ============================================================================
-// 11. Python Finance Analytics & Legacy AI Importer
+// 11. Python Finance Analytics & Staged Import/Migration Center (Phase 3.2)
 // ============================================================================
 
 export type FinancePeriodPreset = '30d' | '90d' | '6m' | '1y' | 'custom';
@@ -780,11 +1189,86 @@ export interface ClinicFinanceAnalyticsResult {
   generatedByEngine: 'python_pyodide' | 'ts_fallback';
 }
 
+export type SupportedImportFormat =
+  | 'csv'
+  | 'xlsx'
+  | 'xls'
+  | 'json'
+  | 'xml'
+  | 'txt'
+  | 'pdf'
+  | 'docx'
+  | 'image'
+  | 'dicom'
+  | 'hl7_fhir'
+  | 'unknown';
+
+export type ImportWorkflowStage =
+  | 'upload'
+  | 'detect_extract'
+  | 'map_fields'
+  | 'preview_validate'
+  | 'confirm_import'
+  | 'report';
+
+export interface ImportFieldMapping {
+  sourceColumn: string;
+  targetLogosField:
+    | 'fullName'
+    | 'fileNumber'
+    | 'phone'
+    | 'age'
+    | 'gender'
+    | 'address'
+    | 'allergies'
+    | 'chronicDiseases'
+    | 'chiefComplaint'
+    | 'diagnosis'
+    | 'medications'
+    | 'visitDate'
+    | 'notes'
+    | 'ignore';
+  sampleValues: string[];
+  autoConfidence: 'high' | 'medium' | 'low';
+}
+
+export interface ImportValidationIssue {
+  rowIndex: number;
+  field: string;
+  severity: 'error' | 'warning' | 'duplicate';
+  messageAr: string;
+  messageEn: string;
+}
+
 export interface ImportedPatientRecord {
   sourceRowIndex: number;
   mappedPatient: Partial<PatientRecord>;
   mappedLastVisit?: Partial<ClinicalVisit>;
   unmappedRawFields: Record<string, string>;
   confidence: 'high' | 'medium' | 'low';
+  isDuplicate?: boolean;
+  duplicatePatientId?: string;
+  validationIssues?: ImportValidationIssue[];
   notes?: string;
+}
+
+export interface ImportBatchReport {
+  batchId: string;
+  fileName: string;
+  detectedFormat: SupportedImportFormat;
+  extractionMode: 'structured_tabular' | 'text_assisted' | 'attachment_archived_only';
+  isDryRun: boolean;
+  totalRows: number;
+  validRows: number;
+  importedPatientsCount: number;
+  importedVisitsCount: number;
+  duplicatesDetected: number;
+  errorsCount: number;
+  warningsCount: number;
+  preservedSourceAssetId?: string;
+  importedPatientIds: string[];
+  importedVisitIds: string[];
+  canRollback: boolean;
+  rolledBackAt?: string;
+  createdAt: string;
 }
