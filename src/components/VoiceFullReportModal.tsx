@@ -2,51 +2,113 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  Bot,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  FlaskConical,
+  Loader2,
   Mic,
   MicOff,
-  Sparkles,
-  X,
-  Copy,
-  Check,
-  FileText,
   Pill,
-  FlaskConical,
+  Plus,
+  Sparkles,
   Stethoscope,
-  Loader2,
-  AlertCircle,
-  CheckCircle2,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { getSpecialtyConfig, SpecialtyKey } from '@/config/specialties';
-import type { VoiceFullReportResult } from '@/app/api/ai-scribe/route';
+import { SpecialtyId, UiLanguage } from '@/types/logos';
+
+export interface VoiceFullReportResult {
+  chiefComplaint: string;
+  historyOfPresentIllness: string;
+  examinationFindings: string;
+  diagnosis: string;
+  clinicalAdvice: string;
+  vitalSigns?: {
+    bp?: string;
+    hr?: string;
+    temp?: string;
+    spo2?: string;
+    rr?: string;
+    rbs?: string;
+    weight?: string;
+  };
+  prescriptions?: {
+    drugName: string;
+    genericName?: string;
+    dosage: string;
+    frequency: string;
+    duration: string;
+    instructions?: string;
+  }[];
+  diagnostics?: {
+    type: 'lab' | 'imaging' | 'other';
+    name: string;
+    urgency?: 'routine' | 'urgent' | 'stat';
+  }[];
+}
 
 export interface VoiceFullReportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  specialty?: SpecialtyKey | string;
-  patientInfo?: {
-    name?: string;
-    age?: string | number;
-    gender?: string;
+  lang: UiLanguage;
+  specialtyId: SpecialtyId;
+  specialtyNameAr: string;
+  specialtyNameEn: string;
+  clinicName: string;
+  doctorName: string;
+  patient: {
+    id: string;
+    fullName: string;
+    age: number;
+    ageUnit: 'years' | 'months';
+    gender: 'male' | 'female';
+    isPregnant?: boolean;
+    isBreastfeeding?: boolean;
+    allergies: string[];
+    chronicDiseases: string[];
+    currentMedications: string[];
+    latestWeightKg?: number;
+    latestEgfr?: number;
   };
-  onApplyReport?: (report: VoiceFullReportResult) => void;
+  currentVitals: {
+    bp: string;
+    hr: string;
+    temp: string;
+    spo2: string;
+    rr: string;
+    rbs: string;
+    weight: string;
+    height: string;
+  };
+  onApplyFullReport: (report: VoiceFullReportResult) => void;
 }
 
-export function VoiceFullReportModal({
+export default function VoiceFullReportModal({
   isOpen,
   onClose,
-  specialty = 'general',
-  patientInfo,
-  onApplyReport,
+  lang,
+  specialtyId,
+  specialtyNameAr,
+  specialtyNameEn,
+  patient,
+  currentVitals,
+  onApplyFullReport,
 }: VoiceFullReportModalProps) {
-  const activeSpecialty = getSpecialtyConfig(specialty);
+  const isAr = lang === 'ar';
 
   const [transcript, setTranscript] = useState('');
+  const [speechLang, setSpeechLang] = useState<'ar-IQ' | 'en-US'>('ar-IQ');
   const [isRecording, setIsRecording] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [report, setReport] = useState<VoiceFullReportResult null |>(null);
+  const [report, setReport] = useState<VoiceFullReportResult | null>(null);
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
@@ -68,37 +130,50 @@ export function VoiceFullReportModal({
     }
 
     if (typeof window === 'undefined') return;
-    const SpeechRecognitionAPI =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
 
-    if (!SpeechRecognitionAPI) {
-      setError('المتصفح الحالي لا يدعم التسجيل الصوتي المباشر. يمكنك لصق أو كتابة النص يدوياً أدناه.');
+    if (!SpeechRec) {
+      setError(
+        isAr
+          ? 'المتصفح الحالي لا يدعم التسجيل الصوتي المباشر. يمكنك كتابة أو لصق النص أدناه.'
+          : 'Live speech recognition is not supported in this browser. Type or paste text below.'
+      );
       return;
     }
 
-    const recognition = new SpeechRecognitionAPI();
-    recognition.lang = 'ar-IQ';
+    const recognition = new SpeechRec();
+    recognition.lang = speechLang;
     recognition.continuous = true;
     recognition.interimResults = true;
 
-    let finalChunk = transcript ? `${transcript.trim()} ` : '';
+    let committed = transcript ? `${transcript.trim()} ` : '';
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     recognition.onresult = (event: any) => {
       let interim = '';
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const piece = event.results[i][0].transcript;
         if (event.results[i].isFinal) {
-          finalChunk += `${piece} `;
+          committed += `${piece} `;
         } else {
           interim += piece;
         }
       }
-      setTranscript(`${finalChunk}${interim}`.trim());
+      setTranscript(`${committed}${interim}`.trim());
     };
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     recognition.onerror = (event: any) => {
       setIsRecording(false);
-      setError(`تعذر إكمال التسجيل الصوتي (${event.error || 'خطأ غير معروف'}).`);
+      if (event.error !== 'aborted') {
+        setError(
+          isAr
+            ? `تعذر إكمال التسجيل الصوتي (${event.error || 'خطأ'}).`
+            : `Speech recognition error (${event.error || 'unknown'}).`
+        );
+      }
     };
 
     recognition.onend = () => {
@@ -110,9 +185,13 @@ export function VoiceFullReportModal({
     setIsRecording(true);
   };
 
-  const handleGenerateReport = async () => {
+  const handleGenerate = async () => {
     if (!transcript.trim()) {
-      setError('يرجى تسجيل الصوت أو كتابة ملخص الحالة أولاً.');
+      setError(
+        isAr
+          ? 'يرجى تسجيل الصوت أو كتابة ملخص المقابلة السريرية أولاً.'
+          : 'Please record or enter the clinical summary first.'
+      );
       return;
     }
 
@@ -125,81 +204,99 @@ export function VoiceFullReportModal({
     setError(null);
 
     try {
-      const response = await fetch('/api/ai-scribe', {
+      const res = await fetch('/api/ai-scribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'voice_full_report',
           transcript: transcript.trim(),
-          specialty: activeSpecialty.id,
-          patientInfo,
+          specialtyId,
+          patient,
+          currentVitals,
         }),
       });
 
-      const payload = await response.json();
-
-      if (!response.ok || !payload?.report) {
-        throw new Error(payload?.error || 'فشل توليد التقرير الطبي الشامل.');
+      const json = await res.json();
+      if (!res.ok || !json?.report) {
+        throw new Error(
+          json?.error ||
+            (isAr ? 'فشل توليد التقرير الطبي الشامل.' : 'Failed to generate full report.')
+        );
       }
 
-      setReport(payload.report as VoiceFullReportResult);
+      setReport(json.report as VoiceFullReportResult);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء الاتصال بالمساعد الذكي.';
-      setError(msg);
+      setError(
+        err instanceof Error
+          ? err.message
+          : isAr
+          ? 'حدث خطأ أثناء الاتصال بالمساعد الذكي.'
+          : 'Error connecting to AI Scribe.'
+      );
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleCopyFullText = async () => {
+  const handleCopyText = async () => {
     if (!report) return;
-    const formatted = [
-      `التخصص: ${activeSpecialty.nameAr} (${activeSpecialty.nameEn})`,
-      patientInfo?.name ? `المريض: ${patientInfo.name}` : '',
+    const lines = [
+      `المريض: ${patient.fullName} (${patient.age} ${patient.ageUnit === 'months' ? 'شهر' : 'سنة'})`,
+      `التخصص: ${isAr ? specialtyNameAr : specialtyNameEn}`,
       `\n[الشكوى الرئيسية - Chief Complaint]\n${report.chiefComplaint}`,
-      `\n[تاريخ المرض الحالي - HPI]\n${report.historyOfPresentIllness}`,
-      `\n[الفحص السريري - Physical Exam]\n${report.physicalExam}`,
-      `\n[التشخيص الأولي - Diagnosis]\n${report.primaryDiagnosis}`,
-      `\n[خطة العلاج - Treatment Plan]\n${report.treatmentPlan}`,
+      `\n[القصة المرضية - HPI]\n${report.historyOfPresentIllness}`,
+      `\n[الفحص السريري - Examination]\n${report.examinationFindings}`,
+      `\n[التشخيص - Diagnosis]\n${report.diagnosis}`,
       report.prescriptions?.length
-        ? `\n[الوصفة العلاجية - Prescriptions]\n` +
+        ? `\n[الوصفة العلاجية - Rx]\n` +
           report.prescriptions
-            .map((m, idx) => `${idx + 1}. ${m.name} - ${m.dosage} (${m.frequency}) لمدة ${m.duration}`)
+            .map(
+              (m, idx) =>
+                `${idx + 1}. ${m.drugName} — ${m.dosage} | ${m.frequency} (${m.duration})`
+            )
             .join('\n')
         : '',
-      report.labOrders?.length ? `\n[الفحوصات المطلوبة - Labs/Imaging]\n- ${report.labOrders.join('\n- ')}` : '',
-      report.followUp ? `\n[المتابعة - Follow-up]\n${report.followUp}` : '',
+      report.diagnostics?.length
+        ? `\n[التحاليل والأشعة - Diagnostics]\n` +
+          report.diagnostics.map((d) => `- ${d.name}`).join('\n')
+        : '',
+      report.clinicalAdvice ? `\n[التوصيات والمتابعة]\n${report.clinicalAdvice}` : '',
     ]
       .filter(Boolean)
       .join('\n');
 
-    await navigator.clipboard.writeText(formatted);
+    await navigator.clipboard.writeText(lines);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleApplyAndClose = () => {
+  const handleConfirmApply = () => {
     if (!report) return;
-    onApplyReport?.(report);
+    onApplyFullReport(report);
     onClose();
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto"
-      dir="rtl"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm sm:p-5"
+      dir={isAr ? 'rtl' : 'ltr'}
     >
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-l from-indigo-900 via-slate-900 to-slate-900 text-white shrink-0">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl">
+        {/* Top Header */}
+        <div className="flex shrink-0 items-center justify-between bg-gradient-to-l from-teal-800 to-teal-700 px-6 py-4 text-white">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-indigo-500/20 border border-indigo-400/30">
-              <Sparkles className="w-5 h-5 text-indigo-300"/>
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15 backdrop-blur">
+              <Bot className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold">التقرير السريري الصوتي الشامل (AI Full Report)</h2>
-              <p className="text-xs text-slate-300">
-                التخصص النشط: {activeSpecialty.nameAr} ({activeSpecialty.nameEn})
+              <h2 className="text-sm font-extrabold sm:text-base">
+                {isAr
+                  ? 'استوديو التقرير الصوتي السريري الشامل (AI Voice Scribe)'
+                  : 'AI Clinical Voice-to-Full-Report Studio'}
+              </h2>
+              <p className="text-[11px] text-teal-100">
+                {patient.fullName} • {isAr ? specialtyNameAr : specialtyNameEn}
+                {patient.allergies.length > 0 && ` • حساسية: ${patient.allergies.join(', ')}`}
               </p>
             </div>
           </div>
@@ -207,41 +304,52 @@ export function VoiceFullReportModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition"
-            aria-label="إغلاق"
+            className="rounded-xl p-2 text-teal-100 transition hover:bg-white/15 hover:text-white"
+            aria-label="Close"
           >
-            <X className="w-5 h-5"/>
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Top Section: Voice Recorder + Transcript Input */}
+        {/* Scrollable Body */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          {/* Step 1: Recording & Transcript Box */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                1. التسجيل الصوتي أو تفريغ المقابلة السريرية
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-extrabold text-clinic-ink">
+                {isAr
+                  ? '1. الإملاء الصوتي المباشر أو النص السريري للمقابلة'
+                  : '1. Live Voice Dictation or Clinical Transcript'}
               </label>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={speechLang}
+                  onChange={(e) => setSpeechLang(e.target.value as 'ar-IQ' | 'en-US')}
+                  className="rounded-xl border border-clinic-border bg-clinic-subtle px-2.5 py-1.5 text-xs font-bold text-clinic-ink outline-none"
+                >
+                  <option value="ar-IQ">العربية (العراق)</option>
+                  <option value="en-US">English (Medical)</option>
+                </select>
+
                 <button
                   type="button"
                   onClick={toggleRecording}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm transition ${
                     isRecording
-                      ? 'bg-red-600 hover:bg-red-700 text-white animate-pulse'
-                      : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                      ? 'animate-pulse bg-rose-600 hover:bg-rose-700'
+                      : 'bg-slate-800 hover:bg-slate-700'
                   }`}
                 >
                   {isRecording ? (
                     <>
-                      <MicOff className="w-4 h-4"/>
-                      إيقاف التسجيل
+                      <MicOff className="h-4 w-4" />
+                      <span>{isAr ? 'إيقاف التسجيل' : 'Stop Recording'}</span>
                     </>
                   ) : (
                     <>
-                      <Mic className="w-4 h-4"/>
-                      بدء التسجيل الصوتي
+                      <Mic className="h-4 w-4" />
+                      <span>{isAr ? 'بدء التسجيل الصوتي' : 'Start Recording'}</span>
                     </>
                   )}
                 </button>
@@ -252,10 +360,11 @@ export function VoiceFullReportModal({
                     onClick={() => {
                       setTranscript('');
                       setReport(null);
+                      setError(null);
                     }}
-                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-2 text-xs font-semibold text-clinic-secondary hover:text-clinic-ink"
                   >
-                    مسح النص
+                    {isAr ? 'مسح' : 'Clear'}
                   </button>
                 )}
               </div>
@@ -265,26 +374,46 @@ export function VoiceFullReportModal({
               rows={4}
               value={transcript}
               onChange={(e) => setTranscript(e.target.value)}
-              placeholder="تحدث بحرية باللهجة العراقية أو العربية مع المصطلحات الطبية الإنجليزية (مثال: مريض عمره 45 سنة يشكو من ألم صدري ضاغط منذ ساعتين، الضغط 150/95، نطلب تخطيط قلب ECG وإنزيمات قلبية ونبدأ بـ Aspirin 300mg)..."
-              className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-white text-sm leading-relaxed focus:ring-2 focus:ring-indigo-500 outline-none"
+              placeholder={
+                isAr
+                  ? 'تحدث بحرية باللهجة العراقية أو العربية مع المصطلحات الطبية (مثال: مريض يشكو من ألم حاد في رأس المعدة منذ 3 أيام مع حموضة وغثيان، الضغط 125/80، التشخيص التهاب معدة حاد، نكتب له Omeprazole 20mg مرتين قبل الأكل و Gaviscon ونطلب فحص جرثومة المعدة H. pylori)...'
+                  : 'Speak or type clinical findings freely to generate structured report, labs & Rx...'
+              }
+              className="w-full rounded-2xl border border-clinic-border bg-clinic-subtle p-3.5 text-xs leading-relaxed text-clinic-ink outline-none focus:border-teal-600"
             />
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setTranscript(
+                    'مريض يشكو من ألم وحرقة في رأس المعدة منذ 3 أيام تزداد بعد الطعام مع غثيان خفيف، الضغط 125/80، النبض 76، الفحص البطني يظهر إيلام خفيف في المنطقة الشرسوفية دون صلابة. التشخيص التهاب معدة حاد. العلاج Omeprazole 20mg كبسولة مرتين يومياً قبل الطعام لمدة 14 يوم، و Gaviscon شراب ملعقة بعد الأكل، ونطلب تحليل H. pylori Stool Antigen ومراجعة بعد أسبوعين.'
+                  )
+                }
+                className="text-[11px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
+              >
+                {isAr ? '+ إدراج مثال سريري للتجربة السريعة' : '+ Insert sample clinical note'}
+              </button>
+
               <button
                 type="button"
                 disabled={isGenerating || !transcript.trim()}
-                onClick={handleGenerateReport}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition"
+                onClick={handleGenerate}
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-50"
               >
                 {isGenerating ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin"/>
-                    جاري تحليل البيانات وبناء التقرير...
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>
+                      {isAr ? 'جاري تحليل الصوت وبناء التقرير...' : 'Structuring Clinical Report...'}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4"/>
-                    توليد التقرير الطبي المتكامل
+                    <Sparkles className="h-4 w-4" />
+                    <span>
+                      {isAr ? 'توليد التقرير الطبي والوصفة آلياً' : 'Generate Full Report & Rx'}
+                    </span>
                   </>
                 )}
               </button>
@@ -292,168 +421,297 @@ export function VoiceFullReportModal({
           </div>
 
           {error && (
-            <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
-              <AlertCircle className="w-5 h-5 shrink-0"/>
+            <div className="flex items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
-          {/* Bottom Section: Structured Editable Report Output */}
+          {/* Step 2: Editable Structured Preview */}
           {report && (
-            <div className="space-y-5 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="space-y-4 border-t border-clinic-border pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-sm">
-                  <CheckCircle2 className="w-5 h-5"/>
-                  <span>التقرير السريري المستخرج (قابل للتعديل قبل الاعتماد)</span>
+                <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>
+                    {isAr
+                      ? '2. معاينة وتعديل التقرير المستخرج قبل اعتماده في غرفة الفحص'
+                      : '2. Review & Edit Extracted Report Before Applying'}
+                  </span>
                 </div>
 
                 <button
                   type="button"
-                  onClick={handleCopyFullText}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  onClick={handleCopyText}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-1.5 text-xs font-bold text-clinic-ink hover:bg-clinic-card"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500"/> : <Copy className="w-3.5 h-3.5"/>}
-                  {copied ? 'تم نسخ التقرير' : 'نسخ التقرير النصي'}
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copied ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ النص' : 'Copy'}</span>
                 </button>
               </div>
 
-              {/* Clinical Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 mb-1.5">
-                    <FileText className="w-3.5 h-3.5"/>
-                    الشكوى الرئيسية (Chief Complaint)
+              {/* Chief Complaint & Diagnosis */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-300">
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'الشكوى الرئيسية (Chief Complaint)' : 'Chief Complaint'}</span>
                   </label>
                   <input
                     type="text"
                     value={report.chiefComplaint || ''}
-                    onChange={(e) => setReport({ ...report, chiefComplaint: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
+                    onChange={(e) =>
+                      setReport({ ...report, chiefComplaint: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-clinic-border bg-clinic-card px-3 py-2 text-xs text-clinic-ink outline-none focus:border-teal-600"
                   />
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 mb-1.5">
-                    <Stethoscope className="w-3.5 h-3.5"/>
-                    التشخيص الأولي (Primary Diagnosis)
+                <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-300">
+                    <Stethoscope className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'التشخيص السريري (Diagnosis)' : 'Diagnosis'}</span>
                   </label>
                   <input
                     type="text"
-                    value={report.primaryDiagnosis || ''}
-                    onChange={(e) => setReport({ ...report, primaryDiagnosis: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
+                    value={report.diagnosis || ''}
+                    onChange={(e) =>
+                      setReport({ ...report, diagnosis: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-clinic-border bg-clinic-card px-3 py-2 text-xs font-bold text-clinic-ink outline-none focus:border-teal-600"
                   />
                 </div>
+              </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                    تاريخ المرض الحالي (History of Present Illness)
+              {/* HPI & Examination */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                  <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
+                    {isAr ? 'القصة المرضية (HPI)' : 'History of Present Illness'}
                   </label>
                   <textarea
                     rows={3}
                     value={report.historyOfPresentIllness || ''}
-                    onChange={(e) => setReport({ ...report, historyOfPresentIllness: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
+                    onChange={(e) =>
+                      setReport({ ...report, historyOfPresentIllness: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-clinic-border bg-clinic-card px-3 py-2 text-xs text-clinic-ink outline-none focus:border-teal-600"
                   />
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                    الفحص السريري والعلامات الحيوية (Physical Exam & Vitals)
+                <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                  <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
+                    {isAr ? 'نتائج الفحص السريري (Examination)' : 'Examination Findings'}
                   </label>
                   <textarea
                     rows={3}
-                    value={report.physicalExam || ''}
-                    onChange={(e) => setReport({ ...report, physicalExam: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
+                    value={report.examinationFindings || ''}
+                    onChange={(e) =>
+                      setReport({ ...report, examinationFindings: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-clinic-border bg-clinic-card px-3 py-2 text-xs text-clinic-ink outline-none focus:border-teal-600"
                   />
                 </div>
               </div>
 
-              {/* Prescriptions & Labs */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 mb-2">
-                    <Pill className="w-3.5 h-3.5"/>
-                    <span>العلاجات المقترحة ({report.prescriptions?.length || 0})</span>
+              {/* Prescriptions Editable List */}
+              <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-300">
+                    <Pill className="h-3.5 w-3.5" />
+                    <span>
+                      {isAr
+                        ? `الأدوية المستخرجة للوصفة (${report.prescriptions?.length || 0})`
+                        : `Extracted Prescriptions (${report.prescriptions?.length || 0})`}
+                    </span>
                   </div>
-                  {report.prescriptions?.length ? (
-                    <ul className="space-y-1.5 text-xs text-slate-800 dark:text-slate-200" dir="ltr">
-                      {report.prescriptions.map((med, i) => (
-                        <li
-                          key={i}
-                          className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-                        >
-                          <span className="font-bold">{med.name}</span> — {med.dosage} | {med.frequency} ({med.duration})
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-slate-500">لم تُذكر أدوية محددة في التسجيل.</p>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReport({
+                        ...report,
+                        prescriptions: [
+                          ...(report.prescriptions || []),
+                          {
+                            drugName: '',
+                            dosage: '',
+                            frequency: '',
+                            duration: '',
+                            instructions: '',
+                          },
+                        ],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>{isAr ? 'إضافة دواء' : 'Add Drug'}</span>
+                  </button>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-600 dark:text-cyan-400 mb-2">
-                    <FlaskConical className="w-3.5 h-3.5"/>
-                    <span>التحاليل والأشعة المطلوبة ({report.labOrders?.length || 0})</span>
-                  </div>
-                  {report.labOrders?.length ? (
-                    <div className="flex flex-wrap gap-1.5" dir="ltr">
-                      {report.labOrders.map((lab, i) => (
-                        <span
-                          key={i}
-                          className="px-2.5 py-1 rounded-md bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-200 dark:border-cyan-800 text-xs font-medium text-cyan-800 dark:text-cyan-200"
+                {report.prescriptions && report.prescriptions.length > 0 ? (
+                  <div className="space-y-2">
+                    {report.prescriptions.map((med, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-1 gap-2 rounded-xl border border-clinic-border bg-clinic-card p-2.5 sm:grid-cols-12"
+                      >
+                        <input
+                          type="text"
+                          value={med.drugName}
+                          placeholder="Drug Name"
+                          onChange={(e) => {
+                            const updated = [...(report.prescriptions || [])];
+                            updated[idx] = { ...med, drugName: e.target.value };
+                            setReport({ ...report, prescriptions: updated });
+                          }}
+                          className="rounded-lg border border-clinic-border bg-clinic-subtle px-2 py-1 font-mono text-xs font-bold text-clinic-ink sm:col-span-4"
+                        />
+                        <input
+                          type="text"
+                          value={med.dosage}
+                          placeholder="Dosage"
+                          onChange={(e) => {
+                            const updated = [...(report.prescriptions || [])];
+                            updated[idx] = { ...med, dosage: e.target.value };
+                            setReport({ ...report, prescriptions: updated });
+                          }}
+                          className="rounded-lg border border-clinic-border bg-clinic-subtle px-2 py-1 text-xs text-clinic-ink sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={med.frequency}
+                          placeholder="Frequency"
+                          onChange={(e) => {
+                            const updated = [...(report.prescriptions || [])];
+                            updated[idx] = { ...med, frequency: e.target.value };
+                            setReport({ ...report, prescriptions: updated });
+                          }}
+                          className="rounded-lg border border-clinic-border bg-clinic-subtle px-2 py-1 text-xs text-clinic-ink sm:col-span-3"
+                        />
+                        <input
+                          type="text"
+                          value={med.duration}
+                          placeholder="Duration"
+                          onChange={(e) => {
+                            const updated = [...(report.prescriptions || [])];
+                            updated[idx] = { ...med, duration: e.target.value };
+                            setReport({ ...report, prescriptions: updated });
+                          }}
+                          className="rounded-lg border border-clinic-border bg-clinic-subtle px-2 py-1 text-xs text-clinic-ink sm:col-span-2"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = (report.prescriptions || []).filter(
+                              (_, i) => i !== idx
+                            );
+                            setReport({ ...report, prescriptions: updated });
+                          }}
+                          className="flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10 sm:col-span-1"
                         >
-                          {lab}
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-clinic-secondary">
+                    {isAr ? 'لا توجد أدوية مستخرجة.' : 'No medications extracted.'}
+                  </p>
+                )}
+              </div>
+
+              {/* Diagnostics & Clinical Advice */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                  <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-sky-700 dark:text-sky-300">
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    <span>
+                      {isAr
+                        ? `التحاليل والأشعة (${report.diagnostics?.length || 0})`
+                        : `Diagnostics (${report.diagnostics?.length || 0})`}
+                    </span>
+                  </div>
+                  {report.diagnostics && report.diagnostics.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {report.diagnostics.map((d, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-800 dark:text-sky-200"
+                        >
+                          <span>{d.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReport({
+                                ...report,
+                                diagnostics: (report.diagnostics || []).filter(
+                                  (_, i) => i !== idx
+                                ),
+                              })
+                            }
+                            className="text-rose-500 hover:text-rose-700"
+                          >
+                            ×
+                          </button>
                         </span>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500">لا توجد فحوصات مخبرية مطلوبة.</p>
+                    <p className="text-xs text-clinic-secondary">
+                      {isAr ? 'لا توجد فحوصات مطلوبة.' : 'No diagnostics ordered.'}
+                    </p>
                   )}
                 </div>
-              </div>
 
-              {/* Treatment Plan & Follow Up */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  خطة العلاج والمتابعة (Treatment Plan & Follow-up)
-                </label>
-                <textarea
-                  rows={2}
-                  value={report.treatmentPlan || ''}
-                  onChange={(e) => setReport({ ...report, treatmentPlan: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
-                />
+                <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5">
+                  <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
+                    {isAr ? 'التوصيات والمتابعة (Clinical Advice)' : 'Clinical Advice'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={report.clinicalAdvice || ''}
+                    onChange={(e) =>
+                      setReport({ ...report, clinicalAdvice: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-clinic-border bg-clinic-card px-3 py-2 text-xs text-clinic-ink outline-none focus:border-teal-600"
+                  />
+                </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 shrink-0">
+        {/* Footer Actions */}
+        <div className="flex shrink-0 items-center justify-between border-t border-clinic-border bg-clinic-subtle/60 px-6 py-4">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-xl border border-clinic-border bg-clinic-card px-4 py-2 text-xs font-bold text-clinic-ink hover:bg-clinic-subtle"
           >
-            إلغاء
+            {isAr ? 'إلغاء' : 'Cancel'}
           </button>
 
           <button
             type="button"
             disabled={!report}
-            onClick={handleApplyAndClose}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm font-bold shadow transition"
+            onClick={handleConfirmApply}
+            className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-6 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:bg-teal-700 disabled:opacity-40"
           >
-            <CheckCircle2 className="w-4 h-4"/>
-            اعتماد التقرير في سجل الفحص
+            <CheckCircle2 className="h-4 w-4" />
+            <span>
+              {isAr
+                ? 'اعتماد وتعبئة البيانات في غرفة الفحص'
+                : 'Apply & Populate Consultation Fields'}
+            </span>
           </button>
         </div>
       </div>
     </div>
   );
 }
-
-export default VoiceFullReportModal;
