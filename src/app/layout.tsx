@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import { IBM_Plex_Sans_Arabic, Inter } from 'next/font/google';
 import './globals.css';
@@ -18,9 +18,19 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Logos Clinic | نظام إدارة العيادات التخصصية ولوغوس كوبايلوت',
+  title: 'LOGOS Clinic | Precision Clinical Workspace & EMR',
   description:
-    'نظام سجلات طبية إلكترونية متكامل للعيادات التخصصية مع لوغوس كوبايلوت التفاعلي، التشريح ثلاثي الأبعاد، مخططات طب الأطفال، والطباعة الطبية الفاخرة.',
+    'Modern specialty clinic management and clinical documentation platform with LOGOS Clinical Assistant, anatomical visualization, pediatric visual education, and clinical printing.',
+  manifest: '/manifest.json',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F7F9F8' },
+    { media: '(prefers-color-scheme: dark)', color: '#0B1220' },
+  ],
 };
 
 const themeInitScript = `
@@ -60,9 +70,9 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="min-h-screen bg-clinic-canvas text-clinic-ink antialiased selection:bg-teal-600 selection:text-white">
+      <body className="min-h-screen bg-clinic-canvas text-clinic-ink antialiased selection:bg-clinic-primary/20 selection:text-clinic-ink">
         {children}
-        {/* تحميل محرك بايثون Pyodide في الخلفية للتحليلات المالية */}
+        {/* Lazy-loaded Pyodide runtime for local financial analytics */}
         <Script
           src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"
           strategy="lazyOnload"
