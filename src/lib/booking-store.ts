@@ -36,7 +36,6 @@ export function getClinicBucket(clinicId?: string): ClinicBookingBucket {
   return ensureBucket(clinicId || DEFAULT_CLINIC_SETTINGS.clinicId);
 }
 
-/** توجيه الرسالة الواردة من Meta Webhook إلى العيادة الصحيحة عبر phoneNumberId */
 export function resolveClinicByPhoneNumberId(phoneNumberId?: string): ClinicBookingBucket {
   if (phoneNumberId) {
     for (const bucket of buckets.values()) {
@@ -82,7 +81,6 @@ export function savePatientBookingSession(
   bucket.sessions.set(phone, { ...session, phone, clinicId });
 }
 
-/** إرسال قائمة الإجراءات الصادرة عبر Meta Cloud API مع الحفاظ على روابط wa.me كبديل فوري */
 export async function dispatchBookingOutboundActions(
   actions: OutboundWhatsAppAction[],
   phoneNumberId?: string
@@ -90,7 +88,7 @@ export async function dispatchBookingOutboundActions(
   let sentViaCloud = 0;
   for (const action of actions) {
     const res = await dispatchWhatsAppCloudText(action.toPhone, action.text, phoneNumberId);
-    if (res.sent) {
+    if (res.sent || res.sentViaCloud) {
       sentViaCloud++;
     }
   }
