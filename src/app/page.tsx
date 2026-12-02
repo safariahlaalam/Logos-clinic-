@@ -13,14 +13,13 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
-  FileText,
   Globe,
   HeartPulse,
   KeyRound,
   Layers,
   LogOut,
+  MessageSquare,
   Mic,
-  MicOff,
   Moon,
   Pill,
   Plus,
@@ -29,19 +28,16 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Stethoscope,
   Sun,
   Trash2,
   UserCheck,
   UserPlus,
   Users,
-  MessageSquare,
 } from 'lucide-react';
 import {
   AnatomySnapshot,
   AnatomicalPinMark,
-  AuditLogEntry,
   BeforeAfterPhotoPair,
   ClinicBookingSettings,
   ClinicExpenseRecord,
@@ -100,6 +96,9 @@ import InteractiveAnatomyStudio from '@/components/InteractiveAnatomyStudio';
 import PediatricsClinicalSuite from '@/components/PediatricsClinicalSuite';
 import PrintDocumentStudio from '@/components/PrintDocumentStudio';
 import SuperAdminOwnerModal from '@/components/SuperAdminOwnerModal';
+import VoiceFullReportModal, {
+  VoiceFullReportResult,
+} from '@/components/VoiceFullReportModal';
 
 const INITIAL_CLINIC_SETTINGS: ClinicSettings = {
   clinicName: 'عيادة LOGOS التخصصية',
@@ -299,10 +298,8 @@ export default function LogosClinicWorkspacePage() {
   });
   const [overriddenSignalIds, setOverriddenSignalIds] = useState<string[]>([]);
 
-  // Voice Scribe & Modals
-  const [voiceTranscript, setVoiceTranscript] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
-  const [aiStructuring, setAiStructuring] = useState(false);
+  // Modals & Notifications
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [calculatorsOpen, setCalculatorsOpen] = useState(false);
   const [saveToast, setSaveToast] = useState('');
 
@@ -506,99 +503,59 @@ export default function LogosClinicWorkspacePage() {
     setStaffSession(null);
   };
 
-  // Voice Dictation (Web Speech API)
-  const toggleVoiceDictation = () => {
-    if (typeof window === 'undefined') return;
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
+  // Apply Structured Report from VoiceFullReportModal
+  const handleApplyVoiceFullReport = (report: VoiceFullReportResult) => {
+    if (report.chiefComplaint) setChiefComplaint(report.chiefComplaint);
+    if (report.historyOfPresentIllness) setHpi(report.historyOfPresentIllness);
+    if (report.examinationFindings) setExamFindings(report.examinationFindings);
+    if (report.diagnosis) setDiagnosis(report.diagnosis);
+    if (report.clinicalAdvice) setClinicalAdvice(report.clinicalAdvice);
 
-    if (!SpeechRec) {
-      setVoiceTranscript(
-        (prev) =>
-          prev +
-          (prev ? ' ' : '') +
-          'مريض يشكو من ألم حاد في البطن منذ يومين مع غثيان وارتفاع طفيف في الحرارة.'
+    if (report.vitalSigns) {
+      setVitals((prev) => ({
+        ...prev,
+        ...(report.vitalSigns?.bp ? { bp: report.vitalSigns.bp } : {}),
+        ...(report.vitalSigns?.hr ? { hr: report.vitalSigns.hr } : {}),
+        ...(report.vitalSigns?.temp ? { temp: report.vitalSigns.temp } : {}),
+        ...(report.vitalSigns?.spo2 ? { spo2: report.vitalSigns.spo2 } : {}),
+        ...(report.vitalSigns?.rr ? { rr: report.vitalSigns.rr } : {}),
+        ...(report.vitalSigns?.rbs ? { rbs: report.vitalSigns.rbs } : {}),
+        ...(report.vitalSigns?.weight ? { weight: report.vitalSigns.weight } : {}),
+      }));
+    }
+
+    if (Array.isArray(report.prescriptions) && report.prescriptions.length > 0) {
+      setPrescriptions(
+        report.prescriptions.map((m, idx) => ({
+          id: `rx-voice-${Date.now()}-${idx}`,
+          drugName: m.drugName,
+          genericName: m.genericName || '',
+          dosage: m.dosage || '',
+          frequency: m.frequency || '',
+          duration: m.duration || '',
+          instructions: m.instructions || '',
+        }))
       );
-      return;
     }
 
-    if (isRecording) {
-      setIsRecording(false);
-      return;
+    if (Array.isArray(report.diagnostics) && report.diagnostics.length > 0) {
+      setDiagnostics(
+        report.diagnostics.map((d, idx) => ({
+          id: `diag-voice-${Date.now()}-${idx}`,
+          type: d.type || 'lab',
+          name: d.name,
+          urgency: d.urgency || 'routine',
+        }))
+      );
     }
 
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const recognition = new (SpeechRec as any)();
-      recognition.lang = lang === 'ar' ? 'ar-IQ' : 'en-US';
-      recognition.continuous = false;
-      recognition.interimResults = false;
-      setIsRecording(true);
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      recognition.onresult = (event: any) => {
-        const text = event.results?.[0]?.[0]?.transcript || '';
-        if (text) {
-          setVoiceTranscript((prev) => (prev ? `${prev} ${text}` : text));
-        }
-      };
-      recognition.onerror = () => setIsRecording(false);
-      recognition.onend = () => setIsRecording(false);
-      recognition.start();
-    } catch {
-      setIsRecording(false);
-    }
-  };
-
-  const handleRunAiScribe = async () => {
-    const sourceText =
-      voiceTranscript.trim() ||
-      chiefComplaint.trim() ||
-      specialty.chiefComplaintsTemplates[0];
-    setAiStructuring(true);
-    try {
-      const res = await fetch('/api/ai-scribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          transcript: sourceText,
-          specialtyId: clinicSettings.specialtyId,
-        }),
-      });
-      const json = await res.json();
-      if (json.ok && json.data) {
-        setChiefComplaint(json.data.chiefComplaint || chiefComplaint);
-        setHpi(json.data.historyOfPresentIllness || hpi);
-        setExamFindings(json.data.examinationFindings || examFindings);
-        setDiagnosis(json.data.diagnosis || diagnosis);
-        setClinicalAdvice(json.data.clinicalAdvice || clinicalAdvice);
-        if (Array.isArray(json.data.suggestedMedications)) {
-          setPrescriptions(
-            json.data.suggestedMedications.map(
-              (m: Omit<PrescriptionItem, 'id'>, idx: number) => ({
-                ...m,
-                id: `med-ai-${Date.now()}-${idx}`,
-              })
-            )
-          );
-        }
-        if (Array.isArray(json.data.suggestedDiagnostics)) {
-          setDiagnostics(
-            json.data.suggestedDiagnostics.map(
-              (d: Omit<DiagnosticOrderItem, 'id'>, idx: number) => ({
-                ...d,
-                id: `diag-ai-${Date.now()}-${idx}`,
-              })
-            )
-          );
-        }
-        incrementLocalQuotaUsage('ai_scribe', 1);
-      }
-    } finally {
-      setAiStructuring(false);
-    }
+    incrementLocalQuotaUsage('ai_scribe', 1);
+    setSaveToast(
+      isAr
+        ? '✓ تم استيراد التقرير الصوتي وتعبئة حقول الفحص والوصفة بنجاح'
+        : '✓ Voice full report imported into consultation fields'
+    );
+    setTimeout(() => setSaveToast(''), 3500);
   };
 
   // Current Visit Snapshot Object (for Print Studio & Saving)
@@ -1040,6 +997,21 @@ export default function LogosClinicWorkspacePage() {
           <div className="flex items-center gap-2">
             {canViewClinical && (
               <button
+                onClick={() => {
+                  setActiveSection('consultation');
+                  setVoiceModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-teal-700"
+              >
+                <Mic className="h-4 w-4" />
+                <span className="hidden sm:inline">
+                  {isAr ? 'التقرير الصوتي AI' : 'Voice Report AI'}
+                </span>
+              </button>
+            )}
+
+            {canViewClinical && (
+              <button
                 onClick={() => setCalculatorsOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600/30 bg-teal-600/10 px-3 py-2 text-xs font-bold text-teal-700 transition hover:bg-teal-600/20 dark:text-teal-300"
               >
@@ -1313,7 +1285,7 @@ export default function LogosClinicWorkspacePage() {
             ================================================================ */}
         {activeSection === 'consultation' && canViewClinical && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Left 8 Columns: Patient Context, Voice Scribe, Notes & Rx */}
+            {/* Left 8 Columns: Patient Context, Voice Modal Launcher, Notes & Rx */}
             <div className="space-y-5 lg:col-span-8">
               {/* Patient Header & Vitals Bar */}
               <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-sm">
@@ -1400,73 +1372,34 @@ export default function LogosClinicWorkspacePage() {
                 </div>
               </div>
 
-              {/* Voice-to-Full-Report AI Scribe */}
-              <div className="rounded-2xl border border-teal-600/25 bg-gradient-to-l from-teal-600/10 to-clinic-card p-4 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Bot className="h-5 w-5 text-teal-600" />
-                    <span className="text-xs font-bold text-clinic-ink">
-                      {isAr
-                        ? 'المدوّن الصوتي السريري الذكي (Voice-to-Full-Report AI)'
-                        : 'AI Clinical Voice Scribe'}
-                    </span>
+              {/* Voice Full Report Studio Launcher */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-600/25 bg-gradient-to-l from-teal-600/10 to-clinic-card p-4 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm">
+                    <Bot className="h-5 w-5" />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={toggleVoiceDictation}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white transition ${
-                        isRecording
-                          ? 'animate-pulse bg-rose-600'
-                          : 'bg-slate-800 hover:bg-slate-700'
-                      }`}
-                    >
-                      {isRecording ? (
-                        <MicOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Mic className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {isRecording
-                          ? isAr
-                            ? 'إيقاف التسجيل'
-                            : 'Stop'
-                          : isAr
-                          ? 'إملاء صوتي'
-                          : 'Dictate'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleRunAiScribe}
-                      disabled={aiStructuring}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-700"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>
-                        {aiStructuring
-                          ? isAr
-                            ? 'جارٍ التنظيم...'
-                            : 'Structuring...'
-                          : isAr
-                          ? 'توليد التقرير والوصفة آلياً'
-                          : 'Structure Full Note'}
-                      </span>
-                    </button>
+                  <div>
+                    <div className="text-xs font-extrabold text-clinic-ink">
+                      {isAr
+                        ? 'المساعد الصوتي للتقرير الطبي الشامل (Voice Full Report)'
+                        : 'AI Voice-to-Full-Report Studio'}
+                    </div>
+                    <div className="text-[11px] text-clinic-secondary">
+                      {isAr
+                        ? 'سجّل المقابلة السريرية لتوليد الشكوى، الفحص، التشخيص، التحاليل، والوصفة تلقائياً'
+                        : 'Record consultation to auto-fill HPI, exam, diagnosis, labs & Rx'}
+                    </div>
                   </div>
                 </div>
-                <textarea
-                  rows={2}
-                  value={voiceTranscript}
-                  onChange={(e) => setVoiceTranscript(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'تحدث أو اكتب ملخص الحالة بحرية وسيقوم المساعد بتوزيعها على الشكوى، الفحص، التشخيص، والوصفة...'
-                      : 'Dictate or type clinical summary to auto-populate structured EMR fields...'
-                  }
-                  className="mt-2.5 w-full rounded-xl border border-clinic-border bg-clinic-card px-3 py-2 text-xs text-clinic-ink outline-none focus:border-teal-600"
-                />
+
+                <button
+                  type="button"
+                  onClick={() => setVoiceModalOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700"
+                >
+                  <Mic className="h-4 w-4" />
+                  <span>{isAr ? 'فتح استوديو التقرير الصوتي' : 'Open Voice Report Studio'}</span>
+                </button>
               </div>
 
               {/* Clinical Documentation Fields */}
@@ -1530,34 +1463,55 @@ export default function LogosClinicWorkspacePage() {
                   </div>
                 </div>
 
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <label className="text-xs font-bold text-clinic-ink">
-                      {isAr ? 'التشخيص السريري (Diagnosis / ICD-10)' : 'Diagnosis'}
-                    </label>
-                    <select
-                      onChange={(e) => {
-                        if (e.target.value) setDiagnosis(e.target.value);
-                      }}
-                      value=""
-                      className="max-w-[240px] rounded-lg border border-clinic-border bg-clinic-subtle px-2 py-1 text-[11px] text-clinic-secondary"
-                    >
-                      <option value="">
-                        {isAr ? '+ تشخيص شائع' : '+ Common Diagnosis'}
-                      </option>
-                      {dxSuggestions.map((item) => (
-                        <option key={item.id} value={item.value}>
-                          {item.value.slice(0, 60)}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label className="text-xs font-bold text-clinic-ink">
+                        {isAr ? 'التشخيص السريري (Diagnosis / ICD-10)' : 'Diagnosis'}
+                      </label>
+                      <select
+                        onChange={(e) => {
+                          if (e.target.value) setDiagnosis(e.target.value);
+                        }}
+                        value=""
+                        className="max-w-[200px] rounded-lg border border-clinic-border bg-clinic-subtle px-2 py-1 text-[11px] text-clinic-secondary"
+                      >
+                        <option value="">
+                          {isAr ? '+ تشخيص شائع' : '+ Common Diagnosis'}
                         </option>
-                      ))}
-                    </select>
+                        {dxSuggestions.map((item) => (
+                          <option key={item.id} value={item.value}>
+                            {item.value.slice(0, 60)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      value={diagnosis}
+                      onChange={(e) => setDiagnosis(e.target.value)}
+                      className="w-full rounded-xl border border-clinic-border bg-clinic-subtle px-3.5 py-2.5 text-xs font-bold text-clinic-ink outline-none focus:border-teal-600"
+                    />
                   </div>
-                  <input
-                    type="text"
-                    value={diagnosis}
-                    onChange={(e) => setDiagnosis(e.target.value)}
-                    className="w-full rounded-xl border border-clinic-border bg-clinic-subtle px-3.5 py-2.5 text-xs font-bold text-clinic-ink outline-none focus:border-teal-600"
-                  />
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
+                      {isAr
+                        ? 'التوصيات والمتابعة (Clinical Advice & Follow-up)'
+                        : 'Clinical Advice & Follow-up'}
+                    </label>
+                    <input
+                      type="text"
+                      value={clinicalAdvice}
+                      onChange={(e) => setClinicalAdvice(e.target.value)}
+                      placeholder={
+                        isAr
+                          ? 'مثال: الراحة، الإكثار من السوائل، مراجعة بعد 7 أيام...'
+                          : 'Rest, hydration, follow-up in 7 days...'
+                      }
+                      className="w-full rounded-xl border border-clinic-border bg-clinic-subtle px-3.5 py-2.5 text-xs text-clinic-ink outline-none focus:border-teal-600"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -2241,6 +2195,33 @@ export default function LogosClinicWorkspacePage() {
       </main>
 
       {/* Modals */}
+      <VoiceFullReportModal
+        isOpen={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        lang={lang}
+        specialtyId={clinicSettings.specialtyId}
+        specialtyNameAr={specialty.nameAr}
+        specialtyNameEn={specialty.nameEn}
+        clinicName={clinicSettings.clinicName}
+        doctorName={clinicSettings.doctorName}
+        patient={{
+          id: activePatient.id,
+          fullName: activePatient.fullName,
+          age: activePatient.age,
+          ageUnit: activePatient.ageUnit,
+          gender: activePatient.gender,
+          isPregnant: activePatient.isPregnant,
+          isBreastfeeding: activePatient.isBreastfeeding,
+          allergies: activePatient.allergies,
+          chronicDiseases: activePatient.chronicDiseases,
+          currentMedications: activePatient.currentMedications,
+          latestWeightKg: Number(vitals.weight) || activePatient.latestWeightKg,
+          latestEgfr: activePatient.latestEgfr,
+        }}
+        currentVitals={vitals}
+        onApplyFullReport={handleApplyVoiceFullReport}
+      />
+
       <ClinicalCalculatorsModal
         isOpen={calculatorsOpen}
         onClose={() => setCalculatorsOpen(false)}
