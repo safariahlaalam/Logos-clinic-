@@ -1,6 +1,7 @@
 // ============================================================================
-// Logos Clinic — Specialties Configuration, Iraqi Market Procedures,
-// Cross-Specialty Clinical Graph & 200+ Per-Field Smart Clinical Lexicon
+// LOGOS Clinic — Specialties Clinical Configuration Engine (Phase 5 & 13)
+// Integrated with Modular Clinical Terminology, Phrase Templates,
+// Specialty Procedures Catalog & Honest Safety Metadata
 // ============================================================================
 
 import {
@@ -11,30 +12,88 @@ import {
   PlanQuotaConfig,
   SubscriptionPlanId,
   ClinicalFieldKey,
+  ExtendedClinicalFieldKey,
+  ClinicalPhraseTemplate,
+  ClinicalFieldCoverageReportItem,
+  SafetyReferenceStatus,
+  SpecialtyProcedureCatalogItem,
 } from '@/types/logos';
+import {
+  getPhraseTemplatesForField,
+  getSharedCanonicalItemsForField,
+  getSpecialtyProcedureCatalog,
+  getSpecialtyOrderSets,
+  SPECIALTY_SCORING_SYSTEMS,
+  getFavoriteTermValues,
+  getRecentTermValues,
+  getLocalCustomTerms,
+  rankClinicalAutocompleteItems,
+  buildHonestCoverageReport,
+  InvestigationOrderSet,
+} from '@/lib/clinical-terminology/catalog';
+
+export interface SpecialtyMedicationTemplate {
+  drugName: string;
+  brandName?: string;
+  genericName?: string;
+  genericDrugId?: string;
+  form: string;
+  dosage: string;
+  route?:
+    | 'oral'
+    | 'iv'
+    | 'im'
+    | 'sc'
+    | 'topical'
+    | 'inhalation'
+    | 'ophthalmic'
+    | 'otic'
+    | 'rectal'
+    | 'sublingual'
+    | 'intranasal';
+  frequency: string;
+  duration: string;
+  instructions?: string;
+  /** حدود الجرعات المرجعية القياسية فقط — لا يتم اختلاق أي جرعات قاتلة */
+  maxSingleDoseMg?: number;
+  maxDailyDoseMg?: number;
+  /** محفوظ اختيارياً للتوافق العكسي فقط ولا يُملأ بقيم غير موثّقة */
+  lethalDoseMg?: number;
+  pediatricMgPerKg?: number;
+  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
+  lactationRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
+  renalAdjustmentRequired?: boolean;
+  renalAdjustmentNote?: string;
+  hepaticAdjustmentRequired?: boolean;
+  hepaticAdjustmentNote?: string;
+  safetyReferenceStatus?: SafetyReferenceStatus;
+  doseLimitSource?: string;
+}
 
 export interface SpecialtyConfig {
   id: SpecialtyId;
   nameAr: string;
   nameEn: string;
+  subSpecialties?: { ar: string; en: string }[];
   accentColor: string;
   secondaryAccent: string;
   /** المجسم ثلاثي الأبعاد الأساسي المخصص لهذا الاختصاص */
   primary3DModel: Anatomy3DModelType;
-  /** مجسم ثلاثي الأبعاد ثانوي اختياري (مثل تشريح الوجه لطب الأسنان) */
+  /** مجسم ثلاثي الأبعاد ثانوي اختياري */
   secondary3DModel?: Anatomy3DModelType;
   /** حصر معرض الصور (قبل وبعد) باختصاصات: التجميل، الأسنان، الجلدية فقط */
   enableBeforeAfterGallery: boolean;
-  /** إظهار قسم الليزر والحقن والتقنيات العراقية */
+  /** إظهار قسم الليزر والحقن */
   enableLaserAndInjections: boolean;
-  /** تفعيل أدوات طب الأطفال التفاعلية بدلاً من الـ 3D */
+  /** تفعيل استوديو تعليم الأطفال والأدوات السريرية بدلاً من الـ 3D */
   enablePediatricsTools: boolean;
-  /** القوالب الجاهزة للشكوى والقصة المرضية والفحص */
+  /** القوالب الجاهزة للشكوى والقصة المرضية والفحص والتشخيص والمتابعة */
   chiefComplaintsTemplates: string[];
   historyTemplates: string[];
   examinationTemplates: string[];
   diagnosesTemplates: string[];
   clinicalAdviceTemplates: string[];
+  followUpTemplates?: string[];
   /** الإجراءات والقوالب الخاصة بالاختصاص */
   proceduresTemplates: Omit<ProcedureEntry, 'id'>[];
   /** التحاليل والأشعة والفحوصات النسيجية الشائعة للاختصاص */
@@ -43,23 +102,12 @@ export interface SpecialtyConfig {
     name: string;
     urgency?: 'routine' | 'urgent';
   }[];
-  /** الأدوية والبروتوكولات العلاجية الشائعة مع حدود الأمان الدوائي */
-  commonMedications: {
-    drugName: string;
-    genericName?: string;
-    form: string;
-    dosage: string;
-    frequency: string;
-    duration: string;
-    instructions?: string;
-    maxSingleDoseMg?: number;
-    maxDailyDoseMg?: number;
-    lethalDoseMg?: number;
-  }[];
+  /** الأدوية والبروتوكولات العلاجية الشائعة مع بيانات الأمان الموثقة */
+  commonMedications: SpecialtyMedicationTemplate[];
 }
 
 // ============================================================================
-// 1. Subscription Plans (متوافقة مع التسعير والحصص)
+// 1. Subscription Plans (متوافقة 100% مع التسعير والحصص الحالية)
 // ============================================================================
 
 export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, PlanQuotaConfig> = {
@@ -118,7 +166,7 @@ export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, PlanQuotaConfig> = {
 };
 
 // ============================================================================
-// 2. Detailed Specialty Configurations (18 اختصاصاً مفصلاً للبيئة العراقية والعالمية)
+// 2. Detailed Specialty Configurations (18 اختصاصاً — متوافقة مع الهوية الهادئة)
 // ============================================================================
 
 export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
@@ -127,8 +175,16 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'dentistry',
     nameAr: 'طب وجراحة الفم والأسنان',
     nameEn: 'Dentistry & Oral Surgery',
-    accentColor: '#0284C7',
-    secondaryAccent: '#0369A1',
+    subSpecialties: [
+      { ar: 'المعالجة اللبية (حشوات الجذور)', en: 'Endodontics' },
+      { ar: 'التعويضات السنية والتجميل', en: 'Prosthodontics & Aesthetic Dentistry' },
+      { ar: 'جراحة الفم والوجه والفكين وزراعة الأسنان', en: 'Oral Surgery & Implantology' },
+      { ar: 'تقويم الأسنان', en: 'Orthodontics' },
+      { ar: 'أمراض اللثة والنسج الداعمة', en: 'Periodontics' },
+      { ar: 'طب أسنان الأطفال', en: 'Pediatric Dentistry' },
+    ],
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'dental_jaw',
     secondary3DModel: 'facial_anatomy',
     enableBeforeAfterGallery: true,
@@ -138,11 +194,11 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'ألم حاد ونابض في الضرس يزداد مع السوائل الباردة والساخنة — Severe throbbing toothache aggravated by thermal stimuli',
       'كسر في الحشوة القديمة أو تاج السن مع حساسية عند المضغ — Fractured restoration/crown with mastication sensitivity',
       'نزيف وتورم في اللثة أثناء تفريش الأسنان مع رائحة فم كريهة — Gingival bleeding, swelling, and halitosis',
-      'رغبة في تجميل الابتسامة (ابتسامة هوليوود / فينير / تبييض ليزر) — Aesthetic smile makeover request (Veneers / Laser whitening)',
+      'رغبة في تجميل الابتسامة (فينير / تبييض ليزر) — Aesthetic smile makeover consultation (Veneers / Whitening)',
       'ألم وتورم في جهة ضرس العقل المطمور مع صعوبة في فتح الفم — Impacted third molar pericoronitis with trismus',
-      'فقدان سن أو عدة أسنان والرغبة في زراعة الأسنان الفورية أو التقليدية — Edentulous space consultation for dental implant placement',
+      'فقدان سن أو عدة أسنان والرغبة في زراعة الأسنان — Edentulous space consultation for dental implant placement',
       'ألم وطقطقة في مفصل الفك الصدغي (TMJ) مع صداع صباحي — Temporomandibular joint clicking and morning masseteric pain',
-      'تصبغات جيرية وقلح متراكم يحتاج تنظيف وتلميع بالموجات فوق الصوتية — Heavy supragingival calculus and extrinsic staining',
+      'تراكم جيري وتصبغات سطحية تحتاج تنظيف وتلميع — Heavy supragingival calculus and extrinsic staining',
       'خدر أو تنميل في الشفة السفلية بعد إجراء سني سابق — Post-procedural lower lip paresthesia assessment',
       'خراج سني متكرر مع ناسور لثوي مقابل جذر السن — Recurrent periapical abscess with buccal sinus tract',
     ],
@@ -180,17 +236,22 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'تجنب المشروبات الملونة (القهوة، الشاي، التدخين) لمدة 48 ساعة بعد جلسة التبييض.',
       'وضع كمادات ثلج خارجية لمدة 15 دقيقة كل ساعة خلال أول 6 ساعات بعد القلع الجراحي.',
     ],
+    followUpTemplates: [
+      'مراجعة بعد 7 أيام لإزالة الخيوط الجراحية وتقييم التئام الجرح.',
+      'مراجعة بعد أسبوع لاستكمال حشوة الجذر الدائمة والتحضير للتاج.',
+      'فحص دوري وتنظيف لثة كل 6 أشهر.',
+    ],
     proceduresTemplates: [
       { name: 'حشوة ضوئية تجميلية (Composite Restoration)', category: 'dental_procedure', deviceOrMaterial: '3M Filtek Z350 XT', parameters: 'Etch & Bond + Layering', fee: 50000 },
       { name: 'حشوة جذر روتاري (Rotary Root Canal Treatment)', category: 'dental_procedure', deviceOrMaterial: 'Endo Motor + Protaper Gold + Apex Locator', parameters: 'Single/Multi-visit + Obturation', fee: 125000 },
       { name: 'تغليف زيركون ألماني (German Zirconia Crown)', category: 'dental_procedure', deviceOrMaterial: 'CAD/CAM Monolithic Zirconia', parameters: 'Per Unit', fee: 150000 },
       { name: 'عدسات فينير إيماكس (E-max Veneers)', category: 'dental_procedure', deviceOrMaterial: 'Ivoclar IPS e.max', parameters: 'Minimal Prep Aesthetic', fee: 200000 },
-      { name: 'زراعة أسنان سويسرية / كورية (Dental Implant)', category: 'dental_procedure', deviceOrMaterial: 'Straumann / Osstem / Dentium', parameters: 'Titanium Fixture + Healing Abutment', fee: 450000 },
+      { name: 'زراعة أسنان (Dental Implant Placement)', category: 'dental_procedure', deviceOrMaterial: 'Straumann / Osstem / Dentium', parameters: 'Titanium Fixture + Healing Abutment', fee: 450000 },
       { name: 'تبييض أسنان بالليزر (Laser Teeth Whitening)', category: 'laser', deviceOrMaterial: 'Diode Laser / Philips Zoom', parameters: '3 Cycles x 15 min + Desensitizer', fee: 150000 },
       { name: 'تنظيف وتلميع الأسنان (Scaling & Polishing)', category: 'dental_procedure', deviceOrMaterial: 'Ultrasonic Scaler + AirFlow', parameters: 'Full Mouth', fee: 35000 },
       { name: 'قلع جراحي لضرس العقل المطمور (Surgical Extraction)', category: 'dental_procedure', deviceOrMaterial: 'Surgical Handpiece + Suturing 3-0', parameters: 'Inferior Alveolar Nerve Block', fee: 100000 },
       { name: 'توريد اللثة بالليزر (Laser Gingival Depigmentation)', category: 'laser', deviceOrMaterial: 'Diode Laser 980nm', parameters: '1.5W Continuous/Pulsed', fee: 125000 },
-      { name: 'حقن بوتوكس لعضلة المضغ / الابتسامة اللثوية (Masseter / Gummy Smile Botox)', category: 'injection', deviceOrMaterial: 'Allergan Botox / Dysport', parameters: '20-40 Units Bilateral', fee: 150000 },
+      { name: 'حقن بوتوكس لعضلة المضغ / الابتسامة اللثوية (Masseter / Gummy Smile Botox)', category: 'injection', deviceOrMaterial: 'Botulinum Toxin Type A', parameters: '20-40 Units Bilateral', fee: 150000 },
     ],
     commonDiagnostics: [
       { type: 'radiology', name: 'أشعة بانوراما رقمية (OPG Digital Panoramic X-Ray)', urgency: 'routine' },
@@ -200,11 +261,96 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'خزعة نسيجية لآفة مخاطية الفم (Oral Mucosal Incisional Biopsy)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Augmentin 1g Tab', genericName: 'Amoxicillin + Clavulanic Acid', form: 'Tab', dosage: '1000 mg', frequency: 'مرتين يومياً (كل 12 ساعة)', duration: '5 أيام', instructions: 'بعد الطعام', maxSingleDoseMg: 1000, maxDailyDoseMg: 3000, lethalDoseMg: 15000 },
-      { drugName: 'Flagyl 500mg Tab', genericName: 'Metronidazole', form: 'Tab', dosage: '500 mg', frequency: '3 مرات يومياً (كل 8 ساعات)', duration: '5 أيام', instructions: 'بعد الطعام', maxSingleDoseMg: 500, maxDailyDoseMg: 2000, lethalDoseMg: 10000 },
-      { drugName: 'Brufen 600mg Tab', genericName: 'Ibuprofen', form: 'Tab', dosage: '600 mg', frequency: 'عند الحاجة أو مرتين يومياً', duration: '3 أيام', instructions: 'بعد الأكل', maxSingleDoseMg: 800, maxDailyDoseMg: 2400, lethalDoseMg: 12000 },
-      { drugName: 'Cataflam 50mg Tab', genericName: 'Diclofenac Potassium', form: 'Tab', dosage: '50 mg', frequency: 'مرتين يومياً', duration: '3 أيام', instructions: 'بعد الطعام', maxSingleDoseMg: 50, maxDailyDoseMg: 150, lethalDoseMg: 1500 },
-      { drugName: 'Chlorhexidine 0.12% Mouthwash', genericName: 'Chlorhexidine Gluconate', form: 'Mouthwash', dosage: '15 ml', frequency: 'مضمضة مرتين يومياً', duration: '7 أيام', instructions: 'عدم الأكل أو الشرب لمدة 30 دقيقة بعدها' },
+      {
+        drugName: 'Augmentin 1g Tab',
+        genericName: 'Amoxicillin + Clavulanic Acid',
+        genericDrugId: 'amoxicillin_clavulanate',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '1000 mg',
+        frequency: 'مرتين يومياً (كل 12 ساعة)',
+        duration: '5 أيام',
+        instructions: 'بعد الطعام',
+        maxSingleDoseMg: 1000,
+        maxDailyDoseMg: 3000,
+        pregnancyRisk: 'safe',
+        lactationRisk: 'safe',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Reduce dosing interval if eGFR < 30 mL/min; avoid 875/125mg formulation.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF / Standard Adult Antimicrobial Monograph',
+      },
+      {
+        drugName: 'Flagyl 500mg Tab',
+        genericName: 'Metronidazole',
+        genericDrugId: 'metronidazole',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '500 mg',
+        frequency: '3 مرات يومياً (كل 8 ساعات)',
+        duration: '5 أيام',
+        instructions: 'بعد الطعام؛ تجنب الكحول',
+        maxSingleDoseMg: 500,
+        maxDailyDoseMg: 2000,
+        pregnancyRisk: 'caution',
+        lactationRisk: 'caution',
+        hepaticAdjustmentRequired: true,
+        hepaticAdjustmentNote: 'Reduce dose by 50% in severe hepatic impairment.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF / WHO Essential Medicines Reference',
+      },
+      {
+        drugName: 'Brufen 600mg Tab',
+        genericName: 'Ibuprofen',
+        genericDrugId: 'ibuprofen',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '600 mg',
+        frequency: 'عند الحاجة أو مرتين يومياً',
+        duration: '3 أيام',
+        instructions: 'بعد الأكل',
+        maxSingleDoseMg: 800,
+        maxDailyDoseMg: 2400,
+        pediatricMgPerKg: 10,
+        pregnancyRisk: 'contraindicated',
+        lactationRisk: 'safe',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Avoid NSAIDs in CKD Stage 3b-5 (eGFR < 45 mL/min) or active GI ulcer.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / BNF Adult Analgesic Maximum Daily Dose',
+      },
+      {
+        drugName: 'Cataflam 50mg Tab',
+        genericName: 'Diclofenac Potassium',
+        genericDrugId: 'diclofenac',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '50 mg',
+        frequency: 'مرتين يومياً',
+        duration: '3 أيام',
+        instructions: 'بعد الطعام',
+        maxSingleDoseMg: 50,
+        maxDailyDoseMg: 150,
+        pregnancyRisk: 'contraindicated',
+        lactationRisk: 'caution',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Avoid in moderate-to-severe renal impairment and cardiovascular disease.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Max 150 mg/day',
+      },
+      {
+        drugName: 'Chlorhexidine 0.12% Mouthwash',
+        genericName: 'Chlorhexidine Gluconate',
+        genericDrugId: 'chlorhexidine_topical',
+        form: 'Mouthwash',
+        route: 'topical',
+        dosage: '15 ml',
+        frequency: 'مضمضة مرتين يومياً',
+        duration: '7 أيام',
+        instructions: 'عدم الأكل أو الشرب لمدة 30 دقيقة بعدها',
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
     ],
   },
 
@@ -213,8 +359,14 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'dermatology',
     nameAr: 'الأمراض الجلدية والتجميل والليزر',
     nameEn: 'Dermatology, Aesthetics & Laser',
-    accentColor: '#DB2777',
-    secondaryAccent: '#BE185D',
+    subSpecialties: [
+      { ar: 'الأمراض الجلدية السريرية', en: 'Clinical Dermatology' },
+      { ar: 'الليزر والتجميل الطبي', en: 'Laser & Cosmetic Dermatology' },
+      { ar: 'أمراض الشعر والأظافر', en: 'Trichology & Nail Disorders' },
+      { ar: 'جراحة الجلد والأورام الجلدية', en: 'Dermatosurgery' },
+    ],
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'facial_anatomy',
     enableBeforeAfterGallery: true,
     enableLaserAndInjections: true,
@@ -224,7 +376,7 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'تصبغات وكلف عميق في الوجه يزداد مع التعرض للشمس — Centrofacial melasma aggravated by UV exposure',
       'تساقط شعر شديد وفراغات في فروة الرأس (تساقط وراثي / كربي) — Diffuse hair shedding and scalp thinning',
       'جلسة إزالة الشعر بالليزر البارد للجسم أو الوجه — Laser hair removal maintenance/initial session',
-      'رغبة في نضارة البشرة، شد الوجه، أو جلسات حقن ميزوثيرابي / سكين بوستر — Skin rejuvenation, mesotherapy & skin booster',
+      'رغبة في نضارة البشرة أو جلسات ميزوثيرابي / سكين بوستر — Skin rejuvenation, mesotherapy & skin booster',
       'حكة واحمرار وقشور مزمنة في الجلد (أكزيما / صدفية) — Pruritic erythematous scaly plaques (Eczema/Psoriasis)',
       'ثآليل جلدية أو زوائد لحمية تحتاج كوي بالليزر أو التبريد — Viral warts / skin tags for laser or cryotherapy ablation',
       'توسع المسامات وزيادة إفراز الدهون في منطقة T-Zone — Enlarged facial pores and seborrhea',
@@ -257,16 +409,19 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'تجنب التعرض المباشر للشمس أو البخار الساخن والساونا لمدة 48 ساعة بعد جلسة الليزر.',
       'ترطيب البشرة باستمرار بمرطب طبي خالٍ من العطور وتجنب تقشير القشور يدوياً.',
     ],
+    followUpTemplates: [
+      'مراجعة بعد 4 أسابيع مع نتائج تحاليل وظائف الكبد والدهون لتقييم جرعة الروكتان.',
+      'الجلسة التالية بعد 4–6 أسابيع مع مقارنة صور قبل وبعد.',
+    ],
     proceduresTemplates: [
-      { name: 'إزالة الشعر بالليزر جنتل ماكس برو (Candela GentleMax Pro)', category: 'laser', deviceOrMaterial: 'Candela GentleMax Pro (Alexandrite 755nm / Nd:YAG 1064nm)', targetArea: 'Full Body / Face', parameters: 'Spot 18mm, Fluence 12-16 J/cm², DCD Cooling', fee: 100000 },
+      { name: 'إزالة الشعر بالليزر (Candela GentleMax Pro)', category: 'laser', deviceOrMaterial: 'Candela GentleMax Pro (Alexandrite 755nm / Nd:YAG 1064nm)', targetArea: 'Full Body / Face', parameters: 'Spot 18mm, Fluence 12-16 J/cm², DCD Cooling', fee: 100000 },
       { name: 'فراكشنال ليزر لندبات حب الشباب (Fractional CO2 Laser)', category: 'laser', deviceOrMaterial: 'DEKA SmartXide / Lutronic eCO2', targetArea: 'Full Face', parameters: 'Power 18W, Spacing 700µm, Stack 2', fee: 150000 },
       { name: 'ليزر بيكوشور للتصبغات والتاتو (PicoSure / Q-Switched Nd:YAG)', category: 'laser', deviceOrMaterial: 'Cynosure PicoSure 755nm', targetArea: 'Face / Tattoo', parameters: 'Fluence 1.8 J/cm², 10Hz', fee: 125000 },
       { name: 'تنظيف البشرة العميق هيدرافيشل (HydraFacial MD)', category: 'skin_therapy', deviceOrMaterial: 'HydraFacial Syndeo + Serums', targetArea: 'Face & Neck', parameters: '4-Step Vortex Fusion + LED', fee: 75000 },
-      { name: 'حقن سكين بوستر / إبرة النضارة (Profhilo / Jalupro Super Hydro)', category: 'injection', deviceOrMaterial: 'Profhilo H+L 2ml', targetArea: 'Face (BAP 5-Point Technique)', parameters: '2.0 ml Intradermal', fee: 250000 },
-      { name: 'حقن البلازما الغنية بالصفائح للشعر والوجه (PRP + Biotin)', category: 'injection', deviceOrMaterial: 'RegenLab / Double-Spin PRP Kit', targetArea: 'Scalp / Face', parameters: '4-5 ml Activated PRP', fee: 100000 },
-      { name: 'حقن ميزوثيرابي تفتيح وتصبغات (Mesotherapy Depigmentation)', category: 'injection', deviceOrMaterial: 'Mesoestetic / Dermaheal SB', targetArea: 'Malar & Forehead', parameters: 'Dermapen 1.0mm + Micro-papules', fee: 85000 },
-      { name: 'تقشير كيميائي بارد للكلف (Cosmelan / Dermamelan / TCA Peel)', category: 'skin_therapy', deviceOrMaterial: 'Mesoestetic Cosmelan', targetArea: 'Full Face', parameters: 'Leave-on 6-8 hours', fee: 175000 },
-      { name: 'كوي الزوائد الجلدية والثآليل بالليزر / البلازما (CO2 / Cryotherapy)', category: 'laser', deviceOrMaterial: 'CO2 Ablative / Liquid Nitrogen', targetArea: 'Localized Lesions', parameters: 'Local EMLA Anesthesia', fee: 60000 },
+      { name: 'حقن سكين بوستر / إبرة النضارة (Profhilo / Jalupro)', category: 'injection', deviceOrMaterial: 'Profhilo H+L 2ml', targetArea: 'Face (BAP 5-Point Technique)', parameters: '2.0 ml Intradermal', fee: 250000 },
+      { name: 'حقن البلازما الغنية بالصفائح للشعر والوجه (PRP)', category: 'injection', deviceOrMaterial: 'Double-Spin PRP Kit', targetArea: 'Scalp / Face', parameters: '4-5 ml Activated PRP', fee: 100000 },
+      { name: 'تقشير كيميائي بارد للكلف (Cosmelan / TCA Peel)', category: 'skin_therapy', deviceOrMaterial: 'Mesoestetic Cosmelan', targetArea: 'Full Face', parameters: 'Leave-on 6-8 hours', fee: 175000 },
+      { name: 'كوي الزوائد الجلدية والثآليل بالتبريد / الليزر', category: 'laser', deviceOrMaterial: 'Liquid Nitrogen / CO2 Ablative', targetArea: 'Localized Lesions', parameters: 'Local EMLA Anesthesia', fee: 60000 },
     ],
     commonDiagnostics: [
       { type: 'lab', name: 'تحاليل تساقط الشعر الشاملة (CBC, Ferritin, Vitamin D3, Zinc, TSH, B12)', urgency: 'routine' },
@@ -275,11 +430,81 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'خزعة جلدية تشخيصية (Skin Punch Biopsy + Histopathology)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Roaccutane 20mg Cap', genericName: 'Isotretinoin', form: 'Cap', dosage: '20 mg', frequency: 'مرة واحدة يومياً بعد وجبة دسمة', duration: '30 يوم', instructions: 'يمنع الحمل تماماً أثناء العلاج وبعده بشهر', maxSingleDoseMg: 40, maxDailyDoseMg: 80, lethalDoseMg: 1200 },
-      { drugName: 'Doxycycline 100mg Cap', genericName: 'Doxycycline Hyclate', form: 'Cap', dosage: '100 mg', frequency: 'مرتين يومياً', duration: '14 يوم', instructions: 'مع كوب ماء كبير وعدم الاستلقاء لمدة 30 دقيقة', maxSingleDoseMg: 200, maxDailyDoseMg: 300, lethalDoseMg: 5000 },
-      { drugName: 'Differin 0.1% Gel', genericName: 'Adapalene', form: 'Gel', dosage: 'طبقة رقيقة', frequency: 'مساءً قبل النوم', duration: '30 يوم', instructions: 'يستخدم ليلاً مع واقي شمس صباحاً' },
-      { drugName: 'La Roche-Posay Anthelios SPF 50+', genericName: 'Broad Spectrum Sunscreen', form: 'Cream', dosage: 'كمية كافية', frequency: 'صباحاً ويجدد كل ساعتين', duration: 'يومياً', instructions: 'قبل التعرض للشمس بـ 15 دقيقة' },
-      { drugName: 'Minoxidil 5% Topical Spray', genericName: 'Minoxidil', form: 'Spray', dosage: '6 بخات (1 مل)', frequency: 'مرتين يومياً على فروة جافة', duration: '3 أشهر', instructions: 'تدليك لطيف وغسل اليدين' },
+      {
+        drugName: 'Roaccutane 20mg Cap',
+        genericName: 'Isotretinoin',
+        genericDrugId: 'isotretinoin',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '20 mg',
+        frequency: 'مرة واحدة يومياً بعد وجبة دسمة',
+        duration: '30 يوم',
+        instructions: 'يمنع الحمل تماماً أثناء العلاج وبعده بشهر — فحص وظائف الكبد والدهون دورياً',
+        maxSingleDoseMg: 40,
+        maxDailyDoseMg: 80,
+        pregnancyRisk: 'contraindicated',
+        lactationRisk: 'contraindicated',
+        hepaticAdjustmentRequired: true,
+        hepaticAdjustmentNote: 'Contraindicated in hepatic insufficiency; monitor ALT/AST and triglycerides.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'AAD Acne Guidelines / Isotretinoin Monograph (0.5-1 mg/kg/day)',
+      },
+      {
+        drugName: 'Doxycycline 100mg Cap',
+        genericName: 'Doxycycline Hyclate',
+        genericDrugId: 'doxycycline',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '100 mg',
+        frequency: 'مرتين يومياً',
+        duration: '14 يوم',
+        instructions: 'مع كوب ماء كبير وعدم الاستلقاء لمدة 30 دقيقة؛ يمنع مع الروكتان',
+        maxSingleDoseMg: 200,
+        maxDailyDoseMg: 200,
+        pregnancyRisk: 'contraindicated',
+        lactationRisk: 'caution',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF / Standard Tetracycline Monograph',
+      },
+      {
+        drugName: 'Differin 0.1% Gel',
+        genericName: 'Adapalene',
+        genericDrugId: 'adapalene_topical',
+        form: 'Gel',
+        route: 'topical',
+        dosage: 'طبقة رقيقة',
+        frequency: 'مساءً قبل النوم',
+        duration: '30 يوم',
+        instructions: 'يستخدم ليلاً مع واقي شمس صباحاً',
+        pregnancyRisk: 'contraindicated',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'La Roche-Posay Anthelios SPF 50+',
+        genericName: 'Broad Spectrum Sunscreen',
+        form: 'Cream',
+        route: 'topical',
+        dosage: 'كمية كافية',
+        frequency: 'صباحاً ويجدد كل ساعتين',
+        duration: 'يومياً',
+        instructions: 'قبل التعرض للشمس بـ 15 دقيقة',
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Minoxidil 5% Topical Spray',
+        genericName: 'Minoxidil',
+        genericDrugId: 'minoxidil_topical',
+        form: 'Spray',
+        route: 'topical',
+        dosage: '6 بخات (1 مل)',
+        frequency: 'مرتين يومياً على فروة جافة',
+        duration: '3 أشهر',
+        instructions: 'تدليك لطيف وغسل اليدين',
+        pregnancyRisk: 'contraindicated',
+        lactationRisk: 'caution',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
     ],
   },
 
@@ -288,19 +513,25 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'plastic_surgery',
     nameAr: 'الجراحة التجميلية والترميمية',
     nameEn: 'Plastic & Reconstructive Surgery',
-    accentColor: '#9333EA',
-    secondaryAccent: '#7E22CE',
+    subSpecialties: [
+      { ar: 'جراحة تجميل الوجه والأنف', en: 'Facial Plastic & Rhinoplasty' },
+      { ar: 'نحت القوام والجراحة التجميلية', en: 'Body Contouring' },
+      { ar: 'الحقن التجميلية غير الجراحية', en: 'Non-Surgical Injectables' },
+      { ar: 'جراحة الترميم والحروق', en: 'Reconstructive & Burn Surgery' },
+    ],
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'facial_anatomy',
     secondary3DModel: 'surgical_visceral',
     enableBeforeAfterGallery: true,
     enableLaserAndInjections: true,
     enablePediatricsTools: false,
     chiefComplaintsTemplates: [
-      'استشارة تجميل الأنف (Rhinoplasty) لتعديل انحراف الحاجز أو تقويم جسر وأرنبة الأنف — Rhinoplasty & septoplasty consultation',
-      'حقن فيلر الشفاه أو الكونتور (تكساس / نفرتيتي / خدود / تحت العين) — Dermal filler facial contouring & lip augmentation',
+      'استشارة تجميل الأنف (Rhinoplasty) لتعديل انحراف الحاجز أو تقويم الجسر والأرنبة — Rhinoplasty & septoplasty consultation',
+      'حقن فيلر الشفاه أو الكونتور (تكساس / خدود / تحت العين) — Dermal filler facial contouring & lip augmentation',
       'حقن بوتوكس للتجاعيد التعبيرية في الجبهة وحول العينين أو فرط التعرق — Botulinum toxin for dynamic rhytids / hyperhidrosis',
-      'شد الوجه والرقبة بالخيوط الذهبية / الجراحية أو جهاز الهايفو (HIFU) — Thread lift / non-surgical midface & neck lifting',
-      'شفط الدهون ونحت القوام بالفيزر (VASER Liposuction) أو شد البطن — VASER high-definition liposuction / abdominoplasty',
+      'شد الوجه والرقبة بالخيوط التجميلية أو الهايفو — Thread lift / non-surgical midface & neck lifting',
+      'شفط الدهون ونحت القوام بالفيزر (VASER Liposuction) أو شد البطن — VASER liposuction / abdominoplasty',
       'تجميل الجفون العلوي والسفلي (Blepharoplasty) وإزالة الترهلات — Upper/lower blepharoplasty evaluation',
       'ترميم آثار الحروق والندبات الجراحية القديمة — Post-burn contracture / hypertrophic scar revision',
     ],
@@ -328,14 +559,12 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'الالتزام بارتداء المشد الطبي (Compression Garment) لمدة 4-6 أسابيع بعد شفط الدهون بالفيزر.',
     ],
     proceduresTemplates: [
-      { name: 'حقن فيلر الشفاه الروسي / الكلاسيكي (Lip Filler Augmentation)', category: 'injection', deviceOrMaterial: 'Juvederm Volift / Restylane Kysse / Stylage M', targetArea: 'Upper & Lower Lips', parameters: '1.0 ml Hyaluronic Acid', fee: 250000 },
-      { name: 'حقن فيلر تكساس وتحديد الفك والذقن (Jawline & Chin Contouring)', category: 'injection', deviceOrMaterial: 'Juvederm Volux / Teosyal Ultra Deep', targetArea: 'Mandibular Angle & Chin', parameters: '2.0 - 3.0 ml Cannula 22G', fee: 450000 },
-      { name: 'حقن بوتوكس كامل الوجه (Full Face Botox — 3 Zones)', category: 'injection', deviceOrMaterial: 'Allergan Botox / Dysport', targetArea: 'Forehead, Glabella, Crow’s Feet', parameters: '50 Units Total', fee: 200000 },
-      { name: 'حقن بوتوكس فرط التعرق (Hyperhidrosis Botox)', category: 'injection', deviceOrMaterial: 'Allergan Botox', targetArea: 'Bilateral Axillae / Palms', parameters: '100 Units Total', fee: 300000 },
+      { name: 'حقن فيلر الشفاه (Lip Filler Augmentation)', category: 'injection', deviceOrMaterial: 'Juvederm Volift / Restylane Kysse', targetArea: 'Upper & Lower Lips', parameters: '1.0 ml Hyaluronic Acid', fee: 250000 },
+      { name: 'حقن فيلر تحديد الفك والذقن (Jawline & Chin Contouring)', category: 'injection', deviceOrMaterial: 'Juvederm Volux / Teosyal Ultra Deep', targetArea: 'Mandibular Angle & Chin', parameters: '2.0 - 3.0 ml Cannula 22G', fee: 450000 },
+      { name: 'حقن بوتوكس كامل الوجه (Full Face Botox — 3 Zones)', category: 'injection', deviceOrMaterial: 'Botulinum Toxin Type A', targetArea: 'Forehead, Glabella, Crow’s Feet', parameters: '50 Units Total', fee: 200000 },
       { name: 'شد الوجه بالخيوط التجميلية (PDO / Aptos Thread Lift)', category: 'surgical_aesthetic', deviceOrMaterial: 'Aptos Visage / Mint PDO Cog Threads', targetArea: 'Midface & Jawline', parameters: '4 - 8 Threads', fee: 500000 },
       { name: 'تجميل الأنف الجراحي (Open/Closed Septorhinoplasty)', category: 'surgical_aesthetic', deviceOrMaterial: 'Piezo Ultrasonic Rhinoplasty', targetArea: 'Nasal Dorsum, Tip & Septum', parameters: 'General Anesthesia', fee: 2500000 },
       { name: 'تجميل الجفون العلوي (Upper Blepharoplasty)', category: 'surgical_aesthetic', deviceOrMaterial: 'Micro-surgical + 6-0 Prolene', targetArea: 'Bilateral Upper Eyelids', parameters: 'Local Anesthesia', fee: 750000 },
-      { name: 'شفط الدهون ونحت القوام بالفيزر (VASER Liposuction)', category: 'surgical_aesthetic', deviceOrMaterial: 'VASERlipo Ultrasound System', targetArea: 'Abdomen, Flanks & Back', parameters: 'Tumescent + High-Def', fee: 3000000 },
     ],
     commonDiagnostics: [
       { type: 'lab', name: 'تحاليل ما قبل العمليات الجراحية (CBC, PT/PTT/INR, Viral Screen, FBS, RFT, LFT)', urgency: 'routine' },
@@ -344,10 +573,48 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'فحص نسيجي لآفة جلدية مستأصلة (Excisional Skin Lesion Histopathology)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Augmentin 1g Tab', genericName: 'Amoxicillin + Clavulanic Acid', form: 'Tab', dosage: '1000 mg', frequency: 'مرتين يومياً', duration: '7 أيام', instructions: 'بعد الطعام', maxSingleDoseMg: 1000, maxDailyDoseMg: 3000, lethalDoseMg: 15000 },
-      { drugName: 'Reparil-Dragees Tab', genericName: 'Aescin', form: 'Tab', dosage: '40 mg', frequency: '3 مرات يومياً', duration: '7 أيام', instructions: 'لتقليل التورم والوذمة بعد الإجراء', maxSingleDoseMg: 40, maxDailyDoseMg: 120, lethalDoseMg: 1500 },
-      { drugName: 'Arnica Montana / Thrombophob Gel', genericName: 'Heparinoid', form: 'Gel', dosage: 'دهن موضعي', frequency: 'مرتين يومياً', duration: '5 أيام', instructions: 'على مناطق الكدمات بلطف' },
-      { drugName: 'Fucidin H Cream', genericName: 'Fusidic Acid + Hydrocortisone', form: 'Cream', dosage: 'طبقة رقيقة', frequency: 'مرتين يومياً', duration: '5 أيام', instructions: 'على مكان الغرز أو الحقن' },
+      {
+        drugName: 'Augmentin 1g Tab',
+        genericName: 'Amoxicillin + Clavulanic Acid',
+        genericDrugId: 'amoxicillin_clavulanate',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '1000 mg',
+        frequency: 'مرتين يومياً',
+        duration: '7 أيام',
+        instructions: 'بعد الطعام',
+        maxSingleDoseMg: 1000,
+        maxDailyDoseMg: 3000,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Antimicrobial Monograph',
+      },
+      {
+        drugName: 'Reparil-Dragees Tab',
+        genericName: 'Aescin',
+        genericDrugId: 'aescin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '40 mg',
+        frequency: '3 مرات يومياً',
+        duration: '7 أيام',
+        instructions: 'لتقليل التورم والوذمة بعد الإجراء',
+        maxSingleDoseMg: 40,
+        maxDailyDoseMg: 120,
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'Manufacturer Prescribing Information',
+      },
+      {
+        drugName: 'Fucidin H Cream',
+        genericName: 'Fusidic Acid + Hydrocortisone',
+        form: 'Cream',
+        route: 'topical',
+        dosage: 'طبقة رقيقة',
+        frequency: 'مرتين يومياً',
+        duration: '5 أيام',
+        instructions: 'على مكان الغرز أو الحقن',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
     ],
   },
 
@@ -356,8 +623,13 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'cardiology',
     nameAr: 'أمراض القلب والأوعية الدموية',
     nameEn: 'Cardiology & Vascular Medicine',
-    accentColor: '#DC2626',
-    secondaryAccent: '#B91C1C',
+    subSpecialties: [
+      { ar: 'القسطرة والتداخل القلبي', en: 'Interventional Cardiology' },
+      { ar: 'كهربائية القلب واضطراب النظم', en: 'Electrophysiology' },
+      { ar: 'قصور القلب والتصوير القلبي', en: 'Heart Failure & Cardiac Imaging' },
+    ],
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'cardiac_heart',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -378,7 +650,7 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     ],
     examinationTemplates: [
       'Alert, no acute distress at rest. JVP not elevated. S1, S2 audible with soft systolic murmur at apex. Clear lung bases. No peripheral pitting edema.',
-      'BP elevated; irregular-irregular pulse; bilateral basal fine crackles; mild bilateral ankle edema (+1).',
+      'BP elevated; irregularly irregular pulse; bilateral basal fine crackles; mild bilateral ankle edema (+1).',
       'Normal peripheral pulses; no carotid bruits; apex beat displaced to 6th ICS anterior axillary line.',
     ],
     diagnosesTemplates: [
@@ -396,23 +668,122 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     ],
     proceduresTemplates: [
       { name: 'تخطيط القلب الكهربائي (12-Lead ECG)', category: 'general_procedure', deviceOrMaterial: 'Digital ECG 12-Channel', fee: 15000 },
-      { name: 'إيكو القلب الملون (Transthoracic Echocardiography - Doppler)', category: 'general_procedure', deviceOrMaterial: 'GE Vivid E95 Echo', fee: 50000 },
+      { name: 'إيكو القلب الملون (Transthoracic Echocardiography - Doppler)', category: 'general_procedure', deviceOrMaterial: 'Cardiac Echo System', fee: 50000 },
       { name: 'فحص الجهد القلبي (Treadmill Exercise Stress Test)', category: 'general_procedure', deviceOrMaterial: 'Bruce Protocol Treadmill', fee: 60000 },
       { name: 'جهاز هولتر لمراقبة النبض 24-48 ساعة (24h Holter ECG Monitor)', category: 'general_procedure', deviceOrMaterial: '3-Channel Digital Holter', fee: 75000 },
     ],
     commonDiagnostics: [
       { type: 'lab', name: 'إنزيمات القلب (High-Sensitivity Troponin I, CK-MB, BNP/NT-proBNP)', urgency: 'urgent' },
       { type: 'lab', name: 'ملف الدهون ووظائف الكلى والشوارد (Lipid Profile, RFT, Electrolytes, HbA1c)', urgency: 'routine' },
-      { type: 'radiology', name: 'قسطرة الشرايين التاجية التشخيصية / المفراس الملون (CT Coronary Angiography)', urgency: 'routine' },
+      { type: 'radiology', name: 'مفراس الشرايين التاجية الملون (CT Coronary Angiography)', urgency: 'routine' },
       { type: 'radiology', name: 'أشعة الصدر لقياس حجم القلب والاحتقان الرئوي (Chest X-Ray PA)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Aspirin Protect 100mg Tab', genericName: 'Acetylsalicylic Acid', form: 'Tab', dosage: '100 mg', frequency: 'مرة واحدة يومياً بعد الغداء', duration: 'مستمر', instructions: 'بعد الطعام', maxSingleDoseMg: 325, maxDailyDoseMg: 4000, lethalDoseMg: 20000 },
-      { drugName: 'Plavix 75mg Tab', genericName: 'Clopidogrel', form: 'Tab', dosage: '75 mg', frequency: 'مرة واحدة يومياً', duration: 'مستمر', instructions: 'حسب إرشادات الطبيب', maxSingleDoseMg: 300, maxDailyDoseMg: 600, lethalDoseMg: 3000 },
-      { drugName: 'Concor 5mg Tab', genericName: 'Bisoprolol', form: 'Tab', dosage: '5 mg', frequency: 'مرة واحدة صباحاً', duration: 'مستمر', instructions: 'مراقبة النبض والضغط', maxSingleDoseMg: 10, maxDailyDoseMg: 20, lethalDoseMg: 200 },
-      { drugName: 'Crestor 20mg Tab', genericName: 'Rosuvastatin', form: 'Tab', dosage: '20 mg', frequency: 'مرة واحدة مساءً', duration: 'مستمر', instructions: 'ليلاً', maxSingleDoseMg: 40, maxDailyDoseMg: 40, lethalDoseMg: 800 },
-      { drugName: 'Entresto 49/51mg Tab', genericName: 'Sacubitril / Valsartan', form: 'Tab', dosage: '100 mg', frequency: 'مرتين يومياً', duration: 'مستمر', instructions: 'مراقبة الضغط والبوتاسيوم', maxSingleDoseMg: 200, maxDailyDoseMg: 400, lethalDoseMg: 2400 },
-      { drugName: 'Eliquis 5mg Tab', genericName: 'Apixaban', form: 'Tab', dosage: '5 mg', frequency: 'مرتين يومياً', duration: 'مستمر', instructions: 'مضاد تخثر فموي', maxSingleDoseMg: 10, maxDailyDoseMg: 20, lethalDoseMg: 200 },
+      {
+        drugName: 'Aspirin Protect 100mg Tab',
+        genericName: 'Acetylsalicylic Acid',
+        genericDrugId: 'aspirin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '100 mg',
+        frequency: 'مرة واحدة يومياً بعد الغداء',
+        duration: 'مستمر',
+        instructions: 'بعد الطعام',
+        maxSingleDoseMg: 325,
+        maxDailyDoseMg: 325,
+        pregnancyRisk: 'caution',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ESC/ACC Antiplatelet Maintenance Reference',
+      },
+      {
+        drugName: 'Plavix 75mg Tab',
+        genericName: 'Clopidogrel',
+        genericDrugId: 'clopidogrel',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '75 mg',
+        frequency: 'مرة واحدة يومياً',
+        duration: 'مستمر',
+        instructions: 'عدم الإيقاف المفاجئ بعد الشبكات القلبية',
+        maxSingleDoseMg: 300,
+        maxDailyDoseMg: 300,
+        pregnancyRisk: 'caution',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ESC Antiplatelet Monograph (75mg maint / 300-600mg loading)',
+      },
+      {
+        drugName: 'Concor 5mg Tab',
+        genericName: 'Bisoprolol',
+        genericDrugId: 'bisoprolol',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '5 mg',
+        frequency: 'مرة واحدة صباحاً',
+        duration: 'مستمر',
+        instructions: 'مراقبة النبض والضغط',
+        maxSingleDoseMg: 10,
+        maxDailyDoseMg: 10,
+        pregnancyRisk: 'caution',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Max 10 mg/day in severe renal or hepatic impairment; monitor HR > 55 bpm.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF / ESC Heart Failure Guidelines',
+      },
+      {
+        drugName: 'Crestor 20mg Tab',
+        genericName: 'Rosuvastatin',
+        genericDrugId: 'rosuvastatin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '20 mg',
+        frequency: 'مرة واحدة مساءً',
+        duration: 'مستمر',
+        instructions: 'ليلاً',
+        maxSingleDoseMg: 40,
+        maxDailyDoseMg: 40,
+        pregnancyRisk: 'contraindicated',
+        lactationRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Max 10 mg/day if CrCl < 30 mL/min.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / ESC Dyslipidemia Guidelines',
+      },
+      {
+        drugName: 'Entresto 49/51mg Tab',
+        genericName: 'Sacubitril / Valsartan',
+        genericDrugId: 'sacubitril_valsartan',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '100 mg',
+        frequency: 'مرتين يومياً',
+        duration: 'مستمر',
+        instructions: 'ممنوع الجمع مع مثبطات ACE (فترة غسل 36 ساعة)',
+        maxSingleDoseMg: 200,
+        maxDailyDoseMg: 400,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Monitor serum K+ and eGFR closely; start low dose if eGFR < 30.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ESC Heart Failure Monograph',
+      },
+      {
+        drugName: 'Eliquis 5mg Tab',
+        genericName: 'Apixaban',
+        genericDrugId: 'apixaban',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '5 mg',
+        frequency: 'مرتين يومياً',
+        duration: 'مستمر',
+        instructions: 'مضاد تخثر فموي — تعديل الجرعة حسب العمر والوزن والكرياتينين',
+        maxSingleDoseMg: 10,
+        maxDailyDoseMg: 20,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Reduce to 2.5 mg BID if >=2 of: age >=80, weight <=60kg, Cr >=1.5 mg/dL.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ESC AFib / FDA DOAC Monograph',
+      },
     ],
   },
 
@@ -421,8 +792,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'ophthalmology',
     nameAr: 'طب وجراحة العيون',
     nameEn: 'Ophthalmology & Eye Surgery',
-    accentColor: '#0EA5E9',
-    secondaryAccent: '#0284C7',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'ocular_eye',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -432,7 +803,7 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'جفاف وحرقة واحمرار في العين مع إجهاد الشاشات — Ocular dryness, burning, redness, and digital eye strain',
       'غشاوة وضبابية في الرؤية بسبب الساد (الماء الأبيض) — Cloudy vision and glare suggestive of cataract',
       'فحص شبكية العين الدوري لمرضى السكري وارتفاع الضغط — Routine diabetic & hypertensive fundus screening',
-      'استشارة تصحيح البصر بالليزك / الفيمتو سمايل (LASIK / Femto-SMILE) — Refractive laser vision correction evaluation',
+      'استشارة تصحيح البصر بالليزك / الفيمتو سمايل — Refractive laser vision correction evaluation',
       'ظهور ذبابات طائرة أو ومضات ضوئية مفاجئة في مجال الرؤية — Acute onset floaters and photopsia',
       'ألم شديد في العين مع صداع وهالات ملونة حول الأضواء — Acute ocular pain, headache, and colored halos',
       'إفرازات قيحية والتصاق الجفون صباحاً — Mucopurulent ocular discharge and morning eyelid crusting',
@@ -440,7 +811,7 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     historyTemplates: [
       'Gradual painless diminution of vision in both eyes over 1 year, worse at night while driving.',
       'Type 2 diabetes mellitus for 10 years; last dilated fundus exam was 18 months ago.',
-      'Prolonged computer/mobile use >8 hours/day with gritty sensation and tearing.',
+      'Prolonged screen exposure >8 hours/day with gritty sensation and intermittent tearing.',
     ],
     examinationTemplates: [
       'VA: 6/6 OD, 6/9 OS. Cornea clear, anterior chamber deep and quiet, pupils round and reactive. Lens clear. Fundus: normal optic disc and macula.',
@@ -462,9 +833,9 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     ],
     proceduresTemplates: [
       { name: 'فحص البصر بالكمبيوتر وقياس ضغط العين (Auto-Refraction & Tonometry)', category: 'general_procedure', fee: 25000 },
-      { name: 'تصوير الشبكية المقطعي (OCT Macula & Optic Nerve)', category: 'general_procedure', deviceOrMaterial: 'Zeiss Cirrus HD-OCT', fee: 60000 },
-      { name: 'عملية سحب الماء الأبيض بالفاكو وزرع عدسة (Phacoemulsification + IOL)', category: 'general_procedure', deviceOrMaterial: 'Alcon Centurion + Foldable IOL', fee: 850000 },
-      { name: 'تصحيح البصر بالفيمتو ليزك (Femto-LASIK)', category: 'laser', deviceOrMaterial: 'WaveLight EX500 Excimer Laser', fee: 1200000 },
+      { name: 'تصوير الشبكية المقطعي (OCT Macula & Optic Nerve)', category: 'general_procedure', deviceOrMaterial: 'HD-OCT', fee: 60000 },
+      { name: 'عملية سحب الماء الأبيض بالفاكو وزرع عدسة (Phacoemulsification + IOL)', category: 'general_procedure', deviceOrMaterial: 'Phaco + Foldable IOL', fee: 850000 },
+      { name: 'تصحيح البصر بالفيمتو ليزك (Femto-LASIK)', category: 'laser', deviceOrMaterial: 'Excimer Laser', fee: 1200000 },
     ],
     commonDiagnostics: [
       { type: 'radiology', name: 'تصوير طبوغرافيا القرنية (Pentacam Corneal Topography)', urgency: 'routine' },
@@ -472,10 +843,10 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'lab', name: 'فحص السكر التراكمي (HbA1c & FBS)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Systane Ultra Eye Drops', genericName: 'Polyethylene Glycol + Propylene Glycol', form: 'Drops', dosage: '1-2 قطرة', frequency: '4 مرات يومياً', duration: '30 يوم', instructions: 'مرطب للعين' },
-      { drugName: 'Vigamox 0.5% Eye Drops', genericName: 'Moxifloxacin', form: 'Drops', dosage: '1 قطرة', frequency: '4 مرات يومياً', duration: '7 أيام', instructions: 'مضاد حيوي موضعي' },
-      { drugName: 'Tobradex Eye Drops', genericName: 'Tobramycin + Dexamethasone', form: 'Drops', dosage: '1 قطرة', frequency: '3 مرات يومياً', duration: '7 أيام', instructions: 'رج العبوة جيداً قبل الاستخدام' },
-      { drugName: 'Xalatan 0.005% Eye Drops', genericName: 'Latanoprost', form: 'Drops', dosage: '1 قطرة', frequency: 'مرة واحدة مساءً', duration: 'مستمر', instructions: 'يحفظ في الثلاجة قبل الفتح' },
+      { drugName: 'Systane Ultra Eye Drops', genericName: 'Polyethylene Glycol + Propylene Glycol', form: 'Drops', route: 'ophthalmic', dosage: '1-2 قطرة', frequency: '4 مرات يومياً', duration: '30 يوم', instructions: 'مرطب للعين', pregnancyRisk: 'safe', safetyReferenceStatus: 'clinical_guideline' },
+      { drugName: 'Vigamox 0.5% Eye Drops', genericName: 'Moxifloxacin', genericDrugId: 'moxifloxacin_ophthalmic', form: 'Drops', route: 'ophthalmic', dosage: '1 قطرة', frequency: '4 مرات يومياً', duration: '7 أيام', instructions: 'مضاد حيوي موضعي', safetyReferenceStatus: 'clinical_guideline' },
+      { drugName: 'Tobradex Eye Drops', genericName: 'Tobramycin + Dexamethasone', form: 'Drops', route: 'ophthalmic', dosage: '1 قطرة', frequency: '3 مرات يومياً', duration: '7 أيام', instructions: 'رج العبوة جيداً قبل الاستخدام؛ مراقبة ضغط العين عند الاستعمال المطول', safetyReferenceStatus: 'clinical_guideline' },
+      { drugName: 'Xalatan 0.005% Eye Drops', genericName: 'Latanoprost', genericDrugId: 'latanoprost', form: 'Drops', route: 'ophthalmic', dosage: '1 قطرة', frequency: 'مرة واحدة مساءً', duration: 'مستمر', instructions: 'يحفظ في الثلاجة قبل الفتح', pregnancyRisk: 'caution', safetyReferenceStatus: 'clinical_guideline' },
     ],
   },
 
@@ -484,8 +855,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'neurology',
     nameAr: 'طب الدماغ والأعصاب',
     nameEn: 'Neurology',
-    accentColor: '#4F46E5',
-    secondaryAccent: '#4338CA',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'neuro_brain_spine',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -524,17 +895,75 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     proceduresTemplates: [
       { name: 'تخطيط الدماغ الكهربائي (Digital Video EEG)', category: 'general_procedure', fee: 50000 },
       { name: 'تخطيط الأعصاب والعضلات (NCS & EMG Study)', category: 'general_procedure', fee: 75000 },
-      { name: 'حقن بوتوكس للشقيقة المزمنة (Chronic Migraine Botox Protocol)', category: 'injection', deviceOrMaterial: 'Allergan Botox 155U', fee: 350000 },
+      { name: 'حقن بوتوكس للشقيقة المزمنة (Chronic Migraine Botox Protocol)', category: 'injection', deviceOrMaterial: 'Botulinum Toxin 155U', fee: 350000 },
     ],
     commonDiagnostics: [
       { type: 'radiology', name: 'رنين مغناطيسي للدماغ (Brain MRI with/without Contrast)', urgency: 'routine' },
       { type: 'lab', name: 'فحص فيتامين B12 ووظائف الغدة الدرقية (Vitamin B12, TSH, HbA1c)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Imigran 50mg Tab', genericName: 'Sumatriptan', form: 'Tab', dosage: '50 mg', frequency: 'عند بداية نوبة الشقيقة', duration: 'عند اللزوم', instructions: 'الحد الأقصى حبتين خلال 24 ساعة', maxSingleDoseMg: 100, maxDailyDoseMg: 200, lethalDoseMg: 1500 },
-      { drugName: 'Neurobion Tab', genericName: 'Vitamin B1 + B6 + B12', form: 'Tab', dosage: '1 حبة', frequency: 'مرتين يومياً', duration: '30 يوم', instructions: 'بعد الطعام' },
-      { drugName: 'Lyrica 75mg Cap', genericName: 'Pregabalin', form: 'Cap', dosage: '75 mg', frequency: 'مرتين يومياً', duration: '30 يوم', instructions: 'قد يسبب النعاس', maxSingleDoseMg: 300, maxDailyDoseMg: 600, lethalDoseMg: 6000 },
-      { drugName: 'Keppra 500mg Tab', genericName: 'Levetiracetam', form: 'Tab', dosage: '500 mg', frequency: 'مرتين يومياً', duration: 'مستمر', maxSingleDoseMg: 1500, maxDailyDoseMg: 3000, lethalDoseMg: 30000 },
+      {
+        drugName: 'Imigran 50mg Tab',
+        genericName: 'Sumatriptan',
+        genericDrugId: 'sumatriptan',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '50 mg',
+        frequency: 'عند بداية نوبة الشقيقة',
+        duration: 'عند اللزوم',
+        instructions: 'الحد الأقصى 200 ملغ خلال 24 ساعة؛ يمنع في أمراض الشرايين التاجية والضغط غير المسيطر عليه',
+        maxSingleDoseMg: 100,
+        maxDailyDoseMg: 200,
+        pregnancyRisk: 'caution',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'AHS / BNF Oral Sumatriptan Max 200 mg/24h',
+      },
+      {
+        drugName: 'Neurobion Tab',
+        genericName: 'Vitamin B1 + B6 + B12',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '1 حبة',
+        frequency: 'مرتين يومياً',
+        duration: '30 يوم',
+        instructions: 'بعد الطعام',
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Lyrica 75mg Cap',
+        genericName: 'Pregabalin',
+        genericDrugId: 'pregabalin',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '75 mg',
+        frequency: 'مرتين يومياً',
+        duration: '30 يوم',
+        instructions: 'قد يسبب النعاس؛ عدم الإيقاف المفاجئ',
+        maxSingleDoseMg: 300,
+        maxDailyDoseMg: 600,
+        pregnancyRisk: 'caution',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Dose reduction required if CrCl < 60 mL/min.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / BNF Adult Max 600 mg/day',
+      },
+      {
+        drugName: 'Keppra 500mg Tab',
+        genericName: 'Levetiracetam',
+        genericDrugId: 'levetiracetam',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '500 mg',
+        frequency: 'مرتين يومياً',
+        duration: 'مستمر',
+        maxSingleDoseMg: 1500,
+        maxDailyDoseMg: 3000,
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Adjust maintenance dose when CrCl < 80 mL/min.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Max 3000 mg/day',
+      },
     ],
   },
 
@@ -543,8 +972,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'neurosurgery',
     nameAr: 'جراحة الدماغ والعمود الفقري',
     nameEn: 'Neurosurgery & Spine Surgery',
-    accentColor: '#3730A3',
-    secondaryAccent: '#312E81',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'neuro_brain_spine',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -584,9 +1013,55 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'خزعة نسيجية لورم دماغي أو شوكي (Neuropathology Biopsy)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Arcoxia 90mg Tab', genericName: 'Etoricoxib', form: 'Tab', dosage: '90 mg', frequency: 'مرة واحدة يومياً بعد الطعام', duration: '10 أيام', maxSingleDoseMg: 120, maxDailyDoseMg: 120, lethalDoseMg: 1200 },
-      { drugName: 'Sirdalud 4mg Tab', genericName: 'Tizanidine', form: 'Tab', dosage: '4 mg', frequency: 'مساءً قبل النوم', duration: '10 أيام', maxSingleDoseMg: 8, maxDailyDoseMg: 36, lethalDoseMg: 200 },
-      { drugName: 'Gabapentin 300mg Cap', genericName: 'Gabapentin', form: 'Cap', dosage: '300 mg', frequency: 'مرتين يومياً', duration: '30 يوم', maxSingleDoseMg: 1200, maxDailyDoseMg: 3600, lethalDoseMg: 40000 },
+      {
+        drugName: 'Arcoxia 90mg Tab',
+        genericName: 'Etoricoxib',
+        genericDrugId: 'etoricoxib',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '90 mg',
+        frequency: 'مرة واحدة يومياً بعد الطعام',
+        duration: '10 أيام',
+        maxSingleDoseMg: 120,
+        maxDailyDoseMg: 120,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Avoid in CrCl < 30 mL/min or uncontrolled HTN/IHD.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'EMA / BNF Etoricoxib Max 120 mg/day (acute gout) / 90 mg/day',
+      },
+      {
+        drugName: 'Sirdalud 4mg Tab',
+        genericName: 'Tizanidine',
+        genericDrugId: 'tizanidine',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '4 mg',
+        frequency: 'مساءً قبل النوم',
+        duration: '10 أيام',
+        maxSingleDoseMg: 8,
+        maxDailyDoseMg: 36,
+        hepaticAdjustmentRequired: true,
+        hepaticAdjustmentNote: 'Contraindicated in significant hepatic impairment; avoid with ciprofloxacin.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA Tizanidine Monograph Max 36 mg/day',
+      },
+      {
+        drugName: 'Gabapentin 300mg Cap',
+        genericName: 'Gabapentin',
+        genericDrugId: 'gabapentin',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '300 mg',
+        frequency: 'مرتين يومياً',
+        duration: '30 يوم',
+        maxSingleDoseMg: 1200,
+        maxDailyDoseMg: 3600,
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Dose adjustment mandatory when CrCl < 60 mL/min.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Max 3600 mg/day',
+      },
     ],
   },
 
@@ -647,10 +1122,62 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'خزعة الإبرة الدقيقة أو الفحص النسيجي بعد الاستئصال (FNAC / Excisional Histopathology)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Augmentin 1g Tab', genericName: 'Amoxicillin + Clavulanic Acid', form: 'Tab', dosage: '1000 mg', frequency: 'مرتين يومياً', duration: '7 أيام', maxSingleDoseMg: 1000, maxDailyDoseMg: 3000, lethalDoseMg: 15000 },
-      { drugName: 'Daflon 500mg Tab', genericName: 'Diosmin + Hesperidin', form: 'Tab', dosage: '500 mg', frequency: 'مرتين يومياً', duration: '14 يوم', maxSingleDoseMg: 1000, maxDailyDoseMg: 3000, lethalDoseMg: 15000 },
-      { drugName: 'Procto-Glyvenol Cream', genericName: 'Tribenoside + Lidocaine', form: 'Cream', dosage: 'موضعي', frequency: 'مرتين يومياً', duration: '10 أيام' },
-      { drugName: 'Ciproxin 500mg Tab', genericName: 'Ciprofloxacin', form: 'Tab', dosage: '500 mg', frequency: 'مرتين يومياً', duration: '7 أيام', maxSingleDoseMg: 750, maxDailyDoseMg: 1500, lethalDoseMg: 10000 },
+      {
+        drugName: 'Augmentin 1g Tab',
+        genericName: 'Amoxicillin + Clavulanic Acid',
+        genericDrugId: 'amoxicillin_clavulanate',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '1000 mg',
+        frequency: 'مرتين يومياً',
+        duration: '7 أيام',
+        maxSingleDoseMg: 1000,
+        maxDailyDoseMg: 3000,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Antimicrobial Monograph',
+      },
+      {
+        drugName: 'Daflon 500mg Tab',
+        genericName: 'Diosmin + Hesperidin',
+        genericDrugId: 'diosmin_hesperidin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '500 mg',
+        frequency: 'مرتين يومياً',
+        duration: '14 يوم',
+        maxSingleDoseMg: 1000,
+        maxDailyDoseMg: 3000,
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'Manufacturer Prescribing Information',
+      },
+      {
+        drugName: 'Procto-Glyvenol Cream',
+        genericName: 'Tribenoside + Lidocaine',
+        form: 'Cream',
+        route: 'topical',
+        dosage: 'موضعي',
+        frequency: 'مرتين يومياً',
+        duration: '10 أيام',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Ciproxin 500mg Tab',
+        genericName: 'Ciprofloxacin',
+        genericDrugId: 'ciprofloxacin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '500 mg',
+        frequency: 'مرتين يومياً',
+        duration: '7 أيام',
+        maxSingleDoseMg: 750,
+        maxDailyDoseMg: 1500,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Reduce dose by 50% if CrCl < 30 mL/min; avoid in children and pregnancy.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF / FDA Fluoroquinolone Monograph',
+      },
     ],
   },
 
@@ -659,8 +1186,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'orthopedics',
     nameAr: 'جراحة العظام والمفاصل والكسور',
     nameEn: 'Orthopedics & Sports Medicine',
-    accentColor: '#D97706',
-    secondaryAccent: '#B45309',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'orthopedic_msk',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -692,7 +1219,7 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       'استخدام حذاء طبي مريح مبطن للكعب وتطبيق تمارين إطالة اللفافة الأخمصية صباحاً.',
     ],
     proceduresTemplates: [
-      { name: 'حقن الزيت / الهيالورونيك أسيد في الركبة (Intra-articular Hyaluronic Acid)', category: 'injection', fee: 150000 },
+      { name: 'حقن الهيالورونيك أسيد في الركبة (Intra-articular Hyaluronic Acid)', category: 'injection', fee: 150000 },
       { name: 'حقن البلازما الغنية بالصفائح للمفاصل (Joint PRP Injection)', category: 'injection', fee: 125000 },
       { name: 'تجبير الكسور بالجبس الخفيف (Fiberglass Cast Immobilization)', category: 'general_procedure', fee: 75000 },
     ],
@@ -702,19 +1229,55 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'lab', name: 'فحص فيتامين D3 والكالسيوم وحمض اليوريك (Vit D3, Calcium, Uric Acid, RF)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Celebrex 200mg Cap', genericName: 'Celecoxib', form: 'Cap', dosage: '200 mg', frequency: 'مرة أو مرتين يومياً بعد الطعام', duration: '10 أيام', maxSingleDoseMg: 200, maxDailyDoseMg: 400, lethalDoseMg: 3000 },
-      { drugName: 'D-Cure 25,000 IU Ampoule', genericName: 'Cholecalciferol', form: 'Oral Amp', dosage: '25,000 IU', frequency: 'أسبوعياً', duration: '8 أسابيع' },
-      { drugName: 'Voltaren Emulgel 2%', genericName: 'Diclofenac Diethylamine', form: 'Gel', dosage: 'دهن موضعي', frequency: '3 مرات يومياً', duration: '14 يوم' },
+      {
+        drugName: 'Celebrex 200mg Cap',
+        genericName: 'Celecoxib',
+        genericDrugId: 'celecoxib',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '200 mg',
+        frequency: 'مرة أو مرتين يومياً بعد الطعام',
+        duration: '10 أيام',
+        maxSingleDoseMg: 200,
+        maxDailyDoseMg: 400,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Avoid in advanced renal disease or sulfonamide allergy.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / BNF Celecoxib Max 400 mg/day',
+      },
+      {
+        drugName: 'D-Cure 25,000 IU Ampoule',
+        genericName: 'Cholecalciferol',
+        genericDrugId: 'cholecalciferol',
+        form: 'Oral Amp',
+        route: 'oral',
+        dosage: '25,000 IU',
+        frequency: 'أسبوعياً',
+        duration: '8 أسابيع',
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Voltaren Emulgel 2%',
+        genericName: 'Diclofenac Diethylamine',
+        form: 'Gel',
+        route: 'topical',
+        dosage: 'دهن موضعي',
+        frequency: '3 مرات يومياً',
+        duration: '14 يوم',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
     ],
   },
 
-  // 10. طب الأطفال (Pediatrics) — يستبدل 3D بمخططات النمو والجرعات واللقاحات
+  // 10. طب الأطفال (Pediatrics) — يستبدل 3D باستوديو تعليم الأطفال والأدوات السريرية
   pediatrics: {
     id: 'pediatrics',
     nameAr: 'طب الأطفال وحديثي الولادة',
     nameEn: 'Pediatrics & Neonatology',
-    accentColor: '#10B981',
-    secondaryAccent: '#059669',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'none',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -764,11 +1327,82 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'lab', name: 'نسبة الصفراء الكلية والمباشرة لحديثي الولادة (Total & Direct Serum Bilirubin)', urgency: 'urgent' },
     ],
     commonMedications: [
-      { drugName: 'Panadol Baby & Infant Suspension (120mg/5ml)', genericName: 'Paracetamol', form: 'Syrup', dosage: '15 mg/kg/dose', frequency: 'كل 6 ساعات عند الحرارة', duration: '3-5 أيام', instructions: 'حسب وزن الطفل (الحد الأقصى 60 mg/kg/day)', maxSingleDoseMg: 500, maxDailyDoseMg: 2000, lethalDoseMg: 6000 },
-      { drugName: 'Augmentin 457mg/5ml Susp', genericName: 'Amoxicillin + Clavulanic Acid', form: 'Syrup', dosage: '45 mg/kg/day مقسمة مرتين', frequency: 'كل 12 ساعة', duration: '7 أيام', instructions: 'يحفظ في الثلاجة بعد الحل', maxSingleDoseMg: 875, maxDailyDoseMg: 1750, lethalDoseMg: 10000 },
-      { drugName: 'ORS Rehydration Sachet', genericName: 'Oral Rehydration Salts', form: 'Powder', dosage: 'كيس في 200 مل ماء', frequency: 'بعد كل إسهال أو قيء', duration: '3 أيام', instructions: 'إعطاء السوائل ببطء بالملعقة' },
-      { drugName: 'Biogaia Probiotic Drops', genericName: 'Lactobacillus reuteri', form: 'Drops', dosage: '5 قطرات', frequency: 'مرة واحدة يومياً', duration: '14 يوم' },
-      { drugName: 'Brufen Pediatric Syrup (100mg/5ml)', genericName: 'Ibuprofen', form: 'Syrup', dosage: '10 mg/kg/dose', frequency: 'كل 8 ساعات بعد الأكل', duration: '3 أيام', instructions: 'لا يعطى تحت عمر 6 أشهر أو في حالات الجفاف', maxSingleDoseMg: 400, maxDailyDoseMg: 1200, lethalDoseMg: 5000 },
+      {
+        drugName: 'Panadol Baby & Infant Suspension (120mg/5ml)',
+        genericName: 'Paracetamol',
+        genericDrugId: 'paracetamol',
+        form: 'Syrup',
+        route: 'oral',
+        dosage: '15 mg/kg/dose',
+        frequency: 'كل 6 ساعات عند الحرارة',
+        duration: '3-5 أيام',
+        instructions: 'حسب وزن الطفل (الحد الأقصى 60 mg/kg/day أو 4000 mg/day للبالغين)',
+        maxSingleDoseMg: 1000,
+        maxDailyDoseMg: 4000,
+        pediatricMgPerKg: 15,
+        pregnancyRisk: 'safe',
+        lactationRisk: 'safe',
+        hepaticAdjustmentRequired: true,
+        hepaticAdjustmentNote: 'Reduce max daily dose in hepatic disease or malnutrition.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNFc / WHO Pediatric Formulary (10-15 mg/kg q4-6h, max 60 mg/kg/day)',
+      },
+      {
+        drugName: 'Augmentin 457mg/5ml Susp',
+        genericName: 'Amoxicillin + Clavulanic Acid',
+        genericDrugId: 'amoxicillin_clavulanate',
+        form: 'Syrup',
+        route: 'oral',
+        dosage: '45 mg/kg/day مقسمة مرتين',
+        frequency: 'كل 12 ساعة',
+        duration: '7 أيام',
+        instructions: 'يحفظ في الثلاجة بعد الحل',
+        maxSingleDoseMg: 875,
+        maxDailyDoseMg: 1750,
+        pediatricMgPerKg: 22.5,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNFc / AAP Pediatric Antimicrobial Dosing',
+      },
+      {
+        drugName: 'ORS Rehydration Sachet',
+        genericName: 'Oral Rehydration Salts',
+        form: 'Powder',
+        route: 'oral',
+        dosage: 'كيس في 200 مل ماء',
+        frequency: 'بعد كل إسهال أو قيء',
+        duration: '3 أيام',
+        instructions: 'إعطاء السوائل ببطء بالملعقة',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Biogaia Probiotic Drops',
+        genericName: 'Lactobacillus reuteri',
+        form: 'Drops',
+        route: 'oral',
+        dosage: '5 قطرات',
+        frequency: 'مرة واحدة يومياً',
+        duration: '14 يوم',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Brufen Pediatric Syrup (100mg/5ml)',
+        genericName: 'Ibuprofen',
+        genericDrugId: 'ibuprofen',
+        form: 'Syrup',
+        route: 'oral',
+        dosage: '10 mg/kg/dose',
+        frequency: 'كل 8 ساعات بعد الأكل',
+        duration: '3 أيام',
+        instructions: 'لا يعطى تحت عمر 6 أشهر أو في حالات الجفاف',
+        maxSingleDoseMg: 400,
+        maxDailyDoseMg: 1200,
+        pediatricMgPerKg: 10,
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Avoid in dehydration or renal impairment.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNFc / AAP Pediatric Ibuprofen 5-10 mg/kg q6-8h (max 30-40 mg/kg/day)',
+      },
     ],
   },
 
@@ -826,10 +1460,66 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'radiology', name: 'سونار البطن الكامل (Comprehensive Abdominal Ultrasound)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Glucophage XR 1000mg Tab', genericName: 'Metformin', form: 'Tab', dosage: '1000 mg', frequency: 'مرة واحدة مساءً بعد العشاء', duration: 'مستمر', maxSingleDoseMg: 1000, maxDailyDoseMg: 2550, lethalDoseMg: 25000 },
-      { drugName: 'Nexium 40mg Tab', genericName: 'Esomeprazole', form: 'Tab', dosage: '40 mg', frequency: 'مرة واحدة صباحاً قبل الفطور بـ 30 دقيقة', duration: '30 يوم', maxSingleDoseMg: 40, maxDailyDoseMg: 80, lethalDoseMg: 2400 },
-      { drugName: 'Feroglobin B12 Cap', genericName: 'Iron + Folic Acid + B12', form: 'Cap', dosage: '1 كبسولة', frequency: 'مرة واحدة يومياً بعد الغداء', duration: '30 يوم' },
-      { drugName: 'Exforge 5/160mg Tab', genericName: 'Amlodipine + Valsartan', form: 'Tab', dosage: '165 mg', frequency: 'مرة واحدة صباحاً', duration: 'مستمر', maxSingleDoseMg: 330, maxDailyDoseMg: 330, lethalDoseMg: 2500 },
+      {
+        drugName: 'Glucophage XR 1000mg Tab',
+        genericName: 'Metformin',
+        genericDrugId: 'metformin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '1000 mg',
+        frequency: 'مرة واحدة مساءً بعد العشاء',
+        duration: 'مستمر',
+        maxSingleDoseMg: 1000,
+        maxDailyDoseMg: 2550,
+        pregnancyRisk: 'safe',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Contraindicated if eGFR < 30 mL/min; max 1000 mg/day if eGFR 30-45.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ADA / FDA Metformin Monograph (Max 2000mg XR / 2550mg IR)',
+      },
+      {
+        drugName: 'Nexium 40mg Tab',
+        genericName: 'Esomeprazole',
+        genericDrugId: 'esomeprazole',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '40 mg',
+        frequency: 'مرة واحدة صباحاً قبل الفطور بـ 30 دقيقة',
+        duration: '30 يوم',
+        maxSingleDoseMg: 40,
+        maxDailyDoseMg: 80,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Max 80 mg/day',
+      },
+      {
+        drugName: 'Feroglobin B12 Cap',
+        genericName: 'Iron + Folic Acid + B12',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '1 كبسولة',
+        frequency: 'مرة واحدة يومياً بعد الغداء',
+        duration: '30 يوم',
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+      },
+      {
+        drugName: 'Exforge 5/160mg Tab',
+        genericName: 'Amlodipine + Valsartan',
+        genericDrugId: 'amlodipine_valsartan',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '165 mg',
+        frequency: 'مرة واحدة صباحاً',
+        duration: 'مستمر',
+        maxSingleDoseMg: 330,
+        maxDailyDoseMg: 330,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Monitor serum creatinine and K+; contraindicated in pregnancy (ARB).',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ESC Hypertension / FDA Monograph (Max 10/320 mg/day)',
+      },
     ],
   },
 
@@ -838,8 +1528,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'obgyn',
     nameAr: 'النسائية والتوليد والعقم',
     nameEn: 'Obstetrics & Gynecology',
-    accentColor: '#E11D48',
-    secondaryAccent: '#BE123C',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'obgyn_pelvic',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -879,9 +1569,23 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'مسحة عنق الرحم أو خزعة بطانة الرحم (Pap Smear / Endometrial Biopsy)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Folic Acid 5mg Tab', genericName: 'Folic Acid', form: 'Tab', dosage: '5 mg', frequency: 'مرة واحدة يومياً', duration: '3 أشهر' },
-      { drugName: 'Pregnacare Max Tab', genericName: 'Prenatal Multivitamin + Omega-3', form: 'Tab', dosage: 'حبتين يومياً', frequency: 'بعد الغداء', duration: '30 يوم' },
-      { drugName: 'Duphaston 10mg Tab', genericName: 'Dydrogesterone', form: 'Tab', dosage: '10 mg', frequency: 'مرتين يومياً', duration: '14 يوم', maxSingleDoseMg: 20, maxDailyDoseMg: 40, lethalDoseMg: 1000 },
+      { drugName: 'Folic Acid 5mg Tab', genericName: 'Folic Acid', genericDrugId: 'folic_acid', form: 'Tab', route: 'oral', dosage: '5 mg', frequency: 'مرة واحدة يومياً', duration: '3 أشهر', pregnancyRisk: 'safe', safetyReferenceStatus: 'clinical_guideline' },
+      { drugName: 'Pregnacare Max Tab', genericName: 'Prenatal Multivitamin + Omega-3', form: 'Tab', route: 'oral', dosage: 'حبتين يومياً', frequency: 'بعد الغداء', duration: '30 يوم', pregnancyRisk: 'safe', safetyReferenceStatus: 'clinical_guideline' },
+      {
+        drugName: 'Duphaston 10mg Tab',
+        genericName: 'Dydrogesterone',
+        genericDrugId: 'dydrogesterone',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '10 mg',
+        frequency: 'مرتين يومياً',
+        duration: '14 يوم',
+        maxSingleDoseMg: 40,
+        maxDailyDoseMg: 40,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'Manufacturer Prescribing Information',
+      },
     ],
   },
 
@@ -890,8 +1594,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'ent',
     nameAr: 'طب وجراحة الأنف والأذن والحنجرة',
     nameEn: 'Otolaryngology (ENT)',
-    accentColor: '#0D9488',
-    secondaryAccent: '#0F766E',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'ent_airway',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -930,9 +1634,23 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'radiology', name: 'تخطيط السمع وضغط الأذن (Pure Tone Audiometry & Tympanometry)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Nasonex Nasal Spray', genericName: 'Mometasone Furoate', form: 'Spray', dosage: 'بختين في كل فتحة أنف', frequency: 'مرة واحدة يومياً', duration: '30 يوم' },
-      { drugName: 'Telfast 180mg Tab', genericName: 'Fexofenadine', form: 'Tab', dosage: '180 mg', frequency: 'مرة واحدة مساءً', duration: '14 يوم', maxSingleDoseMg: 180, maxDailyDoseMg: 360, lethalDoseMg: 5000 },
-      { drugName: 'Otic Drops (Ciproxin HC)', genericName: 'Ciprofloxacin + Hydrocortisone', form: 'Drops', dosage: '3 قطرات', frequency: 'مرتين يومياً في الأذن المصابة', duration: '7 أيام' },
+      { drugName: 'Nasonex Nasal Spray', genericName: 'Mometasone Furoate', form: 'Spray', route: 'intranasal', dosage: 'بختين في كل فتحة أنف', frequency: 'مرة واحدة يومياً', duration: '30 يوم', safetyReferenceStatus: 'clinical_guideline' },
+      {
+        drugName: 'Telfast 180mg Tab',
+        genericName: 'Fexofenadine',
+        genericDrugId: 'fexofenadine',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '180 mg',
+        frequency: 'مرة واحدة مساءً',
+        duration: '14 يوم',
+        maxSingleDoseMg: 180,
+        maxDailyDoseMg: 180,
+        pregnancyRisk: 'caution',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Max 180 mg/day',
+      },
+      { drugName: 'Otic Drops (Ciproxin HC)', genericName: 'Ciprofloxacin + Hydrocortisone', form: 'Drops', route: 'otic', dosage: '3 قطرات', frequency: 'مرتين يومياً في الأذن المصابة', duration: '7 أيام', safetyReferenceStatus: 'clinical_guideline' },
     ],
   },
 
@@ -941,8 +1659,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'urology',
     nameAr: 'جراحة الكلى والمسالك البولية',
     nameEn: 'Urology & Andrology',
-    accentColor: '#2563EB',
-    secondaryAccent: '#1D4ED8',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'urology_renal',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -979,9 +1697,38 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'radiology', name: 'مفراس المسالك البولية بدون صبغة (Non-Contrast CT KUB)', urgency: 'urgent' },
     ],
     commonMedications: [
-      { drugName: 'Tavanic 500mg Tab', genericName: 'Levofloxacin', form: 'Tab', dosage: '500 mg', frequency: 'مرة واحدة يومياً', duration: '7 أيام', maxSingleDoseMg: 750, maxDailyDoseMg: 750, lethalDoseMg: 7500 },
-      { drugName: 'Omnic Ocas 0.4mg Tab', genericName: 'Tamsulosin', form: 'Tab', dosage: '0.4 mg', frequency: 'مرة واحدة مساءً بعد العشاء', duration: '30 يوم', maxSingleDoseMg: 0.8, maxDailyDoseMg: 0.8, lethalDoseMg: 20 },
-      { drugName: 'Rowatinex Cap', genericName: 'Essential Terpenes', form: 'Cap', dosage: '1 كبسولة', frequency: '3 مرات يومياً قبل الأكل', duration: '14 يوم' },
+      {
+        drugName: 'Tavanic 500mg Tab',
+        genericName: 'Levofloxacin',
+        genericDrugId: 'levofloxacin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '500 mg',
+        frequency: 'مرة واحدة يومياً',
+        duration: '7 أيام',
+        maxSingleDoseMg: 750,
+        maxDailyDoseMg: 750,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Reduce maintenance dose when CrCl < 50 mL/min.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / BNF Adult Max 750 mg/day',
+      },
+      {
+        drugName: 'Omnic Ocas 0.4mg Tab',
+        genericName: 'Tamsulosin',
+        genericDrugId: 'tamsulosin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '0.4 mg',
+        frequency: 'مرة واحدة مساءً بعد العشاء',
+        duration: '30 يوم',
+        maxSingleDoseMg: 0.8,
+        maxDailyDoseMg: 0.8,
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / EAU BPH Monograph Max 0.8 mg/day',
+      },
+      { drugName: 'Rowatinex Cap', genericName: 'Essential Terpenes', form: 'Cap', route: 'oral', dosage: '1 كبسولة', frequency: '3 مرات يومياً قبل الأكل', duration: '14 يوم', safetyReferenceStatus: 'unknown' },
     ],
   },
 
@@ -990,8 +1737,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'gastroenterology',
     nameAr: 'أمراض الجهاز الهضمي والكبد',
     nameEn: 'Gastroenterology & Hepatology',
-    accentColor: '#059669',
-    secondaryAccent: '#047857',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'surgical_visceral',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -1027,8 +1774,35 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'خزعات المعدة والاثني عشر بالناظور (Endoscopic Gastric/Duodenal Biopsies)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Controloc 40mg Tab', genericName: 'Pantoprazole', form: 'Tab', dosage: '40 mg', frequency: 'مرتين يومياً قبل الأكل بنصف ساعة', duration: '14 يوم', maxSingleDoseMg: 80, maxDailyDoseMg: 160, lethalDoseMg: 3000 },
-      { drugName: 'Duspatalin Retard 200mg Cap', genericName: 'Mebeverine', form: 'Cap', dosage: '200 mg', frequency: 'مرتين يومياً قبل الطعام بـ 20 دقيقة', duration: '30 يوم', maxSingleDoseMg: 200, maxDailyDoseMg: 600, lethalDoseMg: 5000 },
+      {
+        drugName: 'Controloc 40mg Tab',
+        genericName: 'Pantoprazole',
+        genericDrugId: 'pantoprazole',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '40 mg',
+        frequency: 'مرتين يومياً قبل الأكل بنصف ساعة',
+        duration: '14 يوم',
+        maxSingleDoseMg: 80,
+        maxDailyDoseMg: 80,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Standard Max 80 mg/day',
+      },
+      {
+        drugName: 'Duspatalin Retard 200mg Cap',
+        genericName: 'Mebeverine',
+        genericDrugId: 'mebeverine',
+        form: 'Cap',
+        route: 'oral',
+        dosage: '200 mg',
+        frequency: 'مرتين يومياً قبل الطعام بـ 20 دقيقة',
+        duration: '30 يوم',
+        maxSingleDoseMg: 200,
+        maxDailyDoseMg: 400,
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'BNF Adult Max 400 mg/day (MR formulation)',
+      },
     ],
   },
 
@@ -1037,8 +1811,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'pulmonology',
     nameAr: 'الأمراض الصدرية والتنفسية',
     nameEn: 'Pulmonology & Respiratory Medicine',
-    accentColor: '#0284C7',
-    secondaryAccent: '#0369A1',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'surgical_visceral',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -1069,9 +1843,23 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'radiology', name: 'مفراس الصدر عالي الدقة (HRCT Chest)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Symbicort Turbuhaler 160/4.5', genericName: 'Budesonide + Formoterol', form: 'Inhaler', dosage: 'بختين', frequency: 'مرتين يومياً', duration: '30 يوم', instructions: 'المضمضة بالماء بعد الاستخدام' },
-      { drugName: 'Ventolin Evohaler 100mcg', genericName: 'Salbutamol', form: 'Inhaler', dosage: 'بختين', frequency: 'عند ضيق التنفس', duration: 'عند اللزوم' },
-      { drugName: 'Singulair 10mg Tab', genericName: 'Montelukast', form: 'Tab', dosage: '10 mg', frequency: 'مرة واحدة مساءً', duration: '30 يوم', maxSingleDoseMg: 10, maxDailyDoseMg: 10, lethalDoseMg: 1000 },
+      { drugName: 'Symbicort Turbuhaler 160/4.5', genericName: 'Budesonide + Formoterol', form: 'Inhaler', route: 'inhalation', dosage: 'بختين', frequency: 'مرتين يومياً', duration: '30 يوم', instructions: 'المضمضة بالماء بعد الاستخدام', pregnancyRisk: 'safe', safetyReferenceStatus: 'clinical_guideline' },
+      { drugName: 'Ventolin Evohaler 100mcg', genericName: 'Salbutamol', form: 'Inhaler', route: 'inhalation', dosage: 'بختين', frequency: 'عند ضيق التنفس', duration: 'عند اللزوم', pregnancyRisk: 'safe', safetyReferenceStatus: 'clinical_guideline' },
+      {
+        drugName: 'Singulair 10mg Tab',
+        genericName: 'Montelukast',
+        genericDrugId: 'montelukast',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '10 mg',
+        frequency: 'مرة واحدة مساءً',
+        duration: '30 يوم',
+        maxSingleDoseMg: 10,
+        maxDailyDoseMg: 10,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'GINA / BNF Adult Max 10 mg/day',
+      },
     ],
   },
 
@@ -1080,8 +1868,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'endocrinology',
     nameAr: 'الغدد الصماء والسكري',
     nameEn: 'Endocrinology & Diabetes',
-    accentColor: '#7C3AED',
-    secondaryAccent: '#6D28D9',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'surgical_visceral',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -1112,8 +1900,39 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'pathology', name: 'خزعة عقدة الغدة الدرقية بالإبرة (Thyroid Ultrasound-Guided FNAC)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Euthyrox 50mcg Tab', genericName: 'Levothyroxine', form: 'Tab', dosage: '50 mcg', frequency: 'مرة واحدة صباحاً على الريق', duration: 'مستمر', instructions: 'قبل الفطور بـ 30-45 دقيقة', maxSingleDoseMg: 0.3, maxDailyDoseMg: 0.3, lethalDoseMg: 10 },
-      { drugName: 'Jardiance 10mg Tab', genericName: 'Empagliflozin', form: 'Tab', dosage: '10 mg', frequency: 'مرة واحدة صباحاً', duration: 'مستمر', maxSingleDoseMg: 25, maxDailyDoseMg: 25, lethalDoseMg: 1000 },
+      {
+        drugName: 'Euthyrox 50mcg Tab',
+        genericName: 'Levothyroxine',
+        genericDrugId: 'levothyroxine',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '50 mcg',
+        frequency: 'مرة واحدة صباحاً على الريق',
+        duration: 'مستمر',
+        instructions: 'قبل الفطور بـ 30-45 دقيقة وبعيداً عن الحديد والكالسيوم بـ 4 ساعات',
+        maxSingleDoseMg: 0.3,
+        maxDailyDoseMg: 0.3,
+        pregnancyRisk: 'safe',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ATA Hypothyroidism Guidelines (titrate to TSH)',
+      },
+      {
+        drugName: 'Jardiance 10mg Tab',
+        genericName: 'Empagliflozin',
+        genericDrugId: 'empagliflozin',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '10 mg',
+        frequency: 'مرة واحدة صباحاً',
+        duration: 'مستمر',
+        maxSingleDoseMg: 25,
+        maxDailyDoseMg: 25,
+        pregnancyRisk: 'contraindicated',
+        renalAdjustmentRequired: true,
+        renalAdjustmentNote: 'Check eGFR thresholds for glycemic vs cardiorenal indication; hold during acute illness/dehydration.',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'ADA / FDA SGLT2i Monograph Max 25 mg/day',
+      },
     ],
   },
 
@@ -1122,8 +1941,8 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     id: 'psychiatry',
     nameAr: 'الطب النفسي والصحة النفسية',
     nameEn: 'Psychiatry & Behavioral Health',
-    accentColor: '#475569',
-    secondaryAccent: '#334155',
+    accentColor: '#0F766E',
+    secondaryAccent: '#115E59',
     primary3DModel: 'neuro_brain_spine',
     enableBeforeAfterGallery: false,
     enableLaserAndInjections: false,
@@ -1152,14 +1971,30 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
       { type: 'lab', name: 'استبعاد الأسباب العضوية (TSH, CBC, Vitamin B12, Vitamin D3)', urgency: 'routine' },
     ],
     commonMedications: [
-      { drugName: 'Cipralex 10mg Tab', genericName: 'Escitalopram', form: 'Tab', dosage: '10 mg', frequency: 'مرة واحدة صباحاً بعد الفطور', duration: '30 يوم', instructions: 'يبدأ بنصف حبة لأول 5 أيام', maxSingleDoseMg: 20, maxDailyDoseMg: 20, lethalDoseMg: 600 },
+      {
+        drugName: 'Cipralex 10mg Tab',
+        genericName: 'Escitalopram',
+        genericDrugId: 'escitalopram',
+        form: 'Tab',
+        route: 'oral',
+        dosage: '10 mg',
+        frequency: 'مرة واحدة صباحاً بعد الفطور',
+        duration: '30 يوم',
+        instructions: 'يبدأ بنصف حبة لأول 5 أيام؛ تجنب الجمع مع مثبطات MAO أو الترامادول',
+        maxSingleDoseMg: 20,
+        maxDailyDoseMg: 20,
+        pregnancyRisk: 'caution',
+        hepaticAdjustmentRequired: true,
+        hepaticAdjustmentNote: 'Max 10 mg/day in hepatic impairment or elderly >65 years (QT prolongation risk).',
+        safetyReferenceStatus: 'clinical_guideline',
+        doseLimitSource: 'FDA / BNF Adult Max 20 mg/day',
+      },
     ],
   },
 };
 
 // ============================================================================
-// 3. Cross-Specialty Clinical Overlap Graph (التشابك السريري بين الاختصاصات)
-//    يربط الشكاوى والأعراض والتشخيصات التفريقية المشتركة بين الاختصاصات
+// 3. Cross-Specialty Clinical Overlap Graph (Phase 5.1)
 // ============================================================================
 
 export interface CrossSpecialtyClinicalNode {
@@ -1308,11 +2143,38 @@ export const CROSS_SPECIALTY_CLINICAL_BRIDGES: CrossSpecialtyClinicalNode[] = [
       { type: 'lab', name: 'Visual Acuity + IOP Tonometry + Blood Pressure Profile' },
     ],
   },
+  {
+    id: 'bridge-joint-fever-fatigue',
+    triggerKeywords: ['joint pain', 'arthralgia', 'fever', 'fatigue', 'ألم مفصل', 'الم مفاصل', 'حمى', 'سخونة', 'إعياء', 'خمول'],
+    symptomTitleAr: 'ألم المفاصل والحمى والإعياء العام (تداخل العظام / الباطنية / الغدد / الأطفال)',
+    symptomTitleEn: 'Arthralgia, Fever & Fatigue — Musculoskeletal, Infectious & Endocrine Overlap',
+    involvedSpecialties: ['orthopedics', 'internal_medicine', 'endocrinology', 'pediatrics', 'psychiatry'],
+    sharedChiefComplaints: [
+      'ألم متعدد المفاصل مع تيبس صباحي أو إعياء عام — Polyarthralgia with morning stiffness and fatigue',
+      'حمى متكررة مع تعرق ليلي أو آلام مفاصل — Recurrent fever with arthralgia / constitutional symptoms',
+      'خمول مستمر وزيادة/نقصان وزن وتساقط شعر — Persistent fatigue with weight change and hair thinning',
+    ],
+    sharedHistoryPoints: [
+      'Duration of morning stiffness (>30 min inflammatory vs <15 min mechanical), weight loss, thyroid symptoms, or recent infection.',
+    ],
+    sharedExamFindings: [
+      'Joint warmth, effusion, synovitis vs crepitus; conjunctival pallor; thyroid palpation; lymphadenopathy.',
+    ],
+    differentialDiagnoses: [
+      { label: 'Osteoarthritis / Mechanical Joint Disease — خشونة المفاصل', primarySpecialty: 'orthopedics', icdCode: 'M19.9' },
+      { label: 'Inflammatory Arthritis / Autoimmune Workup — التهاب مفاصل مناعي / روماتيزمي', primarySpecialty: 'internal_medicine', icdCode: 'M06.9' },
+      { label: 'Iron / Vitamin D / Vitamin B12 Deficiency — عوز الحديد أو الفيتامينات', primarySpecialty: 'internal_medicine', icdCode: 'E55.9' },
+      { label: 'Primary Hypothyroidism — قصور الغدة الدرقية', primarySpecialty: 'endocrinology', icdCode: 'E03.9' },
+    ],
+    recommendedDiagnostics: [
+      { type: 'lab', name: 'CBC, ESR, Quantitative CRP, Ferritin, Vitamin D3, TSH, Uric Acid, RF' },
+      { type: 'radiology', name: 'Targeted Joint X-Ray / Musculoskeletal Ultrasound' },
+    ],
+  },
 ];
 
 // ============================================================================
-// 4. Structured Clinical Expansion Matrices (200+ Options Per Box Per Specialty
-//    & 1,000+ Differential Diagnoses for Internal Medicine & General Surgery)
+// 4. Structured Clinical Expansion Matrices (Cached & Indexed Per Specialty)
 // ============================================================================
 
 const ANATOMICAL_QUALIFIERS_BY_SPECIALTY: Record<SpecialtyId, { ar: string; en: string }[]> = {
@@ -1335,13 +2197,13 @@ const ANATOMICAL_QUALIFIERS_BY_SPECIALTY: Record<SpecialtyId, { ar: string; en: 
     { ar: 'الظهر والكتفين', en: 'Upper Back & Shoulders' },
     { ar: 'الأطراف العلوية واليدين', en: 'Upper Extremities & Dorsum of Hands' },
     { ar: 'الأطراف السفلية والساقين', en: 'Lower Extremities' },
-    { ar: 'منطقة الإبطين والبكيني', en: 'Axillary & Inguinal Flexures' },
+    { ar: 'منطقة الإبطين والثنيات', en: 'Axillary & Inguinal Flexures' },
     { ar: 'حول العينين والشفاه', en: 'Periorbital & Perioral Area' },
   ],
   plastic_surgery: [
     { ar: 'جسر وأرنبة الأنف والحاجز', en: 'Nasal Dorsum, Tip & Septum' },
     { ar: 'الشفاه العلوية والسفلية', en: 'Upper & Lower Lips' },
-    { ar: 'خط الفك والذقن (تكساس)', en: 'Mandibular Angle & Chin' },
+    { ar: 'خط الفك والذقن', en: 'Mandibular Angle & Chin' },
     { ar: 'منطقة الخدود وتحت العين', en: 'Malar & Infraorbital Tear Trough' },
     { ar: 'الجبهة وحول العينين', en: 'Glabella, Frontalis & Crow’s Feet' },
     { ar: 'الجفون العلوية والسفلية', en: 'Upper & Lower Eyelids' },
@@ -1505,7 +2367,7 @@ const EXTRA_DIFFERENTIAL_CONDITIONS_BY_SPECIALTY: Partial<
     { ar: 'ارتفاع ضغط الدم الثانوي', en: 'Secondary Hypertension Workup', icd: 'I15.9' },
     { ar: 'قصور القلب الانبساطي (HFpEF)', en: 'Heart Failure with Preserved Ejection Fraction', icd: 'I50.3' },
     { ar: 'التهاب القصبات الحاد', en: 'Acute Tracheobronchitis', icd: 'J20.9' },
-    { ar: 'الوذمة الوعائية / التحسس الدوائي', en: 'Drug-Induced Hypersensitivity Reaction', icd: 'T88.7' },
+    { ar: 'التحسس الدوائي / الوذمة الوعائية', en: 'Drug-Induced Hypersensitivity Reaction', icd: 'T88.7' },
   ],
   general_surgery: [
     { ar: 'التهاب الزائدة الدودية الحاد', en: 'Acute Uncomplicated Appendicitis', icd: 'K35.80' },
@@ -1518,7 +2380,7 @@ const EXTRA_DIFFERENTIAL_CONDITIONS_BY_SPECIALTY: Partial<
     { ar: 'انسداد الأمعاء الدقيقة الالتصاقي', en: 'Adhesive Small Bowel Obstruction', icd: 'K56.5' },
     { ar: 'انثقاب قرحة هضمية (بطن جراحي حاد)', en: 'Perforated Peptic Ulcer (Acute Abdomen)', icd: 'K27.5' },
     { ar: 'شرخ شرجي حاد / مزمن', en: 'Acute / Chronic Anal Fissure', icd: 'K60.2' },
-    { label: 'خراج حول الشرج', ar: 'خراج حول الشرج', en: 'Perianal Abscess', icd: 'K61.0' } as any,
+    { ar: 'خراج حول الشرج', en: 'Perianal Abscess', icd: 'K61.0' },
     { ar: 'ناسور حول الشرج', en: 'Fistula-in-Ano', icd: 'K60.3' },
     { ar: 'ورم غدي ليفي في الثدي', en: 'Breast Fibroadenoma', icd: 'D24.9' },
     { ar: 'كيس دهني ملتهب / خراج جلدي', en: 'Infected Sebaceous Cyst / Cutaneous Abscess', icd: 'L02.91' },
@@ -1526,17 +2388,17 @@ const EXTRA_DIFFERENTIAL_CONDITIONS_BY_SPECIALTY: Partial<
   ],
 };
 
-// ذاكرة تخزين مؤقتة لكل اختصاص وحقل لضمان سرعة O(1) وعدم إعادة الحساب
-const SPECIALTY_LEXICON_CACHE = new Map<
+// ذاكرة تخزين مؤقتة لكل اختصاص وحقل لضمان سرعة فورية
+const EXTENDED_LEXICON_CACHE = new Map<
   SpecialtyId,
-  Record<ClinicalFieldKey, AutocompleteItem[]>
+  Partial<Record<ExtendedClinicalFieldKey, AutocompleteItem[]>>
 >();
 
-function buildExpandedFieldPool(
+function buildExpandedExtendedFieldPool(
   specialtyId: SpecialtyId,
-  field: ClinicalFieldKey
+  field: ExtendedClinicalFieldKey
 ): AutocompleteItem[] {
-  const config = SPECIALTIES_CONFIG[specialtyId] || SPECIALTIES_CONFIG.general_surgery;
+  const config = SPECIALTIES_CONFIG[specialtyId] || SPECIALTIES_CONFIG.internal_medicine;
   const qualifiers = ANATOMICAL_QUALIFIERS_BY_SPECIALTY[specialtyId] || [];
   const items: AutocompleteItem[] = [];
   const seen = new Set<string>();
@@ -1548,7 +2410,76 @@ function buildExpandedFieldPool(
     items.push(item);
   };
 
-  // 1. العناصر الأساسية المباشرة للاختصاص (أعلى أولوية)
+  // 0. تضمين المصطلحات المشتركة المعيارية أولاً (دون تكرار)
+  getSharedCanonicalItemsForField(specialtyId, field).forEach(pushUnique);
+
+  // 1. حقول التاريخ المرضي التفصيلية الجديدة (Phase 4.3)
+  if (
+    field === 'pastMedicalHistory' ||
+    field === 'pastSurgicalHistory' ||
+    field === 'medicationHistory' ||
+    field === 'drugAllergies' ||
+    field === 'familyHistory' ||
+    field === 'socialHistory' ||
+    field === 'specialtyHistory'
+  ) {
+    if (field === 'specialtyHistory') {
+      config.historyTemplates.forEach((hx, idx) =>
+        pushUnique({
+          id: `sphx-${specialtyId}-${idx}`,
+          value: hx,
+          category: `تاريخ تخصصي — ${config.nameAr}`,
+          extendedFieldType: 'specialtyHistory',
+          specialtyIds: [specialtyId],
+          priority: 100,
+        })
+      );
+    }
+    return items;
+  }
+
+  // 2. حقول التحويل والمتابعة والخطة العلاجية
+  if (field === 'referralReason' || field === 'followUpPlan' || field === 'treatmentPlan') {
+    if (field === 'followUpPlan' && config.followUpTemplates) {
+      config.followUpTemplates.forEach((fu, idx) =>
+        pushUnique({
+          id: `fu-${specialtyId}-${idx}`,
+          value: fu,
+          category: 'خطة متابعة',
+          extendedFieldType: 'followUpPlan',
+          specialtyIds: [specialtyId],
+          priority: 100,
+        })
+      );
+    }
+    getPhraseTemplatesForField(specialtyId, field).forEach((tpl) =>
+      pushUnique({
+        id: `tpl-item-${tpl.id}`,
+        value: tpl.bodyAr,
+        labelAr: tpl.titleAr,
+        labelEn: tpl.titleEn,
+        category: tpl.category,
+        extendedFieldType: field,
+        isTemplate: true,
+        templateBody: tpl.bodyAr,
+        specialtyIds: [specialtyId],
+        priority: 95,
+      })
+    );
+    config.clinicalAdviceTemplates.forEach((adv, idx) =>
+      pushUnique({
+        id: `plan-adv-${specialtyId}-${idx}`,
+        value: adv,
+        category: 'توصية سريرية',
+        extendedFieldType: field,
+        specialtyIds: [specialtyId],
+        priority: 85,
+      })
+    );
+    return items;
+  }
+
+  // 3. الحقول الأساسية العشرة + التشخيص التفريقي والفحوصات الأخرى
   if (field === 'chiefComplaint') {
     config.chiefComplaintsTemplates.forEach((cc, idx) =>
       pushUnique({
@@ -1556,12 +2487,12 @@ function buildExpandedFieldPool(
         value: cc,
         category: 'شكوى أساسية',
         fieldType: 'chiefComplaint',
+        extendedFieldType: 'chiefComplaint',
         specialtyIds: [specialtyId],
         priority: 100,
       })
     );
 
-    // إضافة الشكاوى المتداخلة من الرسم البياني السريري
     CROSS_SPECIALTY_CLINICAL_BRIDGES.forEach((bridge) => {
       if (bridge.involvedSpecialties.includes(specialtyId)) {
         bridge.sharedChiefComplaints.forEach((scc, idx) =>
@@ -1571,6 +2502,7 @@ function buildExpandedFieldPool(
             labelAr: 'تداخل سريري بين الاختصاصات',
             category: 'شكوى متداخلة',
             fieldType: 'chiefComplaint',
+            extendedFieldType: 'chiefComplaint',
             specialtyIds: bridge.involvedSpecialties,
             crossSpecialtyIds: bridge.involvedSpecialties,
             priority: 85,
@@ -1579,7 +2511,6 @@ function buildExpandedFieldPool(
       }
     });
 
-    // توليد 220+ شكوى سريرية دقيقة مركبة من المواضع التشريحية والمحددات السريرية
     config.chiefComplaintsTemplates.forEach((baseCc, bIdx) => {
       const shortCc = baseCc.split('—')[0].trim();
       qualifiers.forEach((q, qIdx) => {
@@ -1590,6 +2521,7 @@ function buildExpandedFieldPool(
             labelEn: `${q.en} — ${mod.en}`,
             category: q.ar,
             fieldType: 'chiefComplaint',
+            extendedFieldType: 'chiefComplaint',
             specialtyIds: [specialtyId],
             priority: 60,
           });
@@ -1603,6 +2535,7 @@ function buildExpandedFieldPool(
         value: hx,
         category: 'قصة مرضية',
         fieldType: 'historyOfPresentIllness',
+        extendedFieldType: 'historyOfPresentIllness',
         specialtyIds: [specialtyId],
         priority: 100,
       })
@@ -1616,6 +2549,7 @@ function buildExpandedFieldPool(
             value: shx,
             category: 'قصة مرضية متداخلة',
             fieldType: 'historyOfPresentIllness',
+            extendedFieldType: 'historyOfPresentIllness',
             crossSpecialtyIds: bridge.involvedSpecialties,
             priority: 85,
           })
@@ -1639,6 +2573,7 @@ function buildExpandedFieldPool(
             value: `${q.en} (${mod.en}): ${pat.en} — ${pat.ar}`,
             category: q.ar,
             fieldType: 'historyOfPresentIllness',
+            extendedFieldType: 'historyOfPresentIllness',
             specialtyIds: [specialtyId],
             priority: 60,
           });
@@ -1652,6 +2587,7 @@ function buildExpandedFieldPool(
         value: ex,
         category: 'فحص سريري',
         fieldType: 'examinationFindings',
+        extendedFieldType: 'examinationFindings',
         specialtyIds: [specialtyId],
         priority: 100,
       })
@@ -1665,6 +2601,7 @@ function buildExpandedFieldPool(
             value: sex,
             category: 'علامات فحص متداخلة',
             fieldType: 'examinationFindings',
+            extendedFieldType: 'examinationFindings',
             crossSpecialtyIds: bridge.involvedSpecialties,
             priority: 85,
           })
@@ -1687,26 +2624,26 @@ function buildExpandedFieldPool(
             value: `${q.en}: ${et.en} (${mod.en}) — ${et.ar}`,
             category: q.ar,
             fieldType: 'examinationFindings',
+            extendedFieldType: 'examinationFindings',
             specialtyIds: [specialtyId],
             priority: 60,
           });
         });
       });
     });
-  } else if (field === 'diagnosis') {
-    // 1. التشخيصات الأساسية للاختصاص
+  } else if (field === 'diagnosis' || field === 'differentialDiagnosis') {
     config.diagnosesTemplates.forEach((dx, idx) =>
       pushUnique({
         id: `dx-base-${specialtyId}-${idx}`,
         value: dx,
         category: 'تشخيص أساسي',
         fieldType: 'diagnosis',
+        extendedFieldType: field,
         specialtyIds: [specialtyId],
         priority: 100,
       })
     );
 
-    // 2. التشخيصات الإضافية التفريقية للاختصاص
     const extraDx = EXTRA_DIFFERENTIAL_CONDITIONS_BY_SPECIALTY[specialtyId] || [];
     extraDx.forEach((ed, idx) =>
       pushUnique({
@@ -1715,12 +2652,12 @@ function buildExpandedFieldPool(
         icdCode: ed.icd,
         category: 'تشخيص تفريقي',
         fieldType: 'diagnosis',
+        extendedFieldType: field,
         specialtyIds: [specialtyId],
         priority: 95,
       })
     );
 
-    // 3. التشخيصات التفريقية المتداخلة عبر الاختصاصات
     CROSS_SPECIALTY_CLINICAL_BRIDGES.forEach((bridge) => {
       if (bridge.involvedSpecialties.includes(specialtyId)) {
         bridge.differentialDiagnoses.forEach((ddx, idx) =>
@@ -1731,6 +2668,7 @@ function buildExpandedFieldPool(
             labelAr: `تشخيص تفريقي (${SPECIALTIES_CONFIG[ddx.primarySpecialty]?.nameAr || ddx.primarySpecialty})`,
             category: 'تشخيص تفريقي متداخل',
             fieldType: 'diagnosis',
+            extendedFieldType: field,
             specialtyIds: [specialtyId, ddx.primarySpecialty],
             crossSpecialtyIds: bridge.involvedSpecialties,
             priority: ddx.primarySpecialty === specialtyId ? 92 : 80,
@@ -1739,8 +2677,6 @@ function buildExpandedFieldPool(
       }
     });
 
-    // 4. توسيع التشخيصات والتشخيصات التفريقية بالمواضع التشريحية والمراحل السريرية
-    //    (يولّد +300 إلى +1,200 تشخيص تفريقي حقيقي خاصة في الطب الباطني والجراحة العامة)
     const isHighVolumeSpecialty =
       specialtyId === 'internal_medicine' ||
       specialtyId === 'general_surgery' ||
@@ -1764,6 +2700,7 @@ function buildExpandedFieldPool(
             value: `${cleanDx} — ${q.ar} [${mod.en}]`,
             category: 'تشخيص تفريقي مفصل',
             fieldType: 'diagnosis',
+            extendedFieldType: field,
             specialtyIds: [specialtyId],
             priority: 55,
           });
@@ -1771,70 +2708,86 @@ function buildExpandedFieldPool(
       });
     });
 
-    // في الطب الباطني والجراحة العامة: إضافة التشخيصات التفريقية المشتركة من الاختصاصات المترابطة
-    if (specialtyId === 'internal_medicine' || specialtyId === 'general_surgery') {
-      const relatedSpecs: SpecialtyId[] = [
-        'gastroenterology',
-        'cardiology',
-        'pulmonology',
-        'endocrinology',
-        'urology',
-        'neurology',
-        'obgyn',
-      ];
-      relatedSpecs.forEach((relSpec) => {
-        const relCfg = SPECIALTIES_CONFIG[relSpec];
-        relCfg.diagnosesTemplates.forEach((rdx, rIdx) => {
-          CLINICAL_MODIFIERS.slice(0, 5).forEach((mod, mIdx) => {
-            pushUnique({
-              id: `dx-cross-pool-${specialtyId}-${relSpec}-${rIdx}-${mIdx}`,
-              value: `${rdx} — [${relCfg.nameAr} • ${mod.en}]`,
-              category: `تداخل: ${relCfg.nameAr}`,
-              fieldType: 'diagnosis',
-              specialtyIds: [specialtyId, relSpec],
-              crossSpecialtyIds: [specialtyId, relSpec],
-              priority: 50,
-            });
-          });
+    // عدم استبعاد تشخيصات الاختصاصات الأخرى (Phase 5.1)
+    (Object.keys(SPECIALTIES_CONFIG) as SpecialtyId[]).forEach((otherSpec) => {
+      if (otherSpec === specialtyId) return;
+      const otherCfg = SPECIALTIES_CONFIG[otherSpec];
+      otherCfg.diagnosesTemplates.forEach((odx, oIdx) => {
+        pushUnique({
+          id: `dx-other-${specialtyId}-${otherSpec}-${oIdx}`,
+          value: odx,
+          labelAr: `تشخيص عابر للاختصاصات — ${otherCfg.nameAr}`,
+          category: `تداخل: ${otherCfg.nameAr}`,
+          fieldType: 'diagnosis',
+          extendedFieldType: field,
+          specialtyIds: [otherSpec],
+          crossSpecialtyIds: [specialtyId, otherSpec],
+          priority: 48,
         });
       });
-    }
-  } else if (field === 'procedures') {
+    });
+  } else if (field === 'procedures' || field === 'procedureNotes') {
+    // 1. كتالوج الإجراءات التخصصية الموحد (Phase 4.7)
+    getSpecialtyProcedureCatalog(specialtyId).forEach((catItem) =>
+      pushUnique({
+        id: `proc-cat-${catItem.id}`,
+        value: `${catItem.nameAr} — ${catItem.nameEn}`,
+        labelAr: catItem.nameAr,
+        labelEn: catItem.nameEn,
+        category: catItem.category,
+        fieldType: 'procedures',
+        extendedFieldType: field,
+        defaultDoseOrDetail: [catItem.defaultDeviceOrMaterial, catItem.defaultParameters]
+          .filter(Boolean)
+          .join(' • '),
+        keywords: catItem.keywords,
+        specialtyIds: [specialtyId],
+        priority: 105,
+      })
+    );
+
     config.proceduresTemplates.forEach((pr, idx) =>
       pushUnique({
         id: `pr-base-${specialtyId}-${idx}`,
         value: pr.name,
         category: pr.category,
         fieldType: 'procedures',
+        extendedFieldType: field,
         defaultDoseOrDetail: [pr.deviceOrMaterial, pr.parameters].filter(Boolean).join(' • '),
         specialtyIds: [specialtyId],
-        priority: 100,
+        priority: 95,
       })
     );
 
     config.proceduresTemplates.forEach((pr, pIdx) => {
       qualifiers.forEach((q, qIdx) => {
-        ['جلسة أولى — Initial Session', 'جلسة متابعة — Follow-up Session', 'بروتوكول مكثف — Intensive Protocol'].forEach(
+        ['جلسة أولى — Initial Session', 'جلسة متابعة — Follow-up Session'].forEach(
           (stage, sIdx) => {
             pushUnique({
               id: `pr-exp-${specialtyId}-${pIdx}-${qIdx}-${sIdx}`,
               value: `${pr.name} — ${q.ar} (${stage})`,
               category: pr.category,
               fieldType: 'procedures',
+              extendedFieldType: field,
               defaultDoseOrDetail: [pr.deviceOrMaterial, pr.parameters].filter(Boolean).join(' • '),
               specialtyIds: [specialtyId],
-              priority: 65,
+              priority: 62,
             });
           }
         );
       });
     });
-  } else if (field === 'labs' || field === 'radiology' || field === 'pathology') {
+  } else if (
+    field === 'labs' ||
+    field === 'radiology' ||
+    field === 'pathology' ||
+    field === 'otherInvestigations'
+  ) {
     const targetDiagType =
       field === 'labs' ? 'lab' : field === 'radiology' ? 'radiology' : 'pathology';
 
     config.commonDiagnostics
-      .filter((d) => d.type === targetDiagType)
+      .filter((d) => field === 'otherInvestigations' || d.type === targetDiagType)
       .forEach((dg, idx) =>
         pushUnique({
           id: `dg-base-${field}-${specialtyId}-${idx}`,
@@ -1844,14 +2797,16 @@ function buildExpandedFieldPool(
               ? 'تحليل مختبري'
               : field === 'radiology'
               ? 'أشعة / تصوير'
-              : 'فحص نسيجي (Histopathology)',
-          fieldType: field,
+              : field === 'pathology'
+              ? 'فحص نسيجي (Histopathology)'
+              : 'فحص تشخيصي إضافي',
+          fieldType: field === 'otherInvestigations' ? 'labs' : field,
+          extendedFieldType: field,
           specialtyIds: [specialtyId],
           priority: 100,
         })
       );
 
-    // قوائم مخبرية وشعاعية ونسيجية شاملة لضمان 220+ خيار لكل اختصاص
     const universalLabs = [
       'Complete Blood Count with Differential (CBC + Diff)',
       'Erythrocyte Sedimentation Rate & C-Reactive Protein (ESR & Quantitative CRP)',
@@ -1899,36 +2854,55 @@ function buildExpandedFieldPool(
       'Body Fluid Cytology & Cell Block (فحص خلايا السوائل الجسمية)',
     ];
 
+    const universalOther = [
+      '12-Lead Electrocardiogram (ECG)',
+      'Spirometry Pulmonary Function Test',
+      'Pure Tone Audiometry & Tympanometry',
+      'Nerve Conduction Studies & EMG (NCS/EMG)',
+      'Electroencephalography (EEG)',
+      'Uroflowmetry & Post-Void Residual',
+      'Optical Coherence Tomography (OCT)',
+    ];
+
     const sourceList =
       field === 'labs'
         ? universalLabs
         : field === 'radiology'
         ? universalRadiology
-        : universalPathology;
+        : field === 'pathology'
+        ? universalPathology
+        : universalOther;
 
     sourceList.forEach((baseItem, sIdx) => {
       pushUnique({
         id: `dg-univ-${field}-${sIdx}`,
         value: baseItem,
-        category: field === 'labs' ? 'تحليل مختبري' : field === 'radiology' ? 'أشعة' : 'فحص نسيجي',
-        fieldType: field,
+        category:
+          field === 'labs'
+            ? 'تحليل مختبري'
+            : field === 'radiology'
+            ? 'أشعة'
+            : field === 'pathology'
+            ? 'فحص نسيجي'
+            : 'فحص تشخيصي',
+        fieldType: field === 'otherInvestigations' ? 'labs' : field,
+        extendedFieldType: field,
         specialtyIds: [specialtyId],
         priority: 80,
       });
 
-      qualifiers.forEach((q, qIdx) => {
-        ['Routine — روتيني', 'Urgent / STAT — مستعجل', 'Pre-Operative — ما قبل الإجراء'].forEach(
-          (urg, uIdx) => {
-            pushUnique({
-              id: `dg-exp-${field}-${specialtyId}-${sIdx}-${qIdx}-${uIdx}`,
-              value: `${baseItem} — [${q.ar} • ${urg}]`,
-              category: q.ar,
-              fieldType: field,
-              specialtyIds: [specialtyId],
-              priority: 55,
-            });
-          }
-        );
+      qualifiers.slice(0, 6).forEach((q, qIdx) => {
+        ['Routine — روتيني', 'Urgent / STAT — مستعجل'].forEach((urg, uIdx) => {
+          pushUnique({
+            id: `dg-exp-${field}-${specialtyId}-${sIdx}-${qIdx}-${uIdx}`,
+            value: `${baseItem} — [${q.ar} • ${urg}]`,
+            category: q.ar,
+            fieldType: field === 'otherInvestigations' ? 'labs' : field,
+            extendedFieldType: field,
+            specialtyIds: [specialtyId],
+            priority: 55,
+          });
+        });
       });
     });
   } else if (field === 'medications') {
@@ -1937,18 +2911,28 @@ function buildExpandedFieldPool(
         id: `rx-base-${specialtyId}-${idx}`,
         value: med.drugName,
         labelAr: med.genericName,
+        genericDrugId: med.genericDrugId,
         category: med.form,
         fieldType: 'medications',
+        extendedFieldType: 'medications',
         defaultDoseOrDetail: `${med.dosage} — ${med.frequency} (${med.duration})`,
         specialtyIds: [specialtyId],
         priority: 100,
         maxSingleDoseMg: med.maxSingleDoseMg,
         maxDailyDoseMg: med.maxDailyDoseMg,
-        lethalDoseMg: med.lethalDoseMg,
+        pediatricMgPerKg: med.pediatricMgPerKg,
+        pregnancyRisk: med.pregnancyRisk,
+        lactationRisk: med.lactationRisk,
+        renalAdjustmentRequired: med.renalAdjustmentRequired,
+        renalAdjustmentNote: med.renalAdjustmentNote,
+        hepaticAdjustmentRequired: med.hepaticAdjustmentRequired,
+        hepaticAdjustmentNote: med.hepaticAdjustmentNote,
+        safetyReferenceStatus: med.safetyReferenceStatus || 'unknown',
+        doseLimitSource: med.doseLimitSource,
       })
     );
 
-    // إضافة أدوية الاختصاصات الأخرى مع الحفاظ على أولوية اختصاص الطبيب
+    // أدوية الاختصاصات الأخرى متاحة للبحث (لا تُستبعد بسبب اختلاف الاختصاص)
     (Object.keys(SPECIALTIES_CONFIG) as SpecialtyId[]).forEach((otherSpec) => {
       if (otherSpec === specialtyId) return;
       SPECIALTIES_CONFIG[otherSpec].commonMedications.forEach((med, mIdx) => {
@@ -1956,35 +2940,50 @@ function buildExpandedFieldPool(
           id: `rx-cross-${otherSpec}-${mIdx}`,
           value: med.drugName,
           labelAr: `${med.genericName || ''} (${SPECIALTIES_CONFIG[otherSpec].nameAr})`,
+          genericDrugId: med.genericDrugId,
           category: med.form,
           fieldType: 'medications',
+          extendedFieldType: 'medications',
           defaultDoseOrDetail: `${med.dosage} — ${med.frequency} (${med.duration})`,
           specialtyIds: [otherSpec],
-          priority: 70,
+          crossSpecialtyIds: [specialtyId, otherSpec],
+          priority: 72,
           maxSingleDoseMg: med.maxSingleDoseMg,
           maxDailyDoseMg: med.maxDailyDoseMg,
-          lethalDoseMg: med.lethalDoseMg,
+          pediatricMgPerKg: med.pediatricMgPerKg,
+          pregnancyRisk: med.pregnancyRisk,
+          lactationRisk: med.lactationRisk,
+          renalAdjustmentRequired: med.renalAdjustmentRequired,
+          renalAdjustmentNote: med.renalAdjustmentNote,
+          hepaticAdjustmentRequired: med.hepaticAdjustmentRequired,
+          hepaticAdjustmentNote: med.hepaticAdjustmentNote,
+          safetyReferenceStatus: med.safetyReferenceStatus || 'unknown',
+          doseLimitSource: med.doseLimitSource,
         });
       });
     });
 
-    // توسيع بروتوكولات الجرعات والمدد لتوفير 220+ خيار دوائي جاهز
-    const durations = ['3 أيام', '5 أيام', '7 أيام', '10 أيام', '14 يوم', '30 يوم', 'مستمر'];
+    const durations = ['5 أيام', '7 أيام', '14 يوم', '30 يوم', 'مستمر'];
     config.commonMedications.forEach((med, mIdx) => {
       durations.forEach((dur, dIdx) => {
-        qualifiers.slice(0, 5).forEach((q, qIdx) => {
+        qualifiers.slice(0, 4).forEach((q, qIdx) => {
           pushUnique({
             id: `rx-exp-${specialtyId}-${mIdx}-${dIdx}-${qIdx}`,
             value: `${med.drugName} (${med.dosage}) — ${dur} [${q.ar}]`,
             labelAr: med.genericName,
+            genericDrugId: med.genericDrugId,
             category: med.form,
             fieldType: 'medications',
+            extendedFieldType: 'medications',
             defaultDoseOrDetail: `${med.dosage} — ${med.frequency} (${dur})`,
             specialtyIds: [specialtyId],
-            priority: 50,
+            priority: 52,
             maxSingleDoseMg: med.maxSingleDoseMg,
             maxDailyDoseMg: med.maxDailyDoseMg,
-            lethalDoseMg: med.lethalDoseMg,
+            pediatricMgPerKg: med.pediatricMgPerKg,
+            pregnancyRisk: med.pregnancyRisk,
+            safetyReferenceStatus: med.safetyReferenceStatus || 'unknown',
+            doseLimitSource: med.doseLimitSource,
           });
         });
       });
@@ -1996,6 +2995,7 @@ function buildExpandedFieldPool(
         value: adv,
         category: 'توصية طبية',
         fieldType: 'clinicalAdvice',
+        extendedFieldType: 'clinicalAdvice',
         specialtyIds: [specialtyId],
         priority: 100,
       })
@@ -2015,17 +3015,19 @@ function buildExpandedFieldPool(
         value: ua,
         category: 'إرشادات عامة',
         fieldType: 'clinicalAdvice',
+        extendedFieldType: 'clinicalAdvice',
         specialtyIds: [specialtyId],
         priority: 80,
       });
 
-      qualifiers.forEach((q, qIdx) => {
+      qualifiers.slice(0, 6).forEach((q, qIdx) => {
         ['بعد الإجراء مباشرة', 'خلال فترة التعافي', 'للوقاية والمتابعة'].forEach((phase, pIdx) => {
           pushUnique({
             id: `adv-exp-${specialtyId}-${uIdx}-${qIdx}-${pIdx}`,
             value: `${ua} — (${q.ar} • ${phase})`,
             category: q.ar,
             fieldType: 'clinicalAdvice',
+            extendedFieldType: 'clinicalAdvice',
             specialtyIds: [specialtyId],
             priority: 55,
           });
@@ -2037,19 +3039,27 @@ function buildExpandedFieldPool(
   return items;
 }
 
+export function getExtendedSpecialtyFieldPool(
+  specialtyId: SpecialtyId,
+  field: ExtendedClinicalFieldKey
+): AutocompleteItem[] {
+  let specCache = EXTENDED_LEXICON_CACHE.get(specialtyId);
+  if (!specCache) {
+    specCache = {};
+    EXTENDED_LEXICON_CACHE.set(specialtyId, specCache);
+  }
+  if (!specCache[field]) {
+    specCache[field] = buildExpandedExtendedFieldPool(specialtyId, field);
+  }
+  const customLocal = getLocalCustomTerms(specialtyId, field);
+  return customLocal.length > 0 ? [...customLocal, ...specCache[field]!] : specCache[field]!;
+}
+
 export function getSpecialtyFieldPool(
   specialtyId: SpecialtyId,
   field: ClinicalFieldKey
 ): AutocompleteItem[] {
-  let specCache = SPECIALTY_LEXICON_CACHE.get(specialtyId);
-  if (!specCache) {
-    specCache = {} as Record<ClinicalFieldKey, AutocompleteItem[]>;
-    SPECIALTY_LEXICON_CACHE.set(specialtyId, specCache);
-  }
-  if (!specCache[field]) {
-    specCache[field] = buildExpandedFieldPool(specialtyId, field);
-  }
-  return specCache[field];
+  return getExtendedSpecialtyFieldPool(specialtyId, field);
 }
 
 export function getSpecialtyPoolStats(
@@ -2075,7 +3085,7 @@ export function getSpecialtyPoolStats(
 }
 
 // ============================================================================
-// 5. Smart Non-Cluttered Typeahead Query Engine (يدعم التسميات القديمة والجديدة)
+// 5. Progressive-Disclosure Typeahead & Template Query Engine (Phase 2.3 & 13)
 // ============================================================================
 
 export type LegacyAutocompleteField =
@@ -2087,15 +3097,34 @@ export type LegacyAutocompleteField =
   | 'medication'
   | 'device';
 
-function mapToClinicalFieldKey(
-  field: LegacyAutocompleteField | ClinicalFieldKey
-): ClinicalFieldKey | 'device' | 'diagnostic_all' {
+export type AnyAutocompleteField =
+  | LegacyAutocompleteField
+  | ClinicalFieldKey
+  | ExtendedClinicalFieldKey;
+
+export function mapToExtendedFieldKey(
+  field: AnyAutocompleteField
+): ExtendedClinicalFieldKey | 'device' | 'diagnostic_all' {
   switch (field) {
     case 'complaint':
     case 'chiefComplaint':
       return 'chiefComplaint';
     case 'historyOfPresentIllness':
       return 'historyOfPresentIllness';
+    case 'pastMedicalHistory':
+    case 'pastSurgicalHistory':
+    case 'medicationHistory':
+    case 'drugAllergies':
+    case 'familyHistory':
+    case 'socialHistory':
+    case 'specialtyHistory':
+    case 'differentialDiagnosis':
+    case 'otherInvestigations':
+    case 'treatmentPlan':
+    case 'followUpPlan':
+    case 'referralReason':
+    case 'procedureNotes':
+      return field;
     case 'examination':
     case 'examinationFindings':
       return 'examinationFindings';
@@ -2124,90 +3153,174 @@ function mapToClinicalFieldKey(
   }
 }
 
+const CLINIC_DEVICES_POOL: AutocompleteItem[] = [
+  'Candela GentleMax Pro (Alexandrite 755nm / Nd:YAG 1064nm)',
+  'DEKA SmartXide Fractional CO2 Laser',
+  'Cynosure PicoSure 755nm',
+  'HydraFacial Syndeo MD',
+  'Botulinum Toxin Type A (Allergan / Dysport)',
+  'Hyaluronic Acid Dermal Filler (Juvederm / Restylane)',
+  'Profhilo H+L 2ml',
+  'Jalupro Super Hydro',
+  'Double-Spin PRP Kit',
+  'Aptos Visage / PDO Cog Threads',
+  'Titanium Dental Implant (Straumann / Osstem / Dentium)',
+  'CAD/CAM Monolithic Zirconia',
+  'Ivoclar IPS e.max Veneer',
+  '3M Filtek Z350 XT Composite',
+  'VASERlipo Ultrasound System',
+  'Phacoemulsification + Foldable IOL',
+  'HD-OCT Retinal Scanner',
+  '12-Channel Digital ECG / Transthoracic Echo',
+  'DermLite Polarized Dermatoscope',
+].map((d, idx) => ({
+  id: `dev-${idx}`,
+  value: d,
+  category: 'جهاز / مادة طبية',
+  priority: 90,
+}));
+
+function getRawPoolForAnyField(
+  field: AnyAutocompleteField,
+  specialtyId: SpecialtyId
+): AutocompleteItem[] {
+  const mappedField = mapToExtendedFieldKey(field);
+  if (mappedField === 'device') return CLINIC_DEVICES_POOL;
+  if (mappedField === 'diagnostic_all') {
+    return [
+      ...getExtendedSpecialtyFieldPool(specialtyId, 'labs'),
+      ...getExtendedSpecialtyFieldPool(specialtyId, 'radiology'),
+      ...getExtendedSpecialtyFieldPool(specialtyId, 'pathology'),
+    ];
+  }
+  return getExtendedSpecialtyFieldPool(specialtyId, mappedField);
+}
+
 export function getAutocompleteSuggestions(
-  field: LegacyAutocompleteField | ClinicalFieldKey,
+  field: AnyAutocompleteField,
   specialtyId: SpecialtyId,
   query: string,
-  limit = 12
+  limit = 14
 ): AutocompleteItem[] {
-  const mappedField = mapToClinicalFieldKey(field);
-  const q = query.trim().toLowerCase();
+  const mappedField = mapToExtendedFieldKey(field);
+  const pool = getRawPoolForAnyField(field, specialtyId);
+  const storageKey = `${specialtyId}:${mappedField}`;
+  const favorites = getFavoriteTermValues(storageKey);
+  const recents = getRecentTermValues(storageKey);
 
-  if (mappedField === 'device') {
-    const iraqiDevicesAndMaterials = [
-      'Candela GentleMax Pro (Alexandrite 755nm / Nd:YAG 1064nm)',
-      'DEKA SmartXide Fractional CO2 Laser',
-      'Cynosure PicoSure 755nm',
-      'HydraFacial Syndeo MD',
-      'Allergan Botox 100U',
-      'Dysport 500U',
-      'Juvederm Volift / Volux / Ultra 3',
-      'Restylane Kysse / Lyft',
-      'Profhilo H+L 2ml',
-      'Jalupro Super Hydro',
-      'RegenLab PRP Kit',
-      'Aptos Visage Threads',
-      'Straumann / Osstem / Dentium Implant',
-      'German CAD/CAM Monolithic Zirconia',
-      'Ivoclar IPS e.max Veneer',
-      '3M Filtek Z350 XT Composite',
-      'VASERlipo Ultrasound System',
-      'Alcon Centurion Phaco System',
-      'Zeiss Cirrus HD-OCT',
-      'GE Vivid E95 Echocardiography',
-    ];
-    const devicePool: AutocompleteItem[] = iraqiDevicesAndMaterials.map((d, idx) => ({
-      id: `dev-${idx}`,
-      value: d,
-      category: 'جهاز / مادة معتمدة',
-    }));
-    if (!q) return devicePool.slice(0, Math.min(8, limit));
-    return devicePool
-      .filter((item) => item.value.toLowerCase().includes(q))
-      .slice(0, limit);
+  return rankClinicalAutocompleteItems(pool, specialtyId, query, {
+    favorites,
+    recents,
+    limit,
+    includeCrossSpecialty: true,
+  });
+}
+
+export interface SpecialtyAutocompleteBundle {
+  mappedField: ExtendedClinicalFieldKey | 'device' | 'diagnostic_all';
+  storageKey: string;
+  frequent: AutocompleteItem[];
+  recents: AutocompleteItem[];
+  favorites: AutocompleteItem[];
+  templates: ClinicalPhraseTemplate[];
+  searchMatches: AutocompleteItem[];
+  crossSpecialtyMatches: AutocompleteItem[];
+  totalCatalogSize: number;
+}
+
+/**
+ * حزمة الكشف التدريجي (Phase 2.3 + Mandatory Feature B):
+ * تُرجع الاقتراحات الشائعة، المستخدمة مؤخراً، المفضلة، القوالب الجاهزة، ونتائج القاموس الكامل بدون ازدحام بصري
+ */
+export function getSpecialtyAutocompleteBundle(
+  field: AnyAutocompleteField,
+  specialtyId: SpecialtyId,
+  query: string,
+  options?: {
+    limit?: number;
+    searchAllMode?: boolean;
   }
+): SpecialtyAutocompleteBundle {
+  const mappedField = mapToExtendedFieldKey(field);
+  const storageKey = `${specialtyId}:${mappedField}`;
+  const pool = getRawPoolForAnyField(field, specialtyId);
+  const favValues = getFavoriteTermValues(storageKey);
+  const recValues = getRecentTermValues(storageKey);
+  const favSet = new Set(favValues.map((v) => v.toLowerCase()));
+  const recSet = new Set(recValues.map((v) => v.toLowerCase()));
+  const limit = options?.searchAllMode ? 40 : options?.limit ?? 14;
 
-  let pool: AutocompleteItem[] = [];
-  if (mappedField === 'diagnostic_all') {
-    pool = [
-      ...getSpecialtyFieldPool(specialtyId, 'labs'),
-      ...getSpecialtyFieldPool(specialtyId, 'radiology'),
-      ...getSpecialtyFieldPool(specialtyId, 'pathology'),
-    ];
-  } else {
-    pool = getSpecialtyFieldPool(specialtyId, mappedField);
-  }
+  const templates: ClinicalPhraseTemplate[] =
+    mappedField === 'device' || mappedField === 'diagnostic_all'
+      ? []
+      : getPhraseTemplatesForField(specialtyId, mappedField, query);
 
-  // عند عدم الكتابة: نعرض فقط أهم 8 عناصر أساسية حتى لا تتكدس الواجهة
-  if (!q) {
-    return pool
-      .filter((item) => (item.priority || 0) >= 85)
-      .slice(0, Math.min(8, limit));
-  }
+  const favorites: AutocompleteItem[] = favValues.map((val, idx) => {
+    const found = pool.find((p) => p.value.toLowerCase() === val.toLowerCase());
+    return (
+      found || {
+        id: `fav-custom-${idx}`,
+        value: val,
+        category: 'مفضلة',
+        priority: 120,
+      }
+    );
+  });
 
-  // تقسيم البحث إلى كلمات مفتاحية (Multi-Token Search) لسهولة الكتابة السريعة
-  const tokens = q.split(/\s+/).filter(Boolean);
+  const recents: AutocompleteItem[] = recValues
+    .filter((v) => !favSet.has(v.toLowerCase()))
+    .slice(0, 6)
+    .map((val, idx) => {
+      const found = pool.find((p) => p.value.toLowerCase() === val.toLowerCase());
+      return (
+        found || {
+          id: `rec-custom-${idx}`,
+          value: val,
+          category: 'مستخدم مؤخراً',
+          priority: 110,
+        }
+      );
+    });
 
-  const scored: { item: AutocompleteItem; score: number }[] = [];
-  for (const item of pool) {
-    const haystack = `${item.value} ${item.labelAr || ''} ${item.labelEn || ''} ${item.defaultDoseOrDetail || ''} ${item.icdCode || ''}`.toLowerCase();
-    const allMatch = tokens.every((t) => haystack.includes(t));
-    if (!allMatch) continue;
+  const frequent = pool
+    .filter(
+      (item) =>
+        (item.priority || 0) >= 85 &&
+        (!item.specialtyIds || item.specialtyIds.includes(specialtyId)) &&
+        !favSet.has(item.value.toLowerCase()) &&
+        !recSet.has(item.value.toLowerCase())
+    )
+    .slice(0, 8);
 
-    let score = item.priority || 50;
-    if (item.value.toLowerCase().startsWith(q)) score += 45;
-    else if (item.value.toLowerCase().includes(q)) score += 25;
-    if (item.specialtyIds?.includes(specialtyId)) score += 20;
+  const ranked = rankClinicalAutocompleteItems(pool, specialtyId, query, {
+    favorites: favValues,
+    recents: recValues,
+    limit,
+    includeCrossSpecialty: true,
+  });
 
-    scored.push({ item, score });
-  }
+  const searchMatches = ranked.filter(
+    (item) => !item.specialtyIds || item.specialtyIds.includes(specialtyId)
+  );
+  const crossSpecialtyMatches = ranked
+    .filter((item) => item.specialtyIds && !item.specialtyIds.includes(specialtyId))
+    .slice(0, 6);
 
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).map((s) => s.item);
+  return {
+    mappedField,
+    storageKey,
+    frequent,
+    recents,
+    favorites,
+    templates,
+    searchMatches,
+    crossSpecialtyMatches,
+    totalCatalogSize: pool.length,
+  };
 }
 
 // ============================================================================
-// 6. Helper Engines for Logos Copilot (التشخيص التفريقي الحي وأمان الجرعات)
+// 6. Helper Engines for LOGOS Clinical Assistant, Procedures & Coverage Audit
 // ============================================================================
 
 export function findCrossSpecialtyDifferentials(
@@ -2217,10 +3330,8 @@ export function findCrossSpecialtyDifferentials(
   const normalized = clinicalText.trim().toLowerCase();
   if (normalized.length < 3) return [];
 
-  const matchedBridges = CROSS_SPECIALTY_CLINICAL_BRIDGES.filter(
-    (bridge) =>
-      bridge.triggerKeywords.some((kw) => normalized.includes(kw.toLowerCase())) ||
-      bridge.involvedSpecialties.includes(specialtyId)
+  const matchedBridges = CROSS_SPECIALTY_CLINICAL_BRIDGES.filter((bridge) =>
+    bridge.triggerKeywords.some((kw) => normalized.includes(kw.toLowerCase()))
   );
 
   const results: {
@@ -2233,11 +3344,6 @@ export function findCrossSpecialtyDifferentials(
 
   const seen = new Set<string>();
   for (const bridge of matchedBridges) {
-    const keywordHit = bridge.triggerKeywords.some((kw) =>
-      normalized.includes(kw.toLowerCase())
-    );
-    if (!keywordHit) continue;
-
     for (const ddx of bridge.differentialDiagnoses) {
       if (seen.has(ddx.label)) continue;
       seen.add(ddx.label);
@@ -2249,7 +3355,6 @@ export function findCrossSpecialtyDifferentials(
     }
   }
 
-  // ترتيب التشخيصات التفريقية بحيث تظهر تشخيصات اختصاص الطبيب أولاً تليها المتداخلة
   results.sort((a, b) => {
     const aSame = a.primarySpecialty === specialtyId ? 1 : 0;
     const bSame = b.primarySpecialty === specialtyId ? 1 : 0;
@@ -2259,7 +3364,7 @@ export function findCrossSpecialtyDifferentials(
   return results.slice(0, 10);
 }
 
-export function lookupDrugSafetySpec(drugName: string) {
+export function lookupDrugSafetySpec(drugName: string): SpecialtyMedicationTemplate | null {
   const q = drugName.trim().toLowerCase();
   if (!q) return null;
 
@@ -2268,11 +3373,33 @@ export function lookupDrugSafetySpec(drugName: string) {
       (m) =>
         m.drugName.toLowerCase().includes(q) ||
         q.includes(m.drugName.split(' ')[0].toLowerCase()) ||
-        (m.genericName && m.genericName.toLowerCase().includes(q))
+        (m.genericName && m.genericName.toLowerCase().includes(q)) ||
+        (m.genericDrugId && q.includes(m.genericDrugId.replace(/_/g, ' ')))
     );
     if (med) return med;
   }
   return null;
+}
+
+export function getSpecialtyProcedures(specialtyId: SpecialtyId): SpecialtyProcedureCatalogItem[] {
+  return getSpecialtyProcedureCatalog(specialtyId);
+}
+
+export function getSpecialtyInvestigationSets(specialtyId: SpecialtyId): InvestigationOrderSet[] {
+  return getSpecialtyOrderSets(specialtyId);
+}
+
+export function getSpecialtyScoringSystems(specialtyId: SpecialtyId): string[] {
+  return SPECIALTY_SCORING_SYSTEMS[specialtyId] || [];
+}
+
+export function getSpecialtyCoverageAudit(
+  specialtyId: SpecialtyId
+): ClinicalFieldCoverageReportItem[] {
+  return buildHonestCoverageReport(
+    specialtyId,
+    (spec, field) => getExtendedSpecialtyFieldPool(spec, field).length
+  );
 }
 
 // ============================================================================
