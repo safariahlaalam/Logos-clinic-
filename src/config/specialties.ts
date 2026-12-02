@@ -1,5 +1,5 @@
 // ============================================================================
-// Logos Clinic — Specialties Configuration, Iraqi Market Procedures,
+// LOGOS Clinic — Specialties Configuration, Iraqi Market Procedures,
 // Cross-Specialty Clinical Graph, Red-Flag Rules & Smart Clinical Lexicon
 // ============================================================================
 
@@ -11,6 +11,7 @@ import {
   PlanQuotaConfig,
   SubscriptionPlanId,
   ClinicalFieldKey,
+  calculatePlanQuotas,
 } from '@/types/logos';
 
 export interface SpecialtyRedFlagRule {
@@ -65,7 +66,7 @@ export interface SpecialtyConfig {
     maxDailyDoseMg?: number;
     lethalDoseMg?: number;
     pediatricMgPerKg?: number;
-    pregnancyRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
+    pregnancyRisk?: 'safe' | 'caution' | 'contraindicated';
   }[];
   /** علامات الخطر السريرية الخاصة بالاختصاص لمحرك التنبيه الحتمي */
   redFlags?: SpecialtyRedFlagRule[];
@@ -75,69 +76,21 @@ export interface SpecialtyConfig {
 export type SpecialtyBlueprint = SpecialtyConfig;
 
 // ============================================================================
-// 1. Subscription Plans (متوافقة مع التسعير والحصص)
+// 1. Subscription Plans (متوافقة تماماً مع PlanQuotaConfig في src/types/logos.ts)
 // ============================================================================
 
 export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, PlanQuotaConfig> = {
-  starter: {
-    id: 'starter',
-    nameAr: 'الباقة الأساسية',
-    nameEn: 'Starter',
-    monthlyPriceUsd: 29,
-    maxDoctors: 1,
-    maxDailyBookings: 35,
-    aiScribeMonthlyLimit: 50,
-    whatsappAutoEnabled: false,
-    anatomy3DEnabled: true,
-    financeAnalyticsEnabled: true,
-    customBrandingEnabled: false,
-  },
-  pro: {
-    id: 'pro',
-    nameAr: 'الباقة الاحترافية',
-    nameEn: 'Pro',
-    monthlyPriceUsd: 59,
-    maxDoctors: 3,
-    maxDailyBookings: 120,
-    aiScribeMonthlyLimit: 300,
-    whatsappAutoEnabled: true,
-    anatomy3DEnabled: true,
-    financeAnalyticsEnabled: true,
-    customBrandingEnabled: true,
-  },
-  pro_ai: {
-    id: 'pro_ai',
-    nameAr: 'الباقة الاحترافية الذكية',
-    nameEn: 'Pro AI',
-    monthlyPriceUsd: 89,
-    maxDoctors: 5,
-    maxDailyBookings: 300,
-    aiScribeMonthlyLimit: 1500,
-    whatsappAutoEnabled: true,
-    anatomy3DEnabled: true,
-    financeAnalyticsEnabled: true,
-    customBrandingEnabled: true,
-  },
-  enterprise: {
-    id: 'enterprise',
-    nameAr: 'باقة المراكز والمستشفيات',
-    nameEn: 'Enterprise',
-    monthlyPriceUsd: 199,
-    maxDoctors: 25,
-    maxDailyBookings: 2000,
-    aiScribeMonthlyLimit: 10000,
-    whatsappAutoEnabled: true,
-    anatomy3DEnabled: true,
-    financeAnalyticsEnabled: true,
-    customBrandingEnabled: true,
-  },
+  starter: calculatePlanQuotas('starter'),
+  pro: calculatePlanQuotas('pro'),
+  pro_ai: calculatePlanQuotas('pro_ai'),
+  enterprise: calculatePlanQuotas('enterprise'),
 };
 
 // ============================================================================
 // 2. Detailed Specialty Configurations (18 اختصاصاً مفصلاً للبيئة العراقية والعالمية)
 // ============================================================================
 
-export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
+export const SPECIALTIES_CONFIG: Record<string, SpecialtyConfig> = {
   // 1. طب الأسنان (Dentistry)
   dentistry: {
     id: 'dentistry',
@@ -754,7 +707,7 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
     ],
   },
 
-  // 10. طب الأطفال (Pediatrics) — يستبدل 3D بمخططات النمو والجرعات واللقاحات
+  // 10. طب الأطفال (Pediatrics)
   pediatrics: {
     id: 'pediatrics',
     nameAr: 'طب الأطفال وحديثي الولادة',
@@ -1304,9 +1257,19 @@ export const SPECIALTIES_CONFIG: Record<SpecialtyId, SpecialtyConfig> = {
 
 export const SPECIALTY_LIST: SpecialtyConfig[] = Object.values(SPECIALTIES_CONFIG);
 
+const SPECIALTY_ALIASES: Record<string, string> = {
+  dental_general: 'dentistry',
+  pediatrics_general: 'pediatrics',
+  internal_general: 'internal_medicine',
+  obgyn_general: 'obgyn',
+};
+
 export function getSpecialtyConfig(id?: SpecialtyId): SpecialtyConfig {
-  if (id && SPECIALTIES_CONFIG[id]) {
-    return SPECIALTIES_CONFIG[id];
+  if (id) {
+    const resolvedId = SPECIALTY_ALIASES[id] || id;
+    if (SPECIALTIES_CONFIG[resolvedId]) {
+      return SPECIALTIES_CONFIG[resolvedId];
+    }
   }
   return SPECIALTIES_CONFIG.general_surgery;
 }
@@ -1315,7 +1278,7 @@ export function getSpecialtyConfig(id?: SpecialtyId): SpecialtyConfig {
 // 3. Cross-Specialty Clinical Graph (التداخل السريري الذكي بين الاختصاصات)
 // ============================================================================
 
-export const CROSS_SPECIALTY_GRAPH: Record<SpecialtyId, SpecialtyId[]> = {
+export const CROSS_SPECIALTY_GRAPH: Record<string, SpecialtyId[]> = {
   dentistry: ['ent', 'plastic_surgery'],
   dermatology: ['plastic_surgery', 'internal_medicine', 'endocrinology'],
   plastic_surgery: ['dermatology', 'dentistry', 'general_surgery', 'ent'],
@@ -1532,12 +1495,6 @@ function extractSpecialtyFieldItems(
   }
 }
 
-/**
- * يسترجع قائمة الإكمال التلقائي الذكية مرتّبة حسب:
- * 1. الاختصاص النشط للطبيب (أولوية عليا)
- * 2. الاختصاصات المتداخلة سريرياً عبر Cross-Specialty Graph
- * 3. المعجم الطبي المشترك وبقية الاختصاصات عند البحث
- */
 export function getSmartAutocompleteItems(
   specialtyId: SpecialtyId,
   field: ClinicalFieldKey,
@@ -1545,7 +1502,7 @@ export function getSmartAutocompleteItems(
   limit = 60
 ): AutocompleteItem[] {
   const primarySpec = getSpecialtyConfig(specialtyId);
-  const relatedIds = CROSS_SPECIALTY_GRAPH[specialtyId] || [];
+  const relatedIds = CROSS_SPECIALTY_GRAPH[primarySpec.id] || [];
 
   const collected: AutocompleteItem[] = [];
   const seen = new Set<string>();
@@ -1578,8 +1535,8 @@ export function getSmartAutocompleteItems(
     }))
   );
 
-  // Tier 4: Remaining Specialties (enables broad search across all 18 specialties)
-  const usedIds = new Set<SpecialtyId>([specialtyId, ...relatedIds]);
+  // Tier 4: Remaining Specialties
+  const usedIds = new Set<string>([primarySpec.id, ...relatedIds]);
   for (const spec of SPECIALTY_LIST) {
     if (usedIds.has(spec.id)) continue;
     pushUnique(extractSpecialtyFieldItems(spec, field, 30));
