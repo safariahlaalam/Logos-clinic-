@@ -3,8 +3,7 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   LOGOS Clinic — Precision Clinical Design System Tokens (Light & Dark)
-   Phase 2: Calm Clinical Surfaces, Crisp Typography & Restrained Motion
+   LOGOS Clinic — Precision Clinical Design System Tokens (Light, Dark & Print)
    ========================================================================== */
 :root {
   /* Core Brand & Specialty Accent */
@@ -14,6 +13,7 @@
   --specialty-accent-ring: rgba(15, 118, 110, 0.16);
   --clinic-mint: #e6f4f1;
   --clinic-sage: #a7c4bc;
+
   /* Surfaces */
   --surface-canvas: #f7f9f8;
   --surface-card: #ffffff;
@@ -21,14 +21,17 @@
   --surface-elevated: #ffffff;
   --surface-input: #ffffff;
   --surface-input-hover: #fbfdfd;
+
   /* Borders */
   --border-hairline: #e4eae8;
   --border-input: #d5dfdc;
   --border-input-hover: #b2c5bf;
+
   /* Typography */
   --ink-primary: #1f2933;
   --ink-secondary: #667085;
   --ink-muted: #8c96a6;
+
   /* Clinical Severity & Status Tokens (4 Distinct Tiers + Success) */
   --alert-info: #0f766e;
   --alert-info-soft: #e6f4f1;
@@ -45,4 +48,119 @@
   --alert-success: #067647;
   --alert-success-soft: #ecfdf3;
   --alert-success-border: rgba(6, 118, 71, 0.26);
+}
+
+.dark {
+  --specialty-accent: #14b8a6;
+  --specialty-accent-hover: #0d9488;
+  --specialty-accent-soft: rgba(20, 184, 166, 0.14);
+  --specialty-accent-ring: rgba(20, 184, 166, 0.25);
+  --clinic-mint: #0f2926;
+  --clinic-sage: #2d4a44;
+
+  --surface-canvas: #0b1220;
+  --surface-card: #111827;
+  --surface-subtle: #1e293b;
+  --surface-elevated: #162033;
+  --surface-input: #0f172a;
+  --surface-input-hover: #172136;
+
+  --border-hairline: #1f2937;
+  --border-input: #334155;
+  --border-input-hover: #475569;
+
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #94a3b8;
+  --ink-muted: #64748b;
+
+  --alert-info: #2dd4bf;
+  --alert-info-soft: rgba(45, 212, 191, 0.12);
+  --alert-info-border: rgba(45, 212, 191, 0.28);
+  --alert-warning: #fbbf24;
+  --alert-warning-soft: rgba(251, 191, 36, 0.12);
+  --alert-warning-border: rgba(251, 191, 36, 0.3);
+  --alert-high: #fb923c;
+  --alert-high-soft: rgba(251, 146, 60, 0.14);
+  --alert-high-border: rgba(251, 146, 60, 0.32);
+  --alert-critical: #f87171;
+  --alert-danger-soft: rgba(248, 113, 113, 0.14);
+  --alert-danger-border: rgba(248, 113, 113, 0.34);
+  --alert-success: #34d399;
+  --alert-success-soft: rgba(52, 211, 153, 0.12);
+  --alert-success-border: rgba(52, 211, 153, 0.28);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-ibm-arabic), var(--font-inter), system-ui, -apple-system, sans-serif;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+  }
+
+  html[lang='en'] {
+    font-family: var(--font-inter), var(--font-ibm-arabic), system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+  }
+}
+
+@layer utilities {
+  .bg-clinic-canvas {
+    background-color: var(--surface-canvas);
+  }
+  .bg-clinic-card {
+    background-color: var(--surface-card);
+  }
+  .bg-clinic-subtle {
+    background-color: var(--surface-subtle);
+  }
+  .text-clinic-ink {
+    color: var(--ink-primary);
+  }
+  .text-clinic-secondary {
+    color: var(--ink-secondary);
+  }
+  .text-clinic-muted {
+    color: var(--ink-muted);
+  }
+  .border-clinic-border {
+    border-color: var(--border-hairline);
+  }
+}
+
+/* Custom Scrollbar for Clinical Panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 150, 166, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 150, 166, 0.55);
+}
+
+/* Clean Clinical Print Media Rules (A4 / A5 Prescriptions & Reports) */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
 }
