@@ -7,10 +7,10 @@ import {
   BellOff,
   BookOpen,
   Bot,
+  Check,
   CheckCircle2,
   ChevronLeft,
   FlaskConical,
-  Loader2,
   Mic,
   MicOff,
   Minimize2,
@@ -75,6 +75,11 @@ const QUICK_CLINICAL_PROMPTS = [
   'الفحوصات المخبرية والأشعة والهيستوباثولوجي المطلوبة',
 ];
 
+const TOAST_DURATION_MS = {
+  info: 11000,
+  moderate: 14000,
+};
+
 export default function MedicalAiChatbot({
   specialty,
   patientName,
@@ -91,9 +96,17 @@ export default function MedicalAiChatbot({
   onSuggestAlternativeMed,
 }: MedicalAiChatbotProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isPanelClosing, setIsPanelClosing] = useState(false);
   const [proactiveEnabled, setProactiveEnabled] = useState(true);
+
   const [activeToast, setActiveToast] = useState<ReactiveInsightCard | null>(null);
-  const [isAnalyzingBackground, setIsAnalyzingBackground] = useState(false);
+  const [isToastExiting, setIsToastExiting] = useState(false);
+  const [isToastHovered, setIsToastHovered] = useState(false);
+  const [addedQuickOrders, setAddedQuickOrders] = useState<Set<string>>(new Set());
+
+  // عداد للتحليلات المتزامنة بالخلفية حتى لا تنطفئ حركة الموجات قبل انتهاء كل الطلبات
+  const [pendingAnalysesCount, setPendingAnalysesCount] = useState(0);
+  const isAnalyzingBackground = pendingAnalysesCount > 0;
 
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -111,6 +124,10 @@ export default function MedicalAiChatbot({
     },
   ]);
 
+  // تأثير التدفق الحي (Typewriter) لآخر رد من المساعد فقط
+  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
+  const [streamingCharCount, setStreamingCharCount] = useState(0);
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recognitionRef = useRef<any>(null);
@@ -121,6 +138,10 @@ export default function MedicalAiChatbot({
   const lastDiffFingerprintRef = useRef<string>('');
   const lastOrdersFingerprintRef = useRef<string>('');
 
+  // مراجع مؤقت الإخفاء التلقائي للبطاقة المنبثقة (يتوقف عند الـ Hover)
+  const toastRemainingMsRef = useRef<number>(0);
+  const toastTimerStartRef = useRef<number>(0);
+
   const medsSignature = useMemo(
     () =>
       currentMedications
@@ -130,11 +151,27 @@ export default function MedicalAiChatbot({
     [currentMedications]
   );
 
+  // مدة ظهور الشريط الزمني (التنبيهات الدوائية عالية الخطورة لا تختفي تلقائياً)
+  const activeToastDuration = useMemo(() => {
+    if (!activeToast || activeToast.severity === 'high') return null;
+    return activeToast.severity === 'moderate'
+      ? TOAST_DURATION_MS.moderate
+      : TOAST_DURATION_MS.info;
+  }, [activeToast]);
+
+  const startBackgroundAnalysis = useCallback(() => {
+    setPendingAnalysesCount((c) => c + 1);
+  }, []);
+
+  const endBackgroundAnalysis = useCallback(() => {
+    setPendingAnalysesCount((c) => Math.max(0, c - 1));
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, streamingCharCount]);
 
   useEffect(() => {
     return () => {
@@ -148,12 +185,88 @@ export default function MedicalAiChatbot({
     };
   }, []);
 
-  const dismissCurrentToast = useCallback(() => {
-    if (activeToast) {
-      dismissedFingerprintsRef.current.add(activeToast.fingerprint);
+  // تأثير التدفق السريع للرد الجديد داخل المحادثة
+  useEffect(() => {
+    if (!streamingMsgId) return;
+    const target = messages.find((m) => m.id === streamingMsgId);
+    if (!target) {
+      setStreamingMsgId(null);
+      return;
     }
-    setActiveToast(null);
-  }, [activeToast]);
+    if (streamingCharCount >= target.content.length) {
+      setStreamingMsgId(null);
+      return;
+    }
+    const step = target.content.length > 260 ? 6 : 3;
+    const timer = setTimeout(() => {
+      setStreamingCharCount((prev) => Math.min(prev + step, target.content.length));
+    }, 16);
+
+    return () => clearTimeout(timer);
+  }, [streamingMsgId, streamingCharCount, messages]);
+
+  const dismissCurrentToast = useCallback(
+    (immediate = false) => {
+      if (!activeToast) return;
+      dismissedFingerprintsRef.current.add(activeToast.fingerprint);
+
+      if (immediate) {
+        setActiveToast(null);
+        setIsToastExiting(false);
+        setIsToastHovered(false);
+        return;
+      }
+
+      setIsToastExiting(true);
+      setTimeout(() => {
+        setActiveToast(null);
+        setIsToastExiting(false);
+        setIsToastHovered(false);
+      }, 210);
+    },
+    [activeToast]
+  );
+
+  // إعادة ضبط مدة الإخفاء التلقائي عند ظهور إشعار جديد
+  useEffect(() => {
+    if (!activeToast || !activeToastDuration) return;
+    toastRemainingMsRef.current = activeToastDuration;
+    setIsToastHovered(false);
+    setIsToastExiting(false);
+  }, [activeToast?.id, activeToastDuration]);
+
+  // تشغيل / إيقاف مؤقت الإخفاء التلقائي مع التوقف الفوري عند Hover
+  useEffect(() => {
+    if (!activeToast || !activeToastDuration || isOpen || isToastExiting) return;
+
+    if (isToastHovered) {
+      return;
+    }
+
+    toastTimerStartRef.current = Date.now();
+    const timer = setTimeout(() => {
+      dismissCurrentToast(false);
+    }, Math.max(0, toastRemainingMsRef.current));
+
+    return () => {
+      clearTimeout(timer);
+      const elapsed = Date.now() - toastTimerStartRef.current;
+      toastRemainingMsRef.current = Math.max(0, toastRemainingMsRef.current - elapsed);
+    };
+  }, [activeToast, activeToastDuration, isOpen, isToastHovered, isToastExiting, dismissCurrentToast]);
+
+  const openChatPanel = () => {
+    setIsPanelClosing(false);
+    setIsOpen(true);
+  };
+
+  const closeChatPanel = () => {
+    setIsPanelClosing(true);
+    setTimeout(() => {
+      setIsOpen(false);
+      setIsPanelClosing(false);
+    }, 180);
+  };
 
   // تحويل البطاقة التفاعلية المنبثقة إلى محادثة مفصلة داخل نافذة المساعد
   const expandInsightIntoChat = (insight: ReactiveInsightCard) => {
@@ -213,8 +326,8 @@ export default function MedicalAiChatbot({
       },
     ]);
 
-    dismissCurrentToast();
-    setIsOpen(true);
+    dismissCurrentToast(true);
+    openChatPanel();
   };
 
   // ============================================================================
@@ -222,7 +335,7 @@ export default function MedicalAiChatbot({
   // ============================================================================
   useEffect(() => {
     if (!proactiveEnabled) return;
-    if (currentMedications.length === 0) return;
+    if (!medsSignature) return;
 
     const fingerprint = `drugs::${medsSignature}::${(allergies || '').trim().toLowerCase()}`;
     if (
@@ -233,8 +346,7 @@ export default function MedicalAiChatbot({
     }
 
     const timer = setTimeout(async () => {
-      lastDrugFingerprintRef.current = fingerprint;
-      setIsAnalyzingBackground(true);
+      startBackgroundAnalysis();
       try {
         const res = await fetch('/api/ai-scribe', {
           method: 'POST',
@@ -253,6 +365,7 @@ export default function MedicalAiChatbot({
           }),
         });
         if (!res.ok) return;
+        lastDrugFingerprintRef.current = fingerprint;
         const data = await res.json();
         if (data?.hasAlert && Array.isArray(data.alerts) && data.alerts.length > 0) {
           const primaryAlert: DrugAlertItem = data.alerts[0];
@@ -270,21 +383,23 @@ export default function MedicalAiChatbot({
       } catch {
         // فشل صامت في الخلفية لعدم إزعاج الطبيب
       } finally {
-        setIsAnalyzingBackground(false);
+        endBackgroundAnalysis();
       }
     }, 750);
 
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     proactiveEnabled,
     medsSignature,
     allergies,
-    currentMedications,
     specialty.id,
     specialty.nameAr,
     patientName,
     patientAge,
     currentDiagnosis,
+    startBackgroundAnalysis,
+    endBackgroundAnalysis,
   ]);
 
   // ============================================================================
@@ -304,8 +419,7 @@ export default function MedicalAiChatbot({
     }
 
     const timer = setTimeout(async () => {
-      lastDiffFingerprintRef.current = fingerprint;
-      setIsAnalyzingBackground(true);
+      startBackgroundAnalysis();
       try {
         const res = await fetch('/api/ai-scribe', {
           method: 'POST',
@@ -324,9 +438,9 @@ export default function MedicalAiChatbot({
           }),
         });
         if (!res.ok) return;
+        lastDiffFingerprintRef.current = fingerprint;
         const data = await res.json();
         if (Array.isArray(data?.differentials) && data.differentials.length > 0) {
-          // عدم استبدال تنبيه دوائي عالي الخطورة إن كان معروضاً حالياً
           setActiveToast((prev) => {
             if (prev && prev.type === 'drug-alert' && prev.severity === 'high') {
               return prev;
@@ -346,7 +460,7 @@ export default function MedicalAiChatbot({
       } catch {
         // تجاهل أخطاء الشبكة في الخلفية
       } finally {
-        setIsAnalyzingBackground(false);
+        endBackgroundAnalysis();
       }
     }, 1450);
 
@@ -360,6 +474,8 @@ export default function MedicalAiChatbot({
     patientName,
     patientAge,
     allergies,
+    startBackgroundAnalysis,
+    endBackgroundAnalysis,
   ]);
 
   // ============================================================================
@@ -379,8 +495,7 @@ export default function MedicalAiChatbot({
     }
 
     const timer = setTimeout(async () => {
-      lastOrdersFingerprintRef.current = fingerprint;
-      setIsAnalyzingBackground(true);
+      startBackgroundAnalysis();
       try {
         const res = await fetch('/api/ai-scribe', {
           method: 'POST',
@@ -398,9 +513,11 @@ export default function MedicalAiChatbot({
           }),
         });
         if (!res.ok) return;
+        lastOrdersFingerprintRef.current = fingerprint;
         const data = await res.json();
         if (
           (Array.isArray(data?.labs) && data.labs.length > 0) ||
+          (Array.isArray(data?.radiology) && data.radiology.length > 0) ||
           (Array.isArray(data?.histopathology) && data.histopathology.length > 0)
         ) {
           setActiveToast((prev) => {
@@ -424,7 +541,7 @@ export default function MedicalAiChatbot({
       } catch {
         // تجاهل أخطاء الخلفية
       } finally {
-        setIsAnalyzingBackground(false);
+        endBackgroundAnalysis();
       }
     }, 1600);
 
@@ -438,6 +555,8 @@ export default function MedicalAiChatbot({
     specialty.nameAr,
     patientName,
     patientAge,
+    startBackgroundAnalysis,
+    endBackgroundAnalysis,
   ]);
 
   const toggleVoiceInput = () => {
@@ -539,10 +658,11 @@ export default function MedicalAiChatbot({
         ? data.sources
         : ['UpToDate Clinical Reference', 'Lexicomp Drug Interactions'];
 
+      const aiMsgId = `ai-${Date.now()}`;
       setMessages((prev) => [
         ...prev,
         {
-          id: `ai-${Date.now()}`,
+          id: aiMsgId,
           role: 'assistant',
           content: replyContent,
           sources: replySources,
@@ -552,6 +672,8 @@ export default function MedicalAiChatbot({
           }),
         },
       ]);
+      setStreamingCharCount(0);
+      setStreamingMsgId(aiMsgId);
 
       if (onAiUsed) onAiUsed();
     } catch {
@@ -573,14 +695,45 @@ export default function MedicalAiChatbot({
     }
   };
 
+  const handleQuickAddOrder = (
+    name: string,
+    category: 'lab' | 'radiology' | 'histopathology'
+  ) => {
+    onQuickAddOrder?.(name, category);
+    setAddedQuickOrders((prev) => new Set(prev).add(`${category}:${name}`));
+  };
+
+  // تحديد كلاس الهالة المتنفسة حسب الحالة السريرية الحالية
+  const floatingAuraClass = useMemo(() => {
+    if (activeToast?.severity === 'high') return 'animate-ai-alert-rose border-rose-300';
+    if (activeToast?.severity === 'moderate') return 'animate-ai-alert-amber border-amber-300';
+    if (proactiveEnabled) return 'animate-ai-breathe border-zinc-200';
+    return 'border-zinc-200';
+  }, [activeToast?.severity, proactiveEnabled]);
+
+  const floatingIconBg = useMemo(() => {
+    if (activeToast?.severity === 'high') return '#E11D48';
+    if (activeToast?.severity === 'moderate') return '#D97706';
+    return accentHex;
+  }, [activeToast?.severity, accentHex]);
+
   return (
-    <div dir="rtl" className="fixed bottom-5 left-5 z-40 flex flex-col items-start gap-2.5 print:hidden">
+    <div
+      dir="rtl"
+      style={{ '--ai-accent': accentHex } as React.CSSProperties}
+      className="fixed bottom-5 left-5 z-40 flex flex-col items-start gap-2.5 print:hidden"
+    >
       {/* ===================================================================== */}
-      {/* 1. بطاقة الإشعار الذكي المنبثقة القابلة للإخفاء (Reactive Co-Pilot)    */}
+      {/* 1. بطاقة الإشعار الذكي المنبثقة (Spring Slide-Up + Pause on Hover)    */}
       {/* ===================================================================== */}
       {activeToast && !isOpen && (
         <div
-          className={`animate-ai-toast w-[330px] overflow-hidden rounded-2xl border bg-white shadow-2xl sm:w-[375px] ${
+          key={activeToast.id}
+          onMouseEnter={() => setIsToastHovered(true)}
+          onMouseLeave={() => setIsToastHovered(false)}
+          className={`relative w-[330px] overflow-hidden rounded-2xl border bg-white/95 shadow-2xl backdrop-blur-md sm:w-[380px] ${
+            isToastExiting ? 'animate-ai-toast-out' : 'animate-ai-toast-in'
+          } ${
             activeToast.severity === 'high'
               ? 'border-rose-300 ring-2 ring-rose-500/20'
               : activeToast.severity === 'moderate'
@@ -602,7 +755,9 @@ export default function MedicalAiChatbot({
               {activeToast.type === 'drug-alert' ? (
                 <AlertTriangle
                   className={`h-4 w-4 shrink-0 ${
-                    activeToast.severity === 'high' ? 'text-rose-600' : 'text-amber-600'
+                    activeToast.severity === 'high'
+                      ? 'animate-pulse text-rose-600'
+                      : 'text-amber-600'
                   }`}
                 />
               ) : activeToast.type === 'differential' ? (
@@ -615,7 +770,7 @@ export default function MedicalAiChatbot({
 
             <button
               type="button"
-              onClick={dismissCurrentToast}
+              onClick={() => dismissCurrentToast(false)}
               title="إخفاء هذا الإشعار"
               className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/80 hover:text-zinc-700"
             >
@@ -623,29 +778,30 @@ export default function MedicalAiChatbot({
             </button>
           </div>
 
-          {/* محتوى البطاقة التفاعلي */}
+          {/* محتوى البطاقة التفاعلي مع Stagger Animation للعناصر */}
           <div className="space-y-2.5 p-3.5 text-xs">
             <p className="leading-relaxed text-zinc-600">{activeToast.summary}</p>
 
-            {/* عرض البدائل الدوائية القابلة للاختيار */}
+            {/* عرض البدائل الدوائية بالتتابع السلس */}
             {activeToast.type === 'drug-alert' &&
               activeToast.drugAlerts?.[0]?.alternatives && (
                 <div className="space-y-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-2.5">
                   <div className="text-[10px] font-extrabold text-emerald-900">
                     البدائل العلاجية الآمنة المقترحة:
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {activeToast.drugAlerts[0].alternatives.map((alt) => (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeToast.drugAlerts[0].alternatives.map((alt, idx) => (
                       <button
                         key={alt}
                         type="button"
+                        style={{ animationDelay: `${idx * 70}ms` }}
                         onClick={() => {
                           if (onSuggestAlternativeMed) {
                             onSuggestAlternativeMed(alt);
                           }
                           expandInsightIntoChat(activeToast);
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[10px] font-bold text-emerald-900 transition hover:bg-emerald-100"
+                        className="animate-ai-stagger inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[10px] font-bold text-emerald-900 transition hover:scale-[1.02] hover:bg-emerald-100"
                       >
                         <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                         <span>{alt}</span>
@@ -655,13 +811,14 @@ export default function MedicalAiChatbot({
                 </div>
               )}
 
-            {/* عرض التشخيص التفريقي السريع */}
+            {/* عرض التشخيص التفريقي السريع بالتتابع */}
             {activeToast.type === 'differential' && activeToast.differentials && (
               <div className="space-y-1.5">
-                {activeToast.differentials.slice(0, 3).map((diff) => (
+                {activeToast.differentials.slice(0, 3).map((diff, idx) => (
                   <div
                     key={diff.condition}
-                    className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-2.5 py-1.5"
+                    style={{ animationDelay: `${idx * 85}ms` }}
+                    className="animate-ai-stagger rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-2.5 py-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold text-zinc-900">
@@ -685,29 +842,74 @@ export default function MedicalAiChatbot({
               </div>
             )}
 
-            {/* عرض مقترحات التحاليل والأشعة والهيستوباثولوجي */}
+            {/* عرض مقترحات التحاليل والأشعة والهيستوباثولوجي بالتتابع */}
             {activeToast.type === 'orders-advisor' && (
               <div className="space-y-1.5">
                 {activeToast.recommendedLabs && activeToast.recommendedLabs.length > 0 && (
                   <div className="flex flex-wrap gap-1">
-                    {activeToast.recommendedLabs.slice(0, 4).map((lab) => (
-                      <button
-                        key={lab}
-                        type="button"
-                        onClick={() => onQuickAddOrder?.(lab, 'lab')}
-                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-bold text-zinc-700 hover:border-zinc-400"
-                      >
-                        + {lab}
-                      </button>
-                    ))}
+                    {activeToast.recommendedLabs.slice(0, 4).map((lab, idx) => {
+                      const isAdded = addedQuickOrders.has(`lab:${lab}`);
+                      return (
+                        <button
+                          key={lab}
+                          type="button"
+                          style={{ animationDelay: `${idx * 60}ms` }}
+                          onClick={() => handleQuickAddOrder(lab, 'lab')}
+                          className={`animate-ai-stagger inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                            isAdded
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400'
+                          }`}
+                        >
+                          {isAdded ? <Check className="h-2.5 w-2.5" /> : <span>+</span>}
+                          <span>{lab}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
+
+                {activeToast.recommendedRadiology &&
+                  activeToast.recommendedRadiology.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {activeToast.recommendedRadiology.slice(0, 3).map((rad, idx) => {
+                        const isAdded = addedQuickOrders.has(`radiology:${rad}`);
+                        return (
+                          <button
+                            key={rad}
+                            type="button"
+                            style={{ animationDelay: `${(idx + 2) * 60}ms` }}
+                            onClick={() => handleQuickAddOrder(rad, 'radiology')}
+                            className={`animate-ai-stagger inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                              isAdded
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                : 'border-sky-200 bg-sky-50/70 text-sky-900 hover:border-sky-400'
+                            }`}
+                          >
+                            {isAdded ? <Check className="h-2.5 w-2.5" /> : <span>+</span>}
+                            <span>{rad}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                 {activeToast.recommendedHistopathology &&
                   activeToast.recommendedHistopathology.length > 0 && (
-                    <div className="rounded-lg border border-purple-200 bg-purple-50/60 px-2.5 py-1.5 text-[10px] font-semibold text-purple-950">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleQuickAddOrder(
+                          activeToast.recommendedHistopathology![0],
+                          'histopathology'
+                        )
+                      }
+                      style={{ animationDelay: '220ms' }}
+                      className="animate-ai-stagger w-full rounded-lg border border-purple-200 bg-purple-50/60 px-2.5 py-1.5 text-right text-[10px] font-semibold text-purple-950 transition hover:bg-purple-100/70"
+                    >
                       <span className="font-extrabold">Histopathology: </span>
                       {activeToast.recommendedHistopathology[0]}
-                    </div>
+                    </button>
                   )}
               </div>
             )}
@@ -726,53 +928,85 @@ export default function MedicalAiChatbot({
 
               <button
                 type="button"
-                onClick={dismissCurrentToast}
+                onClick={() => dismissCurrentToast(false)}
                 className="text-[10px] font-semibold text-zinc-400 hover:text-zinc-600"
               >
                 تجاهل
               </button>
             </div>
           </div>
+
+          {/* الشريط الزمني الرفيع (يختفي تلقائياً ويتوقف عند Hover — لا يظهر للتنبيهات عالية الخطورة) */}
+          {activeToastDuration && (
+            <div className="h-[3px] w-full bg-zinc-100">
+              <div
+                className="animate-ai-progress h-full w-full"
+                style={{
+                  backgroundColor:
+                    activeToast.severity === 'moderate' ? '#D97706' : accentHex,
+                  animationDuration: `${activeToastDuration}ms`,
+                  animationPlayState: isToastHovered ? 'paused' : 'running',
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* 2. زر الفتح العائم المتحرك                                            */}
+      {/* 2. زر الفتح العائم المتحرك (Breathing Aura + Shimmer + Waveform)       */}
       {/* ===================================================================== */}
       {!isOpen && (
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
-          className={`group flex items-center gap-2.5 rounded-full border border-zinc-200 bg-white px-4 py-2.5 text-xs font-extrabold text-zinc-900 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl ${
-            activeToast || isAnalyzingBackground ? 'animate-ai-glow' : ''
+          onClick={openChatPanel}
+          className={`group relative flex items-center gap-2.5 rounded-full border bg-white px-4 py-2.5 text-xs font-extrabold text-zinc-900 shadow-lg transition duration-300 hover:-translate-y-0.5 hover:shadow-xl ${floatingAuraClass} ${
+            isAnalyzingBackground ? 'ai-shimmer-surface' : ''
           }`}
         >
           <span
-            className="relative flex h-7 w-7 items-center justify-center rounded-full text-white"
-            style={{ backgroundColor: accentHex }}
+            className="relative flex h-7 w-7 items-center justify-center rounded-full text-white transition-colors duration-300"
+            style={{ backgroundColor: floatingIconBg }}
           >
             <Bot className="h-4 w-4" />
-            {isAnalyzingBackground && (
-              <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-400" />
+            {(isAnalyzingBackground || activeToast?.severity === 'high') && (
+              <span
+                className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white ${
+                  activeToast?.severity === 'high'
+                    ? 'animate-ping bg-rose-500'
+                    : 'animate-pulse bg-amber-400'
+                }`}
+              />
             )}
           </span>
 
           <span>المساعد الطبي الذكي</span>
 
           {isAnalyzingBackground ? (
-            <span className="flex items-end gap-0.5 px-1" title="جاري التحليل السريري">
+            <span
+              className="flex h-4 items-center gap-[3px] px-1"
+              title="جاري التحليل السريري..."
+            >
               <span
-                className="animate-ai-wave h-2.5 w-0.5 rounded-full"
+                className="animate-ai-wave h-2.5 w-[2.5px] rounded-full"
                 style={{ backgroundColor: accentHex, animationDelay: '0ms' }}
               />
               <span
-                className="animate-ai-wave h-3 w-0.5 rounded-full"
-                style={{ backgroundColor: accentHex, animationDelay: '180ms' }}
+                className="animate-ai-wave h-3.5 w-[2.5px] rounded-full"
+                style={{ backgroundColor: accentHex, animationDelay: '140ms' }}
               />
               <span
-                className="animate-ai-wave h-2 w-0.5 rounded-full"
-                style={{ backgroundColor: accentHex, animationDelay: '340ms' }}
+                className="animate-ai-wave h-4 w-[2.5px] rounded-full"
+                style={{ backgroundColor: accentHex, animationDelay: '280ms' }}
               />
+              <span
+                className="animate-ai-wave h-2.5 w-[2.5px] rounded-full"
+                style={{ backgroundColor: accentHex, animationDelay: '420ms' }}
+              />
+            </span>
+          ) : activeToast?.severity === 'high' ? (
+            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
+              تنبيه هام
             </span>
           ) : (
             <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold text-zinc-600">
@@ -783,15 +1017,23 @@ export default function MedicalAiChatbot({
       )}
 
       {/* ===================================================================== */}
-      {/* 3. نافذة المحادثة الطبية الكاملة عند الفتح                            */}
+      {/* 3. نافذة المحادثة الطبية الكاملة (Morph Scale-In / Close Animation)    */}
       {/* ===================================================================== */}
       {isOpen && (
-        <div className="flex h-[520px] w-[350px] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl sm:w-[410px]">
-          {/* شريط العنوان */}
-          <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
+        <div
+          className={`flex h-[520px] w-[350px] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl sm:w-[410px] ${
+            isPanelClosing ? 'animate-ai-panel-close' : 'animate-ai-panel-open'
+          }`}
+        >
+          {/* شريط العنوان مع Shimmer خفيف عند التحليل بالخلفية */}
+          <div
+            className={`flex items-center justify-between border-b border-zinc-200 px-4 py-3 ${
+              isAnalyzingBackground ? 'ai-shimmer-surface' : ''
+            }`}
+          >
             <div className="flex items-center gap-2.5">
               <div
-                className="flex h-8 w-8 items-center justify-center rounded-xl text-white"
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-white shadow-sm"
                 style={{ backgroundColor: accentHex }}
               >
                 <Bot className="h-4 w-4" />
@@ -841,7 +1083,7 @@ export default function MedicalAiChatbot({
 
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={closeChatPanel}
                 title="تصغير النافذة"
                 className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
               >
@@ -850,15 +1092,16 @@ export default function MedicalAiChatbot({
             </div>
           </div>
 
-          {/* أزرار استعلام سريع حسب حالة المريض الحالية */}
+          {/* أزرار استعلام سريع */}
           <div className="flex gap-1.5 overflow-x-auto border-b border-zinc-100 bg-zinc-50/70 px-3 py-2">
-            {QUICK_CLINICAL_PROMPTS.map((prompt) => (
+            {QUICK_CLINICAL_PROMPTS.map((prompt, idx) => (
               <button
                 key={prompt}
                 type="button"
                 disabled={isLoading}
+                style={{ animationDelay: `${idx * 65}ms` }}
                 onClick={() => handleSendMessage(prompt)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[10px] font-bold text-zinc-700 transition hover:border-zinc-400 disabled:opacity-50"
+                className="animate-ai-stagger inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[10px] font-bold text-zinc-700 transition hover:border-zinc-400 disabled:opacity-50"
               >
                 <Sparkles className="h-2.5 w-2.5" style={{ color: accentHex }} />
                 <span>{prompt}</span>
@@ -868,57 +1111,87 @@ export default function MedicalAiChatbot({
 
           {/* منطقة الرسائل */}
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${
-                  msg.role === 'user' ? 'items-start' : 'items-end'
-                }`}
-              >
+            {messages.map((msg) => {
+              const isStreamingThis = msg.id === streamingMsgId;
+              const displayedText = isStreamingThis
+                ? msg.content.slice(0, streamingCharCount)
+                : msg.content;
+
+              return (
                 <div
-                  className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                    msg.role === 'user'
-                      ? 'bg-zinc-900 text-white'
-                      : 'border border-zinc-200 bg-zinc-50 text-zinc-800'
+                  key={msg.id}
+                  className={`animate-ai-stagger flex flex-col ${
+                    msg.role === 'user' ? 'items-start' : 'items-end'
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{msg.content}</p>
+                  <div
+                    className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-zinc-900 text-white'
+                        : 'border border-zinc-200 bg-zinc-50 text-zinc-800'
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap">
+                      {displayedText}
+                      {isStreamingThis && (
+                        <span
+                          className="mr-0.5 inline-block h-3 w-1 animate-pulse rounded-sm align-middle"
+                          style={{ backgroundColor: accentHex }}
+                        />
+                      )}
+                    </p>
 
-                  {msg.role === 'assistant' &&
-                    msg.sources &&
-                    msg.sources.length > 0 && (
-                      <div className="mt-2.5 border-t border-zinc-200/80 pt-2">
-                        <div className="mb-1 flex items-center gap-1 text-[10px] font-bold text-zinc-400">
-                          <BookOpen className="h-3 w-3" />
-                          <span>المصادر المرجعية:</span>
+                    {msg.role === 'assistant' &&
+                      !isStreamingThis &&
+                      msg.sources &&
+                      msg.sources.length > 0 && (
+                        <div className="mt-2.5 border-t border-zinc-200/80 pt-2">
+                          <div className="mb-1 flex items-center gap-1 text-[10px] font-bold text-zinc-400">
+                            <BookOpen className="h-3 w-3" />
+                            <span>المصادر المرجعية:</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {msg.sources.map((src, idx) => (
+                              <span
+                                key={src}
+                                style={{ animationDelay: `${idx * 60}ms` }}
+                                className="animate-ai-stagger rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[9px] font-semibold text-zinc-600"
+                              >
+                                {src}
+                              </span>
+                            ))}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1">
-                          {msg.sources.map((src) => (
-                            <span
-                              key={src}
-                              className="rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[9px] font-semibold text-zinc-600"
-                            >
-                              {src}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                      )}
+                  </div>
+
+                  <span className="mt-1 px-1 text-[9px] text-zinc-400">
+                    {msg.timestamp}
+                  </span>
                 </div>
+              );
+            })}
 
-                <span className="mt-1 px-1 text-[9px] text-zinc-400">
-                  {msg.timestamp}
-                </span>
-              </div>
-            ))}
-
+            {/* فقاعة التفكير الذكي مع Shimmer + موجات AI */}
             {isLoading && (
-              <div className="flex items-center justify-end gap-2 text-xs text-zinc-500">
-                <Loader2
-                  className="h-3.5 w-3.5 animate-spin"
-                  style={{ color: accentHex }}
-                />
-                <span>جاري مراجعة المراجع الطبية...</span>
+              <div className="animate-ai-stagger flex justify-end">
+                <div className="ai-shimmer-surface flex items-center gap-2.5 rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-semibold text-zinc-600">
+                  <span className="flex h-3.5 items-center gap-[3px]">
+                    <span
+                      className="animate-ai-wave h-2 w-[2.5px] rounded-full"
+                      style={{ backgroundColor: accentHex, animationDelay: '0ms' }}
+                    />
+                    <span
+                      className="animate-ai-wave h-3.5 w-[2.5px] rounded-full"
+                      style={{ backgroundColor: accentHex, animationDelay: '150ms' }}
+                    />
+                    <span
+                      className="animate-ai-wave h-2.5 w-[2.5px] rounded-full"
+                      style={{ backgroundColor: accentHex, animationDelay: '300ms' }}
+                    />
+                  </span>
+                  <span>جاري مراجعة المراجع الطبية...</span>
+                </div>
               </div>
             )}
 
@@ -931,7 +1204,7 @@ export default function MedicalAiChatbot({
             <span>أداة مساندة للقرار الطبي — القرار النهائي يعود للطبيب المعالج</span>
           </div>
 
-          {/* حقل الإدخال النصي والصوتي */}
+          {/* حقل الإدخال النصي والصوتي مع موجات Sonar Ripple للمايك */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -939,22 +1212,33 @@ export default function MedicalAiChatbot({
             }}
             className="flex items-center gap-1.5 border-t border-zinc-200 bg-white p-2.5"
           >
-            <button
-              type="button"
-              onClick={toggleVoiceInput}
-              title={isListening ? 'إيقاف التسجيل الصوتي' : 'تحدث لطرح سؤالك'}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
-                isListening
-                  ? 'border-rose-500 bg-rose-50 text-rose-600'
-                  : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100'
-              }`}
-            >
-              {isListening ? (
-                <MicOff className="h-4 w-4" />
-              ) : (
-                <Mic className="h-4 w-4" />
+            <div className="relative flex items-center justify-center">
+              {isListening && (
+                <>
+                  <span className="animate-ai-sonar pointer-events-none absolute inset-0 rounded-xl border-2 border-rose-400" />
+                  <span
+                    className="animate-ai-sonar pointer-events-none absolute inset-0 rounded-xl border-2 border-rose-300"
+                    style={{ animationDelay: '450ms' }}
+                  />
+                </>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                title={isListening ? 'إيقاف التسجيل الصوتي' : 'تحدث لطرح سؤالك'}
+                className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                  isListening
+                    ? 'border-rose-500 bg-rose-50 text-rose-600'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100'
+                }`}
+              >
+                {isListening ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
+            </div>
 
             <input
               type="text"
@@ -965,14 +1249,14 @@ export default function MedicalAiChatbot({
                   ? 'جاري الاستماع لصوتك...'
                   : 'اسأل عن تداخل دوائي، بديل علاجي، أو جرعة...'
               }
-              className="flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs text-zinc-900"
+              className="flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs text-zinc-900 outline-none transition focus:border-zinc-400"
             />
 
             <button
               type="submit"
               disabled={!inputText.trim() || isLoading}
               style={{ backgroundColor: accentHex }}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white transition hover:opacity-90 disabled:opacity-40"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white transition hover:scale-105 hover:opacity-95 disabled:opacity-40"
               aria-label="إرسال"
             >
               <Send className="h-4 w-4 rotate-180" />
