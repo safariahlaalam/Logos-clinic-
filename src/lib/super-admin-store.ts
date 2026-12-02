@@ -1,6 +1,7 @@
 import {
   LicenseTier,
   ManagedLicenseRecord,
+  PlanQuotaConfig,
   SuperAdminAuditLog,
   calculatePlanQuotas,
 } from '@/types/logos';
@@ -25,7 +26,12 @@ globalAdmin.__logosSuperAdminState = adminState;
 
 /** توليد مفتاح ترخيص احترافي بصيغة LOGOS-TIER-XXXX-XXXX */
 export function generateFormattedLicenseKey(tier: LicenseTier): string {
-  const tierCode = tier === 'enterprise' ? 'ENT' : tier === 'pro' ? 'PRO' : 'STR';
+  const tierCode =
+    tier === 'enterprise'
+      ? 'ENT'
+      : tier === 'pro' || tier === 'pro_ai'
+      ? 'PRO'
+      : 'STR';
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const block = (len: number) =>
     Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
@@ -50,7 +56,6 @@ function appendAudit(
   }
 }
 
-/** تهيئة بيانات ابتدائية واقعية عند أول تشغيل للخادم */
 function ensureSeeded() {
   if (adminState.seeded) return;
   adminState.seeded = true;
@@ -147,6 +152,18 @@ export function getAllManagedLicenses(): {
   };
 }
 
+export function findManagedLicenseByKey(licenseKey: string): ManagedLicenseRecord | null {
+  ensureSeeded();
+  const normalized = (licenseKey || '').trim().toUpperCase();
+  if (!normalized) return null;
+  const rec = adminState.licenses.get(normalized);
+  if (!rec) return null;
+  if (rec.status === 'active' && new Date(rec.expiresAt).getTime() < Date.now()) {
+    rec.status = 'expired';
+  }
+  return rec;
+}
+
 export function issueNewManagedLicense(input: {
   clinicName: string;
   doctorName: string;
@@ -180,7 +197,7 @@ export function issueNewManagedLicense(input: {
       whatsappMessagesUsed: 0,
       activeStaffSeats: 1,
     },
-    maxDevices: input.maxDevices || (input.tier === 'enterprise' ? 10 : input.tier === 'pro' ? 3 : 2),
+    maxDevices: input.maxDevices || quotas.maxDevices,
     boundDeviceIds: [],
     issuedAt: new Date(now).toISOString(),
     expiresAt: new Date(now + Math.max(1, input.durationDays) * 86400000).toISOString(),
@@ -273,10 +290,6 @@ export function performLicenseAdminAction(params: {
   return record;
 }
 
-/**
- * نقطة نبض التحقق للعيادات (Heartbeat & Telemetry):
- * - تُحدّث استهلاك الحصص وتُرجع حالة الترخيص اللحظية (active / suspended / wiped)
- */
 export function verifyClinicDeviceHeartbeat(params: {
   licenseKey: string;
   deviceId?: string;
@@ -287,10 +300,13 @@ export function verifyClinicDeviceHeartbeat(params: {
   status: ManagedLicenseRecord['status'] | 'not_found';
   remoteWipe: boolean;
   wipeReason?: string;
+  expiresAt?: string;
+  tier?: LicenseTier;
+  quotas?: PlanQuotaConfig;
   record?: ManagedLicenseRecord;
 } {
   ensureSeeded();
-  const normalizedKey = params.licenseKey.trim().toUpperCase();
+  const normalizedKey = (params.licenseKey || '').trim().toUpperCase();
   const record = adminState.licenses.get(normalizedKey);
 
   if (!record) {
@@ -318,6 +334,9 @@ export function verifyClinicDeviceHeartbeat(params: {
       status: 'wiped',
       remoteWipe: true,
       wipeReason: record.wipeReason,
+      expiresAt: record.expiresAt,
+      tier: record.tier,
+      quotas: record.quotas,
       record,
     };
   }
@@ -330,6 +349,9 @@ export function verifyClinicDeviceHeartbeat(params: {
     valid: record.status === 'active',
     status: record.status,
     remoteWipe: false,
+    expiresAt: record.expiresAt,
+    tier: record.tier,
+    quotas: record.quotas,
     record,
   };
 }
