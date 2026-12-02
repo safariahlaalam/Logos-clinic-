@@ -1,973 +1,371 @@
-// src/components/ClinicalCalculatorCard.tsx
-"use client";
+'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { SPECIALTIES_CONFIG, SPECIALTY_CATEGORIES } from "@/config/specialties";
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  MEDICAL_CALCULATORS_REGISTRY,
-  ClinicalCalculatorDefinition,
+  Calculator,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+  Sparkles,
+  BookOpen,
+  PlusCircle,
+} from 'lucide-react';
+import {
   CalculatorOutput,
+  ClinicalCalculatorDefinition,
   PatientClinicalContext,
-  CalculationAuditRecord,
   autoPopulateCalculatorInputs,
+  getCalculatorsBySpecialty,
   runClinicalCalculator,
-  createCalculationAuditRecord,
-} from "@/lib/clinical-calculators";
+} from '@/lib/clinical-calculators';
+import { SpecialtyId, UiLanguage } from '@/types/logos';
 
-type NavTab =
-  | "my_specialty"
-  | "universal"
-  | "dental"
-  | "all"
-  | "favorites"
-  | "recent";
-
-export interface ClinicalCalculatorCardProps {
-  specialtyId?: string;
-  clinicName?: string;
-  physicianName?: string;
-  physicianId?: string;
-  patientName?: string;
-  patientContext?: PatientClinicalContext | null;
-  readOnly?: boolean;
-  onSaveToRecord?: (record: CalculationAuditRecord) => void;
-  onInsertToNotes?: (formattedText: string) => void;
+interface ClinicalCalculatorsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  specialtyId: SpecialtyId;
+  lang: UiLanguage;
+  patientContext?: PatientClinicalContext;
+  onInsertResultToNote?: (formattedSummary: string) => void;
 }
 
-const STORAGE_KEYS = {
-  FAVORITES: "logos_calc_favorites_v1",
-  RECENT: "logos_calc_recent_v1",
-  HISTORY: "logos_calc_audit_history_v1",
-} as const;
-
-function safeReadJsonArray<T>(key: string): T[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function safeWriteJson(key: string, value: unknown): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // تجاهل في وضع التصفح الخاص
-  }
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-export default function ClinicalCalculatorCard({
-  specialtyId = "internal_general",
-  clinicName = "Logos Clinic",
-  physicianName = "الطبيب المعالج",
-  physicianId = "doc_primary",
-  patientName,
+export default function ClinicalCalculatorsModal({
+  isOpen,
+  onClose,
+  specialtyId,
+  lang,
   patientContext,
-  readOnly = false,
-  onSaveToRecord,
-  onInsertToNotes,
-}: ClinicalCalculatorCardProps) {
-  const [lang, setLang] = useState<"ar" | "en">("ar");
-  const [activeTab, setActiveTab] = useState<NavTab>("my_specialty");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterSpecialty, setFilterSpecialty] = useState<string>(specialtyId);
-  const [selectedCalcId, setSelectedCalcId] = useState<string>("");
+  onInsertResultToNote,
+}: ClinicalCalculatorsModalProps) {
+  const calculators = useMemo(
+    () => getCalculatorsBySpecialty(specialtyId),
+    [specialtyId]
+  );
 
-  const [formValues, setFormValues] = useState<Record<string, unknown>>({});
-  const [autoFilledKeys, setAutoFilledKeys] = useState<string[]>([]);
-  const [output, setOutput] = useState<CalculatorOutput | null>(null);
-  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string>(
+    calculators[0]?.id || 'bmi'
+  );
+  const [inputs, setInputs] = useState<Record<string, unknown>>({});
 
-  const [favorites, setFavorites] = useState<string[]>([]);
-  const [recentIds, setRecentIds] = useState<string[]>([]);
-  const [savedHistory, setSavedHistory] = useState<CalculationAuditRecord[]>([]);
-
-  // مزامنة التخصص المختار عند تغييره من الواجهة الرئيسية
   useEffect(() => {
-    if (specialtyId) {
-      setFilterSpecialty(specialtyId);
+    if (calculators.length > 0 && !calculators.some((c) => c.id === selectedId)) {
+      setSelectedId(calculators[0].id);
     }
-  }, [specialtyId]);
+  }, [calculators, selectedId]);
 
-  // تحميل المفضلة والمستخدمة مؤخراً وسجل الحسابات بأمان
+  const activeCalc: ClinicalCalculatorDefinition | undefined = useMemo(
+    () => calculators.find((c) => c.id === selectedId) || calculators[0],
+    [calculators, selectedId]
+  );
+
   useEffect(() => {
-    setFavorites(safeReadJsonArray<string>(STORAGE_KEYS.FAVORITES));
-    setRecentIds(safeReadJsonArray<string>(STORAGE_KEYS.RECENT));
-    setSavedHistory(safeReadJsonArray<CalculationAuditRecord>(STORAGE_KEYS.HISTORY));
-  }, []);
+    if (!activeCalc) return;
+    const prefilled = autoPopulateCalculatorInputs(activeCalc.id, patientContext);
+    setInputs(prefilled);
+  }, [activeCalc, patientContext, isOpen]);
 
-  // قائمة الحاسبات المفلترة حسب التبويب والبحث والتخصص
-  const filteredCalculators = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+  const output: CalculatorOutput | null = useMemo(() => {
+    if (!activeCalc) return null;
+    return runClinicalCalculator(activeCalc.id, inputs);
+  }, [activeCalc, inputs]);
 
-    return MEDICAL_CALCULATORS_REGISTRY.filter((calc) => {
-      // البحث بالاسم والوصف والتصنيف بالعربية والإنجليزية
-      if (q) {
-        const haystack = [
-          calc.name.ar,
-          calc.name.en,
-          calc.description.ar,
-          calc.description.en,
-          calc.subCategory.ar,
-          calc.subCategory.en,
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
+  if (!isOpen || !activeCalc) return null;
 
-      if (activeTab === "universal") return calc.category === "universal";
-      if (activeTab === "dental") return calc.category === "dental";
-      if (activeTab === "favorites") return favorites.includes(calc.id);
-      if (activeTab === "recent") return recentIds.includes(calc.id);
-
-      if (activeTab === "my_specialty") {
-        const targetSpec = filterSpecialty || specialtyId;
-        if (!targetSpec || targetSpec === "all") return true;
-        // إذا كان التخصص طب أسنان، نعرض حاسبات الأسنان المرتبطة + العامة
-        return (
-          calc.specialties.includes(targetSpec) ||
-          (calc.category === "universal" && calc.specialties.includes("all"))
-        );
-      }
-
-      return true;
-    }).sort((a, b) => {
-      // ترتيب حاسبات التخصص المحددة أولاً قبل الحاسبات العامة
-      const targetSpec = filterSpecialty || specialtyId;
-      const aSpecMatch = a.specialties.includes(targetSpec) ? 1 : 0;
-      const bSpecMatch = b.specialties.includes(targetSpec) ? 1 : 0;
-      if (aSpecMatch !== bSpecMatch) return bSpecMatch - aSpecMatch;
-
-      if (activeTab === "recent") {
-        return recentIds.indexOf(a.id) - recentIds.indexOf(b.id);
-      }
-      return 0;
-    });
-  }, [activeTab, searchQuery, favorites, recentIds, filterSpecialty, specialtyId]);
-
-  // الحاسبة النشطة حالياً
-  const activeCalculator: ClinicalCalculatorDefinition | undefined = useMemo(() => {
-    if (selectedCalcId) {
-      const foundInFiltered = filteredCalculators.find((c) => c.id === selectedCalcId);
-      if (foundInFiltered) return foundInFiltered;
-      const foundGlobal = MEDICAL_CALCULATORS_REGISTRY.find((c) => c.id === selectedCalcId);
-      if (foundGlobal && searchQuery.trim()) return foundGlobal;
-    }
-    return filteredCalculators[0] || MEDICAL_CALCULATORS_REGISTRY[0];
-  }, [selectedCalcId, filteredCalculators, searchQuery]);
-
-  // التعبئة التلقائية الذكية للحقول عند اختيار حاسبة أو تغيّر بيانات المريض
-  useEffect(() => {
-    if (!activeCalculator) return;
-
-    const populated = autoPopulateCalculatorInputs(activeCalculator.id, patientContext);
-    const importedKeys: string[] = [];
-
-    if (patientContext) {
-      for (const field of activeCalculator.inputs) {
-        if (field.patientFieldMap) {
-          const val = patientContext[field.patientFieldMap];
-          if (val !== undefined && val !== null && val !== "") {
-            importedKeys.push(field.key);
-          }
-        }
-      }
-    }
-
-    setFormValues(populated);
-    setAutoFilledKeys(importedKeys);
-    setOutput(null);
-    setSaveFeedback(null);
-  }, [activeCalculator, patientContext]);
-
-  const toggleFavorite = useCallback((calcId: string) => {
-    setFavorites((prev) => {
-      const next = prev.includes(calcId)
-        ? prev.filter((id) => id !== calcId)
-        : [calcId, ...prev];
-      safeWriteJson(STORAGE_KEYS.FAVORITES, next);
-      return next;
-    });
-  }, []);
-
-  const recordRecentUsage = useCallback((calcId: string) => {
-    setRecentIds((prev) => {
-      const next = [calcId, ...prev.filter((id) => id !== calcId)].slice(0, 12);
-      safeWriteJson(STORAGE_KEYS.RECENT, next);
-      return next;
-    });
-  }, []);
-
-  const handleFieldChange = (key: string, value: unknown) => {
-    setFormValues((prev) => ({ ...prev, [key]: value }));
-    setSaveFeedback(null);
-  };
-
-  const handleCalculate = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!activeCalculator) return;
-
-    const result = runClinicalCalculator(activeCalculator.id, formValues);
-    setOutput(result);
-    setSaveFeedback(null);
-    recordRecentUsage(activeCalculator.id);
-  };
-
-  const handleSaveToPatientRecord = () => {
-    if (!activeCalculator || !output || !output.valid || readOnly) return;
-
-    const record = createCalculationAuditRecord({
-      patientId: patientContext?.patientId || patientName || "walk_in_patient",
-      physicianId,
-      calculatorId: activeCalculator.id,
-      inputs: formValues,
-      output,
-    });
-
-    if (!record) return;
-
-    setSavedHistory((prev) => {
-      const next = [record, ...prev].slice(0, 50);
-      safeWriteJson(STORAGE_KEYS.HISTORY, next);
-      return next;
-    });
-
-    if (onSaveToRecord) {
-      onSaveToRecord(record);
-    }
-
-    setSaveFeedback(
-      lang === "ar"
-        ? "تم حفظ النتيجة في السجل الطبي للمريض بنجاح."
-        : "Saved to patient medical record."
-    );
-  };
-
-  const handleInsertToNotes = () => {
-    if (!activeCalculator || !output || !output.valid || !onInsertToNotes) return;
-    const summary = `[${activeCalculator.name.ar}]: ${output.primaryValue} ${
-      output.unit || ""
-    } — ${output.interpretation.ar}`;
-    onInsertToNotes(summary);
-    setSaveFeedback(
-      lang === "ar"
-        ? "تم إدراج النتيجة في ملاحظات الزيارة."
-        : "Inserted into consultation notes."
-    );
-  };
-
-  const handlePrintPdf = () => {
-    if (!activeCalculator || !output || !output.valid || typeof window === "undefined") {
-      return;
-    }
-
-    const printWin = window.open("", "_blank", "width=760,height=840");
-    if (!printWin) return;
-
-    const inputsRows = activeCalculator.inputs
-      .map((field) => {
-        const val = formValues[field.key];
-        const displayVal =
-          typeof val === "boolean"
-            ? val
-              ? lang === "ar"
-                ? "نعم"
-                : "Yes"
-              : lang === "ar"
-              ? "لا"
-              : "No"
-            : String(val ?? "—");
-        return `<tr>
-          <td style="padding:8px;border:1px solid #d1d5db;">${escapeHtml(
-            field.label[lang]
-          )}</td>
-          <td style="padding:8px;border:1px solid #d1d5db;font-weight:bold;">${escapeHtml(
-            displayVal
-          )} ${escapeHtml(field.unit || "")}</td>
-        </tr>`;
-      })
-      .join("");
-
-    const secondaryHtml =
-      output.secondaryResults && output.secondaryResults.length > 0
-        ? output.secondaryResults
-            .map(
-              (s) =>
-                `<p style="margin:4px 0;"><strong>${escapeHtml(
-                  s.label[lang]
-                )}:</strong> ${escapeHtml(String(s.value))} ${escapeHtml(
-                  s.unit || ""
-                )}</p>`
-            )
-            .join("")
-        : "";
-
-    const refsHtml = activeCalculator.references
-      .map((r) => `<li>${escapeHtml(r)}</li>`)
-      .join("");
-
-    const dir = lang === "ar" ? "rtl" : "ltr";
-    const nowStr = new Date().toLocaleString(lang === "ar" ? "ar-IQ" : "en-US");
-
-    printWin.document.write(`<!doctype html>
-<html lang="${lang}" dir="${dir}">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(activeCalculator.name[lang])}</title>
-  <style>
-    body { font-family: Tahoma, Arial, sans-serif; color: #1E2925; padding: 24px; line-height: 1.6; }
-    .header { border-bottom: 2px solid #236B58; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; }
-    .box { background: #F4F7F5; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin: 14px 0; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    .footer { margin-top: 28px; font-size: 12px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 10px; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div>
-      <h2 style="margin:0;color:#236B58;">${escapeHtml(clinicName)}</h2>
-      <div>${escapeHtml(physicianName)}</div>
-    </div>
-    <div style="text-align:${lang === "ar" ? "left" : "right"};font-size:13px;">
-      <div><strong>${lang === "ar" ? "المريض:" : "Patient:"}</strong> ${escapeHtml(
-      patientName || (lang === "ar" ? "مراجع العيادة" : "Outpatient")
-    )}</div>
-      <div>${escapeHtml(nowStr)}</div>
-    </div>
-  </div>
-
-  <h3 style="margin-bottom:4px;">${escapeHtml(activeCalculator.name[lang])}</h3>
-  <p style="color:#475569;margin-top:0;">${escapeHtml(
-    activeCalculator.description[lang]
-  )}</p>
-
-  <table>
-    <thead>
-      <tr style="background:#e2e8f0;">
-        <th style="padding:8px;border:1px solid #d1d5db;text-align:start;">${
-          lang === "ar" ? "المعطى السريري" : "Clinical Parameter"
-        }</th>
-        <th style="padding:8px;border:1px solid #d1d5db;text-align:start;">${
-          lang === "ar" ? "القيمة" : "Value"
-        }</th>
-      </tr>
-    </thead>
-    <tbody>${inputsRows}</tbody>
-  </table>
-
-  <div class="box">
-    <div style="font-size:13px;color:#236B58;">${
-      lang === "ar" ? "النتيجة المحسوبة" : "Calculated Result"
-    }</div>
-    <div style="font-size:24px;font-weight:bold;margin:4px 0;">
-      ${escapeHtml(String(output.primaryValue))} ${escapeHtml(output.unit || "")}
-    </div>
-    ${secondaryHtml}
-    <p style="margin-top:8px;"><strong>${
-      lang === "ar" ? "التفسير السريري:" : "Clinical Interpretation:"
-    }</strong> ${escapeHtml(output.interpretation[lang])}</p>
-  </div>
-
-  <div style="font-size:13px;">
-    <p><strong>${
-      lang === "ar" ? "المعادلة / المنهجية:" : "Formula / Version:"
-    }</strong> ${escapeHtml(activeCalculator.formulaVersion[lang])}</p>
-    <p><strong>${
-      lang === "ar" ? "تنبيهات السلامة السريرية:" : "Clinical Safety Note:"
-    }</strong> ${escapeHtml(activeCalculator.clinicalSafetyNotes[lang])}</p>
-    <div><strong>${
-      lang === "ar" ? "المراجع العلمية:" : "Scientific References:"
-    }</strong><ul>${refsHtml}</ul></div>
-  </div>
-
-  <div class="footer">
-    Logos Clinic — Clinical Decision Support Module (For licensed physician use only)
-  </div>
-  <script>window.onload = function() { window.print(); };</script>
-</body>
-</html>`);
-    printWin.document.close();
-  };
-
-  const isAr = lang === "ar";
-  const isFav = activeCalculator ? favorites.includes(activeCalculator.id) : false;
+  const isAr = lang === 'ar';
 
   const severityStyles: Record<string, string> = {
-    normal: "bg-emerald-50 border-emerald-300 text-emerald-900",
-    info: "bg-sky-50 border-sky-300 text-sky-900",
-    warning: "bg-amber-50 border-amber-300 text-amber-950",
-    danger: "bg-rose-50 border-rose-300 text-rose-950",
+    normal:
+      'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200',
+    info: 'border-teal-500/30 bg-teal-500/10 text-teal-800 dark:text-teal-200',
+    warning:
+      'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200',
+    danger: 'border-rose-500/35 bg-rose-500/10 text-rose-800 dark:text-rose-200',
   };
 
-  const toolTypeLabels: Record<string, { ar: string; en: string }> = {
-    calculator: { ar: "حاسبة سريرية", en: "Clinical Calculator" },
-    screening: { ar: "أداة فحص/مسح", en: "Screening Tool" },
-    risk_score: { ar: "مقياس خطورة", en: "Risk Score" },
-    diagnostic_criteria: { ar: "معايير تقييم", en: "Assessment Criteria" },
-    dosing: { ar: "معايرة جرعات", en: "Dosing Calculator" },
+  const handleInsert = () => {
+    if (!output?.valid || !onInsertResultToNote) return;
+    const title = isAr ? activeCalc.name.ar : activeCalc.name.en;
+    const interp = isAr ? output.interpretation.ar : output.interpretation.en;
+    const text = `[${title}]: ${output.primaryValue} ${output.unit || ''} — ${interp}`;
+    onInsertResultToNote(text);
+    onClose();
   };
 
   return (
-    <section
-      dir={isAr ? "rtl" : "ltr"}
-      className="bg-white rounded-2xl border border-[#D8E2DD] shadow-sm overflow-hidden"
-    >
-      {/* شريط العنوان العلوي */}
-      <div className="bg-[#236B58] text-white px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/15 font-bold text-lg">
-            Rx
-          </span>
-          <div>
-            <h2 className="font-bold text-base sm:text-lg leading-tight">
-              {isAr
-                ? "وحدة الحاسبات السريرية والأدوات الطبية"
-                : "Medical Calculators & Clinical Tools"}
-            </h2>
-            <p className="text-xs text-emerald-100">
-              {isAr
-                ? "أدوات العيادات الخارجية المعتمدة علمياً + التكامل الذكي مع ملف المريض"
-                : "Validated Outpatient Clinical Tools + Smart Patient Record Sync"}
-            </p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-clinic-border bg-clinic-card shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-clinic-border bg-clinic-subtle px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600/15 text-teal-600 dark:text-teal-400">
+              <Calculator className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-clinic-ink">
+                {isAr
+                  ? 'الحاسبات الطبية ومعايرة الجرعات السريرية'
+                  : 'Clinical & Dental Calculators Suite'}
+              </h3>
+              <p className="text-xs text-clinic-secondary">
+                {isAr
+                  ? 'تعبئة تلقائية من العلامات الحيوية للمريض مع معادلات معتمدة علمياً'
+                  : 'Auto-populated from patient vitals with evidence-based formulas'}
+              </p>
+            </div>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {patientName && (
-            <span className="text-xs bg-white/15 px-2.5 py-1 rounded-full">
-              {isAr ? `المريض: ${patientName}` : `Patient: ${patientName}`}
-            </span>
-          )}
           <button
-            type="button"
-            onClick={() => setLang((prev) => (prev === "ar" ? "en" : "ar"))}
-            className="px-3 py-1 rounded-lg bg-white text-[#236B58] font-bold text-xs hover:bg-emerald-50 transition"
+            onClick={onClose}
+            className="rounded-xl p-2 text-clinic-secondary transition hover:bg-clinic-card hover:text-clinic-ink"
           >
-            {isAr ? "English" : "العربية"}
+            <X className="h-5 w-5" />
           </button>
         </div>
-      </div>
 
-      {/* شريط التنقل الرئيسي (Medical Tools Navigation) */}
-      <div className="bg-[#F4F7F5] border-b border-[#D8E2DD] px-3 py-2 flex flex-wrap gap-1.5">
-        {(
-          [
-            { id: "my_specialty", ar: "اختصاصي", en: "My Specialty" },
-            { id: "universal", ar: "الحاسبات العامة", en: "General Calculators" },
-            { id: "dental", ar: "حاسبات الأسنان", en: "Dental Calculators" },
-            { id: "all", ar: "جميع الحاسبات", en: "All Calculators" },
-            {
-              id: "favorites",
-              ar: `المفضلة (${favorites.length})`,
-              en: `Favorites (${favorites.length})`,
-            },
-            {
-              id: "recent",
-              ar: `المستخدمة مؤخراً (${recentIds.length})`,
-              en: `Recently Used (${recentIds.length})`,
-            },
-          ] as Array<{ id: NavTab; ar: string; en: string }>
-        ).map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition ${
-                active
-                  ? "bg-[#236B58] text-white shadow-xs"
-                  : "bg-white text-[#1E2925] border border-[#D8E2DD] hover:bg-emerald-50/60"
-              }`}
-            >
-              {isAr ? tab.ar : tab.en}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* شريط البحث وتصفية التخصص */}
-      <div className="p-3.5 border-b border-[#E5ECE8] grid grid-cols-1 md:grid-cols-12 gap-2.5 bg-white">
-        <div className="md:col-span-7 relative">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              isAr
-                ? "ابحث بالاسم (مثل: eGFR, BMI, الحمل, البنج, FIB-4, بولتون...)"
-                : "Search calculators by name (e.g., eGFR, BMI, CHA2DS2, Dental...)"
-            }
-            className="w-full rounded-xl border border-[#CBD5D0] bg-[#F9FBFA] px-3.5 py-2 text-sm focus:outline-none focus:border-[#236B58]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className={`absolute top-1/2 -translate-y-1/2 ${
-                isAr ? "left-3" : "right-3"
-              } text-xs text-slate-500 hover:text-slate-800`}
-            >
-              ✕
-            </button>
-          )}
-        </div>
-
-        <div className="md:col-span-5">
-          <select
-            value={filterSpecialty}
-            onChange={(e) => {
-              setFilterSpecialty(e.target.value);
-              if (activeTab !== "my_specialty") setActiveTab("my_specialty");
-            }}
-            aria-label={isAr ? "تصفية حسب التخصص الطبي" : "Filter by medical specialty"}
-            className="w-full rounded-xl border border-[#CBD5D0] bg-[#F9FBFA] px-3 py-2 text-sm focus:outline-none focus:border-[#236B58]"
-          >
-            <option value="all">
-              {isAr ? "كل التخصصات (43 تخصصاً)" : "All 43 Medical & Dental Specialties"}
-            </option>
-            {Object.entries(SPECIALTY_CATEGORIES).map(([catKey, catLabel]) => (
-              <optgroup key={catKey} label={catLabel}>
-                {Object.values(SPECIALTIES_CONFIG)
-                  .filter((s) => s.category === catKey)
-                  .map((spec) => (
-                    <option key={spec.id} value={spec.id}>
-                      {spec.nameAr}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* الجسم الرئيسي: قائمة الحاسبات + منطقة الحساب والنتائج */}
-      <div className="grid grid-cols-1 lg:grid-cols-12">
-        {/* القائمة الجانبية للحاسبات */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-e border-[#E5ECE8] max-h-[340px] lg:max-h-[680px] overflow-y-auto divide-y divide-[#EEF3F0] bg-[#FAFDFB]">
-          {filteredCalculators.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">
-              {isAr
-                ? "لا توجد حاسبات مطابقة لخيار البحث الحالي."
-                : "No calculators match the current filter."}
+        {/* Body */}
+        <div className="grid flex-1 grid-cols-1 overflow-y-auto md:grid-cols-12">
+          {/* Sidebar List */}
+          <div className="border-b border-clinic-border bg-clinic-subtle/50 p-3 md:col-span-4 md:border-b-0 md:border-e">
+            <div className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-clinic-muted">
+              {isAr ? 'الأدوات المتاحة للاختصاص' : 'Specialty & Universal Tools'}
             </div>
-          ) : (
-            filteredCalculators.map((calc) => {
-              const isSelected = activeCalculator?.id === calc.id;
-              const fav = favorites.includes(calc.id);
-              return (
-                <div
-                  key={calc.id}
-                  onClick={() => setSelectedCalcId(calc.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") setSelectedCalcId(calc.id);
-                  }}
-                  className={`p-3 cursor-pointer transition flex items-start justify-between gap-2 ${
-                    isSelected
-                      ? "bg-[#236B58]/10 border-s-4 border-[#236B58]"
-                      : "hover:bg-slate-100/70"
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-sm text-[#1E2925]">
-                        {calc.name[lang]}
-                      </span>
-                      {calc.status === "coming_soon" && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
-                          {isAr ? "قريباً" : "Coming Soon"}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                      {calc.subCategory[lang]} • {calc.population[lang]}
-                    </p>
-                  </div>
-
+            <div className="space-y-1.5">
+              {calculators.map((calc) => {
+                const selected = calc.id === activeCalc.id;
+                return (
                   <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFavorite(calc.id);
-                    }}
-                    title={isAr ? "إضافة للمفضلة" : "Toggle Favorite"}
-                    className={`text-base px-1.5 py-0.5 rounded hover:bg-white ${
-                      fav ? "text-amber-500" : "text-slate-300 hover:text-amber-400"
+                    key={calc.id}
+                    onClick={() => setSelectedId(calc.id)}
+                    className={`w-full rounded-xl px-3 py-2.5 text-start transition ${
+                      selected
+                        ? 'bg-teal-600 text-white shadow-sm'
+                        : 'text-clinic-ink hover:bg-clinic-card'
                     }`}
                   >
-                    ★
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* بطاقة الحاسبة التفصيلية (11 عنصراً سريرياً متكاملاً) */}
-        <div className="lg:col-span-8 p-4 sm:p-5 bg-white">
-          {!activeCalculator ? (
-            <div className="text-center py-10 text-slate-500 text-sm">
-              {isAr ? "اختر حاسبة من القائمة للبدء." : "Select a calculator to begin."}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {/* 1 & 2. الاسم والوصف ونوع الأداة والفئة المستهدفة */}
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E5ECE8] pb-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#236B58]/10 text-[#236B58]">
-                      {toolTypeLabels[activeCalculator.toolType]?.[lang]}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {isAr ? "الفئة:" : "Population:"}{" "}
-                      <strong>{activeCalculator.population[lang]}</strong>
-                    </span>
-                  </div>
-                  <h3 className="text-lg font-extrabold text-[#1E2925] mt-1">
-                    {activeCalculator.name[lang]}
-                  </h3>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    {activeCalculator.description[lang]}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => toggleFavorite(activeCalculator.id)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
-                    isFav
-                      ? "bg-amber-50 border-amber-300 text-amber-800"
-                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-amber-50/50"
-                  }`}
-                >
-                  {isFav
-                    ? isAr
-                      ? "★ في المفضلة"
-                      : "★ Favorited"
-                    : isAr
-                    ? "☆ أضف للمفضلة"
-                    : "☆ Favorite"}
-                </button>
-              </div>
-
-              {/* تنبيه تعبئة البيانات التلقائية من ملف المريض */}
-              {autoFilledKeys.length > 0 && (
-                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-2 text-xs text-emerald-900 flex items-center justify-between gap-2">
-                  <span>
-                    {isAr
-                      ? `✓ تم استيراد ${autoFilledKeys.length} حقول تلقائياً من سجل المريض (يمكنك تعديلها قبل الحساب).`
-                      : `✓ Auto-populated ${autoFilledKeys.length} field(s) from patient record (editable prior to calculation).`}
-                  </span>
-                </div>
-              )}
-
-              {/* حالة "قريباً" للأدوات التي تتطلب معايرة جداول خاصة */}
-              {activeCalculator.status === "coming_soon" ? (
-                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center space-y-2">
-                  <div className="font-bold text-amber-900 text-base">
-                    {isAr
-                      ? "هذه الأداة قيد التحقق العلمي وستتوفر قريباً"
-                      : "Coming Soon — Undergoing Scientific Validation"}
-                  </div>
-                  <p className="text-xs text-amber-800 max-w-lg mx-auto">
-                    {activeCalculator.clinicalSafetyNotes[lang]}
-                  </p>
-                </div>
-              ) : (
-                /* 3 & 4 & 5. حقول الإدخال والوحدات وزر الحساب */
-                <form onSubmit={handleCalculate} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {activeCalculator.inputs.map((field) => {
-                      const val = formValues[field.key];
-                      const isImported = autoFilledKeys.includes(field.key);
-
-                      if (field.type === "boolean") {
-                        return (
-                          <label
-                            key={field.key}
-                            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#D8E2DD] bg-[#F9FBFA] cursor-pointer hover:border-[#236B58]"
-                          >
-                            <span className="text-sm font-medium text-[#1E2925]">
-                              {field.label[lang]}
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={Boolean(val)}
-                              onChange={(e) =>
-                                handleFieldChange(field.key, e.target.checked)
-                              }
-                              className="w-5 h-5 accent-[#236B58] rounded"
-                            />
-                          </label>
-                        );
-                      }
-
-                      if (field.type === "select") {
-                        return (
-                          <div key={field.key} className="space-y-1">
-                            <label className="flex items-center justify-between text-xs font-bold text-[#1E2925]">
-                              <span>{field.label[lang]}</span>
-                              {isImported && (
-                                <span className="text-[10px] text-[#236B58] bg-emerald-50 px-1.5 py-0.5 rounded">
-                                  {isAr ? "من الملف" : "Imported"}
-                                </span>
-                              )}
-                            </label>
-                            <select
-                              value={String(val ?? field.defaultValue ?? "")}
-                              onChange={(e) =>
-                                handleFieldChange(field.key, e.target.value)
-                              }
-                              className="w-full rounded-xl border border-[#CBD5D0] bg-white px-3 py-2 text-sm focus:outline-none focus:border-[#236B58]"
-                            >
-                              {(field.options || []).map((opt) => (
-                                <option key={String(opt.value)} value={String(opt.value)}>
-                                  {opt.label[lang]}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div key={field.key} className="space-y-1">
-                          <label className="flex items-center justify-between text-xs font-bold text-[#1E2925]">
-                            <span>
-                              {field.label[lang]}
-                              {field.required && (
-                                <span className="text-rose-600 mx-0.5">*</span>
-                              )}
-                            </span>
-                            <span className="flex items-center gap-1.5">
-                              {isImported && (
-                                <span className="text-[10px] text-[#236B58] bg-emerald-50 px-1.5 py-0.5 rounded">
-                                  {isAr ? "من الملف" : "Imported"}
-                                </span>
-                              )}
-                              {field.unit && (
-                                <span className="text-[11px] font-mono text-slate-500">
-                                  ({field.unit})
-                                </span>
-                              )}
-                            </span>
-                          </label>
-                          <input
-                            type={field.type === "date" ? "date" : "number"}
-                            step={field.step ?? "any"}
-                            min={field.min}
-                            max={field.max}
-                            required={field.required}
-                            value={val === undefined || val === null ? "" : String(val)}
-                            onChange={(e) =>
-                              handleFieldChange(field.key, e.target.value)
-                            }
-                            className="w-full rounded-xl border border-[#CBD5D0] bg-white px-3 py-2 text-sm focus:outline-none focus:border-[#236B58]"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    <button
-                      type="submit"
-                      className="px-5 py-2.5 rounded-xl bg-[#236B58] hover:bg-[#1B5445] text-white font-bold text-sm shadow-xs transition"
-                    >
-                      {isAr ? "احسب النتيجة السريرية" : "Calculate Clinical Result"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormValues(
-                          autoPopulateCalculatorInputs(activeCalculator.id, null)
-                        );
-                        setAutoFilledKeys([]);
-                        setOutput(null);
-                        setSaveFeedback(null);
-                      }}
-                      className="px-3.5 py-2.5 rounded-xl border border-[#CBD5D0] text-slate-600 hover:bg-slate-50 text-xs font-semibold"
-                    >
-                      {isAr ? "تصفير الحقول" : "Reset Fields"}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* 6 & 7 & 10 & 11. عرض النتيجة والتفسير السريري وأزرار الحفظ والطباعة */}
-              {output && (
-                <div
-                  className={`rounded-2xl border p-4 space-y-3 ${
-                    severityStyles[output.severity] || severityStyles.info
-                  }`}
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold opacity-80">
-                        {isAr ? "النتيجة المحسوبة" : "Calculated Result"}
-                      </div>
-                      <div className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-0.5">
-                        {output.primaryValue}{" "}
-                        {output.unit && (
-                          <span className="text-sm font-bold opacity-85">
-                            {output.unit}
-                          </span>
-                        )}
-                      </div>
+                    <div className="text-xs font-bold leading-snug">
+                      {isAr ? calc.name.ar : calc.name.en}
                     </div>
+                    <div
+                      className={`mt-0.5 text-[11px] ${
+                        selected ? 'text-teal-100' : 'text-clinic-secondary'
+                      }`}
+                    >
+                      {isAr ? calc.subCategory.ar : calc.subCategory.en}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-                    {output.secondaryResults && output.secondaryResults.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {output.secondaryResults.map((sec, idx) => (
-                          <div
-                            key={idx}
-                            className="bg-white/75 rounded-xl px-3 py-1.5 border border-black/10 text-xs"
-                          >
-                            <span className="opacity-75">{sec.label[lang]}: </span>
-                            <strong className="font-bold">
-                              {sec.value} {sec.unit || ""}
-                            </strong>
-                          </div>
+          {/* Active Calculator Workspace */}
+          <div className="space-y-5 p-5 md:col-span-8">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-lg font-bold text-clinic-ink">
+                  {isAr ? activeCalc.name.ar : activeCalc.name.en}
+                </h4>
+                <span className="rounded-full bg-teal-600/10 px-2.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                  {isAr ? activeCalc.formulaVersion.ar : activeCalc.formulaVersion.en}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-clinic-secondary">
+                {isAr ? activeCalc.description.ar : activeCalc.description.en}
+              </p>
+            </div>
+
+            {/* Inputs Grid */}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {activeCalc.inputs.map((field) => {
+                const val = inputs[field.key];
+                return (
+                  <div
+                    key={field.key}
+                    className="rounded-xl border border-clinic-border bg-clinic-subtle/40 p-3"
+                  >
+                    <label className="mb-1.5 flex items-center justify-between text-xs font-semibold text-clinic-ink">
+                      <span>{isAr ? field.label.ar : field.label.en}</span>
+                      {field.unit && (
+                        <span className="rounded bg-clinic-card px-1.5 py-0.5 font-mono text-[10px] text-clinic-secondary">
+                          {field.unit}
+                        </span>
+                      )}
+                    </label>
+
+                    {field.type === 'number' && (
+                      <input
+                        type="number"
+                        step={field.step ?? 'any'}
+                        min={field.min}
+                        max={field.max}
+                        value={val !== undefined && val !== null ? String(val) : ''}
+                        onChange={(e) =>
+                          setInputs((prev) => ({
+                            ...prev,
+                            [field.key]:
+                              e.target.value === '' ? '' : Number(e.target.value),
+                          }))
+                        }
+                        className="w-full rounded-lg border border-clinic-border bg-clinic-card px-3 py-2 text-sm font-medium text-clinic-ink outline-none focus:border-teal-600"
+                      />
+                    )}
+
+                    {field.type === 'date' && (
+                      <input
+                        type="date"
+                        value={val ? String(val) : ''}
+                        onChange={(e) =>
+                          setInputs((prev) => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-clinic-border bg-clinic-card px-3 py-2 text-sm text-clinic-ink outline-none focus:border-teal-600"
+                      />
+                    )}
+
+                    {field.type === 'select' && (
+                      <select
+                        value={val !== undefined ? String(val) : ''}
+                        onChange={(e) =>
+                          setInputs((prev) => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-clinic-border bg-clinic-card px-3 py-2 text-sm text-clinic-ink outline-none focus:border-teal-600"
+                      >
+                        {field.options?.map((opt) => (
+                          <option key={String(opt.value)} value={String(opt.value)}>
+                            {isAr ? opt.label.ar : opt.label.en}
+                          </option>
                         ))}
-                      </div>
+                      </select>
+                    )}
+
+                    {field.type === 'boolean' && (
+                      <label className="mt-1 flex cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(val)}
+                          onChange={(e) =>
+                            setInputs((prev) => ({
+                              ...prev,
+                              [field.key]: e.target.checked,
+                            }))
+                          }
+                          className="h-4 w-4 rounded border-clinic-border text-teal-600 focus:ring-teal-500"
+                        />
+                        <span className="text-xs text-clinic-secondary">
+                          {Boolean(val)
+                            ? isAr
+                              ? 'نعم (مُفعّل)'
+                              : 'Yes (Active)'
+                            : isAr
+                            ? 'لا'
+                            : 'No'}
+                        </span>
+                      </label>
                     )}
                   </div>
+                );
+              })}
+            </div>
 
-                  <div className="text-sm font-bold pt-1 border-t border-black/10">
-                    {output.interpretation[lang]}
+            {/* Output Card */}
+            {output && (
+              <div
+                className={`rounded-2xl border p-4 transition ${
+                  severityStyles[output.severity] || severityStyles.info
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold opacity-80">
+                      {isAr ? 'النتيجة السريرية المحسوبة' : 'Calculated Result'}
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span className="text-3xl font-extrabold tracking-tight">
+                        {output.primaryValue}
+                      </span>
+                      {output.unit && (
+                        <span className="text-sm font-semibold opacity-90">
+                          {output.unit}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  {output.warnings.length > 0 && (
-                    <ul className="space-y-1 text-xs font-semibold bg-white/80 rounded-xl p-2.5 border border-rose-300 text-rose-900">
-                      {output.warnings.map((w, i) => (
-                        <li key={i}>⚠️ {w[lang]}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {output.valid && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2">
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          onClick={handleSaveToPatientRecord}
-                          className="px-3.5 py-2 rounded-xl bg-[#236B58] text-white text-xs font-bold hover:bg-[#1B5445] transition"
-                        >
-                          {isAr
-                            ? "💾 حفظ في سجل المريض"
-                            : "💾 Save to Patient Record"}
-                        </button>
-                      )}
-
-                      {onInsertToNotes && !readOnly && (
-                        <button
-                          type="button"
-                          onClick={handleInsertToNotes}
-                          className="px-3.5 py-2 rounded-xl bg-white text-[#1E2925] border border-black/15 text-xs font-bold hover:bg-slate-50 transition"
-                        >
-                          {isAr
-                            ? "➕ إدراج في الوصفة / الملاحظات"
-                            : "➕ Insert into Visit Notes"}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={handlePrintPdf}
-                        className="px-3.5 py-2 rounded-xl bg-white text-[#1E2925] border border-black/15 text-xs font-bold hover:bg-slate-50 transition"
-                      >
-                        {isAr ? "🖨️ طباعة / تصدير PDF" : "🖨️ Export / Print PDF"}
-                      </button>
-                    </div>
-                  )}
-
-                  {saveFeedback && (
-                    <div className="text-xs font-bold text-emerald-800 bg-white/90 px-3 py-1.5 rounded-lg inline-block">
-                      ✓ {saveFeedback}
-                    </div>
+                  {output.valid && onInsertResultToNote && (
+                    <button
+                      onClick={handleInsert}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                      <span>
+                        {isAr ? 'إدراج النتيجة في الفحص' : 'Insert into Exam Note'}
+                      </span>
+                    </button>
                   )}
                 </div>
-              )}
 
-              {/* 8 & 9. المعادلة وتنبيهات السلامة والمراجع العلمية */}
-              <div className="rounded-xl bg-[#F4F7F5] border border-[#E0E8E4] p-3.5 text-xs text-slate-700 space-y-2">
-                <div>
-                  <strong className="text-[#1E2925]">
-                    {isAr ? "المعادلة والإصدار:" : "Formula & Version:"}
-                  </strong>{" "}
-                  <span>{activeCalculator.formulaVersion[lang]}</span>
+                <div className="mt-3 flex items-start gap-2 text-sm font-semibold">
+                  {output.valid ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  )}
+                  <span>
+                    {isAr ? output.interpretation.ar : output.interpretation.en}
+                  </span>
                 </div>
-                <div>
-                  <strong className="text-[#1E2925]">
-                    {isAr ? "اعتبارات السلامة السريرية:" : "Clinical Safety Note:"}
-                  </strong>{" "}
-                  <span>{activeCalculator.clinicalSafetyNotes[lang]}</span>
-                </div>
-                <div>
-                  <strong className="text-[#1E2925]">
-                    {isAr ? "المراجع العلمية:" : "Scientific References:"}
-                  </strong>
-                  <ul className="list-disc list-inside mt-0.5 text-slate-600">
-                    {activeCalculator.references.map((ref, idx) => (
-                      <li key={idx}>{ref}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
 
-              {/* سجل الحسابات المحفوظة مؤخراً للمريض */}
-              {savedHistory.length > 0 && (
-                <details className="rounded-xl border border-[#E5ECE8] p-3 text-xs">
-                  <summary className="font-bold text-[#236B58] cursor-pointer">
-                    {isAr
-                      ? `سجل الحسابات المحفوظة (${savedHistory.length})`
-                      : `Saved Calculation Audit Log (${savedHistory.length})`}
-                  </summary>
-                  <div className="mt-2.5 space-y-1.5 max-h-40 overflow-y-auto">
-                    {savedHistory.slice(0, 10).map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex flex-wrap items-center justify-between gap-2 bg-[#F9FBFA] px-2.5 py-1.5 rounded-lg border border-[#E5ECE8]"
-                      >
-                        <div>
-                          <span className="font-bold text-[#1E2925]">
-                            {item.calculatorName[lang]}:
-                          </span>{" "}
-                          <span className="font-extrabold text-[#236B58]">
-                            {item.output.primaryValue} {item.output.unit || ""}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-500">
-                          {new Date(item.calculatedAt).toLocaleDateString(
-                            isAr ? "ar-IQ" : "en-US"
-                          )}
+                {output.secondaryResults && output.secondaryResults.length > 0 && (
+                  <div className="mt-3 grid grid-cols-1 gap-2 border-t border-current/15 pt-3 sm:grid-cols-2">
+                    {output.secondaryResults.map((sec, i) => (
+                      <div key={i} className="text-xs">
+                        <span className="opacity-80">
+                          {isAr ? sec.label.ar : sec.label.en}:{' '}
+                        </span>
+                        <span className="font-bold">
+                          {sec.value} {sec.unit || ''}
                         </span>
                       </div>
                     ))}
                   </div>
-                </details>
-              )}
+                )}
+
+                {output.warnings.length > 0 && (
+                  <div className="mt-3 space-y-1 border-t border-current/15 pt-2.5 text-xs font-medium">
+                    {output.warnings.map((w, idx) => (
+                      <div key={idx} className="flex items-start gap-1.5">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>{isAr ? w.ar : w.en}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Safety & Reference */}
+            <div className="rounded-xl border border-clinic-border bg-clinic-subtle/50 p-3 text-xs text-clinic-secondary">
+              <div className="flex items-center gap-1.5 font-semibold text-clinic-ink">
+                <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+                <span>{isAr ? 'ملاحظة الأمان السريري:' : 'Clinical Safety Note:'}</span>
+              </div>
+              <p className="mt-1 leading-relaxed">
+                {isAr
+                  ? activeCalc.clinicalSafetyNotes.ar
+                  : activeCalc.clinicalSafetyNotes.en}
+              </p>
+              <div className="mt-2 flex items-center gap-1.5 text-[11px] text-clinic-muted">
+                <BookOpen className="h-3 w-3 shrink-0" />
+                <span>{activeCalc.references.join(' • ')}</span>
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
