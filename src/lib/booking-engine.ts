@@ -17,15 +17,14 @@ export const DEFAULT_CLINIC_SETTINGS: ClinicBookingSettings = {
   googleReviewUrl: 'https://g.page/r/your-clinic-review/review',
   workStartTime: '16:00',
   avgConsultMinutes: 10,
-  reminderLeadMinutes: 180, // 3 ساعات افتراضياً
-  confirmationGraceMinutes: 40, // 40 دقيقة مهلة قبل الاستبدال التلقائي
+  reminderLeadMinutes: 180,
+  confirmationGraceMinutes: 40,
   delayOffsetMinutes: 0,
   autoReplacementEnabled: true,
   newVisitFee: 25000,
   followUpFee: 10000,
 };
 
-/** تحويل الأرقام العربية/الفارسية إلى إنجليزية وتنظيف النص */
 export function normalizeArabicDigits(input: string): string {
   return input
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
@@ -61,15 +60,6 @@ export function getNextBaseTicketNumber(queue: QueueItem[]): number {
   return Math.max(...queue.map((q) => q.ticketNumber)) + 1;
 }
 
-/**
- * خوارزمية الطابور الديناميكي المتدحرج (Dynamic Rolling Queue):
- * تحسب ساعة الدخول المتوقعة بدقة لكل مراجع بناءً على:
- * - وقت بدء العيادة أو الوقت الحالي (أيهما أبعد)
- * - إزاحة التأخير الطارئة للطبيب
- * - المراجع الموجود حالياً داخل غرفة الفحص
- * - أولوية عودة التحاليل السريعة (بدون كشفية ثانية)
- * - متوسط مدة الفحص (مع احتساب 60% من المدة لعودة التحاليل)
- */
 export function recalculateDynamicQueue(
   queue: QueueItem[],
   settings: ClinicBookingSettings,
@@ -80,14 +70,13 @@ export function recalculateDynamicQueue(
   const baseStart = Math.max(nowMinutes, startMinutes) + (settings.delayOffsetMinutes || 0);
 
   const inProgressItem = queue.find((q) => q.status === 'in-progress');
-  let rollingCursor = baseStart + (inProgressItem ? Math.max(4, Math.round(settings.avgConsultMinutes * 0.5)) : 0);
+  let rollingCursor =
+    baseStart + (inProgressItem ? Math.max(4, Math.round(settings.avgConsultMinutes * 0.5)) : 0);
 
-  // المراجعون الفعّالون في صف الانتظار
   const activeStatuses = new Set(['waiting', 'awaiting-confirmation', 'confirmed']);
   const activeQueue = queue
     .filter((q) => activeStatuses.has(q.status))
     .sort((a, b) => {
-      // عودة التحاليل تأخذ أولوية الإدراج السريع
       if (a.visitType === 'lab-return' && b.visitType !== 'lab-return') return -1;
       if (b.visitType === 'lab-return' && a.visitType !== 'lab-return') return 1;
       return a.ticketNumber - b.ticketNumber;
@@ -128,7 +117,6 @@ export function recalculateDynamicQueue(
       return { ...item, ...updated };
     }
 
-    // لقائمة الانتظار السريعة: نعرض أقرب وقت شاغر محتمل
     if (item.status === 'waitlist') {
       return {
         ...item,
@@ -158,14 +146,6 @@ function createOutboundAction(
   };
 }
 
-/**
- * آلة حالات المحادثة الموحدة لواتساب (Conversation State Machine):
- * تدير:
- * 1. مسار الحجز المؤتمت (الاسم الثلاثي -> نوع الزيارة -> الرقم الأساسي + الوقت المرن)
- * 2. بوابة التأكيد المبكر (1 مؤكد / 2 اعتذار -> نقل للمتأخرين وعرض الشاغر على قائمة الانتظار)
- * 3. استلام الشواغر الفوري من قائمة الانتظار السريعة (1)
- * 4. الاستعلام اللحظي عن الدور (دوري / موعدي) أو الإلغاء (إلغاء)
- */
 export function processIncomingWhatsAppBookingMessage(params: {
   rawPhone: string;
   rawText: string;
@@ -195,14 +175,13 @@ export function processIncomingWhatsAppBookingMessage(params: {
     updatedAt: now.toISOString(),
   };
 
-  // البحث عن حجز فعّال لهذا الرقم
   const activeItem = queue.find(
     (q) =>
       normalizeIraqWhatsAppPhone(q.patientPhone) === phone &&
       ['waiting', 'awaiting-confirmation', 'confirmed', 'waitlist', 'latecomer'].includes(q.status)
   );
 
-  // 1) أوامر الاستعلام السريع عن الدور في أي وقت
+  // 1) الاستعلام السريع عن الدور
   if (['دوري', 'موعدي', 'حالتي', 'الوقت', 'متى دوري'].some((kw) => lower.includes(kw))) {
     if (activeItem) {
       const aheadCount = queue.filter(
@@ -230,7 +209,7 @@ export function processIncomingWhatsAppBookingMessage(params: {
     }
   }
 
-  // 2) أمر إلغاء الموعد من المريض -> تفعيل الاستبدال التلقائي فوراً
+  // 2) أمر إلغاء الموعد
   if (['الغاء', 'إلغاء', 'الغي', 'ألغي'].some((kw) => lower === kw || lower.startsWith(`${kw} `))) {
     if (activeItem) {
       queue = queue.map((q) => (q.id === activeItem.id ? { ...q, status: 'cancelled' } : q));
@@ -245,7 +224,6 @@ export function processIncomingWhatsAppBookingMessage(params: {
         )
       );
 
-      // عرض الشاغر فوراً لأول شخص في قائمة الانتظار السريعة
       const offerAction = offerVacancyToTopWaitlist(queue, params.settings, activeItem);
       if (offerAction) {
         queue = offerAction.updatedQueue;
@@ -255,13 +233,18 @@ export function processIncomingWhatsAppBookingMessage(params: {
       return {
         handled: true,
         updatedQueue: queue,
-        updatedSession: { phone, clinicId: params.settings.clinicId, state: 'IDLE', updatedAt: now.toISOString() },
+        updatedSession: {
+          phone,
+          clinicId: params.settings.clinicId,
+          state: 'IDLE',
+          updatedAt: now.toISOString(),
+        },
         outboundActions,
       };
     }
   }
 
-  // 3) حالة بوابة التأكيد المبكر (AWAITING_ARRIVAL_CONFIRM)
+  // 3) بوابة التأكيد المبكر
   if (
     session.state === 'AWAITING_ARRIVAL_CONFIRM' ||
     activeItem?.status === 'awaiting-confirmation'
@@ -292,7 +275,12 @@ export function processIncomingWhatsAppBookingMessage(params: {
         return {
           handled: true,
           updatedQueue: queue,
-          updatedSession: { phone, clinicId: params.settings.clinicId, state: 'IDLE', updatedAt: now.toISOString() },
+          updatedSession: {
+            phone,
+            clinicId: params.settings.clinicId,
+            state: 'IDLE',
+            updatedAt: now.toISOString(),
+          },
           outboundActions,
         };
       }
@@ -310,7 +298,6 @@ export function processIncomingWhatsAppBookingMessage(params: {
           )
         );
 
-        // عرض الشاغر على أول شخص في قائمة الانتظار السريعة
         if (params.settings.autoReplacementEnabled) {
           const offer = offerVacancyToTopWaitlist(queue, params.settings, targetItem);
           if (offer) {
@@ -322,14 +309,19 @@ export function processIncomingWhatsAppBookingMessage(params: {
         return {
           handled: true,
           updatedQueue: queue,
-          updatedSession: { phone, clinicId: params.settings.clinicId, state: 'IDLE', updatedAt: now.toISOString() },
+          updatedSession: {
+            phone,
+            clinicId: params.settings.clinicId,
+            state: 'IDLE',
+            updatedAt: now.toISOString(),
+          },
           outboundActions,
         };
       }
     }
   }
 
-  // 4) حالة عرض شاغر على شخص في قائمة الانتظار السريعة (WAITLIST_OFFER_SENT)
+  // 4) عرض شاغر لقائمة الانتظار السريعة
   if (session.state === 'WAITLIST_OFFER_SENT' && activeItem?.status === 'waitlist') {
     if (text === '1' || lower.includes('نعم') || lower.includes('موافق') || lower.includes('احجز')) {
       const assignedTicket = session.offeredTicketNumber || getNextBaseTicketNumber(queue);
@@ -362,7 +354,12 @@ export function processIncomingWhatsAppBookingMessage(params: {
       return {
         handled: true,
         updatedQueue: queue,
-        updatedSession: { phone, clinicId: params.settings.clinicId, state: 'IDLE', updatedAt: now.toISOString() },
+        updatedSession: {
+          phone,
+          clinicId: params.settings.clinicId,
+          state: 'IDLE',
+          updatedAt: now.toISOString(),
+        },
         outboundActions,
       };
     }
@@ -379,17 +376,24 @@ export function processIncomingWhatsAppBookingMessage(params: {
       return {
         handled: true,
         updatedQueue: queue,
-        updatedSession: { phone, clinicId: params.settings.clinicId, state: 'IDLE', updatedAt: now.toISOString() },
+        updatedSession: {
+          phone,
+          clinicId: params.settings.clinicId,
+          state: 'IDLE',
+          updatedAt: now.toISOString(),
+        },
         outboundActions,
       };
     }
   }
 
-  // 5) مسار الحجز المؤتمت: استلام الاسم الثلاثي (BOOKING_AWAITING_NAME)
+  // 5) استلام الاسم الثلاثي
   if (session.state === 'BOOKING_AWAITING_NAME') {
-    // استخراج الاسم ورقم هاتف بديل إن كتبه المراجع مع الاسم
     const phoneMatch = text.match(/(07\d{9}|9647\d{9})/);
-    const cleanName = text.replace(/(07\d{9}|9647\d{9})/g, '').replace(/[-–:،]/g, ' ').trim();
+    const cleanName = text
+      .replace(/(07\d{9}|9647\d{9})/g, '')
+      .replace(/[-–:،]/g, ' ')
+      .trim();
     const words = cleanName.split(/\s+/).filter(Boolean);
 
     if (words.length < 2) {
@@ -414,7 +418,9 @@ export function processIncomingWhatsAppBookingMessage(params: {
       createOutboundAction(
         phone,
         fullName,
-        `أهلاً *${fullName}*، تم تسجيل رقمك تلقائياً (${phoneMatch ? normalizeIraqWhatsAppPhone(phoneMatch[0]) : phone}).\n\n` +
+        `أهلاً *${fullName}*، تم تسجيل رقمك تلقائياً (${
+          phoneMatch ? normalizeIraqWhatsAppPhone(phoneMatch[0]) : phone
+        }).\n\n` +
           `يرجى اختيار نوع الزيارة بإرسال الرقم فقط:\n` +
           `*1* — كشف جديد\n` +
           `*2* — مراجعة\n` +
@@ -437,14 +443,15 @@ export function processIncomingWhatsAppBookingMessage(params: {
     };
   }
 
-  // 6) مسار الحجز المؤتمت: اختيار نوع الزيارة وتثبيت الرقم الأساسي والوقت المرن (BOOKING_AWAITING_TYPE)
+  // 6) اختيار نوع الزيارة
   if (session.state === 'BOOKING_AWAITING_TYPE') {
     const patientName = session.tempPatientName || params.profileName || 'مراجع كريم';
     let visitType: QueueVisitType | null = null;
 
     if (text === '1' || lower.includes('كشف')) visitType = 'new';
     else if (text === '2' || lower.includes('مراجع')) visitType = 'follow-up';
-    else if (text === '3' || lower.includes('انتظار') || lower.includes('سريع')) visitType = 'waitlist';
+    else if (text === '3' || lower.includes('انتظار') || lower.includes('سريع'))
+      visitType = 'waitlist';
 
     if (!visitType) {
       outboundActions.push(
@@ -520,13 +527,17 @@ export function processIncomingWhatsAppBookingMessage(params: {
     return {
       handled: true,
       updatedQueue: queue,
-      updatedSession: { phone, clinicId: params.settings.clinicId, state: 'IDLE', updatedAt: now.toISOString() },
+      updatedSession: {
+        phone,
+        clinicId: params.settings.clinicId,
+        state: 'IDLE',
+        updatedAt: now.toISOString(),
+      },
       outboundActions,
     };
   }
 
-  // 7) رسالة ترحيبية جديدة (IDLE) -> إذا لم تكن رداً على متابعة علاجية (1/2/3)، نبدأ مسار الحجز!
-  // ملاحظة: إذا كان النص 1 أو 2 أو 3 في حالة IDLE نتركه ليمر إلى محرك المتابعة العلاجية أولاً
+  // 7) تمرير الردود الرقمية 1/2/3 لمحرك المتابعة العلاجية عند IDLE
   if (['1', '2', '3'].includes(text)) {
     return {
       handled: false,
@@ -536,7 +547,6 @@ export function processIncomingWhatsAppBookingMessage(params: {
     };
   }
 
-  // إذا كان لدى المراجع حجز فعّال مسبقاً وأرسل رسالة عامة
   if (activeItem && ['waiting', 'confirmed'].includes(activeItem.status)) {
     outboundActions.push(
       createOutboundAction(
@@ -558,7 +568,6 @@ export function processIncomingWhatsAppBookingMessage(params: {
     };
   }
 
-  // بدء الحجز الجديد بطلب الاسم الثلاثي
   outboundActions.push(
     createOutboundAction(
       phone,
@@ -582,7 +591,6 @@ export function processIncomingWhatsAppBookingMessage(params: {
   };
 }
 
-/** إرسال عرض شاغر فوري لأول شخص في قائمة الانتظار السريعة */
 export function offerVacancyToTopWaitlist(
   queue: QueueItem[],
   settings: ClinicBookingSettings,
@@ -598,15 +606,15 @@ export function offerVacancyToTopWaitlist(
 
   return {
     updatedQueue: queue,
-    action: createOutboundAction(firstWaitlist.patientPhone, firstWaitlist.patientName, text, 'waitlist-offer'),
+    action: createOutboundAction(
+      firstWaitlist.patientPhone,
+      firstWaitlist.patientName,
+      text,
+      'waitlist-offer'
+    ),
   };
 }
 
-/**
- * الفحص الآلي الدوري (Sweep):
- * 1. يرسل تذكير تأكيد الحضور قبل الموعد بـ (2 / 3 / 4 ساعات) حسب إعداد العيادة.
- * 2. ينقل تلقائياً من انتهت مهلة تأكيده (مثلاً 40 دقيقة) إلى قائمة المتأخرين المرنة ويعرض الشاغر على قائمة الانتظار السريعة.
- */
 export function runBookingAutomationSweep(params: {
   queue: QueueItem[];
   settings: ClinicBookingSettings;
@@ -626,7 +634,6 @@ export function runBookingAutomationSweep(params: {
   let remindedCount = 0;
   let autoReplacedCount = 0;
 
-  // 1) فحص انتهاء مهلة التأكيد للاستبدال التلقائي
   if (params.settings.autoReplacementEnabled) {
     const expiredItems = queue.filter(
       (q) =>
@@ -658,14 +665,15 @@ export function runBookingAutomationSweep(params: {
 
   queue = recalculateDynamicQueue(queue, params.settings, now);
 
-  // 2) إرسال تذكير التأكيد المسبق قبل الموعد بـ reminderLeadMinutes (افتراضياً 180 دقيقة = 3 ساعات)
   queue = queue.map((item) => {
     if (item.status !== 'waiting') return item;
     const slotMinutes = hhmmToMinutes(item.expectedStartTime);
     const diffMinutes = slotMinutes - nowMinutes;
 
     if (diffMinutes > 0 && diffMinutes <= params.settings.reminderLeadMinutes) {
-      const deadline = new Date(nowMs + params.settings.confirmationGraceMinutes * 60 * 1000).toISOString();
+      const deadline = new Date(
+        nowMs + params.settings.confirmationGraceMinutes * 60 * 1000
+      ).toISOString();
       remindedCount++;
 
       outboundActions.push(
@@ -700,14 +708,19 @@ export function runBookingAutomationSweep(params: {
   };
 }
 
-/** توليد رسائل واتساب الجماعية لتأجيل مواعيد اليوم إلى يوم آخر */
 export function buildBulkPostponementMessages(params: {
   queue: QueueItem[];
   settings: ClinicBookingSettings;
   newDayLabel: string;
   reasonNote?: string;
 }): OutboundWhatsAppAction[] {
-  const activeStatuses = new Set(['waiting', 'awaiting-confirmation', 'confirmed', 'waitlist', 'latecomer']);
+  const activeStatuses = new Set([
+    'waiting',
+    'awaiting-confirmation',
+    'confirmed',
+    'waitlist',
+    'latecomer',
+  ]);
   const targets = params.queue.filter((q) => activeStatuses.has(q.status));
 
   return targets.map((item) => {
@@ -722,7 +735,6 @@ export function buildBulkPostponementMessages(params: {
   });
 }
 
-/** توليد رسائل إشعار الإزاحة الزمنية الطارئة (+15 / +30 / +45 دقيقة) */
 export function buildDelayShiftMessages(params: {
   queue: QueueItem[];
   settings: ClinicBookingSettings;
