@@ -1,5 +1,5 @@
 // ============================================================================
-// LOGOS Clinic — Core Domain Types & Contracts (Phase 9 Unified & Backwards-Compatible)
+// LOGOS Clinic — Core Domain Types & Contracts (Unified v2)
 // ============================================================================
 
 export type UiLanguage = 'ar' | 'en';
@@ -21,23 +21,112 @@ export type WorkspaceSectionId =
   | 'settings';
 
 export type SubscriptionPlanId = 'starter' | 'pro' | 'pro_ai' | 'enterprise';
+export type LicenseTier = SubscriptionPlanId;
 
 export interface PlanQuotaConfig {
   id: SubscriptionPlanId;
+  planName: string;
   nameAr: string;
   nameEn: string;
   monthlyPriceUsd: number;
   maxDoctors: number;
+  maxDevices: number;
   maxDailyBookings: number;
   aiScribeMonthlyLimit: number;
+  monthlyAiScribes: number;
+  monthlyWhatsAppMessages: number;
+  monthlyVoiceMinutes: number;
   whatsappAutoEnabled: boolean;
   anatomy3DEnabled: boolean;
   financeAnalyticsEnabled: boolean;
   customBrandingEnabled: boolean;
 }
 
+export function calculatePlanQuotas(tier: LicenseTier | string = 'pro_ai'): PlanQuotaConfig {
+  switch (tier) {
+    case 'starter':
+      return {
+        id: 'starter',
+        planName: 'Starter',
+        nameAr: 'الباقة الأساسية',
+        nameEn: 'Starter',
+        monthlyPriceUsd: 39,
+        maxDoctors: 1,
+        maxDevices: 2,
+        maxDailyBookings: 35,
+        aiScribeMonthlyLimit: 120,
+        monthlyAiScribes: 120,
+        monthlyWhatsAppMessages: 200,
+        monthlyVoiceMinutes: 180,
+        whatsappAutoEnabled: false,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: false,
+        customBrandingEnabled: false,
+      };
+    case 'pro':
+      return {
+        id: 'pro',
+        planName: 'Pro Clinic',
+        nameAr: 'الباقة الاحترافية',
+        nameEn: 'Pro Clinic',
+        monthlyPriceUsd: 79,
+        maxDoctors: 3,
+        maxDevices: 3,
+        maxDailyBookings: 100,
+        aiScribeMonthlyLimit: 400,
+        monthlyAiScribes: 400,
+        monthlyWhatsAppMessages: 1000,
+        monthlyVoiceMinutes: 600,
+        whatsappAutoEnabled: true,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: true,
+        customBrandingEnabled: true,
+      };
+    case 'enterprise':
+      return {
+        id: 'enterprise',
+        planName: 'Enterprise Center',
+        nameAr: 'باقة المراكز التخصصية',
+        nameEn: 'Enterprise Center',
+        monthlyPriceUsd: 199,
+        maxDoctors: 15,
+        maxDevices: 10,
+        maxDailyBookings: 500,
+        aiScribeMonthlyLimit: 3000,
+        monthlyAiScribes: 3000,
+        monthlyWhatsAppMessages: 6000,
+        monthlyVoiceMinutes: 3600,
+        whatsappAutoEnabled: true,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: true,
+        customBrandingEnabled: true,
+      };
+    case 'pro_ai':
+    default:
+      return {
+        id: 'pro_ai',
+        planName: 'Pro AI Clinical',
+        nameAr: 'باقة الذكاء السريري المتكاملة',
+        nameEn: 'Pro AI Clinical',
+        monthlyPriceUsd: 119,
+        maxDoctors: 5,
+        maxDevices: 5,
+        maxDailyBookings: 200,
+        aiScribeMonthlyLimit: 1000,
+        monthlyAiScribes: 1000,
+        monthlyWhatsAppMessages: 2500,
+        monthlyVoiceMinutes: 1500,
+        whatsappAutoEnabled: true,
+        anatomy3DEnabled: true,
+        financeAnalyticsEnabled: true,
+        customBrandingEnabled: true,
+      };
+  }
+}
+
 export type SpecialtyId =
   | 'dentistry'
+  | 'dental_general'
   | 'dermatology'
   | 'plastic_surgery'
   | 'cardiology'
@@ -47,14 +136,52 @@ export type SpecialtyId =
   | 'general_surgery'
   | 'orthopedics'
   | 'pediatrics'
+  | 'pediatrics_general'
   | 'internal_medicine'
+  | 'internal_general'
   | 'obgyn'
+  | 'obgyn_general'
   | 'ent'
   | 'urology'
   | 'gastroenterology'
   | 'pulmonology'
   | 'endocrinology'
-  | 'psychiatry';
+  | 'psychiatry'
+  | 'family_medicine'
+  | 'nephrology'
+  | 'rheumatology'
+  | (string & {});
+
+export type SpecialtyCategoryId =
+  | 'internal_medical'
+  | 'surgical'
+  | 'dental'
+  | 'pediatrics_women'
+  | 'diagnostics_support';
+
+export interface SpecialtyConfig {
+  id: SpecialtyId;
+  category: SpecialtyCategoryId;
+  nameAr: string;
+  nameEn: string;
+  iconName?: string;
+  anatomyModel: Anatomy3DModelType;
+  supportsProcedures?: boolean;
+  supportsBeforeAfter?: boolean;
+  supportsSessionTracker?: boolean;
+  defaultProcedures?: {
+    name: string;
+    nameEn?: string;
+    category: AestheticProcedureCategory;
+    defaultFee?: number;
+  }[];
+  quickTemplates?: {
+    chiefComplaints?: string[];
+    diagnoses?: string[];
+    labs?: string[];
+    radiology?: string[];
+  };
+}
 
 // ============================================================================
 // 1. Print Document & Prescription Designer Settings
@@ -76,12 +203,12 @@ export interface PrintDocumentDesignConfig {
   accentColor: string;
   arabicFont: 'IBM Plex Sans Arabic' | 'Cairo' | 'Tajawal';
   englishFont: 'Inter' | 'Plus Jakarta Sans' | 'Georgia';
-  prescriptionPaperSize: PrintPaperSize; // الافتراضي A5 للوصفة
-  reportPaperSize: PrintPaperSize; // الافتراضي A4 للتقرير والتحويل
+  prescriptionPaperSize: PrintPaperSize;
+  reportPaperSize: PrintPaperSize;
   headerLayout: 'split_bilingual' | 'centered_emblem' | 'minimal_bar';
   showLogo: boolean;
   showWatermark: boolean;
-  watermarkOpacity?: number; // 0.03 - 0.14
+  watermarkOpacity?: number;
   showDoctorSignature: boolean;
   showDoctorStamp: boolean;
   showQrCode: boolean;
@@ -123,13 +250,9 @@ export interface ClinicSettings {
   address: string;
   city: string;
   currency: 'IQD' | 'USD';
-  /** كشفية موحدة واحدة فقط */
   consultationFee: number;
-  /** إضافة لقطات/نقاط المجسم ثلاثي الأبعاد إلى التقرير الطبي اختيارياً */
   autoAttach3DToReport: boolean;
-  /** إظهار اسم العيادة والطبيب في ترويسة الوصفة والتقرير */
   showHeaderOnPrint: boolean;
-  /** السماح بالحجز الذاتي عبر واتساب */
   whatsappBookingEnabled: boolean;
   workingDays: number[];
   shiftStart: string;
@@ -662,7 +785,6 @@ export interface PatientRecord {
   address?: string;
   bloodGroup?: string;
   preferredLanguage?: UiLanguage;
-  /** مؤشرات سلامة دوائية فورية لـ LOGOS Clinical Safety Engine */
   isPregnant?: boolean;
   isBreastfeeding?: boolean;
   latestWeightKg?: number;
@@ -823,4 +945,150 @@ export interface ImportedPatientRecord {
   unmappedRawFields: Record<string, string>;
   confidence: 'high' | 'medium' | 'low';
   notes?: string;
+}
+
+// ============================================================================
+// 12. Smart WhatsApp Booking Engine, Queue & Recovery Types
+// ============================================================================
+
+export type QueueVisitType =
+  | 'new'
+  | 'follow-up'
+  | 'lab-return'
+  | 'waitlist'
+  | 'emergency';
+
+export type DynamicQueueItemStatus =
+  | 'waiting'
+  | 'awaiting-confirmation'
+  | 'confirmed'
+  | 'in-progress'
+  | 'completed'
+  | 'waitlist'
+  | 'latecomer'
+  | 'cancelled'
+  | 'no-show';
+
+export interface QueueItem {
+  id: string;
+  clinicId?: string;
+  ticketNumber: number;
+  patientName: string;
+  patientPhone: string;
+  visitType: QueueVisitType;
+  status: DynamicQueueItemStatus;
+  feeAmount?: number;
+  bookedAt: string;
+  expectedStartTime: string;
+  expectedTimeFormatted: string;
+  estimatedWaitMinutes: number;
+  source?: 'reception' | 'whatsapp-bot' | 'waitlist-promoted' | 'online';
+  reminderSentAt?: string;
+  confirmationDeadline?: string;
+  confirmedAt?: string;
+  notes?: string;
+}
+
+export interface ClinicBookingSettings {
+  clinicId: string;
+  clinicName: string;
+  doctorName: string;
+  whatsappNumber: string;
+  phoneNumberId?: string;
+  googleReviewUrl: string;
+  workStartTime: string;
+  avgConsultMinutes: number;
+  reminderLeadMinutes: number;
+  confirmationGraceMinutes: number;
+  delayOffsetMinutes: number;
+  autoReplacementEnabled: boolean;
+  newVisitFee: number;
+  followUpFee: number;
+}
+
+export type WhatsAppConversationState =
+  | 'IDLE'
+  | 'AWAITING_ARRIVAL_CONFIRM'
+  | 'WAITLIST_OFFER_SENT'
+  | 'BOOKING_AWAITING_NAME'
+  | 'BOOKING_AWAITING_TYPE';
+
+export interface WhatsAppConversationSession {
+  phone: string;
+  clinicId: string;
+  state: WhatsAppConversationState;
+  activeQueueItemId?: string;
+  offeredTicketNumber?: number;
+  tempPatientName?: string;
+  updatedAt: string;
+}
+
+export interface OutboundWhatsAppAction {
+  toPhone: string;
+  patientName: string;
+  text: string;
+  waMeUrl: string;
+  reason:
+    | 'booking-prompt'
+    | 'booking-confirmed'
+    | 'arrival-reminder'
+    | 'waitlist-offer'
+    | 'moved-to-latecomers'
+    | 'status-check'
+    | 'bulk-postponement'
+    | 'delay-shift'
+    | 'recovery-followup'
+    | 'google-review';
+}
+
+export type RecoveryStatus =
+  | 'pending'
+  | 'improved'
+  | 'slight'
+  | 'same'
+  | 'no_response';
+
+// ============================================================================
+// 13. Super Admin License Management Types
+// ============================================================================
+
+export interface ManagedLicenseRecord {
+  id: string;
+  licenseKey: string;
+  clinicName: string;
+  doctorName: string;
+  doctorPhone: string;
+  governorate?: string;
+  tier: LicenseTier;
+  status: 'active' | 'suspended' | 'expired' | 'wiped';
+  quotas: PlanQuotaConfig;
+  usage: {
+    aiScribesUsed: number;
+    whatsappMessagesUsed: number;
+    activeStaffSeats: number;
+  };
+  maxDevices: number;
+  boundDeviceIds: string[];
+  issuedAt: string;
+  expiresAt: string;
+  lastHeartbeatAt?: string;
+  remoteWipeTriggeredAt?: string;
+  wipeReason?: string;
+  notes?: string;
+}
+
+export interface SuperAdminAuditLog {
+  id: string;
+  timestamp: string;
+  action:
+    | 'ISSUE_LICENSE'
+    | 'SUSPEND_LICENSE'
+    | 'ACTIVATE_LICENSE'
+    | 'EXTEND_LICENSE'
+    | 'RESET_QUOTA'
+    | 'REMOTE_WIPE'
+    | 'UNBIND_DEVICES';
+  licenseKey: string;
+  clinicName: string;
+  details: string;
 }
