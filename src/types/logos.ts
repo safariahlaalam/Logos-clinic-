@@ -1092,3 +1092,66 @@ export interface SuperAdminAuditLog {
   clinicName: string;
   details: string;
 }
+export interface SubscriptionPlanConfig {
+  id: string;
+  tier: 'starter' | 'pro' | 'enterprise';
+  name: string;
+  nameAr: string;
+  nameEn: string;
+  priceMonthlyIqd: number;
+  priceMonthlyUsd: number;
+  maxDevices: number;
+  voiceMinutesLimit: number;
+  aiScribesLimit: number;
+  whatsappMessagesLimit: number;
+  featuresAr: string[];
+  featuresEn: string[];
+}
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
+  {
+    id: 'plan-starter',
+    tier: 'starter',
+    name: 'Starter Clinic',
+    nameAr: 'الباقة الأساسية للعيادات',
+    nameEn: 'Starter Clinic',
+    priceMonthlyIqd: 50000,
+    priceMonthlyUsd: 35,
+    maxDevices: 2,
+    voiceMinutesLimit: 120,
+    aiScribesLimit: 150,
+    whatsappMessagesLimit: 300,
+    featuresAr: ['إدارة الطابور والمرضى', 'الوصفة الإلكترونية والطباعة', 'حساب طبيب + استقبال'],
+    featuresEn: ['Queue & EMR Management', 'Electronic Rx & Printing', 'Doctor + Reception RBAC'],
+  },
+  {
+    id: 'plan-pro',
+    tier: 'pro',
+    name: 'Pro AI Clinical',
+    nameAr: 'الباقة الاحترافية بالذكاء السريري',
+    nameEn: 'Pro AI Clinical',
+    priceMonthlyIqd: 100000,
+    priceMonthlyUsd: 70,
+    maxDevices: 4,
+    voiceMinutesLimit: 600,
+    aiScribesLimit: 1000,
+    whatsappMessagesLimit: 1500,
+    featuresAr: ['المدوّن الصوتي AI الكامل', 'محرك الأمان الدوائي اللحظي', 'التشريح 3D وأتمتة واتساب'],
+    featuresEn: ['Full AI Voice Scribe', 'Real-Time Safety Copilot', '3D Anatomy & WhatsApp Bot'],
+  },
+  {
+    id: 'plan-enterprise',
+    tier: 'enterprise',
+    name: 'Medical Center Enterprise',
+    nameAr: 'باقة المراكز الطبية التخصصية',
+    nameEn: 'Medical Center Enterprise',
+    priceMonthlyIqd: 200000,
+    priceMonthlyUsd: 140,
+    maxDevices: 10,
+    voiceMinutesLimit: 2500,
+    aiScribesLimit: 5000,
+    whatsappMessagesLimit: 5000,
+    featuresAr: ['أجهزة غير محدودة للطاقم', 'دعم جميع التخصصات والعيادات', 'نسخ احتياطي وتقارير مالية متقدمة'],
+    featuresEn: ['Multi-Device Clinic Staff', 'All Specialties Enabled', 'Advanced Finance & Backups'],
+  },
+];
