@@ -34,27 +34,26 @@ export const viewport: Viewport = {
   ],
 };
 
-// NOTE: string built without template literals to avoid backtick issues
 const themeAndLocaleInitScript =
-  "(function() {" +
-  "try {" +
+  '(function() {' +
+  'try {' +
   "var savedTheme = localStorage.getItem('logos_theme_mode');" +
   "var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;" +
   "if (savedTheme === 'dark' || (savedTheme === 'system' && prefersDark)) {" +
   "document.documentElement.classList.add('dark');" +
-  "} else {" +
+  '} else {' +
   "document.documentElement.classList.remove('dark');" +
-  "}" +
+  '}' +
   "var savedLang = localStorage.getItem('logos_ui_lang');" +
   "if (savedLang === 'en') {" +
   "document.documentElement.lang = 'en';" +
   "document.documentElement.dir = 'ltr';" +
-  "} else {" +
+  '} else {' +
   "document.documentElement.lang = 'ar';" +
   "document.documentElement.dir = 'rtl';" +
-  "}" +
-  "} catch (e) {}" +
-  "})();";
+  '}' +
+  '} catch (e) {}' +
+  '})();';
 
 export default function RootLayout({
   children,
