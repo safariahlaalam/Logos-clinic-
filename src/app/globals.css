@@ -2,17 +2,59 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   Logos EMR — Minimalist Clinical Design Tokens (Light & Dark)
+   ========================================================================== */
 :root {
   --specialty-accent: #0f766e;
+  --specialty-accent-hover: #0d635c;
   --specialty-accent-soft: rgba(15, 118, 110, 0.08);
-  --specialty-accent-ring: rgba(15, 118, 110, 0.14);
-  --surface-canvas: #f8fafc;
+  --specialty-accent-ring: rgba(15, 118, 110, 0.16);
+  --clinic-mint: #e6f4f1;
+
+  --surface-canvas: #f7f9f8;
   --surface-card: #ffffff;
-  --surface-subtle: #f1f5f9;
-  --border-hairline: rgba(226, 232, 240, 0.9);
-  --ink-primary: #0f172a;
-  --ink-secondary: #475569;
-  --ink-muted: #94a3b8;
+  --surface-subtle: #f0f4f3;
+  --surface-elevated: #ffffff;
+  --surface-input: #ffffff;
+  --surface-input-hover: #fafcfc;
+
+  --border-hairline: rgba(203, 213, 225, 0.65);
+  --border-input: #dbe4e2;
+  --border-input-hover: #b8c9c5;
+
+  --ink-primary: #1f2933;
+  --ink-secondary: #52606d;
+  --ink-muted: #8b98a5;
+
+  --alert-danger-soft: rgba(220, 38, 38, 0.09);
+  --alert-danger-border: rgba(220, 38, 38, 0.32);
+}
+
+.dark {
+  --specialty-accent: #14b8a6;
+  --specialty-accent-hover: #2dd4bf;
+  --specialty-accent-soft: rgba(20, 184, 166, 0.14);
+  --specialty-accent-ring: rgba(20, 184, 166, 0.24);
+  --clinic-mint: rgba(15, 118, 110, 0.22);
+
+  --surface-canvas: #0b1220;
+  --surface-card: #111b2e;
+  --surface-subtle: #162238;
+  --surface-elevated: #18253d;
+  --surface-input: #0f192b;
+  --surface-input-hover: #132037;
+
+  --border-hairline: rgba(148, 163, 184, 0.16);
+  --border-input: rgba(148, 163, 184, 0.22);
+  --border-input-hover: rgba(148, 163, 184, 0.38);
+
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #7c8da6;
+
+  --alert-danger-soft: rgba(239, 68, 68, 0.16);
+  --alert-danger-border: rgba(248, 113, 113, 0.45);
 }
 
 html,
@@ -21,12 +63,18 @@ body {
   overflow-x: hidden;
   background-color: var(--surface-canvas);
   color: var(--ink-primary);
+  font-family: var(--font-ibm-arabic), var(--font-inter), system-ui, -apple-system, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* شريط تمرير نحيف وغير مزعج */
+html[dir="ltr"] body {
+  font-family: var(--font-inter), var(--font-ibm-arabic), system-ui, -apple-system, sans-serif;
+}
+
+/* شريط تمرير نحيف وهادئ */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -37,85 +85,116 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.34);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.55);
+  background: rgba(100, 116, 139, 0.56);
 }
 
 /* ==========================================================================
-   تصميم صناديق الإدخال (Minimalist Elevated Inputs) + ضمان التباين العالي
+   حقول الإدخال الطبية العملية والمدمجة (Compact Clinical Inputs — Light & Dark)
    ========================================================================== */
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 textarea,
 select {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  caret-color: var(--specialty-accent, #0f766e) !important;
-  -webkit-text-fill-color: #0f172a !important;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.875rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  background-color: var(--surface-input);
+  color: var(--ink-primary);
+  caret-color: var(--specialty-accent);
+  -webkit-text-fill-color: var(--ink-primary);
+  border: 1px solid var(--border-input);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
   transition:
-    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 0.2s ease;
+    border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.18s ease;
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):hover,
 textarea:hover,
 select:hover {
-  border-color: #cbd5e1;
-  background-color: #fcfdfe !important;
+  border-color: var(--border-input-hover);
+  background-color: var(--surface-input-hover);
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
 textarea:focus,
 select:focus {
   outline: none !important;
-  background-color: #ffffff !important;
-  border-color: var(--specialty-accent, #0f766e) !important;
+  background-color: var(--surface-input);
+  border-color: var(--specialty-accent) !important;
   box-shadow:
-    0 0 0 3.5px var(--specialty-accent-ring, rgba(15, 118, 110, 0.14)),
+    0 0 0 3px var(--specialty-accent-ring),
     0 2px 6px rgba(15, 23, 42, 0.04) !important;
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: #94a3b8 !important;
-  -webkit-text-fill-color: #94a3b8 !important;
+  color: var(--ink-muted);
+  -webkit-text-fill-color: var(--ink-muted);
   font-weight: 400;
-  opacity: 1;
+  opacity: 0.9;
 }
 
-/* تمدد تلقائي لحقول الكتابة السريرية الطويلة */
+/* تمدد سلس ومضغوط لحقول الكتابة السريرية دون تضخم مزعج */
 textarea {
   field-sizing: content;
-  min-height: 4.5rem;
+  min-height: 2.85rem;
+  max-height: 16rem;
   resize: vertical;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
-/* بطاقات زجاجية/شعرية نظيفة */
+.clinical-input-compact {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* بطاقات طبية نظيفة وبسيطة */
 .minimal-card {
   background-color: var(--surface-card);
   border: 1px solid var(--border-hairline);
-  border-radius: 1.25rem;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.025), 0 1px 2px rgba(15, 23, 42, 0.015);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  border-radius: 1.125rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03), 0 1px 2px rgba(15, 23, 42, 0.015);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
 .minimal-card:hover {
-  border-color: rgba(203, 213, 225, 0.95);
+  border-color: var(--border-input-hover);
 }
 
-/* حركات الأنيميشن للمساعد الذكي التفاعلي */
+/* شريط الأمان السريري الثابت (الحساسية والأمراض المزمنة) */
+.clinical-safety-bar {
+  background: linear-gradient(
+    90deg,
+    var(--clinic-mint) 0%,
+    var(--surface-card) 100%
+  );
+  border: 1px solid var(--border-hairline);
+}
+
+/* تنبيه أمان دوائي أحمر صريح (لوغوس كوبايلوت) */
+.copilot-critical-banner {
+  background-color: var(--alert-danger-soft);
+  border: 1.5px solid var(--alert-danger-border);
+  color: #b91c1c;
+}
+
+.dark .copilot-critical-banner {
+  color: #fca5a5;
+}
+
+/* ==========================================================================
+   أنيميشن لوغوس كوبايلوت (Logos Copilot Animations)
+   ========================================================================== */
 @keyframes aiToastEnter {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(12px) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -125,49 +204,108 @@ textarea {
 
 @keyframes aiPulseGlow {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.28);
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.3);
   }
   50% {
-    box-shadow: 0 0 0 8px rgba(15, 118, 110, 0);
+    box-shadow: 0 0 0 9px rgba(15, 118, 110, 0);
+  }
+}
+
+@keyframes aiDangerGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 11px rgba(220, 38, 38, 0);
   }
 }
 
 @keyframes aiWave {
   0%, 100% {
-    transform: scaleY(0.5);
+    transform: scaleY(0.45);
   }
   50% {
-    transform: scaleY(1.25);
+    transform: scaleY(1.28);
   }
 }
 
 .animate-ai-toast {
-  animation: aiToastEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: aiToastEnter 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-ai-glow {
   animation: aiPulseGlow 2.4s infinite;
 }
 
+.animate-ai-danger {
+  animation: aiDangerGlow 1.5s infinite;
+}
+
 .animate-ai-wave {
-  animation: aiWave 1s ease-in-out infinite;
+  animation: aiWave 0.95s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   محرك الطباعة الدقيق (A5 للوصفة الطبية / A4 للتقرير والتحويل والمدمج)
+   ========================================================================== */
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@page rx-a5 {
+  size: A5 portrait;
+  margin: 7mm;
+}
+
+@page doc-a4 {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+.print-page-a5 {
+  page: rx-a5;
+}
+
+.print-page-a4 {
+  page: doc-a4;
 }
 
 @media print {
+  html,
   body {
     background: #ffffff !important;
-    color: #09090b !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
+
   .no-print {
     display: none !important;
   }
+
   .print-only-container {
     position: static !important;
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
+  }
+
+  .print-page-break {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  .print-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }
