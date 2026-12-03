@@ -123,7 +123,6 @@ function SmartInputBox({
 
   const activeToken = useMemo(() => {
     const parts = (value || '').split(/[\n،,;]+/);
-
     return (parts[parts.length - 1] || '').trim().toLowerCase();
   }, [value]);
 
@@ -135,8 +134,7 @@ function SmartInputBox({
   }, [focused, activeToken]);
 
   const selectTerm = (term: string) => {
-    const parts = (value || '').split(/([
-،,;]+)/);
+    const parts = (value || '').split(/([\n،,;]+)/);
     if (parts.length <= 1) {
       onChange(term);
     } else {
@@ -434,30 +432,23 @@ export function DoctorWorkspace({
     const text = voiceTranscript.trim();
     if (!text) return;
     if (voiceSections.history) {
-      setHistoryOfPresentIllness((prev) => (prev ? `${prev}
-${text}` : text));
+      setHistoryOfPresentIllness((prev) => (prev ? `${prev}\n${text}` : text));
     }
     if (voiceSections.examination) {
-      setGeneralExam((prev) => (prev ? `${prev}
-Clinical exam dictated: ${text}` : text));
+      setGeneralExam((prev) => (prev ? `${prev}\nClinical exam dictated: ${text}` : text));
     }
     if (voiceSections.specialClinicalExams) {
-      setSpecialClinicalExams((prev) => (prev ? `${prev}
-${text}` : text));
+      setSpecialClinicalExams((prev) => (prev ? `${prev}\n${text}` : text));
     }
     if (voiceSections.specialProcedures) {
-      setSpecialProcedures((prev) => (prev ? `${prev}
-${text}` : text));
+      setSpecialProcedures((prev) => (prev ? `${prev}\n${text}` : text));
     }
     if (voiceSections.diagnosis && !diagnosis) {
       setDiagnosis(text.slice(0, 120));
     }
     if (voiceSections.referralLetter) {
       setReferralBody(
-        `تحية طيبة وبعد،
-نحيل إليكم المريض (${patientName || 'المراجع'}) للتقييم التخصصي.
-ملخص الحالة السريرية:
-${text}`
+        `تحية طيبة وبعد،\nنحيل إليكم المريض (${patientName || 'المراجع'}) للتقييم التخصصي.\nملخص الحالة السريرية:\n${text}`
       );
       if (!voiceSections.history && !voiceSections.examination) {
         setActiveStage('referral');
@@ -681,8 +672,7 @@ ${text}`
           <HighResAnatomy3DViewer
             specialtyId={settings.specialtyId}
             onInsertClinicalFinding={(note) => {
-              setGeneralExam((prev) => (prev ? `${prev}
-${note}` : note));
+              setGeneralExam((prev) => (prev ? `${prev}\n${note}` : note));
             }}
           />
         )}
