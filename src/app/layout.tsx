@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { LicenseGate } from '@/components/LicenseGate';
 import ClinicShell from '@/components/ClinicShell';
+import PwaRegistrar from '@/components/PwaRegistrar';
 import {
   LogosSplashScreen,
   MedicalThemeSync,
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
   title: 'logos clinic | From logos software services',
   description:
     'منصة logos clinic السريرية المتكاملة لإدارة العيادات والمراكز الطبية — From logos software services',
+  manifest: '/manifest.json',
   icons: {
     icon: '/icon.svg',
     apple: '/icon.svg',
@@ -20,7 +22,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#050505',
+  themeColor: '#0d9488',
 };
 
 export default function RootLayout({
@@ -31,6 +33,7 @@ export default function RootLayout({
   return (
     <html lang="ar" dir="rtl" suppressHydrationWarning>
       <body className="antialiased selection:bg-teal-600 selection:text-white">
+        <PwaRegistrar />
         <MedicalThemeSync />
         <LogosSplashScreen language="ar" />
         <LicenseGate>
