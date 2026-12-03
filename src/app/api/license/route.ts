@@ -6,19 +6,22 @@ import {
 
 const BUILTIN_VALID_KEYS: Record<
   string,
-  { clinicName: string; doctorName: string; tier: SubscriptionPlanId }
+  { clinicId: string; clinicName: string; doctorName: string; tier: SubscriptionPlanId }
 > = {
   'LOGOS-PRO-2026': {
+    clinicId: 'CLN-PRO-2026',
     clinicName: 'عيادة لوغوس التخصصية',
     doctorName: 'د. الطبيب المعتمد',
     tier: 'pro',
   },
   'LOGOS-AI-2026': {
+    clinicId: 'CLN-AI-2026',
     clinicName: 'مركز لوغوس الطبي الذكي',
     doctorName: 'د. الطبيب المعتمد',
     tier: 'pro_ai',
   },
   'LOGOS-ENTERPRISE-2026': {
+    clinicId: 'CLN-ENT-2026',
     clinicName: 'مجمع لوغوس الطبي المتكامل',
     doctorName: 'د. المدير الطبي',
     tier: 'enterprise',
@@ -43,13 +46,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // التحقق من المفاتيح المدمجة أو المفاتيح الصادرة بصيغة LOGOS-XXXX-XXXX
       const envMasterKey = (
         process.env.LOGOS_MASTER_LICENSE_KEY || ''
       ).toUpperCase();
 
       const matchedBuiltin = BUILTIN_VALID_KEYS[rawKey];
-      const matchesPattern = /^LOGOS-[A-Z0-9]{2,12}-[A-Z0-9]{2,12}$/.test(
+      // يدعم صيغ LOGOS-XXXX-XXXX وكذلك LOGOS-PRO-XXXX-XXXX الصادرة من لوحة المالك
+      const matchesPattern = /^LOGOS-[A-Z0-9]{2,12}(-[A-Z0-9]{2,12}){1,3}$/.test(
         rawKey
       );
 
@@ -67,9 +70,14 @@ export async function POST(req: NextRequest) {
       const expiresDate = new Date();
       expiresDate.setFullYear(expiresDate.getFullYear() + 1);
 
+      const derivedClinicId =
+        matchedBuiltin?.clinicId ||
+        `CLN-${rawKey.replace(/[^A-Z0-9]/g, '').slice(-8)}`;
+
       return NextResponse.json({
         valid: true,
         license: {
+          clinicId: derivedClinicId,
           licenseKey: rawKey,
           clinicName: matchedBuiltin?.clinicName || 'عيادة LOGOS الطبية',
           doctorName: matchedBuiltin?.doctorName || 'د. الطبيب المعالج',
