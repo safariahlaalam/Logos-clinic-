@@ -36,7 +36,7 @@ export interface VoiceFullReportResult {
     instructions?: string;
   }>;
   diagnostics?: Array<{
-    type: 'lab' | 'imaging' | string;
+    type: 'lab' | 'imaging' | 'radiology' | 'procedure' | string;
     name: string;
     urgency?: 'routine' | 'urgent' | string;
   }>;
@@ -74,10 +74,6 @@ interface VoiceFullReportModalProps {
   onApplyFullReport: (report: VoiceFullReportResult) => void;
 }
 
-/**
- * محلل سريري محلي احتياطي (Offline Clinical Parser)
- * يستخرج العلامات الحيوية والأقسام السريرية من النص الصوتي حتى عند انقطاع الإنترنت
- */
 function parseTranscriptLocally(rawText: string): VoiceFullReportResult {
   const text = rawText.trim();
   const result: VoiceFullReportResult = {
@@ -86,31 +82,26 @@ function parseTranscriptLocally(rawText: string): VoiceFullReportResult {
     diagnostics: [],
   };
 
-  // استخراج ضغط الدم BP (مثل 130/85)
   const bpMatch = text.match(/\b(\d{2,3}\s*\/\s*\d{2,3})\b/);
   if (bpMatch && result.vitalSigns) {
     result.vitalSigns.bp = bpMatch[1].replace(/\s+/g, '');
   }
 
-  // استخراج النبض HR
   const hrMatch = text.match(/(?:نبض|pulse|hr)\s*[:\-]?\s*(\d{2,3})/i);
   if (hrMatch && result.vitalSigns) {
     result.vitalSigns.hr = hrMatch[1];
   }
 
-  // استخراج الأكسجين SpO2
   const spo2Match = text.match(/(?:أكسجين|اوكسجين|spo2|o2)\s*[:\-]?\s*(\d{2,3})/i);
   if (spo2Match && result.vitalSigns) {
     result.vitalSigns.spo2 = spo2Match[1];
   }
 
-  // استخراج الحرارة Temp
   const tempMatch = text.match(/(?:حرارة|temp)\s*[:\-]?\s*(\d{2}(?:\.\d)?)/i);
   if (tempMatch && result.vitalSigns) {
     result.vitalSigns.temp = tempMatch[1];
   }
 
-  // تقسيم الجمل لتوزيعها منطقياً على الشكوى، الفحص، والتشخيص
   const sentences = text
     .split(/[.،\n]+/)
     .map((s) => s.trim())
@@ -136,7 +127,10 @@ function parseTranscriptLocally(rawText: string): VoiceFullReportResult {
     )
   );
   if (diagSentence) {
-    result.diagnosis = diagSentence.replace(/^(?:التشخيص|diagnosis)\s*[:\-]?\s*/i, '');
+    result.diagnosis = diagSentence.replace(
+      /^(?:التشخيص|diagnosis)\s*[:\-]?\s*/i,
+      ''
+    );
   }
 
   return result;
@@ -147,8 +141,6 @@ export default function VoiceFullReportModal({
   onClose,
   lang,
   specialtyId,
-  specialtyNameAr,
-  specialtyNameEn,
   patient,
   currentVitals,
   onApplyFullReport,
@@ -168,8 +160,7 @@ export default function VoiceFullReportModal({
     if (typeof window === 'undefined') return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const win = window as any;
-    const SpeechRec =
-      win.SpeechRecognition || win.webkitSpeechRecognition;
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
 
     if (!SpeechRec) {
       setSpeechSupported(false);
@@ -234,15 +225,12 @@ export default function VoiceFullReportModal({
     if (!transcript.trim()) return;
     setAnalyzing(true);
     try {
-      // محاولة التحليل عبر مسار الذكاء الاصطناعي في السيرفر إن وجد
-      const res = await fetch('/api/ai-copilot', {
+      const res = await fetch('/api/ai-scribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mode: 'voice_scribe',
           transcript,
           specialtyId,
-          specialtyName: isAr ? specialtyNameAr : specialtyNameEn,
           patient,
           currentVitals,
           lang,
@@ -251,8 +239,10 @@ export default function VoiceFullReportModal({
 
       if (res.ok) {
         const data = await res.json();
-        if (data?.structuredReport) {
-          setParsedPreview(data.structuredReport);
+        const structured =
+          data?.report || data?.data || data?.structuredReport;
+        if (structured) {
+          setParsedPreview(structured);
           setAnalyzing(false);
           return;
         }
