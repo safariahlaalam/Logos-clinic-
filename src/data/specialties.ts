@@ -1,4 +1,5 @@
 import { SpecialtyConfig, SpecialtyId } from '@/types/logos';
+import { getSpecialtyExpandedCatalog } from './catalogExpansion';
 
 const RAW_SPECIALTIES: SpecialtyConfig[] = [
   {
@@ -278,23 +279,43 @@ const RAW_SPECIALTIES: SpecialtyConfig[] = [
   },
 ];
 
-export const SPECIALTIES: SpecialtyConfig[] = RAW_SPECIALTIES.map((sp) => ({
-  ...sp,
-  diagnosesTemplates: sp.diagnosesTemplates || sp.quickTemplates?.diagnoses || [],
-  commonMedications: sp.commonMedications || sp.quickTemplates?.medications || [],
-  commonDiagnostics: sp.commonDiagnostics || [
-    ...(sp.quickTemplates?.labs || []).map((name) => ({
-      type: 'lab' as const,
-      name,
-      urgency: 'routine' as const,
+export const SPECIALTIES: SpecialtyConfig[] = RAW_SPECIALTIES.map((sp) => {
+  const expanded = getSpecialtyExpandedCatalog(sp.id);
+  const mergedDiagnoses = Array.from(
+    new Set([
+      ...(sp.quickTemplates?.diagnoses || []),
+      ...expanded.diagnoses.slice(0, 60).map((d) => d.labelEn),
+    ])
+  );
+  const mergedMeds = [
+    ...(sp.quickTemplates?.medications || []),
+    ...expanded.medications.slice(0, 40).map((m) => ({
+      drugName: m.labelAr,
+      dosage: m.dosage || '',
+      frequency: m.frequency || 'مرتين يومياً',
+      duration: m.duration || '7 أيام',
+      instructions: m.instructions,
     })),
-    ...(sp.quickTemplates?.radiology || []).map((name) => ({
-      type: 'radiology' as const,
-      name,
-      urgency: 'routine' as const,
-    })),
-  ],
-}));
+  ];
+
+  return {
+    ...sp,
+    diagnosesTemplates: mergedDiagnoses,
+    commonMedications: mergedMeds,
+    commonDiagnostics: [
+      ...(sp.quickTemplates?.labs || []).map((name) => ({
+        type: 'lab' as const,
+        name,
+        urgency: 'routine' as const,
+      })),
+      ...(sp.quickTemplates?.radiology || []).map((name) => ({
+        type: 'radiology' as const,
+        name,
+        urgency: 'routine' as const,
+      })),
+    ],
+  };
+});
 
 export function getSpecialtyById(id?: SpecialtyId): SpecialtyConfig {
   return SPECIALTIES.find((item) => item.id === id) || SPECIALTIES[0];
