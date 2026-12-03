@@ -478,8 +478,8 @@ p.fullName.trim() === ticket.patientName.trim() ||
 if (!matched) {
 const nowIso = new Date().toISOString();
 matched = {
-id: ⁠pat-${Date.now()}⁠,
-fileNumber: ⁠LG-${1000 + patients.length + 1}⁠,
+id: `pat-${Date.now()}`,
+fileNumber: `LG-${1000 + patients.length + 1}`,
 fullName: ticket.patientName,
 age: 35,
 gender: 'male',
