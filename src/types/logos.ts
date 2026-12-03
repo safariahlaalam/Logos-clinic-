@@ -286,3 +286,115 @@ export function calculatePediatricDose(params: {
     singleDoseMl,
   };
 }
+// src/types/logos.ts (الإضافات والتحديثات الأساسية)
+
+export interface DoctorDrugTemplateItem {
+  drugName: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions: string;
+}
+
+export interface DoctorDrugTemplate {
+  id: string;
+  templateNumber: number; // رقم القالب في أرشيف الطبيب (1, 2, 3...)
+  title: string;
+  items: DoctorDrugTemplateItem[];
+  createdAt: string;
+}
+
+export interface ClinicSettings {
+  clinicName: string;
+  clinicNameAr: string;
+  clinicNameEn: string;
+  doctorName: string;
+  doctorNameAr: string;
+  doctorNameEn: string;
+  specialtyId: SpecialtyId;
+  specialtyAr: string;
+  phone: string;
+  addressAr: string;
+  consultationFee: number;
+  defaultConsultationFeeIqd: number;
+  currency: 'IQD' | 'USD';
+  paperSize: 'A5' | 'A4';
+  themeColorId: MedicalThemeColorId;
+  language: UiLanguage;
+  googleReviewUrl?: string;
+  // الشعار والختم
+  clinicLogoDataUrl?: string;  // إذا كان فارغاً يُستخدم شعار لوغوس لامدا (Λ) الافتراضي
+  clinicStampDataUrl?: string; // صورة ختم العيادة وتظهر في أسفل الوصفة
+  stampOpacity?: number;       // شفافية الختم (افتراضي 0.9)
+  // أرشيف قوالب الأدوية اليدوية الخاصة بالطبيب
+  customDrugTemplates?: DoctorDrugTemplate[];
+  // التحاليل المستمرة السريعة في الشريط العلوي فقط
+  frequentLabShortcuts?: string[];
+}
+
+export interface SubscriptionPlanConfig {
+  id: SubscriptionPlanId;
+  nameAr: string;
+  nameEn: string;
+  monthlyIqd: number;
+  yearlyIqd: number;
+  extraDoctorMonthlyIqd: number;
+  badgeAr?: string;
+  featuresAr: string[];
+}
+
+export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
+  {
+    id: 'starter',
+    nameAr: 'الباقة الأساسية (Starter)',
+    nameEn: 'Starter Clinic',
+    monthlyIqd: 35000,
+    yearlyIqd: 336000,
+    extraDoctorMonthlyIqd: 15000,
+    featuresAr: [
+      'سجل مرضى إلكتروني غير محدود (EMR)',
+      'طباعة الوصفات A5 والتقارير A4 مع الشعار والختم',
+      'إدارة الطابور والمواعيد اليومية',
+    ],
+  },
+  {
+    id: 'pro',
+    nameAr: 'الباقة الاحترافية (Pro)',
+    nameEn: 'Pro Specialty',
+    monthlyIqd: 60000,
+    yearlyIqd: 576000,
+    extraDoctorMonthlyIqd: 25000,
+    featuresAr: [
+      'جميع ميزات الباقة الأساسية',
+      'استوديو التشريح 3D فائق الدقة والتقطيع الداخلي',
+      'ربط حاسبة الاستقبال والسكرتير المباشر',
+    ],
+  },
+  {
+    id: 'pro_ai',
+    nameAr: 'الباقة الذكية المتكاملة (Pro AI)',
+    nameEn: 'Pro AI Suite',
+    monthlyIqd: 85000,
+    yearlyIqd: 816000,
+    extraDoctorMonthlyIqd: 35000,
+    badgeAr: 'الأكثر اختياراً',
+    featuresAr: [
+      'الإدخال الصوتي الشامل بالذكاء الاصطناعي (AI Scribe)',
+      'مساعد القرار السريري والتنبيهات الدوائية (AI Copilot)',
+      'أتمتة رسائل وتذكيرات واتساب للمراجعين',
+    ],
+  },
+  {
+    id: 'enterprise',
+    nameAr: 'باقة المراكز والمجمعات الطبية (Enterprise)',
+    nameEn: 'Medical Center Enterprise',
+    monthlyIqd: 150000,
+    yearlyIqd: 1440000,
+    extraDoctorMonthlyIqd: 30000,
+    featuresAr: [
+      'تعدد العيادات والاختصاصات والأطباء',
+      'التحليل المالي المتقدم وتقارير الأرباح',
+      'دعم فني مخصص ونسخ احتياطي سحابي',
+    ],
+  },
+];
