@@ -170,6 +170,21 @@ export interface SpecialtyDefaultProcedure {
   defaultFee?: number;
 }
 
+export interface SpecialtyMedicationPreset {
+  drugName: string;
+  genericName?: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions?: string;
+}
+
+export interface SpecialtyDiagnosticPreset {
+  type: 'lab' | 'radiology' | 'procedure' | 'other';
+  name: string;
+  urgency?: 'routine' | 'urgent';
+}
+
 export interface SpecialtyConfig {
   id: SpecialtyId;
   category: SpecialtyCategoryId;
@@ -180,24 +195,18 @@ export interface SpecialtyConfig {
   supportsBeforeAfter?: boolean;
   supportsSessionTracker?: boolean;
   defaultProcedures?: SpecialtyDefaultProcedure[];
+  examinationTemplates?: string[];
+  diagnosesTemplates?: string[];
+  commonMedications?: SpecialtyMedicationPreset[];
+  commonDiagnostics?: SpecialtyDiagnosticPreset[];
   quickTemplates?: {
     chiefComplaints?: string[];
     diagnoses?: string[];
     labs?: string[];
     radiology?: string[];
-    medications?: {
-      drugName: string;
-      dosage: string;
-      frequency: string;
-      duration: string;
-      instructions?: string;
-    }[];
+    medications?: SpecialtyMedicationPreset[];
   };
 }
-
-// ============================================================================
-// 1. Print Document & Prescription Designer Settings
-// ============================================================================
 
 export type PrintTemplateStyle =
   | 'executive_teal'
@@ -237,10 +246,6 @@ export interface PrintDocumentDesignConfig {
   footerDisclaimerEn?: string;
 }
 
-// ============================================================================
-// 2. Clinic Settings
-// ============================================================================
-
 export interface ClinicSettings {
   clinicName: string;
   clinicNameEn?: string;
@@ -270,10 +275,6 @@ export interface ClinicSettings {
   defaultPrintMode?: PrintDocumentMode;
   printDesign?: PrintDocumentDesignConfig;
 }
-
-// ============================================================================
-// 3. 3D Anatomy & Dental Jaw Models
-// ============================================================================
 
 export type Anatomy3DModelType =
   | 'dental_jaw'
@@ -347,10 +348,6 @@ export interface AnatomySnapshot {
   createdAt: string;
 }
 
-// ============================================================================
-// 4. Procedures & Clinical Safety Copilot
-// ============================================================================
-
 export interface ProcedureEntry {
   id: string;
   name: string;
@@ -393,10 +390,6 @@ export interface CopilotClinicalAlert {
   safeAlternativeAr?: string;
   safeAlternativeEn?: string;
 }
-
-// ============================================================================
-// 5. Medications, Diagnostics & Clinical Visits
-// ============================================================================
 
 export interface PrescriptionItem {
   id: string;
@@ -495,10 +488,6 @@ export interface ClinicalVisit {
   createdAt: string;
   updatedAt: string;
 }
-
-// ============================================================================
-// 6. Finance & Super Admin License Management
-// ============================================================================
 
 export interface ClinicExpenseRecord {
   id: string;
