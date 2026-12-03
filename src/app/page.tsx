@@ -1,36 +1,23 @@
 'use client';
-import CleanPatientHeader from '@/components/patient/CleanPatientHeader';
-import LiveClinicalCopilotWidget from '@/components/ai/LiveClinicalCopilotWidget';
-import {
-  MEDICAL_THEME_22_COLORS,
-  applyMedicalThemeColor,
-} from '@/data/medicalThemes';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   Baby,
   Box,
-  Calculator,
   Check,
   CheckCircle2,
-  ClipboardList,
   Download,
   FileSpreadsheet,
-  FileText,
   FlaskConical,
-  HeartPulse,
   Mic,
   MicOff,
   Pill,
   Plus,
-  Printer,
   RefreshCw,
   Save,
   Search,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -56,6 +43,10 @@ import {
 import { SPECIALTIES, getSpecialtyConfig } from '@/data/specialties';
 import { searchClinicalCatalog } from '@/data/catalogExpansion';
 import {
+  MEDICAL_THEME_22_COLORS,
+  applyMedicalThemeColor,
+} from '@/data/medicalThemes';
+import {
   StoredLicenseSession,
   getActiveStaffSession,
 } from '@/lib/license-guard';
@@ -72,6 +63,8 @@ import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorsModal';
 import PrintDocumentStudio from '@/components/PrintDocumentStudio';
 import { PrescriptionPreviewModal } from '@/components/PrescriptionPreviewModal';
 import SuperAdminOwnerModal from '@/components/SuperAdminOwnerModal';
+import CleanPatientHeader from '@/components/patient/CleanPatientHeader';
+import LiveClinicalCopilotWidget from '@/components/ai/LiveClinicalCopilotWidget';
 
 // ============================================================================
 // مفاتيح التخزين المحلي الموحدة مع بقية مكونات المنظومة
@@ -256,7 +249,7 @@ function computeFinanceFallbackJs(payload: {
     }
 
     totalRevenue += visitRev;
-    const bKey = vDate.slice(5); // MM-DD
+    const bKey = vDate.slice(5);
     const b = buckets.get(bKey) || { revenue: 0, expenses: 0, patientsCount: 0 };
     b.revenue += visitRev;
     if (countable) b.patientsCount += 1;
@@ -344,9 +337,7 @@ function LogosClinicalWorkspace({
   // النوافذ المنبثقة
   const [calcModalOpen, setCalcModalOpen] = useState(false);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
-  const [previewMode, setPreviewMode] = useState<PrintDocumentMode>(
-    'full_report_with_rx'
-  );
+  const [previewMode] = useState<PrintDocumentMode>('full_report_with_rx');
   const [superAdminOpen, setSuperAdminOpen] = useState(false);
 
   // وضع التبويب الفرعي داخل قسم التشريح / طب الأطفال
@@ -359,7 +350,7 @@ function LogosClinicalWorkspace({
   const [medDosage, setMedDosage] = useState('');
   const [medFreq, setMedFreq] = useState('مرتين يومياً');
   const [medDuration, setMedDuration] = useState('5 أيام');
-  const [medInstructions, setMedInstructions] = useState('بعد الطعام');
+  const [medInstructions] = useState('بعد الطعام');
   const [medDropdownOpen, setMedDropdownOpen] = useState(false);
 
   const [diagQuery, setDiagQuery] = useState('');
@@ -404,6 +395,11 @@ function LogosClinicalWorkspace({
 
   const isArabic = lang === 'ar';
   const currencyLabel = clinicSettings.currency === 'USD' ? '$' : 'د.ع';
+
+  // تطبيق الهوية اللونية المختارة من الـ 22 لوناً طبياً
+  useEffect(() => {
+    applyMedicalThemeColor(clinicSettings.themeColorId);
+  }, [clinicSettings.themeColorId]);
 
   // 1. تحميل البيانات المحلية عند بدء التشغيل ومزامنتها مع جلسة الترخيص
   useEffect(() => {
@@ -1094,7 +1090,6 @@ function LogosClinicalWorkspace({
             : 'JSON backup restored successfully.'
         );
       } else {
-        // استيراد CSV بسيط (الاسم، العمر، الجنس، الهاتف)
         const lines = text
           .split(/\r?\n/)
           .map((l) => l.trim())
@@ -1164,117 +1159,14 @@ function LogosClinicalWorkspace({
          ==================================================================== */}
       {activeSection === 'consultation' && !isReceptionRole && (
         <div className="space-y-4">
-          {/* شريط المريض النشط والتنقل السريع بين مراجعي اليوم */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-600 text-sm font-black text-white">
-                #{activeVisit.queueNumber}
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={activeVisit.id}
-                    onChange={(e) => setActiveVisitId(e.target.value)}
-                    className="logos-input font-extrabold text-clinic-ink"
-                    aria-label="اختيار المريض النشط"
-                  >
-                    {visits.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        #{v.queueNumber} — {v.patientName} ({v.visitDate})
-                      </option>
-                    ))}
-                  </select>
-                  <span className="rounded-lg bg-clinic-subtle px-2.5 py-1 text-xs font-semibold text-clinic-secondary">
-                    {activeVisit.patientAge} {isArabic ? 'سنة' : 'yrs'} •{' '}
-                    {activeVisit.patientGender === 'male'
-                      ? isArabic
-                        ? 'ذكر'
-                        : 'Male'
-                      : isArabic
-                      ? 'أنثى'
-                      : 'Female'}
-                  </span>
-                </div>
-
-                {/* شارات الحساسية والأمراض المزمنة */}
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                  {activePatient?.allergies?.length ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 font-bold text-rose-700 dark:text-rose-300">
-                      <ShieldAlert className="h-3 w-3" />
-                      {isArabic ? 'حساسية:' : 'Allergies:'}{' '}
-                      {activePatient.allergies.join('، ')}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                      <ShieldCheck className="h-3 w-3" />
-                      {isArabic ? 'لا توجد حساسية مسجلة' : 'NKDA'}
-                    </span>
-                  )}
-                  {activePatient?.chronicDiseases?.map((cd, i) => (
-                    <span
-                      key={i}
-                      className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-semibold text-amber-800 dark:text-amber-300"
-                    >
-                      {cd}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* أزرار الأدوات السريرية والطباعة السريعة */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCalcModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-2 text-xs font-bold text-clinic-ink transition hover:border-teal-600"
-              >
-                <Calculator className="h-4 w-4 text-teal-600" />
-                <span>{isArabic ? 'الحاسبات السريرية' : 'Calculators'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveSection('anatomy_or_pediatrics')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-2 text-xs font-bold text-clinic-ink transition hover:border-teal-600"
-              >
-                <Box className="h-4 w-4 text-indigo-500" />
-                <span>
-                  {clinicSettings.specialtyId === 'pediatrics'
-                    ? isArabic
-                      ? 'مخطط الأطفال'
-                      : 'Pediatrics Suite'
-                    : isArabic
-                    ? 'التشريح 3D'
-                    : '3D Anatomy'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewMode('prescription_only');
-                  setPreviewModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-700"
-              >
-                <Printer className="h-4 w-4" />
-                <span>{isArabic ? 'طباعة الوصفة A5' : 'Print Rx A5'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewMode('full_report_with_rx');
-                  setPreviewModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600/35 bg-teal-600/10 px-3.5 py-2 text-xs font-bold text-teal-700 transition hover:bg-teal-600/20 dark:text-teal-300"
-              >
-                <FileText className="h-4 w-4" />
-                <span>{isArabic ? 'التقرير الشامل A4' : 'Full Report A4'}</span>
-              </button>
-            </div>
-          </div>
+          {/* كارت المريض المنقّح الصافي */}
+          <CleanPatientHeader
+            activeVisit={activeVisit}
+            visits={visits}
+            onSelectVisit={(id) => setActiveVisitId(id)}
+            activePatient={activePatient}
+            lang={lang}
+          />
 
           {/* شريط العلامات الحيوية (Vital Signs) */}
           <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-clinic-border bg-clinic-card p-3.5 shadow-clinical sm:grid-cols-4 lg:grid-cols-7">
@@ -2749,26 +2641,6 @@ function LogosClinicalWorkspace({
 
             <div>
               <label className="mb-1 block text-xs font-bold text-clinic-ink">
-                {isArabic ? 'الهوية اللونية للمنظومة' : 'Medical Color Theme'}
-              </label>
-              <select
-                value={clinicSettings.themeColorId || 'clinical_teal'}
-                onChange={(e) =>
-                  updateClinicSettings({
-                    themeColorId: e.target.value as MedicalThemeColorId,
-                  })
-                }
-                className="logos-input w-full"
-              >
-                <option value="clinical_teal">Clinical Teal (أخضر طبي)</option>
-                <option value="cardiac_blue">Cardiac Blue (أزرق قلبي)</option>
-                <option value="emerald_care">Emerald Care (زمردي)</option>
-                <option value="royal_indigo">Royal Indigo (نيلي ملكي)</option>
-              </select>
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-bold text-clinic-ink">
                 {isArabic ? 'عنوان العيادة' : 'Clinic Address'}
               </label>
               <input
@@ -2779,6 +2651,45 @@ function LogosClinicalWorkspace({
                 }
                 className="logos-input w-full"
               />
+            </div>
+
+            {/* الهوية اللونية للمنظومة: 22 لوناً طبياً */}
+            <div className="sm:col-span-2">
+              <label className="mb-2 block text-xs font-bold text-clinic-ink">
+                {isArabic
+                  ? 'الهوية اللونية للمنظومة (22 لوناً طبياً)'
+                  : 'Medical Color Identity (22 Themes)'}
+              </label>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                {MEDICAL_THEME_22_COLORS.map((theme) => {
+                  const selected =
+                    (clinicSettings.themeColorId || 'clinical_teal') === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() =>
+                        updateClinicSettings({
+                          themeColorId: theme.id as MedicalThemeColorId,
+                        })
+                      }
+                      className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-start text-[11px] font-bold transition ${
+                        selected
+                          ? 'border-clinic-ink bg-clinic-subtle ring-2 ring-[var(--specialty-accent)]'
+                          : 'border-clinic-border bg-clinic-card hover:bg-clinic-subtle/70'
+                      }`}
+                    >
+                      <span
+                        className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                        style={{ backgroundColor: theme.accent }}
+                      />
+                      <span className="truncate text-clinic-ink">
+                        {isArabic ? theme.nameAr : theme.nameEn}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -2845,6 +2756,16 @@ function LogosClinicalWorkspace({
         onClose={() => setSuperAdminOpen(false)}
         currentClinicName={clinicSettings.clinicName}
       />
+
+      {/* المساعد السريري الذكي التفاعلي الدائم */}
+      {!isReceptionRole && (
+        <LiveClinicalCopilotWidget
+          activeVisit={activeVisit}
+          activePatient={activePatient}
+          lang={lang}
+          liveTypingText={`${medQuery} ${diagQuery} ${procName} ${scribeTranscript}`}
+        />
+      )}
     </div>
   );
 }
