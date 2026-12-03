@@ -122,7 +122,7 @@ function SmartInputBox({
   const [focused, setFocused] = useState(false);
 
   const activeToken = useMemo(() => {
-    const parts = (value || '').split(/[\n،,;]+/);
+    const parts = (value || '').split(new RegExp('[\\r\\n،,;]+'));
     return (parts[parts.length - 1] || '').trim().toLowerCase();
   }, [value]);
 
@@ -134,7 +134,7 @@ function SmartInputBox({
   }, [focused, activeToken]);
 
   const selectTerm = (term: string) => {
-    const parts = (value || '').split(/([\n،,;]+)/);
+    const parts = (value || '').split(new RegExp('([\\r\\n،,;]+)'));
     if (parts.length <= 1) {
       onChange(term);
     } else {
@@ -1172,3 +1172,4 @@ export function DoctorWorkspace({
     </div>
   );
 }
+```[cite: 10]
