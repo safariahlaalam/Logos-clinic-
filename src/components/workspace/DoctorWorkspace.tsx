@@ -1172,4 +1172,4 @@ export function DoctorWorkspace({
     </div>
   );
 }
-```[cite: 10]
+
