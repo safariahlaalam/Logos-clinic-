@@ -74,7 +74,6 @@ type StageId =
   | 'prescription'
   | 'referral';
 
-// معجم الإكمال التلقائي الذكي في كل مربعات الإدخال
 const SMART_MEDICAL_TERMS = [
   'Hypertension (HTN)',
   'Type 2 Diabetes Mellitus (T2DM)',
@@ -230,7 +229,6 @@ export function DoctorWorkspace({
   const [hoveredStage, setHoveredStage] = useState<string | null>(null);
   const [showPrevHistoryModal, setShowPrevHistoryModal] = useState(false);
 
-  // حقول الاستشارة السريرية
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [historyOfPresentIllness, setHistoryOfPresentIllness] = useState('');
   const [generalExam, setGeneralExam] = useState('');
@@ -240,7 +238,6 @@ export function DoctorWorkspace({
   const [selectedLabs, setSelectedLabs] = useState<string[]>([]);
   const [customLabInput, setCustomLabInput] = useState('');
 
-  // الأدوية المكتوبة يدوياً + أرشيف القوالب اليدوية
   const [medications, setMedications] = useState<PrintableMedicationItem[]>([]);
   const [medDraft, setMedDraft] = useState<PrintableMedicationItem>({
     drugName: '',
@@ -252,11 +249,9 @@ export function DoctorWorkspace({
   const [templateNumberInput, setTemplateNumberInput] = useState('');
   const [newTemplateTitle, setNewTemplateTitle] = useState('');
 
-  // رسالة التحويل
   const [referralTo, setReferralTo] = useState('');
   const [referralBody, setReferralBody] = useState('');
 
-  // نافذة الإدخال الصوتي الشامل بالـ AI
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -271,11 +266,9 @@ export function DoctorWorkspace({
     referralLetter: true,
   });
 
-  // نافذة الطباعة
-  const [printDoc, setPrintDoc] = useState<PrintableDocumentPayload | null>(null);
+  const [printDoc, setPrintDoc] = useState<PrintableDocumentPayload null |>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
-  // مطابقة اسم المريض مع قاعدة البيانات لإظهار السجل السابق والحساسية تلقائياً
   const matchedPatient = useMemo(() => {
     const norm = patientName.trim().toLowerCase();
     if (norm.length < 2) return null;
@@ -289,7 +282,6 @@ export function DoctorWorkspace({
     [matchedPatient]
   );
 
-  // تنبيهات المساعد السريري الذكي (تعارض الأدوية مع الحساسية)
   const allergyCollisionAlerts = useMemo(() => {
     if (patientAllergies.length === 0 || medications.length === 0) return [];
     const alerts: string[] = [];
@@ -329,14 +321,12 @@ export function DoctorWorkspace({
     { id: 'referral', label: 'Referral (تحويل)', icon: Send },
   ];
 
-  // إضافة دواء يدوياً
   const handleAddMedication = () => {
     if (!medDraft.drugName.trim()) return;
     setMedications((prev) => [...prev, { ...medDraft }]);
     setMedDraft({ drugName: '', dosage: '', frequency: '', duration: '', instructions: '' });
   };
 
-  // حفظ الأدوية الحالية كقالب يدوي مرقم في أرشيف الطبيب
   const handleSaveManualDrugTemplate = () => {
     if (medications.length === 0) return;
     const nextNumber =
@@ -356,7 +346,6 @@ export function DoctorWorkspace({
     setTimeout(() => setSavedBanner(null), 2800);
   };
 
-  // استدعاء قالب أدوية برقمه
   const handleRecallTemplateByNumber = (numVal: string) => {
     const num = Number(numVal.trim());
     if (!num) return;
@@ -367,7 +356,6 @@ export function DoctorWorkspace({
     }
   };
 
-  // تصدير قوالب الأدوية اليدوية JSON
   const handleExportDrugTemplates = () => {
     const blob = new Blob([JSON.stringify(safeDrugTemplates, null, 2)], {
       type: 'application/json',
@@ -380,7 +368,6 @@ export function DoctorWorkspace({
     URL.revokeObjectURL(url);
   };
 
-  // استيراد قوالب الأدوية اليدوية JSON
   const handleImportDrugTemplates = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -403,7 +390,6 @@ export function DoctorWorkspace({
     reader.readAsText(file);
   };
 
-  // الإملاء الصوتي المباشر وتوزيعه على الأقسام المحددة
   const startSpeechDictation = () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -488,11 +474,10 @@ export function DoctorWorkspace({
 
   return (
     <div className="space-y-4">
-      {/* 1. بطاقة المريض النظيفة: الاسم فقط + الحساسية المحتملة + أيقونة السجل السابق */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex min-w-[240px] flex-1 items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-600/15 text-teal-600">
-            <User className="h-4 w-4" />
+            <User className="h-4 w-4"/>
           </div>
           <input
             type="text"
@@ -506,7 +491,7 @@ export function DoctorWorkspace({
         <div className="flex items-center gap-2">
           {patientAllergies.length > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1 text-xs font-extrabold text-rose-600 dark:text-rose-300">
-              <AlertTriangle className="h-3.5 w-3.5" />
+              <AlertTriangle className="h-3.5 w-3.5"/>
               <span>حساسية: {patientAllergies.join('، ')}</span>
             </span>
           )}
@@ -518,32 +503,30 @@ export function DoctorWorkspace({
               title="فتح السجل القديم للمريض"
               className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600/35 bg-teal-600/10 px-3 py-1.5 text-xs font-extrabold text-teal-700 hover:bg-teal-600 hover:text-white dark:text-teal-300"
             >
-              <History className="h-4 w-4" />
+              <History className="h-4 w-4"/>
               <span>السجل السابق ({safeArray(matchedPatient.visits).length})</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* تنبيهات تعارض الحساسية الدوائية */}
       {allergyCollisionAlerts.map((alertMsg, idx) => (
         <div
           key={idx}
           className="flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-extrabold text-rose-700 dark:text-rose-300"
         >
-          <ShieldAlert className="h-4 w-4 shrink-0" />
+          <ShieldAlert className="h-4 w-4 shrink-0"/>
           <span>{alertMsg}</span>
         </div>
       ))}
 
       {savedBanner && (
         <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-          <CheckCircle2 className="h-4 w-4" />
+          <CheckCircle2 className="h-4 w-4"/>
           <span>{savedBanner}</span>
         </div>
       )}
 
-      {/* 2. شريط أيقونات مساحة العمل (من History إلى Referral) مع تكبير عند التمرير */}
       <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         {stages.map((st) => {
           const Icon = st.icon;
@@ -564,7 +547,7 @@ export function DoctorWorkspace({
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-500 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200'
               }`}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-5 w-5"/>
               <span className="mt-1 whitespace-nowrap text-[10px] font-extrabold">
                 {st.label}
               </span>
@@ -583,14 +566,13 @@ export function DoctorWorkspace({
             hoveredStage === 'ai_voice' ? '-translate-y-1.5 scale-125 bg-emerald-600 text-white shadow-xl' : ''
           }`}
         >
-          <Mic className="h-5 w-5" />
+          <Mic className="h-5 w-5"/>
           <span className="mt-1 whitespace-nowrap text-[10px] font-extrabold">
             AI Scribe الشامل
           </span>
         </button>
       </div>
 
-      {/* 3. محتوى المرحلة النشطة (بدون أي قوالب جاهزة في التشخيص أو الفحص أو الأدوية) */}
       <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         {activeStage === 'history' && (
           <div className="space-y-4">
@@ -601,23 +583,13 @@ export function DoctorWorkspace({
               <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                 الشكوى الرئيسية (Chief Complaint) — يدعم الإكمال التلقائي:
               </label>
-              <SmartInputBox
-                value={chiefComplaint}
-                onChange={setChiefComplaint}
-                placeholder="اكتب حرفين لظهور الإكمال التلقائي الطبي..."
-              />
+              <SmartInputBox onChange="{setChiefComplaint}" placeholder="اكتب حرفين لظهور الإكمال التلقائي الطبي..." value="{chiefComplaint}"/>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                 تفاصيل المرض الحالي والتاريخ الطبي (HPI & Past History):
               </label>
-              <SmartInputBox
-                multiline
-                rows={5}
-                value={historyOfPresentIllness}
-                onChange={setHistoryOfPresentIllness}
-                placeholder="تفاصيل الأعراض، المدة، الأدوية السابقة..."
-              />
+              <SmartInputBox multiline onChange="{setHistoryOfPresentIllness}" placeholder="تفاصيل الأعراض، المدة، الأدوية السابقة..." rows="{5}" value="{historyOfPresentIllness}"/>
             </div>
           </div>
         )}
@@ -631,47 +603,27 @@ export function DoctorWorkspace({
               <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                 الفحص السريري العام (General & Systemic Examination):
               </label>
-              <SmartInputBox
-                multiline
-                rows={4}
-                value={generalExam}
-                onChange={setGeneralExam}
-                placeholder="اكتب علامات الفحص السريري (يدعم الإكمال التلقائي)..."
-              />
+              <SmartInputBox multiline onChange="{setGeneralExam}" placeholder="اكتب علامات الفحص السريري (يدعم الإكمال التلقائي)..." rows="{4}" value="{generalExam}"/>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                   الفحوصات السريرية الخاصة (Special Clinical Exams):
                 </label>
-                <SmartInputBox
-                  multiline
-                  rows={3}
-                  value={specialClinicalExams}
-                  onChange={setSpecialClinicalExams}
-                  placeholder="مثل: Murphy sign, Lachman test, Otoscopy..."
-                />
+                <SmartInputBox multiline onChange="{setSpecialClinicalExams}" placeholder="مثل: Murphy sign, Lachman test, Otoscopy..." rows="{3}" value="{specialClinicalExams}"/>
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                   البروسيجرات الخاصة في العيادة (Special Procedures):
                 </label>
-                <SmartInputBox
-                  multiline
-                  rows={3}
-                  value={specialProcedures}
-                  onChange={setSpecialProcedures}
-                  placeholder="مثل: ECG, Nebulizer, Dressing, Ultrasound..."
-                />
+                <SmartInputBox multiline onChange="{setSpecialProcedures}" placeholder="مثل: ECG, Nebulizer, Dressing, Ultrasound..." rows="{3}" value="{specialProcedures}"/>
               </div>
             </div>
           </div>
         )}
 
         {activeStage === 'anatomy_3d' && (
-          <HighResAnatomy3DViewer
-            specialtyId={settings.specialtyId}
-            onInsertClinicalFinding={(note) => {
+          <HighResAnatomy3DViewer onInsertClinicalFinding="{(note)" specialtyId="{settings.specialtyId}"> {
               setGeneralExam((prev) => (prev ? `${prev}\n${note}` : note));
             }}
           />
@@ -682,13 +634,7 @@ export function DoctorWorkspace({
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
               التشخيص السريري (Diagnosis)
             </h3>
-            <SmartInputBox
-              multiline
-              rows={4}
-              value={diagnosis}
-              onChange={setDiagnosis}
-              placeholder="اكتب التشخيص النهائي أو التفريقي (يدعم الإكمال التلقائي عند كتابة حرفين)..."
-            />
+            <SmartInputBox multiline onChange="{setDiagnosis}" placeholder="اكتب التشخيص النهائي أو التفريقي (يدعم الإكمال التلقائي عند كتابة حرفين)..." rows="{4}" value="{diagnosis}"/>
           </div>
         )}
 
@@ -698,7 +644,6 @@ export function DoctorWorkspace({
               التحاليل المختبرية والأشعة (Labs & Imaging)
             </h3>
 
-            {/* شريط التحاليل المستمرة في الأعلى فقط */}
             {safeLabShortcuts.length > 0 && (
               <div className="rounded-2xl border border-teal-500/25 bg-teal-500/5 p-3">
                 <div className="mb-2 text-[11px] font-extrabold text-teal-700 dark:text-teal-300">
@@ -731,11 +676,7 @@ export function DoctorWorkspace({
             )}
 
             <div className="flex gap-2">
-              <SmartInputBox
-                value={customLabInput}
-                onChange={setCustomLabInput}
-                placeholder="أضف تحليل أو أشعة يدوياً..."
-              />
+              <SmartInputBox onChange="{setCustomLabInput}" placeholder="أضف تحليل أو أشعة يدوياً..." value="{customLabInput}"/>
               <button
                 type="button"
                 onClick={() => {
@@ -764,7 +705,7 @@ export function DoctorWorkspace({
                       }
                       className="text-rose-500"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5"/>
                     </button>
                   </span>
                 ))}
@@ -780,18 +721,17 @@ export function DoctorWorkspace({
                 الوصفة الطبية (Rx) وأرشيف قوالب الأدوية اليدوية المرقّمة
               </h3>
 
-              {/* أزرار تصدير واستيراد قوالب الأدوية */}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleExportDrugTemplates}
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Download className="h-3.5 w-3.5"/>
                   <span>تصدير القوالب</span>
                 </button>
                 <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-300 px-3 py-1.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200">
-                  <Upload className="h-3.5 w-3.5" />
+                  <Upload className="h-3.5 w-3.5"/>
                   <span>استيراد القوالب</span>
                   <input
                     type="file"
@@ -803,7 +743,6 @@ export function DoctorWorkspace({
               </div>
             </div>
 
-            {/* استدعاء قالب أدوية محفوظ برقمه أو اختياره */}
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/60">
               <input
                 type="number"
@@ -835,13 +774,9 @@ export function DoctorWorkspace({
               </div>
             </div>
 
-            {/* إدخال دواء يدوياً */}
             <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
               <div className="md:col-span-4">
-                <SmartInputBox
-                  dir="ltr"
-                  value={medDraft.drugName}
-                  onChange={(v) => setMedDraft({ ...medDraft, drugName: v })}
+                <SmartInputBox dir="ltr" onChange="{(v)" value="{medDraft.drugName}"> setMedDraft({ ...medDraft, drugName: v })}
                   placeholder="اسم الدواء (Drug name)..."
                 />
               </div>
@@ -879,13 +814,12 @@ export function DoctorWorkspace({
                   onClick={handleAddMedication}
                   className="inline-flex w-full items-center justify-center gap-1 rounded-xl bg-teal-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-teal-700"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4"/>
                   <span>إضافة</span>
                 </button>
               </div>
             </div>
 
-            {/* قائمة الأدوية المضافة + زر حفظها كقالب مرقم */}
             {medications.length > 0 && (
               <div className="space-y-2">
                 <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
@@ -904,7 +838,7 @@ export function DoctorWorkspace({
                         }
                         className="text-rose-500 hover:text-rose-600"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4"/>
                       </button>
                     </div>
                   ))}
@@ -923,7 +857,7 @@ export function DoctorWorkspace({
                     onClick={handleSaveManualDrugTemplate}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-slate-800 dark:bg-teal-700"
                   >
-                    <BookmarkPlus className="h-4 w-4" />
+                    <BookmarkPlus className="h-4 w-4"/>
                     <span>حفظ هذه المجموعة كقالب أدوية مرقّم</span>
                   </button>
                 </div>
@@ -955,27 +889,16 @@ export function DoctorWorkspace({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600/15 px-3 py-1.5 text-xs font-extrabold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
               >
-                <Mic className="h-3.5 w-3.5" />
+                <Mic className="h-3.5 w-3.5"/>
                 <span>إملاء رسالة التحويل صوتياً</span>
               </button>
             </div>
-            <SmartInputBox
-              value={referralTo}
-              onChange={setReferralTo}
-              placeholder="الجهة أو الطبيب المحوّل إليه..."
-            />
-            <SmartInputBox
-              multiline
-              rows={5}
-              value={referralBody}
-              onChange={setReferralBody}
-              placeholder="نص رسالة التحويل وتفاصيل الحالة..."
-            />
+            <SmartInputBox onChange="{setReferralTo}" placeholder="الجهة أو الطبيب المحوّل إليه..." value="{referralTo}"/>
+            <SmartInputBox multiline onChange="{setReferralBody}" placeholder="نص رسالة التحويل وتفاصيل الحالة..." rows="{5}" value="{referralBody}"/>
           </div>
         )}
       </div>
 
-      {/* 4. شريط الحفظ والطباعة السريع */}
       <div className="flex flex-wrap items-center justify-end gap-2.5">
         {activeStage === 'referral' && (
           <button
@@ -983,7 +906,7 @@ export function DoctorWorkspace({
             onClick={() => handleCompleteAndPrint('referral')}
             className="inline-flex items-center gap-1.5 rounded-2xl border border-teal-600 bg-teal-600/10 px-4 py-2.5 text-xs font-extrabold text-teal-800 hover:bg-teal-600 hover:text-white dark:text-teal-300"
           >
-            <Printer className="h-4 w-4" />
+            <Printer className="h-4 w-4"/>
             <span>طباعة رسالة التحويل</span>
           </button>
         )}
@@ -993,12 +916,11 @@ export function DoctorWorkspace({
           onClick={() => handleCompleteAndPrint('prescription')}
           className="inline-flex items-center gap-2 rounded-2xl bg-teal-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-teal-700"
         >
-          <Printer className="h-4 w-4" />
+          <Printer className="h-4 w-4"/>
           <span>حفظ الزيارة وطباعة الوصفة (مع الشعار والختم)</span>
         </button>
       </div>
 
-      {/* نافذة السجل السابق للمريض المطابق */}
       {showPrevHistoryModal && matchedPatient && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
           <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
@@ -1007,7 +929,7 @@ export function DoctorWorkspace({
                 السجل الطبي السابق — {matchedPatient.fullName}
               </h3>
               <button type="button" onClick={() => setShowPrevHistoryModal(false)}>
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5"/>
               </button>
             </div>
             <div className="mt-4 space-y-3">
@@ -1033,19 +955,18 @@ export function DoctorWorkspace({
         </div>
       )}
 
-      {/* نافذة الإدخال الصوتي الشامل بالـ AI */}
       {voiceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-teal-600" />
+                <Sparkles className="h-5 w-5 text-teal-600"/>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                   الإدخال الصوتي المتكامل (AI Scribe)
                 </h3>
               </div>
               <button type="button" onClick={() => setVoiceModalOpen(false)}>
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5"/>
               </button>
             </div>
 
@@ -1114,7 +1035,7 @@ export function DoctorWorkspace({
                       : 'border-slate-200 text-slate-400 line-through dark:border-slate-800'
                   }`}
                 >
-                  <CheckSquare className="h-3.5 w-3.5 text-teal-600" />
+                  <CheckSquare className="h-3.5 w-3.5 text-teal-600"/>
                   <span className="truncate">{label}</span>
                 </button>
               ))}
@@ -1129,7 +1050,7 @@ export function DoctorWorkspace({
                     isRecording ? 'bg-rose-600 animate-pulse' : 'bg-teal-600'
                   }`}
                 >
-                  {isRecording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                  {isRecording ? <Square className="h-3.5 w-3.5"/> : <Mic className="h-3.5 w-3.5"/>}
                   <span>{isRecording ? 'جاري الاستماع...' : 'بدء التسجيل الصوتي'}</span>
                 </button>
               </div>
@@ -1162,14 +1083,10 @@ export function DoctorWorkspace({
         </div>
       )}
 
-      {/* استوديو الطباعة مع شعار العيادة وختمها */}
-      <PrintDocumentStudio
-        isOpen={Boolean(printDoc)}
-        onClose={() => setPrintDoc(null)}
+      <PrintDocumentStudio isOpen="{Boolean(printDoc)}" onClose="{()"> setPrintDoc(null)}
         documentData={printDoc}
         branding={settings}
       />
     </div>
   );
 }
-
