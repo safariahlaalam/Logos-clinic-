@@ -68,11 +68,9 @@ export function ClinicBookingDesk({
     string | null
   >(null);
 
-  // Receptionist Invite Code Generator (for Doctor to hand over to Secretary)
   const [generatedInvite, setGeneratedInvite] = useState<string>('');
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // WhatsApp Automation & Live Simulator Controls
   const [waBusy, setWaBusy] = useState(false);
   const [waStatusBanner, setWaStatusBanner] = useState<string | null>(null);
   const [showWaSimulator, setShowWaSimulator] = useState(false);
@@ -115,7 +113,6 @@ export function ClinicBookingDesk({
       .sort((a, b) => a.queueNumber - b.queueNumber);
   }, [visits, todayStr, searchQueue]);
 
-  // إحصاءات الاستقبال الدقيقة (تستبعد زيارات التحليل فقط من احتساب المراجعين الجدد)
   const receptionStats = useMemo(() => {
     const countable = todayVisits.filter(
       (v) => v.visitKind !== 'lab_radiology_only'
@@ -133,25 +130,51 @@ export function ClinicBookingDesk({
   }, [todayVisits]);
 
   const mapVisitsToQueueItems = (): QueueItem[] => {
-    return todayVisits.map((v, index) => ({
-      id: v.id,
-      queueNumber: v.queueNumber,
-      patientName: v.patientName,
-      patientPhone: v.patientPhone,
-      patientAge: v.patientAge,
-      patientGender: v.patientGender,
-      visitKind: v.visitKind,
-      scheduledTime: `${16 + Math.floor((index * 15) / 60)}:${String(
-        (index * 15) % 60
-      ).padStart(2, '0')}`,
-      status:
-        v.status === 'completed'
-          ? 'completed'
-          : v.status === 'in_consultation'
-          ? 'in_consultation'
-          : 'waiting',
-      notes: v.chiefComplaint,
-    }));
+    const license = getStoredLicenseSession();
+    const clinicId = license?.clinicId || 'clinic-main-01';
+    const slotDuration = clinicSettings.slotDurationMinutes || 15;
+
+    return todayVisits.map((v, index) => {
+      const waitMins = index * slotDuration;
+      const expectedDate = new Date(Date.now() + waitMins * 60_000);
+      const formattedTime = `${16 + Math.floor(waitMins / 60)}:${String(
+        waitMins % 60
+      ).padStart(2, '0')}`;
+
+      return {
+        id: v.id,
+        clinicId,
+        ticketNumber: v.queueNumber,
+        queueNumber: v.queueNumber,
+        patientId: v.patientId,
+        patientName: v.patientName,
+        patientPhone: v.patientPhone,
+        age: String(v.patientAge),
+        patientAge: v.patientAge,
+        patientGender: v.patientGender,
+        visitType:
+          v.visitKind === 'follow_up'
+            ? 'follow-up'
+            : v.visitKind === 'lab_radiology_only'
+            ? 'lab-return'
+            : 'new',
+        visitKind: v.visitKind,
+        status:
+          v.status === 'completed'
+            ? 'completed'
+            : v.status === 'in_consultation'
+            ? 'in-progress'
+            : 'waiting',
+        feeAmount: Number(v.feeCharged || 0),
+        bookedAt: v.createdAt,
+        scheduledTime: formattedTime,
+        expectedStartTime: expectedDate.toISOString(),
+        expectedTimeFormatted: formattedTime,
+        estimatedWaitMinutes: waitMins,
+        source: 'reception',
+        notes: v.chiefComplaint,
+      };
+    });
   };
 
   const handleWhatsAppAction = async (
@@ -196,6 +219,7 @@ export function ClinicBookingDesk({
         );
       } else if (action === 'simulate-inbound') {
         const firstReply =
+          data.outboundActions?.[0]?.text ||
           data.outboundActions?.[0]?.messageText ||
           (isArabic
             ? 'تم استلام رسالة الحجز وتحديث قائمة الانتظار.'
@@ -255,7 +279,6 @@ export function ClinicBookingDesk({
         ? Math.max(...todayVisits.map((v) => v.queueNumber)) + 1
         : 1;
 
-    // كشفية واحدة موحدة معتمدة من إعدادات الطبيب؛ أما زيارة التحليل/الأشعة أو المراجعة فلا تحمل كشفية
     const resolvedFee =
       visitKind === 'lab_radiology_only'
         ? undefined
@@ -459,7 +482,7 @@ export function ClinicBookingDesk({
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Right Column: Quick Reception Registration (كشفية واحدة موحدة فقط) */}
+        {/* Right Column: Quick Reception Registration */}
         <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical lg:col-span-5">
           <div className="mb-4 flex items-center justify-between border-b border-clinic-border pb-3">
             <div className="flex items-center gap-2.5">
