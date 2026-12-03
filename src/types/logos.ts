@@ -1,5 +1,5 @@
 // ============================================================================
-// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2)
+// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.1)
 // ============================================================================
 
 export type UiLanguage = 'ar' | 'en';
@@ -8,6 +8,78 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export interface BilingualText {
   ar: string;
   en: string;
+}
+
+export type MedicalThemeColorId =
+  | 'clinical_teal'
+  | 'eucalyptus_sage'
+  | 'cerulean_calm'
+  | 'ocean_scrubs'
+  | 'mint_soothe'
+  | 'nordic_slate'
+  | 'deep_petrol'
+  | 'olive_wellness'
+  | 'indigo_neuro'
+  | 'lavender_mist'
+  | 'cobalt_cardio'
+  | 'seafoam_clinic'
+  | 'forest_pine'
+  | 'warm_sandstone'
+  | 'terracotta_soft'
+  | 'rose_pediatric'
+  | 'plum_derma'
+  | 'steel_blue'
+  | 'aqua_marine'
+  | 'moss_botanical'
+  | 'twilight_violet'
+  | 'amber_eyecare'
+  | 'graphite_pro'
+  | 'glacier_ice';
+
+export interface MedicalThemePalette {
+  id: MedicalThemeColorId;
+  nameAr: string;
+  nameEn: string;
+  primary: string;
+  primaryHover: string;
+  primarySoft: string;
+  accent: string;
+  tintLight: string;
+  tintDark: string;
+}
+
+export const MEDICAL_THEME_PALETTES: MedicalThemePalette[] = [
+  { id: 'clinical_teal', nameAr: 'التركواز الطبي الكلاسيكي', nameEn: 'Classic Clinical Teal', primary: '#0d9488', primaryHover: '#0f766e', primarySoft: '#ccfbf1', accent: '#0284c7', tintLight: '#f4fbfa', tintDark: '#0b1719' },
+  { id: 'eucalyptus_sage', nameAr: 'أخضر الأوكالبتوس الهادئ', nameEn: 'Eucalyptus Sage', primary: '#2f855a', primaryHover: '#276749', primarySoft: '#dcfce7', accent: '#0d9488', tintLight: '#f5fbf7', tintDark: '#0c1813' },
+  { id: 'cerulean_calm', nameAr: 'الأزرق السماوي السريري', nameEn: 'Clinical Cerulean', primary: '#0284c7', primaryHover: '#0369a1', primarySoft: '#e0f2fe', accent: '#0d9488', tintLight: '#f4f9fd', tintDark: '#0b151e' },
+  { id: 'ocean_scrubs', nameAr: 'أزرق الجراحة العميق', nameEn: 'Surgical Scrubs Blue', primary: '#1d4ed8', primaryHover: '#1e40af', primarySoft: '#dbeafe', accent: '#0284c7', tintLight: '#f4f7fe', tintDark: '#0c1222' },
+  { id: 'mint_soothe', nameAr: 'النعناع الطبي المريح للعين', nameEn: 'Soothing Medical Mint', primary: '#059669', primaryHover: '#047857', primarySoft: '#d1fae5', accent: '#10b981', tintLight: '#f3fbf8', tintDark: '#0b1915' },
+  { id: 'nordic_slate', nameAr: 'الرمادي الإسكندنافي الطبي', nameEn: 'Nordic Clinical Slate', primary: '#475569', primaryHover: '#334155', primarySoft: '#e2e8f0', accent: '#0284c7', tintLight: '#f8fafc', tintDark: '#0f141c' },
+  { id: 'deep_petrol', nameAr: 'البترولي الهادئ', nameEn: 'Calm Petrol Blue', primary: '#0e7490', primaryHover: '#155e75', primarySoft: '#cffafe', accent: '#0d9488', tintLight: '#f3fafc', tintDark: '#0b171b' },
+  { id: 'olive_wellness', nameAr: 'الزيتوني العلاجي', nameEn: 'Therapeutic Olive', primary: '#4d7c0f', primaryHover: '#3f6212', primarySoft: '#ecfccb', accent: '#15803d', tintLight: '#f8fbf3', tintDark: '#12180c' },
+  { id: 'indigo_neuro', nameAr: 'النيلي العصبي الهادئ', nameEn: 'Calm Neuro Indigo', primary: '#4338ca', primaryHover: '#3730a3', primarySoft: '#e0e7ff', accent: '#6366f1', tintLight: '#f6f7fe', tintDark: '#101022' },
+  { id: 'lavender_mist', nameAr: 'اللافندر الطبي الناعم', nameEn: 'Soft Medical Lavender', primary: '#6d28d9', primaryHover: '#5b21b6', primarySoft: '#ede9fe', accent: '#7c3aed', tintLight: '#f9f6fe', tintDark: '#151022' },
+  { id: 'cobalt_cardio', nameAr: 'الكوبالت القلبي', nameEn: 'Cardio Cobalt', primary: '#2563eb', primaryHover: '#1d4ed8', primarySoft: '#dbeafe', accent: '#0284c7', tintLight: '#f5f8fe', tintDark: '#0c1424' },
+  { id: 'seafoam_clinic', nameAr: 'زبد البحر الهادئ', nameEn: 'Seafoam Clinic', primary: '#14b8a6', primaryHover: '#0d9488', primarySoft: '#ccfbf1', accent: '#06b6d4', tintLight: '#f3fcfa', tintDark: '#0b1918' },
+  { id: 'forest_pine', nameAr: 'أخضر الصنوبر العميق', nameEn: 'Deep Pine Green', primary: '#15803d', primaryHover: '#166534', primarySoft: '#dcfce7', accent: '#0d9488', tintLight: '#f4fbf6', tintDark: '#0b1710' },
+  { id: 'warm_sandstone', nameAr: 'الرملي الدافئ المريح للعين', nameEn: 'Warm Eye-Care Sandstone', primary: '#b45309', primaryHover: '#92400e', primarySoft: '#fef3c7', accent: '#d97706', tintLight: '#fdfaf3', tintDark: '#1b150c' },
+  { id: 'terracotta_soft', nameAr: 'التيراكوتا الترابي الهادئ', nameEn: 'Soft Clay Terracotta', primary: '#c2410c', primaryHover: '#9a3412', primarySoft: '#ffedd5', accent: '#ea580c', tintLight: '#fdf7f4', tintDark: '#1c120d' },
+  { id: 'rose_pediatric', nameAr: 'الوردي الهادئ لطب الأطفال', nameEn: 'Gentle Pediatric Rose', primary: '#be185d', primaryHover: '#9d174d', primarySoft: '#fce7f3', accent: '#db2777', tintLight: '#fdf5f9', tintDark: '#1c0f16' },
+  { id: 'plum_derma', nameAr: 'البرقوقي التجميلي', nameEn: 'Aesthetic Plum', primary: '#86198f', primaryHover: '#701a75', primarySoft: '#fae8ff', accent: '#a21caf', tintLight: '#fcf6fe', tintDark: '#190f1c' },
+  { id: 'steel_blue', nameAr: 'الأزرق الفولاذي المطفأ', nameEn: 'Muted Steel Blue', primary: '#334155', primaryHover: '#1e293b', primarySoft: '#e2e8f0', accent: '#0284c7', tintLight: '#f6f8fa', tintDark: '#0e131a' },
+  { id: 'aqua_marine', nameAr: 'الأكوامارين الصافي', nameEn: 'Pure Aquamarine', primary: '#0891b2', primaryHover: '#0e7490', primarySoft: '#cffafe', accent: '#0284c7', tintLight: '#f3fbfd', tintDark: '#0b181d' },
+  { id: 'moss_botanical', nameAr: 'الأخضر الطحلبي', nameEn: 'Botanical Moss', primary: '#3f6212', primaryHover: '#365314', primarySoft: '#ecfccb', accent: '#4d7c0f', tintLight: '#f7fbf2', tintDark: '#11170b' },
+  { id: 'twilight_violet', nameAr: 'البنفسجي الغسقي الهادئ', nameEn: 'Twilight Violet', primary: '#5b21b6', primaryHover: '#4c1d95', primarySoft: '#ede9fe', accent: '#6d28d9', tintLight: '#f8f5fe', tintDark: '#130f20' },
+  { id: 'amber_eyecare', nameAr: 'الكهرماني الليلي المريح', nameEn: 'Night-Comfort Amber', primary: '#a16207', primaryHover: '#854d0e', primarySoft: '#fef9c3', accent: '#ca8a04', tintLight: '#fdfcf3', tintDark: '#19160b' },
+  { id: 'graphite_pro', nameAr: 'الجرافيت التنفيذي', nameEn: 'Executive Graphite', primary: '#1e293b', primaryHover: '#0f172a', primarySoft: '#e2e8f0', accent: '#0d9488', tintLight: '#f7f8fa', tintDark: '#0c1017' },
+  { id: 'glacier_ice', nameAr: 'الأزرق الجليدي الهادئ', nameEn: 'Glacier Medical Blue', primary: '#0369a1', primaryHover: '#075985', primarySoft: '#e0f2fe', accent: '#0284c7', tintLight: '#f3f9fd', tintDark: '#0a151e' },
+];
+
+export function getMedicalThemePalette(id?: MedicalThemeColorId): MedicalThemePalette {
+  return (
+    MEDICAL_THEME_PALETTES.find((item) => item.id === id) ||
+    MEDICAL_THEME_PALETTES[0]
+  );
 }
 
 export type WorkspaceSectionId =
@@ -271,6 +343,11 @@ export interface ClinicSettings {
   slotDurationMinutes: number;
   language?: UiLanguage;
   themeMode?: ThemeMode;
+  themeColorId?: MedicalThemeColorId;
+  clinicLogoDataUrl?: string;
+  doctorStampDataUrl?: string;
+  doctorSignatureDataUrl?: string;
+  splashEnabled?: boolean;
   copilotEnabled?: boolean;
   defaultPrintMode?: PrintDocumentMode;
   printDesign?: PrintDocumentDesignConfig;
