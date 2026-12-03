@@ -187,14 +187,23 @@ const renderNavButton = (item: SidebarNavItem) => {
 const Icon = item.icon;
 const isActive = !item.href && currentSection === item.id;
 const label = isArabic ? item.labelAr : item.labelEn;
+const itemClasses = [
+'group flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all',
+isActive
+? 'bg-teal-600 text-white shadow-sm'
+: 'text-clinic-secondary hover:bg-clinic-subtle hover:text-clinic-ink',
+sidebarCollapsed ? 'justify-center px-2' : '',
+].join(' ');
+const iconClasses = [
+'h-4 w-4 shrink-0 transition-transform',
+isActive ? 'text-white' : 'text-clinic-muted group-hover:text-teal-600',
+].join(' ');
 const content = (
 <div
-className={⁠group flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all ${ isActive ? 'bg-teal-600 text-white shadow-sm' : 'text-clinic-secondary hover:bg-clinic-subtle hover:text-clinic-ink' } ${sidebarCollapsed ? 'justify-center px-2' : ''}⁠}
+className={itemClasses}
 title={sidebarCollapsed ? label : undefined}
 >
-<Icon
-className={⁠h-4 w-4 shrink-0 transition-transform ${ isActive ? 'text-white' : 'text-clinic-muted group-hover:text-teal-600' }⁠}
-/>
+<Icon className={iconClasses} />
 {!sidebarCollapsed && <span className="truncate">{label}</span>}
 </div>
 );
@@ -221,6 +230,19 @@ className="w-full text-start"
 </button>
 );
 };
+const asideClasses = [
+'no-print fixed inset-y-0 start-0 z-50 flex flex-col border-e border-clinic-border bg-clinic-card transition-all duration-200 lg:static lg:translate-x-0',
+sidebarCollapsed ? 'w-[72px]' : 'w-64',
+mobileDrawerOpen
+? 'translate-x-0'
+: isArabic
+? 'translate-x-full lg:translate-x-0'
+: '-translate-x-full lg:translate-x-0',
+].join(' ');
+const footerControlsClasses = [
+'flex items-center gap-1.5',
+sidebarCollapsed ? 'flex-col' : 'justify-between',
+].join(' ');
 return (
 <div className="flex min-h-screen bg-clinic-canvas text-clinic-ink">
 {mobileDrawerOpen && (
@@ -229,11 +251,7 @@ className="fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-xs lg:hidden"
 onClick={() => setMobileDrawerOpen(false)}
 />
 )}
-{/* Clean Collapsible Sidebar (القائمة الجانبية) /}
-<aside
-className={⁠no-print fixed inset-y-0 start-0 z-50 flex flex-col border-e border-clinic-border bg-clinic-card transition-all duration-200 lg:static lg:translate-x-0 ${ sidebarCollapsed ? 'w-[72px]' : 'w-64' } ${ mobileDrawerOpen ? 'translate-x-0' : isArabic ? 'translate-x-full lg:translate-x-0' : '-translate-x-full lg:translate-x-0' }⁠}
->
-{/ Brand Header */}
+<aside className={asideClasses}>
 <div className="flex h-15 items-center justify-between border-b border-clinic-border px-3.5">
 <div className="flex items-center gap-2.5 overflow-hidden">
 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
@@ -285,7 +303,6 @@ isArabic ? (
 )}
 </button>
 </div>
-{/* Navigation Groups */}
 <div className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
 <div className="space-y-1">
 {!sidebarCollapsed && (
@@ -305,11 +322,8 @@ isArabic ? (
 {secondaryItems.map(renderNavButton)}
 </div>
 </div>
-{/* Bottom Compact Controls inside Sidebar */}
 <div className="border-t border-clinic-border p-2.5">
-<div
-className={⁠flex items-center gap-1.5 ${ sidebarCollapsed ? 'flex-col' : 'justify-between' }⁠}
->
+<div className={footerControlsClasses}>
 <button
 type="button"
 onClick={toggleTheme}
@@ -339,7 +353,6 @@ title={isArabic ? 'تبديل اللغة' : 'Switch Language'}
 </div>
 </div>
 </aside>
-{/* Main Content Area — Clean Distraction-Free Doctor Canvas */}
 <div className="flex min-w-0 flex-1 flex-col">
 <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-clinic-border bg-clinic-card/90 px-4 backdrop-blur-md">
 <div className="flex items-center gap-3">
