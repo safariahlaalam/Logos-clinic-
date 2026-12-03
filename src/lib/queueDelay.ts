@@ -5,15 +5,15 @@ export interface QueueAppointmentItem {
   patientName: string;
   phone?: string;
   queueNumber?: number;
-  status?: string; // 'waiting' | 'checked_in' | 'in_consultation' | 'completed' | 'cancelled'
-  appointmentDate?: string; // صيغة YYYY-MM-DD
-  date?: string; // بديل محتمل لحقل التاريخ
-  scheduledTime?: string; // مثال: "17:30" أو "05:30 PM"
+  status?: string;
+  appointmentDate?: string;
+  date?: string;
+  scheduledTime?: string;
   estimatedTime?: string;
-  delayMinutes?: number; // إجمالي الإزاحة بالدقائق (تشمل الأيام والساعات والدقائق)
+  delayMinutes?: number;
   delayDays?: number;
   delayReason?: string;
-  updatedDateLabel?: string; // مثال: "السبت 2026-12-05"
+  updatedDateLabel?: string;
   [key: string]: unknown;
 }
 
@@ -28,7 +28,7 @@ export interface QueueDelayRecord {
   days: number;
   hours: number;
   minutes: number;
-  totalMinutes: number; // موجب للتأجيل، سالب للتقديم
+  totalMinutes: number;
   humanLabelAr: string;
   reason: string;
   initiatedBy: DelayInitiator;
@@ -54,9 +54,6 @@ const ARABIC_WEEKDAYS = [
   'السبت',
 ];
 
-/**
- * الحصول على تاريخ اليوم بصيغة YYYY-MM-DD حسب التوقيت المحلي
- */
 export function getLocalTodayISO(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -65,9 +62,6 @@ export function getLocalTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
-/**
- * تحويل مدة (أيام + ساعات + دقائق) إلى نص عربي واضح
- */
 export function formatShiftDurationAr(
   days: number,
   hours: number,
@@ -92,8 +86,18 @@ export function formatShiftDurationAr(
 }
 
 /**
- * تحليل التاريخ والوقت وإضافة/طرح الأيام والساعات والدقائق بدقة دون مشاكل المناطق الزمنية
+ * تحويل إجمالي الدقائق التراكمية (موجب أو سالب) إلى نص عربي مقروء بالأيام والساعات والدقائق
  */
+export function formatSignedMinutesAr(totalMinutes: number): string {
+  const absTotal = Math.abs(Math.round(totalMinutes || 0));
+  if (absTotal === 0) return '0 دقيقة';
+  const days = Math.floor(absTotal / 1440);
+  const remAfterDays = absTotal % 1440;
+  const hours = Math.floor(remAfterDays / 60);
+  const minutes = remAfterDays % 60;
+  return formatShiftDurationAr(days, hours, minutes);
+}
+
 export function shiftDateAndTime(params: {
   dateStr?: string;
   timeStr?: string;
@@ -106,7 +110,6 @@ export function shiftDateAndTime(params: {
 } {
   const { dateStr, timeStr, deltaMinutes } = params;
 
-  // 1. تحليل التاريخ الأساسي (أو تاريخ اليوم كافتراضي)
   const cleanDate = (dateStr || '').trim().slice(0, 10);
   const dateMatch = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const baseNow = new Date();
@@ -115,9 +118,8 @@ export function shiftDateAndTime(params: {
   const month = dateMatch ? parseInt(dateMatch[2], 10) - 1 : baseNow.getMonth();
   const day = dateMatch ? parseInt(dateMatch[3], 10) : baseNow.getDate();
 
-  // 2. تحليل الوقت الأساسي وحفظ نوع التنسيق (12 ساعة أم 24 ساعة)
   const cleanTime = (timeStr || '').trim();
-  let hours = 16; // افتراضي 4:00 عصراً إذا لم يُحدد وقت
+  let hours = 16;
   let mins = 0;
   let use12Hour = false;
   let hasExplicitTime = false;
@@ -140,7 +142,6 @@ export function shiftDateAndTime(params: {
     mins = parseInt(match24[2], 10);
   }
 
-  // 3. بناء كائن التاريخ المحلي وإضافة الإزاحة الكلية بالدقائق
   const dt = new Date(year, month, day, hours, mins, 0, 0);
   dt.setMinutes(dt.getMinutes() + deltaMinutes);
 
@@ -175,9 +176,6 @@ export function shiftDateAndTime(params: {
   };
 }
 
-/**
- * تطبيق الإزاحة (أيام + ساعات + دقائق) على جميع المواعيد المنتظرة أو مواعيد يوم محدد
- */
 export function applyCustomShiftToQueue<T extends QueueAppointmentItem>(
   appointments: T[],
   options: {
@@ -187,7 +185,7 @@ export function applyCustomShiftToQueue<T extends QueueAppointmentItem>(
     direction: 'delay' | 'advance';
     reason?: string;
     initiatedBy: DelayInitiator;
-    targetDateFilter?: string; // 'all' أو تاريخ محدد YYYY-MM-DD
+    targetDateFilter?: string;
   }
 ): {
   updatedAppointments: T[];
@@ -267,7 +265,6 @@ export function applyCustomShiftToQueue<T extends QueueAppointmentItem>(
     affectedCount,
   };
 
-  // بث التحديث فورياً بين شاشة الطبيب وشاشة السكرتير
   if (typeof window !== 'undefined') {
     try {
       window.dispatchEvent(
@@ -285,16 +282,13 @@ export function applyCustomShiftToQueue<T extends QueueAppointmentItem>(
         channel.close();
       }
     } catch {
-      // تجاهل في حال عدم دعم BroadcastChannel
+      // تجاهل
     }
   }
 
   return { updatedAppointments, record };
 }
 
-/**
- * تنسيق رقم الهاتف العراقي لرابط واتساب
- */
 export function formatIraqiWhatsAppPhone(rawPhone?: string): string {
   if (!rawPhone) return '';
   const digits = rawPhone.replace(/\D/g, '');
@@ -305,9 +299,6 @@ export function formatIraqiWhatsAppPhone(rawPhone?: string): string {
   return digits;
 }
 
-/**
- * إنشاء رسالة واتساب جاهزة تتضمن اليوم والتاريخ والوقت المحدّث
- */
 export function buildDelayWhatsAppMessage(params: {
   patientName: string;
   clinicName?: string;
