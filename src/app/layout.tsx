@@ -45,7 +45,8 @@ themeColor: [
 { media: '(prefers-color-scheme: dark)', color: '#0B1220' },
 ],
 };
-const themeAndLocaleInitScript = ⁠(function() { try { var savedTheme = localStorage.getItem('logos_theme_mode'); var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; if (savedTheme === 'dark' || (savedTheme === 'system' && prefersDark)) { document.documentElement.classList.add('dark'); } else { document.documentElement.classList.remove('dark'); } var savedLang = localStorage.getItem('logos_ui_lang'); if (savedLang === 'en') { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; } else { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; } } catch (e) {} })();⁠;
+const themeAndLocaleInitScript = `(function() { try { var savedTheme = localStorage.getItem('logos_theme_mode'); var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; if (savedTheme === 'dark' || (savedTheme === 'system' && prefersDark)) { document.documentElement.classList.add('dark'); } else { document.documentElement.classList.remove('dark'); } var savedLang = localStorage.getItem('logos_ui_lang'); if (savedLang === 'en') { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; } else { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; } } catch (e) {} })();`;
+
 export default function RootLayout({
 children,
 }: Readonly<{
