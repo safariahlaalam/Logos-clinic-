@@ -1,0 +1,29 @@
+ 
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="logosGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f766e" />
+      <stop offset="55%" stop-color="#0d9488" />
+      <stop offset="100%" stop-color="#14b8a6" />
+    </linearGradient>
+    <linearGradient id="pulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ccfbf1" />
+      <stop offset="100%" stop-color="#ffffff" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#logosGrad)" />
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="6" />
+  <path
+    d="M222 128h68v94h94v68h-94v94h-68v-94h-94v-68h94z"
+    fill="#ffffff"
+    fill-opacity="0.16"
+  />
+  <path
+    d="M112 264h64l26-66 44 128 38-92 24 30h92"
+    fill="none"
+    stroke="url(#pulseGrad)"
+    stroke-width="24"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
