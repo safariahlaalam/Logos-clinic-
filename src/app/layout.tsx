@@ -58,8 +58,32 @@ export const viewport: Viewport = {
   ],
 };
 
-const themeAndLocaleInitScript =
-  "(function() { try { var savedTheme = localStorage.getItem('logos_theme_mode'); var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; if (savedTheme === 'dark' || (savedTheme === 'system' && prefersDark)) { document.documentElement.classList.add('dark'); } else { document.documentElement.classList.remove('dark'); } var savedLang = localStorage.getItem('logos_ui_lang'); if (savedLang === 'en') { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; } else { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; } } catch (e) {} })();";
+const themeLocaleAndSwInitScript = `
+(function() {
+  try {
+    var savedTheme = localStorage.getItem('logos_theme_mode');
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (savedTheme === 'dark' || (savedTheme === 'system' && prefersDark)) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    var savedLang = localStorage.getItem('logos_ui_lang');
+    if (savedLang === 'en') {
+      document.documentElement.lang = 'en';
+      document.documentElement.dir = 'ltr';
+    } else {
+      document.documentElement.lang = 'ar';
+      document.documentElement.dir = 'rtl';
+    }
+    if ('serviceWorker' in navigator && window.location.protocol === 'https:' || window.location.hostname === 'localhost') {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('/sw.js').catch(function() {});
+      });
+    }
+  } catch (e) {}
+})();
+`;
 
 export default function RootLayout({
   children,
@@ -77,7 +101,7 @@ export default function RootLayout({
     <html lang="ar" dir="rtl" suppressHydrationWarning className={fontClasses}>
       <head>
         <script
-          dangerouslySetInnerHTML={{ __html: themeAndLocaleInitScript }}
+          dangerouslySetInnerHTML={{ __html: themeLocaleAndSwInitScript }}
         />
       </head>
       <body className="min-h-screen bg-clinic-canvas font-sans text-clinic-ink antialiased selection:bg-teal-600/15 selection:text-clinic-ink">
