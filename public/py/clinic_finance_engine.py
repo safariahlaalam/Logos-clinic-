@@ -15,6 +15,15 @@ def parse_date(date_str: str) -> datetime:
     return datetime.now()
 
 
+def safe_float(val, default: float = 0.0) -> float:
+    try:
+        if val is None or val == "":
+            return default
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def analyze_clinic_finances(payload_json: str) -> str:
     """
     محرك التحليلات المالية للعيادة بلغة بايثون:
@@ -28,7 +37,7 @@ def analyze_clinic_finances(payload_json: str) -> str:
     preset = data.get("preset", "30d")
     start_str = data.get("startDate")
     end_str = data.get("endDate")
-    default_fee = float(data.get("consultationFee", 25000))
+    default_fee = safe_float(data.get("consultationFee"), 25000.0)
 
     now = datetime.now()
     end_dt = parse_date(end_str) if end_str else now
@@ -51,6 +60,8 @@ def analyze_clinic_finances(payload_json: str) -> str:
         bucket_mode = "month"
     else:
         start_dt = parse_date(start_str) if start_str else (end_dt - timedelta(days=30))
+        if start_dt.date() > end_dt.date():
+            start_dt, end_dt = end_dt, start_dt
         period_label = f"من {start_dt.strftime('%Y-%m-%d')} إلى {end_dt.strftime('%Y-%m-%d')}"
         span_days = max(1, (end_dt - start_dt).days)
         bucket_mode = "day" if span_days <= 45 else ("week" if span_days <= 120 else "month")
@@ -82,24 +93,22 @@ def analyze_clinic_finances(payload_json: str) -> str:
         visit_kind = v.get("visitKind", "consultation")
         procedures = v.get("procedures") or []
 
-        # حساب إيرادات الإجراءات والليزر والحقن والعمليات
         proc_rev = 0.0
         for p in procedures:
-            p_fee = float(p.get("fee") or 0.0)
+            p_fee = safe_float(p.get("fee"), 0.0)
             proc_rev += p_fee
             total_procedures += 1
             p_name = p.get("name") or "إجراء طبي"
             procedure_stats[p_name]["count"] += 1
             procedure_stats[p_name]["revenue"] += p_fee
 
-        # لا يُحسب التحليل/الأشعة فقط (lab_radiology_only) ككشفية مراجع جديد أو 0 دينار
         if visit_kind == "lab_radiology_only":
             visit_rev = proc_rev
             is_countable_patient = False
         else:
             raw_fee = v.get("feeCharged")
             if raw_fee is not None:
-                consult_rev = float(raw_fee)
+                consult_rev = safe_float(raw_fee, 0.0)
             else:
                 consult_rev = default_fee if visit_kind == "consultation" else 0.0
             visit_rev = consult_rev + proc_rev
@@ -117,7 +126,7 @@ def analyze_clinic_finances(payload_json: str) -> str:
         e_dt = parse_date(exp.get("date", ""))
         if not (start_dt.date() <= e_dt.date() <= end_dt.date()):
             continue
-        amt = float(exp.get("amount") or 0.0)
+        amt = safe_float(exp.get("amount"), 0.0)
         total_expenses += amt
         b_key = bucket_key(e_dt)
         buckets[b_key]["expenses"] += amt
