@@ -1,1534 +1,1387 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import {
   Anatomy3DModelType,
+  AnatomicalPinMark,
   AnatomicalStructureCategory,
+  DentalToothCondition,
+  DentalToothRecord,
 } from '@/types/logos';
 
-export interface AnatomicalStructureDef {
-  id: string;
-  /** Optional mesh name inside a segmented GLB/glTF asset for direct 3D mesh raycasting */
-  meshName?: string;
-  nameAr: string;
-  nameEn: string;
+export interface AnatomicalMeshMetadata {
+  structureId: string;
+  structureNameAr: string;
+  structureNameEn: string;
   category: AnatomicalStructureCategory;
-  color: string;
-  pos3D: [number, number, number];
-  descriptionAr: string;
-  clinicalRelevanceAr: string;
+  layer: 'organs' | 'vascular' | 'nerves' | 'skeletal' | 'dental';
+  fdiNumber?: string;
 }
 
-export interface AnatomicalAssetManifest {
-  modelType: Exclude<Anatomy3DModelType, 'none'>;
+export interface AnatomyModelDescriptor {
+  type: Anatomy3DModelType;
   titleAr: string;
   titleEn: string;
-  /** Expected segmented GLB asset path in /public/models/anatomy/ */
-  glbPath: string;
-  /** Verified open-source / licensed anatomical dataset attribution */
-  sourceAttribution: string;
-  license: string;
-  /** Anatomical layers supported by this model */
-  supportedLayers: {
-    primary: boolean;
-    vascular: boolean;
-    neural: boolean;
+  subtitleAr: string;
+  subtitleEn: string;
+  defaultCameraPos: [number, number, number];
+  defaultTarget: [number, number, number];
+}
+
+export const ANATOMY_MODEL_CATALOG: AnatomyModelDescriptor[] = [
+  {
+    type: 'surgical_visceral',
+    titleAr: 'الباطنية والأحشاء والجهاز الهضمي والغدد',
+    titleEn: 'Internal Medicine & Visceral Organs',
+    subtitleAr: 'الكبد، المرارة، المعدة، البنكرياس، الطحال، الأمعاء، والغدة الدرقية',
+    subtitleEn: 'Liver, Gallbladder, Stomach, Pancreas, Spleen, Bowel & Thyroid',
+    defaultCameraPos: [0, 0.3, 6.2],
+    defaultTarget: [0, 0, 0],
+  },
+  {
+    type: 'cardiac_heart',
+    titleAr: 'القلب والأوعية التاجية',
+    titleEn: 'Cardiology — Heart & Coronary Tree',
+    subtitleAr: 'الحجرات الأربع، الصمامات، الأبهر، والشرايين التاجية (LAD, RCA, LCx)',
+    subtitleEn: '4 Chambers, Valves, Aorta, Pulmonary Trunk & Coronary Arteries',
+    defaultCameraPos: [0, 0.2, 5.4],
+    defaultTarget: [0, 0, 0],
+  },
+  {
+    type: 'dental_jaw',
+    titleAr: 'الفكين والأسنان التفاعلي (نظام FDI)',
+    titleEn: 'Dentistry — 3D Maxilla & Mandible (FDI)',
+    subtitleAr: '32 سناً دائماً مع اللثة والعظم السنخي وتحديد الحالات المرضية',
+    subtitleEn: '32 Permanent Teeth (FDI 11–48), Gingiva & Alveolar Arches',
+    defaultCameraPos: [0, 1.4, 5.8],
+    defaultTarget: [0, -0.1, 0],
+  },
+  {
+    type: 'facial_anatomy',
+    titleAr: 'تشريح الوجه والجلدية والتجميل',
+    titleEn: 'Facial Anatomy, Nerves & Aesthetics',
+    subtitleAr: 'عضلات التعبير، العصب الوجهي (CN VII)، الشريان الوجهي، ومناطق الحقن',
+    subtitleEn: 'Mimetic Muscles, Facial Nerve Branches, Facial Artery & Aesthetic Zones',
+    defaultCameraPos: [0, 0.2, 5.5],
+    defaultTarget: [0, 0.1, 0],
+  },
+  {
+    type: 'ent_airway',
+    titleAr: 'الصدرية والرئتين ومجرى التنفس (ENT)',
+    titleEn: 'Pulmonology & ENT Airway',
+    subtitleAr: 'الحنجرة، الرغامى، القصبات الهوائية، وفصوص الرئتين اليمنى واليسرى',
+    subtitleEn: 'Larynx, Trachea, Main Bronchi & Bilateral Pulmonary Lobes',
+    defaultCameraPos: [0, 0.2, 6.0],
+    defaultTarget: [0, 0, 0],
+  },
+  {
+    type: 'urology_renal',
+    titleAr: 'الكلى والمسالك البولية',
+    titleEn: 'Nephrology & Urology — Renal Tract',
+    subtitleAr: 'الكليتان، الشرايين والأوردة الكلوية، الحالبان، المثانة، والبروستات',
+    subtitleEn: 'Bilateral Kidneys, Renal Vessels, Ureters, Bladder & Prostate',
+    defaultCameraPos: [0, 0.1, 5.8],
+    defaultTarget: [0, -0.1, 0],
+  },
+  {
+    type: 'neuro_brain_spine',
+    titleAr: 'الدماغ والجملة العصبية',
+    titleEn: 'Neurology — Brain & Brainstem',
+    subtitleAr: 'الفصوص المخية، المخيخ، جذع الدماغ، والشريان القاعدي',
+    subtitleEn: 'Cerebral Lobes, Cerebellum, Brainstem & Circle of Willis',
+    defaultCameraPos: [0.6, 0.5, 5.3],
+    defaultTarget: [0, 0, 0],
+  },
+  {
+    type: 'orthopedic_msk',
+    titleAr: 'العظام ومفصل الركبة والأربطة',
+    titleEn: 'Orthopedics — Knee Joint & Ligaments',
+    subtitleAr: 'عظم الفخذ، الظنبوب، الرضفة، الغضاريف الهلالية، والأربطة المتصالبة',
+    subtitleEn: 'Femur, Tibia, Patella, Menisci & ACL/PCL/MCL/LCL',
+    defaultCameraPos: [0.5, 0.2, 5.6],
+    defaultTarget: [0, 0, 0],
+  },
+  {
+    type: 'ocular_eye',
+    titleAr: 'تشريح كرة العين والشبكية',
+    titleEn: 'Ophthalmology — Ocular Globe & Optic Nerve',
+    subtitleAr: 'القرنية، القزحية، العدسة، الصلبة، الشبكية، والعصب البصري',
+    subtitleEn: 'Cornea, Iris, Lens, Sclera, Retina & Optic Nerve',
+    defaultCameraPos: [1.5, 0.3, 5.0],
+    defaultTarget: [0, 0, 0],
+  },
+  {
+    type: 'obgyn_pelvic',
+    titleAr: 'النسائية والحوض والرحم',
+    titleEn: 'OB/GYN — Female Pelvic Anatomy',
+    subtitleAr: 'جسم الرحم، بطانة الرحم، عنق الرحم، قناتا فالوب، والمبيضان',
+    subtitleEn: 'Uterine Fundus/Body, Cervix, Fallopian Tubes & Bilateral Ovaries',
+    defaultCameraPos: [0, 0.3, 5.5],
+    defaultTarget: [0, 0, 0],
+  },
+];
+
+// Dental condition color palette
+export const DENTAL_CONDITION_COLORS: Record<
+  DentalToothCondition,
+  { hex: string; labelAr: string; labelEn: string }
+> = {
+  healthy: { hex: '#f8fafc', labelAr: 'سليم', labelEn: 'Healthy' },
+  caries: { hex: '#b45309', labelAr: 'نخر / تسوس', labelEn: 'Caries' },
+  filled: { hex: '#38bdf8', labelAr: 'حشوة تجميلية', labelEn: 'Filled' },
+  crown: { hex: '#eab308', labelAr: 'تاج / تلبيس', labelEn: 'Crown' },
+  rct: { hex: '#e11d48', labelAr: 'علاج عصب (RCT)', labelEn: 'Root Canal' },
+  implant: { hex: '#64748b', labelAr: 'زراعة سن', labelEn: 'Implant' },
+  missing: { hex: '#334155', labelAr: 'مفقود / مقلوع', labelEn: 'Missing' },
+  extraction_planned: { hex: '#dc2626', labelAr: 'مقرر للقلع', labelEn: 'Extraction Planned' },
+  fracture: { hex: '#f97316', labelAr: 'كسر سني', labelEn: 'Fracture' },
+};
+
+function createOrganicMaterial(
+  color: string | number,
+  options?: {
+    roughness?: number;
+    metalness?: number;
+    clearcoat?: number;
+    opacity?: number;
+    emissive?: string | number;
+    emissiveIntensity?: number;
+  }
+): THREE.MeshPhysicalMaterial {
+  const opacity = options?.opacity ?? 1;
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: options?.roughness ?? 0.38,
+    metalness: options?.metalness ?? 0.04,
+    clearcoat: options?.clearcoat ?? 0.35,
+    clearcoatRoughness: 0.25,
+    transparent: opacity < 1,
+    opacity,
+    emissive: options?.emissive ?? 0x000000,
+    emissiveIntensity: options?.emissiveIntensity ?? 0,
+  });
+}
+
+function registerInteractiveMesh(
+  mesh: THREE.Mesh,
+  meta: AnatomicalMeshMetadata,
+  interactiveList: THREE.Mesh[]
+) {
+  mesh.userData = {
+    ...meta,
+    originalEmissive:
+      (mesh.material as THREE.MeshPhysicalMaterial).emissive?.getHex?.() ?? 0x000000,
+    originalEmissiveIntensity:
+      (mesh.material as THREE.MeshPhysicalMaterial).emissiveIntensity ?? 0,
   };
-}
-
-export interface AnatomyLayerVisibility {
-  primaryMode: 'solid' | 'translucent';
-  showVascular: boolean;
-  showNeural: boolean;
-  showLandmarks: boolean;
-}
-
-export type CameraViewPreset =
-  | 'anterior'
-  | 'posterior'
-  | 'lateral_right'
-  | 'lateral_left'
-  | 'sectional';
-
-export const CATEGORY_LABELS_AR: Record<AnatomicalStructureCategory, string> = {
-  artery: 'شريان (Artery)',
-  vein: 'وريد (Vein)',
-  nerve: 'عصب (Nerve)',
-  muscle: 'عضلة (Muscle)',
-  bone: 'عظم / غضروف (Bone / Cartilage)',
-  chamber: 'حجرة قلبية (Cardiac Chamber)',
-  valve: 'صمام قلبي (Cardiac Valve)',
-  lobe: 'فص دماغي (Cerebral Lobe)',
-  organ_part: 'بنية عضوية (Organ Structure)',
-  tooth: 'سن / جذر (Tooth / Root)',
-  ligament: 'رباط / وتر (Ligament / Tendon)',
-};
-
-export const ANATOMY_ASSET_MANIFESTS: Record<
-  Exclude<Anatomy3DModelType, 'none'>,
-  AnatomicalAssetManifest
-> = {
-  dental_jaw: {
-    modelType: 'dental_jaw',
-    titleAr: 'استوديو تشريح الفك والأسنان والأعصاب السنخية',
-    titleEn: 'Maxillofacial & Dental Arch Anatomy',
-    glbPath: '/models/anatomy/dental_jaw_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: true },
-  },
-  facial_anatomy: {
-    modelType: 'facial_anatomy',
-    titleAr: 'استوديو تشريح الوجه والأعصاب القحفية والشرايين',
-    titleEn: 'Craniofacial Musculature, Nerves & Vascular Danger Zones',
-    glbPath: '/models/anatomy/facial_anatomy_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: true },
-  },
-  cardiac_heart: {
-    modelType: 'cardiac_heart',
-    titleAr: 'استوديو تشريح القلب والحجرات والصمامات والشرايين التاجية',
-    titleEn: 'Cardiac Chambers, Valves & Coronary Tree',
-    glbPath: '/models/anatomy/cardiac_heart_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: false },
-  },
-  ocular_eye: {
-    modelType: 'ocular_eye',
-    titleAr: 'استوديو تشريح العين والقرنية والعدسة والشبكية',
-    titleEn: 'Ocular Globe, Anterior Segment & Retina',
-    glbPath: '/models/anatomy/ocular_eye_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: true },
-  },
-  neuro_brain_spine: {
-    modelType: 'neuro_brain_spine',
-    titleAr: 'استوديو تشريح الدماغ والعمود الفقري والمسارات العصبية',
-    titleEn: 'Cerebral Lobes, Vertebral Column & Spinal Cord',
-    glbPath: '/models/anatomy/neuro_brain_spine_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: false, neural: true },
-  },
-  surgical_visceral: {
-    modelType: 'surgical_visceral',
-    titleAr: 'استوديو تشريح الأعضاء البطنية والجهاز الهضمي',
-    titleEn: 'Hepatobiliary & Gastrointestinal Visceral Anatomy',
-    glbPath: '/models/anatomy/surgical_visceral_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: false },
-  },
-  orthopedic_msk: {
-    modelType: 'orthopedic_msk',
-    titleAr: 'استوديو تشريح مفصل الركبة والأربطة والغضاريف الهلالية',
-    titleEn: 'Knee Joint Osteology, Cruciate Ligaments & Menisci',
-    glbPath: '/models/anatomy/orthopedic_knee_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: false, neural: false },
-  },
-  ent_airway: {
-    modelType: 'ent_airway',
-    titleAr: 'استوديو تشريح الجيوب الأنفية والأذن والحنجرة',
-    titleEn: 'Paranasal Sinuses, Ear & Upper Airway',
-    glbPath: '/models/anatomy/ent_airway_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: false, neural: true },
-  },
-  urology_renal: {
-    modelType: 'urology_renal',
-    titleAr: 'استوديو تشريح الكلى والحالبين والمثانة والبروستات',
-    titleEn: 'Renal Tract, Ureters, Bladder & Prostate',
-    glbPath: '/models/anatomy/urology_renal_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: false },
-  },
-  obgyn_pelvic: {
-    modelType: 'obgyn_pelvic',
-    titleAr: 'استوديو تشريح الرحم والمبيضين والحوض',
-    titleEn: 'Uterus, Adnexa & Pelvic Anatomy',
-    glbPath: '/models/anatomy/obgyn_pelvic_segmented.glb',
-    sourceAttribution: 'Z-Anatomy / BodyParts3D Educational Mesh Pipeline',
-    license: 'CC BY-SA 4.0',
-    supportedLayers: { primary: true, vascular: true, neural: false },
-  },
-};
-
-export const MODEL_STRUCTURES: Record<
-  Exclude<Anatomy3DModelType, 'none'>,
-  AnatomicalStructureDef[]
-> = {
-  // 1. طب الأسنان — الفك والأسنان والأعصاب
-  dental_jaw: [
-    {
-      id: 'tooth-11',
-      meshName: 'tooth_11',
-      nameAr: 'القاطع المركزي العلوي الأيمن (#11)',
-      nameEn: 'Maxillary Right Central Incisor',
-      category: 'tooth',
-      color: '#0F766E',
-      pos3D: [-0.22, 0.45, 1.32],
-      descriptionAr: 'جذر مخروطي مفرد وتاج عريض مخصص للقطع في المنطقة الجمالية الأمامية.',
-      clinicalRelevanceAr: 'منطقة حساسة جمالياً في الحشوات التجميلية والتيجان الخزفية وخط الابتسامة.',
-    },
-    {
-      id: 'tooth-21',
-      meshName: 'tooth_21',
-      nameAr: 'القاطع المركزي العلوي الأيسر (#21)',
-      nameEn: 'Maxillary Left Central Incisor',
-      category: 'tooth',
-      color: '#0F766E',
-      pos3D: [0.22, 0.45, 1.32],
-      descriptionAr: 'جذر مخروطي مفرد وقناة جذرية مركزية مستقيمة.',
-      clinicalRelevanceAr: 'معيار التناظر المركزي في التعويضات الثابتة والعدسات الخزفية (Veneers).',
-    },
-    {
-      id: 'tooth-13',
-      meshName: 'tooth_13',
-      nameAr: 'الناب العلوي الأيمن (#13)',
-      nameEn: 'Maxillary Right Canine',
-      category: 'tooth',
-      color: '#0369A1',
-      pos3D: [-0.68, 0.45, 1.12],
-      descriptionAr: 'يمتلك أطول جذر في الفك العلوي ويشكل دعامة الناب (Canine Eminence).',
-      clinicalRelevanceAr: 'محوري في الإطباق الموجه بالناب (Canine Guidance) ودعامة أساسية للجسور.',
-    },
-    {
-      id: 'tooth-16',
-      meshName: 'tooth_16',
-      nameAr: 'الرحى الأولى العلوية اليمنى (#16)',
-      nameEn: 'Maxillary Right First Molar',
-      category: 'tooth',
-      color: '#0284C7',
-      pos3D: [-1.18, 0.48, 0.15],
-      descriptionAr: 'ثلاثة جذور (أنسي دهليزي، وحشي دهليزي، وحنكي) مجاورة لقاع الجيب الفكي العلوي.',
-      clinicalRelevanceAr: 'ضرورة تقييم ارتفاع العظم تحت الجيب الفكي قبل الزراعة أو علاج الجذور.',
-    },
-    {
-      id: 'tooth-26',
-      meshName: 'tooth_26',
-      nameAr: 'الرحى الأولى العلوية اليسرى (#26)',
-      nameEn: 'Maxillary Left First Molar',
-      category: 'tooth',
-      color: '#0284C7',
-      pos3D: [1.18, 0.48, 0.15],
-      descriptionAr: 'ثلاثة جذور وأربع قنوات جذرية في أغلب الحالات (وجود قناة MB2 بنسبة > 70%).',
-      clinicalRelevanceAr: 'البحث الدقيق عن قناة MB2 لتجنب فشل المعالجة اللبية.',
-    },
-    {
-      id: 'tooth-36',
-      meshName: 'tooth_36',
-      nameAr: 'الرحى الأولى السفلية اليسرى (#36)',
-      nameEn: 'Mandibular Left First Molar',
-      category: 'tooth',
-      color: '#0D9488',
-      pos3D: [1.15, -0.48, 0.12],
-      descriptionAr: 'جذران (أنسي ووحشي) مع 3 إلى 4 قنوات جذرية وعظم قشري سفلي كثيف.',
-      clinicalRelevanceAr: 'يتطلب تخدير إحصار العصب السنخي السفلي (IAN Block) للمعالجات العميقة.',
-    },
-    {
-      id: 'tooth-48',
-      meshName: 'tooth_48',
-      nameAr: 'ضرس العقل السفلي الأيمن (#48)',
-      nameEn: 'Mandibular Right Third Molar',
-      category: 'tooth',
-      color: '#B45309',
-      pos3D: [-1.22, -0.45, -0.45],
-      descriptionAr: 'الرحى الثالثة السفلية، كثيرة الانطمار وتقع قرب زاوية الفك السفلي.',
-      clinicalRelevanceAr: 'تقييم علاقة الجذور بالقناة الفكية السفلية عبر CBCT قبل القلع الجراحي.',
-    },
-    {
-      id: 'nerve-ian',
-      meshName: 'inferior_alveolar_nerve',
-      nameAr: 'العصب السنخي السفلي (IAN)',
-      nameEn: 'Inferior Alveolar Nerve',
-      category: 'nerve',
-      color: '#D97706',
-      pos3D: [-1.12, -0.92, 0.1],
-      descriptionAr: 'فرع من العصب الفكي السفلي (V3) يمر داخل القناة الفكية السفلية ويخرج من الثقبة الذقنية.',
-      clinicalRelevanceAr: 'منطقة أمان حرجة (2 ملم هامش أمان) عند وضع الغرسات السنية السفلية.',
-    },
-  ],
-
-  // 2. تشريح الوجه (لأطباء الأسنان والتجميل والجلدية)
-  facial_anatomy: [
-    {
-      id: 'nerve-cn5',
-      meshName: 'trigeminal_nerve',
-      nameAr: 'العصب مثلث التوائم (CN V - V1, V2, V3)',
-      nameEn: 'Trigeminal Nerve',
-      category: 'nerve',
-      color: '#D97706',
-      pos3D: [-0.88, 0.15, 0.85],
-      descriptionAr: 'العصب الحسي الرئيسي للوجه والجيوب الأنفية والأسنان بفروعه الثلاثة.',
-      clinicalRelevanceAr: 'موضع إحصار الأعصاب الموضعية (فوق الحجاج، تحت الحجاج، والذقني).',
-    },
-    {
-      id: 'nerve-cn7',
-      meshName: 'facial_nerve',
-      nameAr: 'العصب الوجهي (Facial Nerve - CN VII)',
-      nameEn: 'Facial Nerve',
-      category: 'nerve',
-      color: '#F59E0B',
-      pos3D: [-1.15, -0.15, 0.35],
-      descriptionAr: 'يخرج من الثقبة الإبرية الخشائية ويتفرع داخل الغدة النكفية لتعصيب عضلات التعبير.',
-      clinicalRelevanceAr: 'حماية الفروع الصدغية والوجنية والهامشية الفكية أثناء الجراحة والحقن العميق.',
-    },
-    {
-      id: 'artery-facial',
-      meshName: 'facial_angular_artery',
-      nameAr: 'الشريان الوجهي والزاوي (Facial & Angular Artery)',
-      nameEn: 'Facial & Angular Artery',
-      category: 'artery',
-      color: '#B42318',
-      pos3D: [-0.52, -0.25, 1.18],
-      descriptionAr: 'يمر أمام العضلة الماضغة صعوداً نحو الطية الأنفية الشفوية وزاوية العين الإنسية.',
-      clinicalRelevanceAr: 'منطقة خطورة وعائية عالية عند حقن الفيلر لتجنب الانسداد الوعائي أو نخر الجلد.',
-    },
-    {
-      id: 'muscle-masseter',
-      meshName: 'masseter_muscle',
-      nameAr: 'العضلة الماضغة (Masseter Muscle)',
-      nameEn: 'Masseter Muscle',
-      category: 'muscle',
-      color: '#BE123C',
-      pos3D: [-0.95, -0.55, 0.55],
-      descriptionAr: 'عضلة مضغية قوية تمتد من القوس الوجني إلى زاوية الفك السفلي.',
-      clinicalRelevanceAr: 'هدف حقن ذيفان البوتولينوم لعلاج صرير الأسنان وتضخم العضلة الماضغة.',
-    },
-    {
-      id: 'muscle-frontalis',
-      meshName: 'frontalis_glabella',
-      nameAr: 'العضلة الجبهية والمقطبة (Frontalis & Glabella)',
-      nameEn: 'Frontalis & Glabellar Complex',
-      category: 'muscle',
-      color: '#E11D48',
-      pos3D: [0, 1.05, 1.12],
-      descriptionAr: 'العضلة الرافعة للحاجبين والعضلات الخافضة في منطقة المقطب.',
-      clinicalRelevanceAr: 'موازنة الجرعات لتجنب هبوط الحاجب أو الجفن العلوي (Ptosis).',
-    },
-    {
-      id: 'muscle-orbicularis',
-      meshName: 'orbicularis_oris',
-      nameAr: 'العضلة الدويرية الفموية (Orbicularis Oris)',
-      nameEn: 'Orbicularis Oris',
-      category: 'muscle',
-      color: '#F43F5E',
-      pos3D: [0, -0.62, 1.25],
-      descriptionAr: 'العضلة المحيطة بفتحة الفم والشفاه.',
-      clinicalRelevanceAr: 'مراعاة عمق الحقن بالنسبة للشريان الشفوي العلوي والسفلي.',
-    },
-  ],
-
-  // 3. القلبية — القلب بالحجرات والصمامات والشرايين التاجية
-  cardiac_heart: [
-    {
-      id: 'chamber-la',
-      meshName: 'left_atrium',
-      nameAr: 'الأذين الأيسر (Left Atrium)',
-      nameEn: 'Left Atrium (LA)',
-      category: 'chamber',
-      color: '#DC2626',
-      pos3D: [0.62, 0.45, 0.35],
-      descriptionAr: 'يستقبل الدم المؤكسج من الأوردة الرئوية الأربعة ويضخه عبر الصمام التاجي.',
-      clinicalRelevanceAr: 'يتوسع في تضيق الصمام التاجي ويرتبط بالرجفان الأذيني وتكون الخثرات في الزائدة الأذينية.',
-    },
-    {
-      id: 'chamber-lv',
-      meshName: 'left_ventricle',
-      nameAr: 'البطين الأيسر (Left Ventricle)',
-      nameEn: 'Left Ventricle (LV)',
-      category: 'chamber',
-      color: '#B42318',
-      pos3D: [0.48, -0.52, 0.65],
-      descriptionAr: 'الحجرة العضلية الرئيسية المسؤولة عن ضخ الدم إلى الدورة الجهازية عبر الأبهر.',
-      clinicalRelevanceAr: 'تقييم الكسر القذفي (LVEF) وتضخم الجدار في ارتفاع الضغط وقصور القلب.',
-    },
-    {
-      id: 'chamber-ra',
-      meshName: 'right_atrium',
-      nameAr: 'الأذين الأيمن (Right Atrium)',
-      nameEn: 'Right Atrium (RA)',
-      category: 'chamber',
-      color: '#1D4ED8',
-      pos3D: [-0.68, 0.38, 0.42],
-      descriptionAr: 'يستقبل الدم الوريدي من الوريد الأجوف العلوي والسفلي ويحتوي العقدة الجيبية الأذينية (SA Node).',
-      clinicalRelevanceAr: 'منشأ النظم الجيبي الطبيعي ومؤشر الضغط الوريدي المركزي.',
-    },
-    {
-      id: 'chamber-rv',
-      meshName: 'right_ventricle',
-      nameAr: 'البطين الأيمن (Right Ventricle)',
-      nameEn: 'Right Ventricle (RV)',
-      category: 'chamber',
-      color: '#2563EB',
-      pos3D: [-0.32, -0.48, 0.72],
-      descriptionAr: 'يقع خلف القص مباشرة ويضخ الدم غير المؤكسج نحو الجذع الرئوي.',
-      clinicalRelevanceAr: 'يتأثر بارتفاع الضغط الرئوي والانصمام الرئوي الحاد.',
-    },
-    {
-      id: 'valve-mitral',
-      meshName: 'mitral_valve',
-      nameAr: 'الصمام التاجي / الميترالي (Mitral Valve)',
-      nameEn: 'Mitral Valve',
-      category: 'valve',
-      color: '#D97706',
-      pos3D: [0.48, 0.05, 0.65],
-      descriptionAr: 'صمام ثنائي الشرفات يفصل بين الأذين الأيسر والبطين الأيسر.',
-      clinicalRelevanceAr: 'موضع النفخة الانقباضية عند القمة في القلس التاجي أو التدحرج الانبساطي في التضيق.',
-    },
-    {
-      id: 'valve-aortic',
-      meshName: 'aortic_valve',
-      nameAr: 'الصمام الأبهري (Aortic Valve)',
-      nameEn: 'Aortic Valve',
-      category: 'valve',
-      color: '#B45309',
-      pos3D: [0.05, 0.28, 0.65],
-      descriptionAr: 'صمام ثلاثي الشرفات عند مخرج البطين الأيسر إلى الأبهر الصاعد.',
-      clinicalRelevanceAr: 'تضيق الصمام الأبهري يسبب الزلة الجهدية والغشي والذبحة الصدرية.',
-    },
-    {
-      id: 'artery-lad',
-      meshName: 'lad_artery',
-      nameAr: 'الشريان التاجي الأمامي النازل (LAD)',
-      nameEn: 'Left Anterior Descending Artery (LAD)',
-      category: 'artery',
-      color: '#EF4444',
-      pos3D: [0.16, -0.22, 0.92],
-      descriptionAr: 'يسير في الثلم بين البطينين الأمامي ويغذي الجدار الأمامي والحاجز بين البطينين.',
-      clinicalRelevanceAr: 'انسداده يسبب احتشاء الجدار الأمامي الواسع (تبدلات ST في V1-V4).',
-    },
-    {
-      id: 'artery-rca',
-      meshName: 'rca_artery',
-      nameAr: 'الشريان التاجي الأيمن (RCA)',
-      nameEn: 'Right Coronary Artery (RCA)',
-      category: 'artery',
-      color: '#F87171',
-      pos3D: [-0.55, -0.18, 0.78],
-      descriptionAr: 'يغذي البطين الأيمن والجدار السفلي والعقدة الأذينية البطينية (AV Node) في معظم المرضى.',
-      clinicalRelevanceAr: 'يرتبط باحتشاء الجدار السفلي (II, III, aVF) وإحصار التوصيل الأذيني البطيني.',
-    },
-    {
-      id: 'artery-aorta',
-      meshName: 'aortic_arch',
-      nameAr: 'قوس الأبهر (Aortic Arch)',
-      nameEn: 'Aortic Arch',
-      category: 'artery',
-      color: '#991B1B',
-      pos3D: [0.05, 1.25, 0.1],
-      descriptionAr: 'الشريان الجهازي الرئيسي الخارج من القلب ويعطي الجذع العضدي الرأسي والسباتي وتحت الترقوة.',
-      clinicalRelevanceAr: 'تقييم توسع الأبهر أو تسلخه في آلام الصدر الحادة المنتشرة للظهر.',
-    },
-  ],
-
-  // 4. العيون — كرة العين والقرنية والعدسة والشبكية والعصب البصري
-  ocular_eye: [
-    {
-      id: 'eye-cornea',
-      meshName: 'cornea',
-      nameAr: 'القرنية (Cornea)',
-      nameEn: 'Cornea',
-      category: 'organ_part',
-      color: '#0284C7',
-      pos3D: [0, 0, 1.38],
-      descriptionAr: 'النافذة الأمامية الشفافة اللاوعائية المسؤولة عن ثلثي القوة الكاسرة للعين.',
-      clinicalRelevanceAr: 'تقييم السحجات، القرحات القرنية، القرنية المخروطية، وسماكة القرنية المركزية.',
-    },
-    {
-      id: 'eye-iris',
-      meshName: 'iris_pupil',
-      nameAr: 'القزحية والبؤبؤ (Iris & Pupil)',
-      nameEn: 'Iris & Pupil',
-      category: 'muscle',
-      color: '#0369A1',
-      pos3D: [0, 0, 1.18],
-      descriptionAr: 'حجاب عضلي ملون ينظم كمية الضوء الداخل إلى الشبكية عبر منعكس الحدقة.',
-      clinicalRelevanceAr: 'فحص التهاب القزحية الأمامي وتوسع زاوية التصريف في الزرق.',
-    },
-    {
-      id: 'eye-lens',
-      meshName: 'crystalline_lens',
-      nameAr: 'العدسة البلورية (Crystalline Lens)',
-      nameEn: 'Crystalline Lens',
-      category: 'organ_part',
-      color: '#0EA5E9',
-      pos3D: [0, 0, 0.85],
-      descriptionAr: 'عدسة مرنة شفافة معلقة بالأربطة الزينية ومسؤولة عن المطابقة البصرية.',
-      clinicalRelevanceAr: 'موضع الساد (Cataract) وتحديد قوة العدسة المزروعة (IOL).',
-    },
-    {
-      id: 'eye-retina',
-      meshName: 'retina_macula',
-      nameAr: 'الشبكية واللطخة الصفراء (Retina & Macula)',
-      nameEn: 'Retina & Macula',
-      category: 'nerve',
-      color: '#BE123C',
-      pos3D: [0.65, 0.15, -0.85],
-      descriptionAr: 'الطبقة العصبية الحسية المبطنة للجزء الخلفي من العين والمركزة في اللطخة الصفراء.',
-      clinicalRelevanceAr: 'متابعة اعتلال الشبكية السكري، التنكس البقعي، وانفصال الشبكية.',
-    },
-    {
-      id: 'eye-optic-nerve',
-      meshName: 'optic_nerve',
-      nameAr: 'العصب البصري (Optic Nerve - CN II)',
-      nameEn: 'Optic Nerve',
-      category: 'nerve',
-      color: '#D97706',
-      pos3D: [0, 0, -1.45],
-      descriptionAr: 'حزمة الألياف العصبية الناقلة للإشارات البصرية من القرص البصري إلى الدماغ.',
-      clinicalRelevanceAr: 'تقييم نسبة التقعر إلى القرص (Cup-to-Disc Ratio) في الزرق ووذمة الحليمة.',
-    },
-  ],
-
-  // 5. الجراحة العصبية وطب الأعصاب — الدماغ والعمود الفقري
-  neuro_brain_spine: [
-    {
-      id: 'brain-frontal',
-      meshName: 'frontal_lobe',
-      nameAr: 'الفص الجبهي (Frontal Lobe)',
-      nameEn: 'Frontal Lobe',
-      category: 'lobe',
-      color: '#0F766E',
-      pos3D: [0, 0.95, 0.72],
-      descriptionAr: 'يضم القشرة الحركية الأولية، منطقة بروكا للنطق، والقشرة أمام الجبهية.',
-      clinicalRelevanceAr: 'يرتبط بالضعف الحركي المقابل، الحبسة التعبيرية، وتغيرات السلوك.',
-    },
-    {
-      id: 'brain-parietal',
-      meshName: 'parietal_lobe',
-      nameAr: 'الفص الجداري (Parietal Lobe)',
-      nameEn: 'Parietal Lobe',
-      category: 'lobe',
-      color: '#0284C7',
-      pos3D: [0, 1.18, -0.25],
-      descriptionAr: 'مركز الإحساس الجسدي الأولي والإدراك المكاني والتكامل الحسي.',
-      clinicalRelevanceAr: 'آفاته تسبب اضطراب الإحساس القشري أو الإهمال النصفي (Hemineglect).',
-    },
-    {
-      id: 'brain-temporal',
-      meshName: 'temporal_lobe',
-      nameAr: 'الفص الصدغي (Temporal Lobe)',
-      nameEn: 'Temporal Lobe',
-      category: 'lobe',
-      color: '#4F46E5',
-      pos3D: [-0.78, 0.55, 0.15],
-      descriptionAr: 'يضم القشرة السمعية، الحصين (Hippocampus) للذاكرة، ومنطقة فيرنيكه.',
-      clinicalRelevanceAr: 'منشأ شائع للصرع البؤري واضطرابات الذاكرة وفهم الكلام.',
-    },
-    {
-      id: 'brain-occipital',
-      meshName: 'occipital_lobe',
-      nameAr: 'الفص القذالي (Occipital Lobe)',
-      nameEn: 'Occipital Lobe',
-      category: 'lobe',
-      color: '#6D28D9',
-      pos3D: [0, 0.75, -0.85],
-      descriptionAr: 'المركز البصري الأولي والترابطي في مؤخرة نصف الكرة المخية.',
-      clinicalRelevanceAr: 'آفاته تسبب العمى الشقي المتوافق (Homonymous Hemianopia).',
-    },
-    {
-      id: 'spine-cervical',
-      meshName: 'cervical_spine',
-      nameAr: 'الفقرات العنقية (C1 - C7)',
-      nameEn: 'Cervical Spine',
-      category: 'bone',
-      color: '#0369A1',
-      pos3D: [0, -0.15, -0.15],
-      descriptionAr: 'سبع فقرات عنقية تحيط بالنخاع الشوكي العنقي وتسمح بحركة الرأس الواسعة.',
-      clinicalRelevanceAr: 'أكثر مستويات الانزلاق الغضروفي العنقي شيوعاً هي C5-C6 و C6-C7.',
-    },
-    {
-      id: 'spine-lumbar',
-      meshName: 'lumbar_spine',
-      nameAr: 'الفقرات القطنية والعجزية (L1 - L5 & S1)',
-      nameEn: 'Lumbosacral Spine',
-      category: 'bone',
-      color: '#B45309',
-      pos3D: [0, -1.15, -0.1],
-      descriptionAr: 'فقرات كبيرة حاملة للوزن تحيط بذيل الفرس (Cauda Equina) وجذور الأعصاب القطنية.',
-      clinicalRelevanceAr: 'موضع انضغاط الجذور L5 و S1 في عرق النسا والتضيق الشوكي القطني.',
-    },
-  ],
-
-  // 6. الجراحة العامة والباطنية — الأعضاء البطنية
-  surgical_visceral: [
-    {
-      id: 'organ-liver',
-      meshName: 'liver',
-      nameAr: 'الكبد (Liver)',
-      nameEn: 'Liver',
-      category: 'organ_part',
-      color: '#B45309',
-      pos3D: [-0.52, 0.48, 0.45],
-      descriptionAr: 'أكبر غدة في الجسم، يقع في المراق الأيمن ويمتد نحو الشرسوف بفصيه الأيمن والأيسر.',
-      clinicalRelevanceAr: 'تقييم الضخامة الكبدية، التشحم، والكتل البؤرية بالفحص والـ Ultrasound.',
-    },
-    {
-      id: 'organ-gallbladder',
-      meshName: 'gallbladder',
-      nameAr: 'المرارة والقناة الصفراوية (Gallbladder & Biliary Tree)',
-      nameEn: 'Gallbladder',
-      category: 'organ_part',
-      color: '#067647',
-      pos3D: [-0.42, 0.12, 0.62],
-      descriptionAr: 'كيس صفراوي تحت السطح السفلي للكبد يتصل بالقناة المرارية والجامعة.',
-      clinicalRelevanceAr: 'علامة مورفي الإيجابية وحصيات المرارة والتهاب المرارة الحاد.',
-    },
-    {
-      id: 'organ-stomach',
-      meshName: 'stomach',
-      nameAr: 'المعدة والاثني عشر (Stomach & Duodenum)',
-      nameEn: 'Stomach',
-      category: 'organ_part',
-      color: '#E11D48',
-      pos3D: [0.48, 0.35, 0.45],
-      descriptionAr: 'تقع في المنطقة الشرسوفية والمراق الأيسر وتصب في البصلة الاثني عشرية.',
-      clinicalRelevanceAr: 'موضع داء القرحة الهضمية، التهاب المعدة، وتنظير الجهاز الهضمي العلوي.',
-    },
-    {
-      id: 'organ-appendix',
-      meshName: 'appendix',
-      nameAr: 'الزائدة الدودية (Vermiform Appendix)',
-      nameEn: 'Appendix',
-      category: 'organ_part',
-      color: '#B42318',
-      pos3D: [-0.62, -0.78, 0.42],
-      descriptionAr: 'بنية أنبوبية متصلة بالأعور في الحفرة الحرقفية اليمنى (نقطة ماكبيرني).',
-      clinicalRelevanceAr: 'ألم منتقل من حول السرة إلى الربع السفلي الأيمن مع مضض ارتدادي.',
-    },
-    {
-      id: 'organ-colon',
-      meshName: 'colon',
-      nameAr: 'القولون (Colon)',
-      nameEn: 'Colon',
-      category: 'organ_part',
-      color: '#0F766E',
-      pos3D: [0.58, -0.55, 0.38],
-      descriptionAr: 'الأمعاء الغليظة بأقسامها الصاعد والمستعرض والنازل والسيني.',
-      clinicalRelevanceAr: 'تقييم الرتوج، القولون العصبي، والأورام القولونية المستقيمية.',
-    },
-  ],
-
-  // 7. العظام والمفاصل — مفصل الركبة والأربطة والغضاريف
-  orthopedic_msk: [
-    {
-      id: 'msk-femur',
-      meshName: 'distal_femur',
-      nameAr: 'نهاية عظم الفخذ البعيدة (Distal Femur)',
-      nameEn: 'Distal Femur',
-      category: 'bone',
-      color: '#94A3B8',
-      pos3D: [0, 0.78, 0.15],
-      descriptionAr: 'اللقمتان الإنسية والوحشية لعظم الفخذ المغطاة بالغضروف المفصلي الهياليني.',
-      clinicalRelevanceAr: 'تآكل الغضروف المفصلي في الفصال العظمي (Osteoarthritis) وتضيق المسافة المفصلية.',
-    },
-    {
-      id: 'msk-patella',
-      meshName: 'patella',
-      nameAr: 'الرضفة / الصابونة (Patella)',
-      nameEn: 'Patella',
-      category: 'bone',
-      color: '#0284C7',
-      pos3D: [0, 0.05, 0.65],
-      descriptionAr: 'أكبر عظم سمسمي في الجسم ضمن وتر العضلة رباعية الرؤوس الفخذية.',
-      clinicalRelevanceAr: 'آلام المفصل الرضفي الفخذي، تلين غضروف الرضفة، والانصباب المفصلي.',
-    },
-    {
-      id: 'msk-acl',
-      meshName: 'acl_meniscus',
-      nameAr: 'الرباط الصليبي الأمامي والغضروف الهلالي (ACL & Meniscus)',
-      nameEn: 'ACL & Menisci',
-      category: 'ligament',
-      color: '#B42318',
-      pos3D: [0, -0.05, 0.25],
-      descriptionAr: 'يثبت عظم الظنبوب ضد الانزلاق الأمامي ويوزع الغضروف الهلالي الأحمال المفصلية.',
-      clinicalRelevanceAr: 'فحص اختبار لاخمان (Lachman Test) وماكموري (McMurray) في إصابات الركبة.',
-    },
-    {
-      id: 'msk-tibia',
-      meshName: 'proximal_tibia',
-      nameAr: 'عظم الظنبوب / القصبة (Proximal Tibia)',
-      nameEn: 'Proximal Tibia',
-      category: 'bone',
-      color: '#64748B',
-      pos3D: [0, -0.82, 0.15],
-      descriptionAr: 'الهضبة الظنبوبية الإنسية والوحشية الحاملة لوزن الجسم.',
-      clinicalRelevanceAr: 'تقييم استقامة محور الساق (Varus / Valgus) وكسور الهضبة الظنبوبية.',
-    },
-  ],
-
-  // 8. الأنف والأذن والحنجرة
-  ent_airway: [
-    {
-      id: 'ent-sinuses',
-      meshName: 'paranasal_sinuses',
-      nameAr: 'الجيوب الأنفية (Paranasal Sinuses)',
-      nameEn: 'Paranasal Sinuses',
-      category: 'organ_part',
-      color: '#0F766E',
-      pos3D: [-0.42, 0.45, 0.65],
-      descriptionAr: 'تجاويف هوائية مبطنة بغشاء مخاطي (الفكية، الجبهية، الغربالية، والوتدية).',
-      clinicalRelevanceAr: 'تصريف المعقد الصماخي الأنفي (OMC) في التهاب الجيوب الحاد والمزمن.',
-    },
-    {
-      id: 'ent-septum',
-      meshName: 'nasal_septum',
-      nameAr: 'الحاجز الأنفي والقرينات (Nasal Septum & Turbinates)',
-      nameEn: 'Nasal Septum',
-      category: 'bone',
-      color: '#0284C7',
-      pos3D: [0, 0.25, 0.85],
-      descriptionAr: 'جدار غضروفي عظمي يقسم جوف الأنف مع القرينات السفلية والوسطى والعلوية.',
-      clinicalRelevanceAr: 'تقييم انحراف الوتيرة، ضخامة القرينات التحسسية، ومنطقة كيسلباخ للرعاف.',
-    },
-    {
-      id: 'ent-ear',
-      meshName: 'middle_inner_ear',
-      nameAr: 'الأذن الوسطى والقوقعة (Middle & Inner Ear)',
-      nameEn: 'Middle & Inner Ear',
-      category: 'organ_part',
-      color: '#D97706',
-      pos3D: [0.85, 0.25, 0.1],
-      descriptionAr: 'غشاء الطبل، العظيمات الثلاث (المطرقة والسندان والركاب)، والقوقعة والدهليز.',
-      clinicalRelevanceAr: 'التمييز بين نقص السمع التوصيلي والحسي العصبي وتقييم الدوار الدهليزي.',
-    },
-    {
-      id: 'ent-larynx',
-      meshName: 'larynx',
-      nameAr: 'الحنجرة والأحبال الصوتية (Larynx)',
-      nameEn: 'Larynx',
-      category: 'organ_part',
-      color: '#BE123C',
-      pos3D: [0, -0.65, 0.45],
-      descriptionAr: 'غضاريف الحنجرة والطيات الصوتية المسؤولة عن التصويت وحماية مجرى التنفس.',
-      clinicalRelevanceAr: 'فحص بحة الصوت المستمرة لأكثر من أسبوعين بالمنظار الحنجري.',
-    },
-  ],
-
-  // 9. المسالك البولية والكلى
-  urology_renal: [
-    {
-      id: 'uro-kidney-r',
-      meshName: 'right_kidney',
-      nameAr: 'الكلية اليمنى وحوض الكلية (Right Kidney)',
-      nameEn: 'Right Kidney',
-      category: 'organ_part',
-      color: '#1D4ED8',
-      pos3D: [-0.62, 0.55, 0.15],
-      descriptionAr: 'تقع خلف الصفاق في الخاصرة اليمنى وأخفض قليلاً من اليسرى بسبب الكبد.',
-      clinicalRelevanceAr: 'تقييم الاستسقاء الكلوي (Hydronephrosis) وحصيات الكؤيسات بالسونار.',
-    },
-    {
-      id: 'uro-kidney-l',
-      meshName: 'left_kidney',
-      nameAr: 'الكلية اليسرى (Left Kidney)',
-      nameEn: 'Left Kidney',
-      category: 'organ_part',
-      color: '#2563EB',
-      pos3D: [0.62, 0.65, 0.15],
-      descriptionAr: 'الكلية اليسرى بأقسامها القشرية واللبية وحويضة الكلية.',
-      clinicalRelevanceAr: 'موضع فحص الكتل الكلوية والتهاب الحويضة والكلية.',
-    },
-    {
-      id: 'uro-ureter',
-      meshName: 'ureters',
-      nameAr: 'الحالب الأيمن والأيسر (Ureters)',
-      nameEn: 'Ureters',
-      category: 'organ_part',
-      color: '#0284C7',
-      pos3D: [-0.38, -0.1, 0.2],
-      descriptionAr: 'أنبوب عضلي ينقل البول من حوض الكلية إلى المثانة مع ثلاثة تضيقات تشريحية.',
-      clinicalRelevanceAr: 'نقاط انحشار الحصيات البولية المسببة للمغص الكلوي الحاد (خاصة الوصل الحالبي المثاني UVJ).',
-    },
-    {
-      id: 'uro-bladder',
-      meshName: 'urinary_bladder',
-      nameAr: 'المثانة البولية (Urinary Bladder)',
-      nameEn: 'Urinary Bladder',
-      category: 'organ_part',
-      color: '#0F766E',
-      pos3D: [0, -0.75, 0.35],
-      descriptionAr: 'خزان عضلي خلف ارتفاق العانة مبطن بظهارة انتقالية.',
-      clinicalRelevanceAr: 'قياس حجم البول المتبقي بعد الإفراغ (PVR) وتقييم البيلة الدموية.',
-    },
-    {
-      id: 'uro-prostate',
-      meshName: 'prostate_gland',
-      nameAr: 'غدة البروستات (Prostate Gland)',
-      nameEn: 'Prostate Gland',
-      category: 'organ_part',
-      color: '#B45309',
-      pos3D: [0, -1.12, 0.35],
-      descriptionAr: 'غدة تحيط بالإحليل البروستاتي أسفل عنق المثانة مباشرة.',
-      clinicalRelevanceAr: 'تقييم ضخامة البروستات الحميدة (BPH) وأعراض المسالك البولية السفلية.',
-    },
-  ],
-
-  // 10. النسائية والتوليد
-  obgyn_pelvic: [
-    {
-      id: 'gyn-uterus',
-      meshName: 'uterus',
-      nameAr: 'الرحم وبطانة الرحم (Uterus & Endometrium)',
-      nameEn: 'Uterus',
-      category: 'organ_part',
-      color: '#BE123C',
-      pos3D: [0, 0.15, 0.35],
-      descriptionAr: 'عضو عضلي كمثري الشكل في الحوض يتكون من القاع والجسم وبطانة الرحم.',
-      clinicalRelevanceAr: 'قياس سماكة بطانة الرحم، تقييم الأورام الليفية، ومتابعة الحمل المبكر.',
-    },
-    {
-      id: 'gyn-ovary-r',
-      meshName: 'right_ovary',
-      nameAr: 'المبيض الأيمن وقناة فالوب (Right Ovary & Tube)',
-      nameEn: 'Right Ovary & Fallopian Tube',
-      category: 'organ_part',
-      color: '#DB2777',
-      pos3D: [-0.82, 0.35, 0.2],
-      descriptionAr: 'المبيض الأيمن وبوق الرحم في الحفرة المبيضية اليمنى.',
-      clinicalRelevanceAr: 'تقييم الكيسات المبيضية، متلازمة المبيض متعدد الكيسات (PCOS)، والحمل الهاجر.',
-    },
-    {
-      id: 'gyn-ovary-l',
-      meshName: 'left_ovary',
-      nameAr: 'المبيض الأيسر وقناة فالوب (Left Ovary & Tube)',
-      nameEn: 'Left Ovary & Fallopian Tube',
-      category: 'organ_part',
-      color: '#DB2777',
-      pos3D: [0.82, 0.35, 0.2],
-      descriptionAr: 'المبيض الأيسر وبوق الرحم في الحفرة المبيضية اليسرى.',
-      clinicalRelevanceAr: 'مراقبة التبويض وحجم المبيض بالسونار المهبلي أو البطني.',
-    },
-    {
-      id: 'gyn-cervix',
-      meshName: 'cervix',
-      nameAr: 'عنق الرحم (Cervix)',
-      nameEn: 'Cervix',
-      category: 'organ_part',
-      color: '#9F1239',
-      pos3D: [0, -0.58, 0.35],
-      descriptionAr: 'الجزء السفلي الأسطواني من الرحم المفتوح على المهبل مع منطقة التحول الظهاري.',
-      clinicalRelevanceAr: 'موضع مسحة عنق الرحم (Pap Smear) والتنظير المهبلي (Colposcopy).',
-    },
-  ],
-};
-
-// ============================================================================
-// GLB / glTF Asset Loader Pipeline (with Draco Support & Honest Fallback)
-// ============================================================================
-
-export interface LoadedAnatomyResult {
-  group: THREE.Group;
-  sourceMode: 'glb_segmented' | 'schematic_fallback';
-  selectableMeshes: THREE.Object3D[];
-}
-
-export async function loadAnatomicalModelAsync(
-  modelType: Exclude<Anatomy3DModelType, 'none'>,
-  layers: AnatomyLayerVisibility,
-  customGlbUrl?: string
-): Promise<LoadedAnatomyResult> {
-  const manifest = ANATOMY_ASSET_MANIFESTS[modelType];
-  const urlToLoad = customGlbUrl || manifest.glbPath;
-  const structures = MODEL_STRUCTURES[modelType] || [];
-
-  try {
-    const loader = new GLTFLoader();
-    let dracoLoader: DRACOLoader | null = null;
-    try {
-      dracoLoader = new DRACOLoader();
-      dracoLoader.setDecoderPath('/draco/');
-      loader.setDRACOLoader(dracoLoader);
-    } catch {
-      // Proceed without Draco if decoder assets are not hosted
-    }
-
-    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-      loader.load(
-        urlToLoad,
-        (loaded) => resolve(loaded),
-        undefined,
-        (err) => reject(err)
-      );
-    });
-
-    if (dracoLoader) {
-      dracoLoader.dispose();
-    }
-
-    const root = gltf.scene;
-    // Normalize scale & center to fit studio bounding sphere (~2.4 units)
-    const box = new THREE.Box3().setFromObject(root);
-    const size = box.getSize(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const scaleFactor = 2.4 / maxDim;
-    root.scale.setScalar(scaleFactor);
-
-    const scaledBox = new THREE.Box3().setFromObject(root);
-    const center = scaledBox.getCenter(new THREE.Vector3());
-    root.position.sub(center);
-
-    const selectableMeshes: THREE.Object3D[] = [];
-
-    root.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        const lowerName = (child.name || '').toLowerCase();
-        const isVascular =
-          lowerName.includes('artery') ||
-          lowerName.includes('vein') ||
-          lowerName.includes('coronary') ||
-          lowerName.includes('aorta');
-        const isNeural =
-          lowerName.includes('nerve') ||
-          lowerName.includes('spinal') ||
-          lowerName.includes('optic');
-
-        if (isVascular) {
-          child.visible = layers.showVascular;
-        } else if (isNeural) {
-          child.visible = layers.showNeural;
-        } else {
-          child.visible = true;
-          if (child.material && !Array.isArray(child.material)) {
-            child.material = child.material.clone();
-            child.material.transparent = layers.primaryMode === 'translucent';
-            child.material.opacity = layers.primaryMode === 'translucent' ? 0.34 : 1.0;
-          }
-        }
-
-        // Bind segmented GLB mesh name to clinical structure definition
-        const matchedStruct = structures.find(
-          (s) =>
-            (s.meshName && lowerName.includes(s.meshName.toLowerCase())) ||
-            lowerName.includes(s.id.toLowerCase())
-        );
-        if (matchedStruct) {
-          child.userData = { ...child.userData, structure: matchedStruct };
-          selectableMeshes.push(child);
-        }
-      }
-    });
-
-    return {
-      group: root,
-      sourceMode: 'glb_segmented',
-      selectableMeshes,
-    };
-  } catch {
-    // Graceful fallback to Educational Schematic 3D Geometry when GLB file is not yet bundled
-    const schematicGroup = build3DSchematicGroup(modelType, layers);
-    return {
-      group: schematicGroup,
-      sourceMode: 'schematic_fallback',
-      selectableMeshes: [],
-    };
-  }
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  interactiveList.push(mesh);
 }
 
 // ============================================================================
-// Educational Schematic 3D Geometry Builder (Honest Fallback Pipeline)
+// 1. Internal Medicine & Visceral Organs Builder (الباطنية والأحشاء)
 // ============================================================================
-
-export function build3DSchematicGroup(
-  modelType: Exclude<Anatomy3DModelType, 'none'>,
-  layers: AnatomyLayerVisibility
-): THREE.Group {
-  const root = new THREE.Group();
-  const isTranslucent = layers.primaryMode === 'translucent';
-  const baseOpacity = isTranslucent ? 0.32 : 0.92;
-
-  const boneMat = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
-    roughness: 0.34,
-    metalness: 0.04,
-    transparent: isTranslucent,
-    opacity: baseOpacity,
-  });
-  const gumMat = new THREE.MeshStandardMaterial({
-    color: 0xe11d48,
-    roughness: 0.52,
-    transparent: true,
-    opacity: isTranslucent ? 0.28 : 0.78,
-  });
-  const nerveMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0x854d0e,
-    emissiveIntensity: 0.35,
-    roughness: 0.25,
-  });
-  const arteryMat = new THREE.MeshStandardMaterial({
-    color: 0xdc2626,
-    roughness: 0.28,
-    metalness: 0.1,
-    transparent: isTranslucent,
-    opacity: isTranslucent ? 0.45 : 0.92,
-  });
-  const veinMat = new THREE.MeshStandardMaterial({
-    color: 0x2563eb,
-    roughness: 0.32,
-    metalness: 0.1,
-    transparent: isTranslucent,
-    opacity: isTranslucent ? 0.45 : 0.92,
-  });
-  const muscleMat = new THREE.MeshStandardMaterial({
-    color: 0xe11d48,
-    roughness: 0.55,
-    transparent: true,
-    opacity: isTranslucent ? 0.28 : 0.72,
-  });
-  const valveMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    roughness: 0.28,
-    metalness: 0.18,
-  });
-
-  // 1. DENTAL JAW
-  if (modelType === 'dental_jaw') {
-    const upperGum = new THREE.Mesh(
-      new THREE.TorusGeometry(1.2, 0.23, 20, 48, Math.PI),
-      gumMat
-    );
-    upperGum.rotation.x = Math.PI / 2;
-    upperGum.rotation.z = Math.PI;
-    upperGum.position.set(0, 0.72, 0.15);
-    root.add(upperGum);
-
-    const lowerGum = new THREE.Mesh(
-      new THREE.TorusGeometry(1.16, 0.23, 20, 48, Math.PI),
-      gumMat
-    );
-    lowerGum.rotation.x = Math.PI / 2;
-    lowerGum.rotation.z = Math.PI;
-    lowerGum.position.set(0, -0.72, 0.12);
-    root.add(lowerGum);
-
-    for (let i = -6.5; i <= 6.5; i += 1) {
-      const angle = (i / 7.5) * (Math.PI * 0.48);
-      const isMolar = Math.abs(i) >= 4;
-      const radiusX = isMolar ? 0.16 : 0.11;
-      const height = isMolar ? 0.34 : 0.38;
-
-      const uTooth = new THREE.Mesh(
-        new THREE.CylinderGeometry(radiusX * 0.85, radiusX, height, 18),
-        boneMat
-      );
-      uTooth.position.set(Math.sin(angle) * 1.2, 0.44, Math.cos(angle) * 1.24 + 0.12);
-      root.add(uTooth);
-
-      const lTooth = new THREE.Mesh(
-        new THREE.CylinderGeometry(radiusX, radiusX * 0.85, height, 18),
-        boneMat
-      );
-      lTooth.position.set(Math.sin(angle) * 1.16, -0.44, Math.cos(angle) * 1.18 + 0.1);
-      root.add(lTooth);
-    }
-
-    if (layers.showNeural) {
-      const nerveCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-1.32, -0.48, -0.85),
-        new THREE.Vector3(-1.14, -0.92, 0.1),
-        new THREE.Vector3(0, -1.02, 1.22),
-        new THREE.Vector3(1.14, -0.92, 0.1),
-        new THREE.Vector3(1.32, -0.48, -0.85),
-      ]);
-      root.add(
-        new THREE.Mesh(new THREE.TubeGeometry(nerveCurve, 40, 0.045, 10, false), nerveMat)
-      );
-    }
-    return root;
-  }
-
-  // 2. FACIAL ANATOMY
-  if (modelType === 'facial_anatomy') {
-    const headMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(1.28, 32, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0xe2e8f0,
-        roughness: 0.4,
-        transparent: true,
-        opacity: isTranslucent ? 0.2 : 0.36,
-      })
-    );
-    headMesh.scale.set(0.85, 1.18, 0.94);
-    root.add(headMesh);
-
-    const frontalis = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.38, 0.18), muscleMat);
-    frontalis.position.set(0, 1.02, 1.06);
-    root.add(frontalis);
-
-    const orbicularis = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.1, 16, 32), muscleMat);
-    orbicularis.scale.set(1.32, 0.82, 1);
-    orbicularis.position.set(0, -0.62, 1.18);
-    root.add(orbicularis);
-
-    [-0.92, 0.92].forEach((x) => {
-      const masseter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.58, 0.45), muscleMat);
-      masseter.position.set(x, -0.52, 0.48);
-      root.add(masseter);
-    });
-
-    [-1, 1].forEach((dir) => {
-      if (layers.showVascular) {
-        const artCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(dir * 0.78, -1.05, 0.65),
-          new THREE.Vector3(dir * 0.55, -0.35, 1.15),
-          new THREE.Vector3(dir * 0.25, 0.35, 1.22),
-        ]);
-        root.add(
-          new THREE.Mesh(new THREE.TubeGeometry(artCurve, 28, 0.038, 10, false), arteryMat)
-        );
-      }
-
-      if (layers.showNeural) {
-        const nerveCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(dir * 1.12, -0.15, 0.25),
-          new THREE.Vector3(dir * 0.85, 0.25, 0.85),
-          new THREE.Vector3(dir * 0.45, 0.75, 1.08),
-        ]);
-        root.add(
-          new THREE.Mesh(new THREE.TubeGeometry(nerveCurve, 28, 0.032, 10, false), nerveMat)
-        );
-      }
-    });
-    return root;
-  }
-
-  // 3. CARDIAC HEART
-  if (modelType === 'cardiac_heart') {
-    const lvMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.88, 32, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0xb91c1c,
-        roughness: 0.42,
-        transparent: true,
-        opacity: isTranslucent ? 0.32 : 0.85,
-      })
-    );
-    lvMesh.scale.set(0.85, 1.25, 0.82);
-    lvMesh.position.set(0.32, -0.35, 0.05);
-    lvMesh.rotation.z = -0.22;
-    root.add(lvMesh);
-
-    const rvMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.76, 32, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0x1d4ed8,
-        roughness: 0.45,
-        transparent: true,
-        opacity: isTranslucent ? 0.32 : 0.82,
-      })
-    );
-    rvMesh.scale.set(0.82, 1.12, 0.78);
-    rvMesh.position.set(-0.35, -0.32, 0.18);
-    rvMesh.rotation.z = 0.18;
-    root.add(rvMesh);
-
-    const laMesh = new THREE.Mesh(new THREE.SphereGeometry(0.48, 24, 24), arteryMat);
-    laMesh.position.set(0.55, 0.48, -0.05);
-    root.add(laMesh);
-
-    const raMesh = new THREE.Mesh(new THREE.SphereGeometry(0.48, 24, 24), veinMat);
-    raMesh.position.set(-0.62, 0.42, 0.08);
-    root.add(raMesh);
-
-    const aortaCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.05, 0.35, 0.1),
-      new THREE.Vector3(0.12, 1.18, 0.12),
-      new THREE.Vector3(-0.25, 1.32, -0.15),
-      new THREE.Vector3(-0.32, 0.75, -0.38),
-    ]);
-    root.add(
-      new THREE.Mesh(new THREE.TubeGeometry(aortaCurve, 32, 0.21, 16, false), arteryMat)
-    );
-
-    const pulmCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.22, 0.25, 0.35),
-      new THREE.Vector3(-0.08, 0.92, 0.25),
-      new THREE.Vector3(0.55, 0.95, 0.05),
-    ]);
-    root.add(
-      new THREE.Mesh(new THREE.TubeGeometry(pulmCurve, 28, 0.17, 14, false), veinMat)
-    );
-
-    const mitralRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 12, 24), valveMat);
-    mitralRing.position.set(0.48, 0.05, 0.58);
-    root.add(mitralRing);
-
-    const aorticRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 12, 24), valveMat);
-    aorticRing.position.set(0.05, 0.28, 0.58);
-    root.add(aorticRing);
-
-    if (layers.showVascular) {
-      const ladCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.18, 0.35, 0.65),
-        new THREE.Vector3(0.16, -0.22, 0.88),
-        new THREE.Vector3(0.08, -0.88, 0.62),
-      ]);
-      root.add(
-        new THREE.Mesh(
-          new THREE.TubeGeometry(ladCurve, 28, 0.038, 10, false),
-          new THREE.MeshStandardMaterial({
-            color: 0xfca5a5,
-            emissive: 0x991b1b,
-            emissiveIntensity: 0.4,
-          })
-        )
-      );
-
-      const rcaCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.15, 0.32, 0.65),
-        new THREE.Vector3(-0.58, -0.15, 0.76),
-        new THREE.Vector3(-0.45, -0.78, 0.52),
-      ]);
-      root.add(
-        new THREE.Mesh(
-          new THREE.TubeGeometry(rcaCurve, 28, 0.038, 10, false),
-          new THREE.MeshStandardMaterial({
-            color: 0xf87171,
-            emissive: 0x991b1b,
-            emissiveIntensity: 0.4,
-          })
-        )
-      );
-    }
-    return root;
-  }
-
-  // 4. OCULAR EYE
-  if (modelType === 'ocular_eye') {
-    const sclera = new THREE.Mesh(
-      new THREE.SphereGeometry(1.18, 36, 36),
-      new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
-        roughness: 0.25,
-        transparent: true,
-        opacity: isTranslucent ? 0.28 : 0.72,
-      })
-    );
-    root.add(sclera);
-
-    const cornea = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 28, 28),
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        roughness: 0.1,
-        transparent: true,
-        opacity: 0.5,
-      })
-    );
-    cornea.position.set(0, 0, 1.05);
-    root.add(cornea);
-
-    const iris = new THREE.Mesh(
-      new THREE.TorusGeometry(0.28, 0.12, 16, 32),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
-    );
-    iris.position.set(0, 0, 1.12);
-    root.add(iris);
-
-    const lens = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0x7dd3fc,
-        roughness: 0.15,
-        transparent: true,
-        opacity: 0.85,
-      })
-    );
-    lens.scale.set(1, 1, 0.48);
-    lens.position.set(0, 0, 0.78);
-    root.add(lens);
-
-    const retina = new THREE.Mesh(
-      new THREE.SphereGeometry(1.06, 28, 28, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55),
-      new THREE.MeshStandardMaterial({
-        color: 0xe11d48,
-        roughness: 0.5,
-        side: THREE.DoubleSide,
-      })
-    );
-    retina.rotation.x = -Math.PI / 2;
-    root.add(retina);
-
-    if (layers.showNeural) {
-      const opticNerve = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.9, 18), nerveMat);
-      opticNerve.rotation.x = Math.PI / 2;
-      opticNerve.position.set(0, 0, -1.45);
-      root.add(opticNerve);
-    }
-    return root;
-  }
-
-  // 5. NEURO BRAIN & SPINE
-  if (modelType === 'neuro_brain_spine') {
-    const leftHemisphere = new THREE.Mesh(
-      new THREE.SphereGeometry(0.88, 32, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0x0f766e,
-        roughness: 0.45,
-        transparent: true,
-        opacity: isTranslucent ? 0.32 : 0.86,
-      })
-    );
-    leftHemisphere.scale.set(0.65, 0.85, 1.15);
-    leftHemisphere.position.set(0.34, 0.82, 0);
-    root.add(leftHemisphere);
-
-    const rightHemisphere = new THREE.Mesh(
-      new THREE.SphereGeometry(0.88, 32, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
-        roughness: 0.45,
-        transparent: true,
-        opacity: isTranslucent ? 0.32 : 0.86,
-      })
-    );
-    rightHemisphere.scale.set(0.65, 0.85, 1.15);
-    rightHemisphere.position.set(-0.34, 0.82, 0);
-    root.add(rightHemisphere);
-
-    for (let i = 0; i < 11; i++) {
-      const y = 0.05 - i * 0.14;
-      const z = Math.sin(i * 0.45) * 0.12 - 0.15;
-      const vertebra = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.09, 16), boneMat);
-      vertebra.position.set(0, y, z);
-      root.add(vertebra);
-
-      const disc = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.21, 0.21, 0.04, 16),
-        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 })
-      );
-      disc.position.set(0, y - 0.065, z);
-      root.add(disc);
-    }
-
-    if (layers.showNeural) {
-      const spinalCord = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 1.65, 12), nerveMat);
-      spinalCord.position.set(0, -0.65, -0.28);
-      root.add(spinalCord);
-    }
-    return root;
-  }
-
-  // 6. ORTHOPEDIC KNEE / MSK
-  if (modelType === 'orthopedic_msk') {
-    const femurShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.48, 1.05, 22), boneMat);
-    femurShaft.position.set(0, 0.72, 0.1);
-    root.add(femurShaft);
-
-    const tibiaShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.32, 1.05, 22), boneMat);
-    tibiaShaft.position.set(0, -0.72, 0.1);
-    root.add(tibiaShaft);
-
-    [-0.22, 0.22].forEach((x) => {
-      const meniscus = new THREE.Mesh(
-        new THREE.TorusGeometry(0.18, 0.055, 12, 24),
-        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 })
-      );
-      meniscus.rotation.x = Math.PI / 2;
-      meniscus.position.set(x, -0.14, 0.12);
-      root.add(meniscus);
-    });
-
-    const acl = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.45, 12), arteryMat);
-    acl.position.set(0, 0, 0.15);
-    acl.rotation.z = 0.45;
-    acl.rotation.x = 0.35;
-    root.add(acl);
-
-    const patella = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 20), boneMat);
-    patella.scale.set(1, 1.15, 0.45);
-    patella.position.set(0, 0.05, 0.62);
-    root.add(patella);
-    return root;
-  }
-
-  // 7. SURGICAL VISCERAL
-  if (modelType === 'surgical_visceral') {
-    const liver = new THREE.Mesh(
-      new THREE.SphereGeometry(0.68, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0xb45309,
-        roughness: 0.45,
-        transparent: isTranslucent,
-        opacity: baseOpacity,
-      })
-    );
-    liver.scale.set(1.25, 0.65, 0.75);
-    liver.position.set(-0.42, 0.45, 0.35);
-    root.add(liver);
-
-    const gallbladder = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 16, 16),
-      new THREE.MeshStandardMaterial({ color: 0x067647, roughness: 0.3 })
-    );
-    gallbladder.scale.set(0.8, 1.4, 0.8);
-    gallbladder.position.set(-0.38, 0.1, 0.58);
-    root.add(gallbladder);
-
-    const stomach = new THREE.Mesh(
-      new THREE.SphereGeometry(0.52, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0xe11d48,
-        roughness: 0.45,
-        transparent: isTranslucent,
-        opacity: baseOpacity,
-      })
-    );
-    stomach.scale.set(0.85, 1.25, 0.75);
-    stomach.position.set(0.45, 0.32, 0.38);
-    root.add(stomach);
-
-    const colonFrame = new THREE.Mesh(
-      new THREE.TorusGeometry(0.75, 0.16, 16, 36, Math.PI * 1.45),
-      new THREE.MeshStandardMaterial({
-        color: 0x0f766e,
-        roughness: 0.5,
-        transparent: isTranslucent,
-        opacity: baseOpacity,
-      })
-    );
-    colonFrame.position.set(0, -0.45, 0.32);
-    root.add(colonFrame);
-    return root;
-  }
-
-  // 8. UROLOGY RENAL
-  if (modelType === 'urology_renal') {
-    [-0.62, 0.62].forEach((x, idx) => {
-      const kidney = new THREE.Mesh(
-        new THREE.SphereGeometry(0.36, 22, 22),
-        new THREE.MeshStandardMaterial({
-          color: 0x1d4ed8,
-          roughness: 0.4,
-          transparent: isTranslucent,
-          opacity: baseOpacity,
-        })
-      );
-      kidney.scale.set(0.78, 1.35, 0.68);
-      kidney.position.set(x, idx === 0 ? 0.52 : 0.62, 0.15);
-      root.add(kidney);
-
-      const ureter = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.035, 0.035, 1.15, 10),
-        new THREE.MeshStandardMaterial({ color: 0x0284c7 })
-      );
-      ureter.position.set(x * 0.62, -0.1, 0.22);
-      ureter.rotation.z = x > 0 ? -0.25 : 0.25;
-      root.add(ureter);
-    });
-
-    const bladder = new THREE.Mesh(
-      new THREE.SphereGeometry(0.38, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0x0f766e,
-        roughness: 0.35,
-        transparent: isTranslucent,
-        opacity: baseOpacity,
-      })
-    );
-    bladder.position.set(0, -0.75, 0.32);
-    root.add(bladder);
-    return root;
-  }
-
-  // 9. OBGYN PELVIC
-  if (modelType === 'obgyn_pelvic') {
-    const uterus = new THREE.Mesh(
-      new THREE.SphereGeometry(0.48, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0xbe123c,
-        roughness: 0.4,
-        transparent: isTranslucent,
-        opacity: baseOpacity,
-      })
-    );
-    uterus.scale.set(0.95, 1.35, 0.72);
-    uterus.position.set(0, 0.05, 0.3);
-    root.add(uterus);
-
-    [-0.82, 0.82].forEach((x) => {
-      const ovary = new THREE.Mesh(
-        new THREE.SphereGeometry(0.2, 18, 18),
-        new THREE.MeshStandardMaterial({ color: 0xdb2777, roughness: 0.35 })
-      );
-      ovary.position.set(x, 0.35, 0.2);
-      root.add(ovary);
-    });
-    return root;
-  }
-
-  // 10. ENT AIRWAY DEFAULT
-  const airwayTube = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.22, 1.55, 22),
-    new THREE.MeshStandardMaterial({
-      color: 0x0f766e,
-      roughness: 0.35,
+function buildVisceralInternalModel(
+  root: THREE.Group,
+  interactive: THREE.Mesh[]
+) {
+  // Subtle translucent thoracic/abdominal silhouette guide
+  const torsoGuide = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.75, 1.55, 4.3, 32, 1, true),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x94a3b8,
       transparent: true,
-      opacity: isTranslucent ? 0.3 : 0.8,
+      opacity: 0.08,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     })
   );
-  airwayTube.position.set(0, -0.1, 0.35);
-  root.add(airwayTube);
+  torsoGuide.scale.set(1.12, 1, 0.68);
+  root.add(torsoGuide);
 
-  [-0.42, 0.42].forEach((x) => {
-    const sinus = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 18, 18),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
-    );
-    sinus.position.set(x, 0.45, 0.55);
-    root.add(sinus);
-  });
+  // Thyroid Gland (Upper neck landmark for Internal/Endocrinology)
+  const thyroidMat = createOrganicMaterial(0xd97706, { roughness: 0.32, clearcoat: 0.45 });
+  const leftThyroid = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 24), thyroidMat.clone());
+  leftThyroid.scale.set(0.75, 1.45, 0.65);
+  leftThyroid.position.set(0.24, 1.85, 0.15);
+  registerInteractiveMesh(
+    leftThyroid,
+    {
+      structureId: 'thyroid_left_lobe',
+      structureNameAr: 'الفص الأيسر للغدة الدرقية',
+      structureNameEn: 'Left Thyroid Lobe',
+      category: 'lobe',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(leftThyroid);
 
-  return root;
+  const rightThyroid = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 24), thyroidMat.clone());
+  rightThyroid.scale.set(0.75, 1.45, 0.65);
+  rightThyroid.position.set(-0.24, 1.85, 0.15);
+  registerInteractiveMesh(
+    rightThyroid,
+    {
+      structureId: 'thyroid_right_lobe',
+      structureNameAr: 'الفص الأيمن للغدة الدرقية',
+      structureNameEn: 'Right Thyroid Lobe',
+      category: 'lobe',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(rightThyroid);
+
+  // Liver - Right & Left Lobes (Upper Right Quadrant)
+  const liverRight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.88, 32, 32),
+    createOrganicMaterial(0x881337, { roughness: 0.28, clearcoat: 0.55 })
+  );
+  liverRight.scale.set(1.15, 0.72, 0.78);
+  liverRight.position.set(-0.62, 0.75, 0.18);
+  liverRight.rotation.z = -0.18;
+  registerInteractiveMesh(
+    liverRight,
+    {
+      structureId: 'liver_right_lobe',
+      structureNameAr: 'الفص الأيمن للكبد',
+      structureNameEn: 'Right Hepatic Lobe (Liver)',
+      category: 'lobe',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(liverRight);
+
+  const liverLeft = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 28, 28),
+    createOrganicMaterial(0x9f1239, { roughness: 0.28, clearcoat: 0.55 })
+  );
+  liverLeft.scale.set(1.25, 0.52, 0.65);
+  liverLeft.position.set(0.15, 0.86, 0.22);
+  liverLeft.rotation.z = 0.14;
+  registerInteractiveMesh(
+    liverLeft,
+    {
+      structureId: 'liver_left_lobe',
+      structureNameAr: 'الفص الأيسر للكبد',
+      structureNameEn: 'Left Hepatic Lobe (Liver)',
+      category: 'lobe',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(liverLeft);
+
+  // Gallbladder (Inferior to right liver lobe)
+  const gallbladder = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.13, 0.28, 12, 20),
+    createOrganicMaterial(0x15803d, { roughness: 0.25, clearcoat: 0.65 })
+  );
+  gallbladder.position.set(-0.55, 0.34, 0.42);
+  gallbladder.rotation.set(0.35, 0, -0.35);
+  registerInteractiveMesh(
+    gallbladder,
+    {
+      structureId: 'gallbladder',
+      structureNameAr: 'المرارة والقنوات الصفراوية',
+      structureNameEn: 'Gallbladder & Biliary Tree',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(gallbladder);
+
+  // Stomach (Epigastric / LUQ)
+  const stomachCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.22, 1.15, 0.05),
+    new THREE.Vector3(0.68, 0.85, 0.12),
+    new THREE.Vector3(0.75, 0.35, 0.18),
+    new THREE.Vector3(0.32, 0.12, 0.14),
+    new THREE.Vector3(-0.08, 0.25, 0.08),
+  ]);
+  const stomachGeo = new THREE.TubeGeometry(stomachCurve, 32, 0.34, 24, false);
+  const stomach = new THREE.Mesh(
+    stomachGeo,
+    createOrganicMaterial(0xe11d48, { roughness: 0.34, clearcoat: 0.48 })
+  );
+  registerInteractiveMesh(
+    stomach,
+    {
+      structureId: 'stomach_body',
+      structureNameAr: 'المعدة والفؤاد والبواب',
+      structureNameEn: 'Stomach (Fundus, Body & Antrum)',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(stomach);
+
+  // Pancreas (Retroperitoneal transverse)
+  const pancreas = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.16, 0.88, 14, 24),
+    createOrganicMaterial(0xf59e0b, { roughness: 0.42, clearcoat: 0.3 })
+  );
+  pancreas.rotation.z = Math.PI / 2 - 0.14;
+  pancreas.position.set(0.22, 0.18, -0.16);
+  registerInteractiveMesh(
+    pancreas,
+    {
+      structureId: 'pancreas',
+      structureNameAr: 'البنكرياس (الرأس والجسم والذيل)',
+      structureNameEn: 'Pancreas (Head, Body & Tail)',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(pancreas);
+
+  // Spleen (Left Hypochondrium)
+  const spleen = new THREE.Mesh(
+    new THREE.SphereGeometry(0.36, 24, 24),
+    createOrganicMaterial(0x701a75, { roughness: 0.3, clearcoat: 0.5 })
+  );
+  spleen.scale.set(0.75, 1.15, 0.85);
+  spleen.position.set(1.12, 0.65, -0.15);
+  registerInteractiveMesh(
+    spleen,
+    {
+      structureId: 'spleen',
+      structureNameAr: 'الطحال',
+      structureNameEn: 'Spleen',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(spleen);
+
+  // Colon Frame (Ascending, Transverse, Descending, Sigmoid)
+  const colonCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.92, -1.25, 0.12),
+    new THREE.Vector3(-0.95, -0.15, 0.15),
+    new THREE.Vector3(0.0, -0.05, 0.25),
+    new THREE.Vector3(0.95, -0.15, 0.15),
+    new THREE.Vector3(0.92, -1.15, 0.08),
+    new THREE.Vector3(0.35, -1.52, 0.02),
+    new THREE.Vector3(0.0, -1.78, -0.08),
+  ]);
+  const colon = new THREE.Mesh(
+    new THREE.TubeGeometry(colonCurve, 48, 0.22, 20, false),
+    createOrganicMaterial(0xfb7185, { roughness: 0.38, clearcoat: 0.4 })
+  );
+  registerInteractiveMesh(
+    colon,
+    {
+      structureId: 'large_intestine_colon',
+      structureNameAr: 'القولون (الصاعد، المستعرض، النازل، والسيني)',
+      structureNameEn: 'Large Intestine / Colon',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(colon);
+
+  // Appendix (RLQ - McBurney landmark)
+  const appendix = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.06, 0.26, 8, 14),
+    createOrganicMaterial(0xf43f5e, { roughness: 0.35 })
+  );
+  appendix.position.set(-0.85, -1.42, 0.22);
+  appendix.rotation.z = 0.55;
+  registerInteractiveMesh(
+    appendix,
+    {
+      structureId: 'vermiform_appendix',
+      structureNameAr: 'الزائدة الدودية (نقطة ماكبيرني)',
+      structureNameEn: 'Vermiform Appendix (RLQ)',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(appendix);
+
+  // Small Intestine Coils (Central Abdomen)
+  const smallBowelCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.45, -0.45, 0.18),
+    new THREE.Vector3(0.45, -0.55, 0.24),
+    new THREE.Vector3(-0.48, -0.82, 0.26),
+    new THREE.Vector3(0.48, -0.95, 0.22),
+    new THREE.Vector3(-0.38, -1.2, 0.18),
+    new THREE.Vector3(0.32, -1.25, 0.15),
+  ]);
+  const smallIntestine = new THREE.Mesh(
+    new THREE.TubeGeometry(smallBowelCurve, 56, 0.16, 18, false),
+    createOrganicMaterial(0xfda4af, { roughness: 0.36, clearcoat: 0.42 })
+  );
+  registerInteractiveMesh(
+    smallIntestine,
+    {
+      structureId: 'small_intestine',
+      structureNameAr: 'الأمعاء الدقيقة (الاثني عشر، الصائم، واللفائفي)',
+      structureNameEn: 'Small Intestine (Duodenum, Jejunum & Ileum)',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(smallIntestine);
+
+  // Abdominal Aorta & Portal Vein (Vascular Layer)
+  const aorta = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.1, 2.8, 20),
+    createOrganicMaterial(0xdc2626, { roughness: 0.28, clearcoat: 0.5 })
+  );
+  aorta.position.set(0.08, 0.1, -0.36);
+  registerInteractiveMesh(
+    aorta,
+    {
+      structureId: 'abdominal_aorta',
+      structureNameAr: 'الشريان الأبهر البطني',
+      structureNameEn: 'Abdominal Aorta',
+      category: 'artery',
+      layer: 'vascular',
+    },
+    interactive
+  );
+  root.add(aorta);
+
+  const ivc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.13, 0.12, 2.8, 20),
+    createOrganicMaterial(0x2563eb, { roughness: 0.3, clearcoat: 0.5 })
+  );
+  ivc.position.set(-0.18, 0.1, -0.36);
+  registerInteractiveMesh(
+    ivc,
+    {
+      structureId: 'inferior_vena_cava',
+      structureNameAr: 'الوريد الأجوف السفلي والوريد البابي',
+      structureNameEn: 'Inferior Vena Cava & Portal System',
+      category: 'vein',
+      layer: 'vascular',
+    },
+    interactive
+  );
+  root.add(ivc);
 }
 
 // ============================================================================
-// WebGL Support Detection & GPU Resource Cleanup Helpers
+// 2. Cardiology Heart & Coronary Model (القلب والشرايين التاجية)
 // ============================================================================
+function buildCardiacHeartModel(
+  root: THREE.Group,
+  interactive: THREE.Mesh[]
+) {
+  // Left Ventricle
+  const lv = new THREE.Mesh(
+    new THREE.SphereGeometry(0.95, 32, 32),
+    createOrganicMaterial(0xbe123c, { roughness: 0.3, clearcoat: 0.55 })
+  );
+  lv.scale.set(0.88, 1.32, 0.88);
+  lv.position.set(0.32, -0.25, 0.05);
+  lv.rotation.z = -0.28;
+  registerInteractiveMesh(
+    lv,
+    {
+      structureId: 'left_ventricle',
+      structureNameAr: 'البطين الأيسر (Left Ventricle)',
+      structureNameEn: 'Left Ventricle & Apex',
+      category: 'chamber',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(lv);
 
-export function detectWebGLSupport(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return false;
-  }
-  try {
-    const canvas = document.createElement('canvas');
-    const gl =
-      canvas.getContext('webgl2') ||
-      canvas.getContext('webgl') ||
-      canvas.getContext('experimental-webgl');
-    return Boolean(gl);
-  } catch {
-    return false;
-  }
+  // Right Ventricle
+  const rv = new THREE.Mesh(
+    new THREE.SphereGeometry(0.84, 32, 32),
+    createOrganicMaterial(0x9f1239, { roughness: 0.32, clearcoat: 0.5 })
+  );
+  rv.scale.set(0.85, 1.18, 0.82);
+  rv.position.set(-0.35, -0.2, 0.22);
+  rv.rotation.z = -0.22;
+  registerInteractiveMesh(
+    rv,
+    {
+      structureId: 'right_ventricle',
+      structureNameAr: 'البطين الأيمن (Right Ventricle)',
+      structureNameEn: 'Right Ventricle',
+      category: 'chamber',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(rv);
+
+  // Left Atrium
+  const la = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 24, 24),
+    createOrganicMaterial(0xe11d48, { roughness: 0.32, clearcoat: 0.5 })
+  );
+  la.position.set(0.48, 0.68, -0.18);
+  registerInteractiveMesh(
+    la,
+    {
+      structureId: 'left_atrium',
+      structureNameAr: 'الأذين الأيسر (Left Atrium)',
+      structureNameEn: 'Left Atrium',
+      category: 'chamber',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(la);
+
+  // Right Atrium
+  const ra = new THREE.Mesh(
+    new THREE.SphereGeometry(0.58, 24, 24),
+    createOrganicMaterial(0x881337, { roughness: 0.34, clearcoat: 0.48 })
+  );
+  ra.position.set(-0.62, 0.55, 0.05);
+  registerInteractiveMesh(
+    ra,
+    {
+      structureId: 'right_atrium',
+      structureNameAr: 'الأذين الأيمن (Right Atrium)',
+      structureNameEn: 'Right Atrium',
+      category: 'chamber',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(ra);
+
+  // Aortic Arch
+  const aortaCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.05, 0.65, 0.05),
+    new THREE.Vector3(-0.02, 1.48, 0.02),
+    new THREE.Vector3(0.36, 1.65, -0.12),
+    new THREE.Vector3(0.52, 1.12, -0.32),
+  ]);
+  const aorta = new THREE.Mesh(
+    new THREE.TubeGeometry(aortaCurve, 32, 0.24, 20, false),
+    createOrganicMaterial(0xdc2626, { roughness: 0.26, clearcoat: 0.55 })
+  );
+  registerInteractiveMesh(
+    aorta,
+    {
+      structureId: 'aortic_arch',
+      structureNameAr: 'قوس الشريان الأبهر (Aortic Arch)',
+      structureNameEn: 'Ascending Aorta & Aortic Arch',
+      category: 'artery',
+      layer: 'vascular',
+    },
+    interactive
+  );
+  root.add(aorta);
+
+  // Pulmonary Trunk
+  const pulmCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.22, 0.55, 0.34),
+    new THREE.Vector3(0.05, 1.25, 0.28),
+    new THREE.Vector3(0.55, 1.32, 0.12),
+  ]);
+  const pulmonary = new THREE.Mesh(
+    new THREE.TubeGeometry(pulmCurve, 24, 0.21, 20, false),
+    createOrganicMaterial(0x2563eb, { roughness: 0.28, clearcoat: 0.5 })
+  );
+  registerInteractiveMesh(
+    pulmonary,
+    {
+      structureId: 'pulmonary_trunk',
+      structureNameAr: 'الجذع الرئوي (Pulmonary Trunk)',
+      structureNameEn: 'Pulmonary Artery Trunk',
+      category: 'artery',
+      layer: 'vascular',
+    },
+    interactive
+  );
+  root.add(pulmonary);
+
+  // LAD Coronary Artery (Anterior Interventricular)
+  const ladCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.12, 0.68, 0.58),
+    new THREE.Vector3(0.05, 0.1, 0.85),
+    new THREE.Vector3(0.18, -0.65, 0.78),
+    new THREE.Vector3(0.45, -1.25, 0.45),
+  ]);
+  const lad = new THREE.Mesh(
+    new THREE.TubeGeometry(ladCurve, 32, 0.055, 12, false),
+    createOrganicMaterial(0xf43f5e, {
+      roughness: 0.2,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.25,
+    })
+  );
+  registerInteractiveMesh(
+    lad,
+    {
+      structureId: 'lad_coronary_artery',
+      structureNameAr: 'الشريان التاجي الأمامي النازل (LAD)',
+      structureNameEn: 'Left Anterior Descending Artery (LAD)',
+      category: 'artery',
+      layer: 'vascular',
+    },
+    interactive
+  );
+  root.add(lad);
+
+  // RCA Coronary Artery
+  const rcaCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.22, 0.62, 0.55),
+    new THREE.Vector3(-0.68, 0.18, 0.58),
+    new THREE.Vector3(-0.72, -0.45, 0.35),
+    new THREE.Vector3(-0.35, -0.95, 0.12),
+  ]);
+  const rca = new THREE.Mesh(
+    new THREE.TubeGeometry(rcaCurve, 28, 0.05, 12, false),
+    createOrganicMaterial(0xf43f5e, {
+      roughness: 0.2,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.25,
+    })
+  );
+  registerInteractiveMesh(
+    rca,
+    {
+      structureId: 'rca_coronary_artery',
+      structureNameAr: 'الشريان التاجي الأيمن (RCA)',
+      structureNameEn: 'Right Coronary Artery (RCA)',
+      category: 'artery',
+      layer: 'vascular',
+    },
+    interactive
+  );
+  root.add(rca);
 }
 
-export function disposeThreeObject(root: THREE.Object3D | null): void {
-  if (!root) return;
-  root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      if (obj.geometry) {
-        obj.geometry.dispose();
-      }
-      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of materials) {
-        if (!mat) continue;
-        const stdMat = mat as THREE.MeshStandardMaterial;
-        stdMat.map?.dispose();
-        stdMat.normalMap?.dispose();
-        stdMat.roughnessMap?.dispose();
-        stdMat.metalnessMap?.dispose();
-        stdMat.emissiveMap?.dispose();
-        mat.dispose();
-      }
+// ============================================================================
+// 3. Dentistry 3D Maxilla & Mandible with 32 FDI Teeth (الأسنان التفاعلي)
+// ============================================================================
+const UPPER_FDI_RIGHT_TO_LEFT = [
+  '18', '17', '16', '15', '14', '13', '12', '11',
+  '21', '22', '23', '24', '25', '26', '27', '28',
+];
+
+const LOWER_FDI_RIGHT_TO_LEFT = [
+  '48', '47', '46', '45', '44', '43', '42', '41',
+  '31', '32', '33', '34', '35', '36', '37', '38',
+];
+
+function getFdiToothArabicName(fdi: string): string {
+  const quad = fdi[0];
+  const num = fdi[1];
+  const quadName =
+    quad === '1'
+      ? 'العلوي الأيمن'
+      : quad === '2'
+      ? 'العلوي الأيسر'
+      : quad === '3'
+      ? 'السفلي الأيسر'
+      : 'السفلي الأيمن';
+  const toothMap: Record<string, string> = {
+    '1': 'القاطع المركزي',
+    '2': 'القاطع الجانبي',
+    '3': 'الناب',
+    '4': 'الضاحك الأول',
+    '5': 'الضاحك الثاني',
+    '6': 'الرحى الأولى',
+    '7': 'الرحى الثانية',
+    '8': 'ضرس العقل (الرحى الثالثة)',
+  };
+  return `${toothMap[num] || 'سن'} ${quadName} (${fdi})`;
+}
+
+function buildDentalJawModel(
+  root: THREE.Group,
+  interactive: THREE.Mesh[],
+  dentalChart: DentalToothRecord[]
+) {
+  const conditionMap = new Map<string, DentalToothCondition>();
+  dentalChart.forEach((rec) => conditionMap.set(rec.fdiNumber, rec.condition));
+
+  // Upper & Lower Gingival Arches
+  const buildGingivaArch = (isUpper: boolean) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = (i / 24) * Math.PI; // 0 to PI
+      const x = Math.cos(t) * 1.65;
+      const z = Math.sin(t) * 2.05 - 0.55;
+      const y = isUpper ? 0.52 : -0.52;
+      pts.push(new THREE.Vector3(x, y, z));
     }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const mesh = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 36, 0.25, 16, false),
+      createOrganicMaterial(0xf472b6, { roughness: 0.35, clearcoat: 0.5 })
+    );
+    registerInteractiveMesh(
+      mesh,
+      {
+        structureId: isUpper ? 'maxillary_gingiva' : 'mandibular_gingiva',
+        structureNameAr: isUpper ? 'اللثة والعظم السنخي العلوي' : 'اللثة والعظم السنخي السفلي',
+        structureNameEn: isUpper ? 'Maxillary Gingiva & Alveolar Ridge' : 'Mandibular Gingiva & Alveolar Ridge',
+        category: 'organ_part',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(mesh);
+  };
+
+  buildGingivaArch(true);
+  buildGingivaArch(false);
+
+  const buildArchTeeth = (fdiList: string[], isUpper: boolean) => {
+    const count = fdiList.length;
+    fdiList.forEach((fdi, idx) => {
+      const ratio = idx / (count - 1); // 0 = right posterior (-X), 1 = left posterior (+X)
+      const angle = Math.PI * (1 - ratio); // PI (-X) -> PI/2 (+Z anterior) -> 0 (+X)
+      const x = Math.cos(angle) * 1.62;
+      const z = Math.sin(angle) * 2.02 - 0.55;
+      const y = isUpper ? 0.24 : -0.24;
+
+      const digit = Number(fdi[1]);
+      const isMolar = digit >= 6;
+      const isPremolar = digit === 4 || digit === 5;
+      const radiusTop = isMolar ? 0.17 : isPremolar ? 0.13 : 0.11;
+      const height = digit === 3 ? 0.44 : 0.38;
+
+      const cond = conditionMap.get(fdi) || 'healthy';
+      const condColor = DENTAL_CONDITION_COLORS[cond]?.hex || '#f8fafc';
+
+      const geo = isMolar
+        ? new THREE.BoxGeometry(radiusTop * 1.75, height, radiusTop * 1.65)
+        : new THREE.CylinderGeometry(radiusTop, radiusTop * 0.85, height, 16);
+
+      const mat = createOrganicMaterial(condColor, {
+        roughness: cond === 'crown' || cond === 'implant' ? 0.18 : 0.25,
+        metalness: cond === 'implant' ? 0.65 : cond === 'crown' ? 0.35 : 0.05,
+        clearcoat: 0.7,
+        opacity: cond === 'missing' ? 0.22 : 1,
+      });
+
+      const toothMesh = new THREE.Mesh(geo, mat);
+      toothMesh.position.set(x, y, z);
+      toothMesh.lookAt(0, y, -0.55);
+
+      registerInteractiveMesh(
+        toothMesh,
+        {
+          structureId: `tooth_${fdi}`,
+          structureNameAr: getFdiToothArabicName(fdi),
+          structureNameEn: `Tooth #${fdi} (FDI)`,
+          category: 'tooth',
+          layer: 'dental',
+          fdiNumber: fdi,
+        },
+        interactive
+      );
+      root.add(toothMesh);
+    });
+  };
+
+  buildArchTeeth(UPPER_FDI_RIGHT_TO_LEFT, true);
+  buildArchTeeth(LOWER_FDI_RIGHT_TO_LEFT, false);
+}
+
+// ============================================================================
+// 4. Facial Anatomy (Dermatology & Plastic Surgery)
+// ============================================================================
+function buildFacialAnatomyModel(
+  root: THREE.Group,
+  interactive: THREE.Mesh[]
+) {
+  // Craniofacial Base Sculpt
+  const faceBase = new THREE.Mesh(
+    new THREE.SphereGeometry(1.38, 36, 36),
+    createOrganicMaterial(0xfed7aa, { roughness: 0.45, clearcoat: 0.2 })
+  );
+  faceBase.scale.set(0.84, 1.18, 0.92);
+  registerInteractiveMesh(
+    faceBase,
+    {
+      structureId: 'facial_skin_envelope',
+      structureNameAr: 'الجلد والأنسجة تحت الجلد للوجه',
+      structureNameEn: 'Facial Cutaneous Envelope & SMAS',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(faceBase);
+
+  // Frontalis & Glabella Complex (Botox Target)
+  const frontalis = new THREE.Mesh(
+    new THREE.BoxGeometry(1.35, 0.48, 0.25),
+    createOrganicMaterial(0xe11d48, { roughness: 0.4 })
+  );
+  frontalis.position.set(0, 0.85, 1.05);
+  frontalis.rotation.x = -0.25;
+  registerInteractiveMesh(
+    frontalis,
+    {
+      structureId: 'frontalis_glabella',
+      structureNameAr: 'العضلة الجبهية ومنطقة المقطب (Glabella)',
+      structureNameEn: 'Frontalis & Glabellar Complex (Botox Zone)',
+      category: 'muscle',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(frontalis);
+
+  // Bilateral Orbicularis Oculi & Malar Cheeks (Filler Zones)
+  [-0.48, 0.48].forEach((xPos, i) => {
+    const sideAr = i === 0 ? 'الأيمن' : 'الأيسر';
+    const sideEn = i === 0 ? 'Right' : 'Left';
+
+    const malar = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 24, 24),
+      createOrganicMaterial(0xfb7185, { roughness: 0.38 })
+    );
+    malar.scale.set(1.05, 0.78, 0.65);
+    malar.position.set(xPos, 0.05, 1.08);
+    registerInteractiveMesh(
+      malar,
+      {
+        structureId: `malar_fat_pad_${i}`,
+        structureNameAr: `الوسادة الوجنية والخد ${sideAr} (منطقة الفيلر)`,
+        structureNameEn: `${sideEn} Malar / Zygomatic Cheek Pad`,
+        category: 'muscle',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(malar);
+
+    // Facial Artery Course (Danger Zone for Filler)
+    const arteryCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(xPos * 1.15, -0.85, 0.85),
+      new THREE.Vector3(xPos * 0.78, -0.35, 1.18),
+      new THREE.Vector3(xPos * 0.42, 0.25, 1.24),
+    ]);
+    const artery = new THREE.Mesh(
+      new THREE.TubeGeometry(arteryCurve, 24, 0.032, 10, false),
+      createOrganicMaterial(0xdc2626, { emissive: 0x991b1b, emissiveIntensity: 0.3 })
+    );
+    registerInteractiveMesh(
+      artery,
+      {
+        structureId: `facial_artery_${i}`,
+        structureNameAr: `الشريان الوجهي والزاوي ${sideAr} (منطقة خطر وعائي)`,
+        structureNameEn: `${sideEn} Facial & Angular Artery`,
+        category: 'artery',
+        layer: 'vascular',
+      },
+      interactive
+    );
+    root.add(artery);
+
+    // Facial Nerve Branches (CN VII)
+    const nerveCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(xPos * 1.9, -0.1, 0.2),
+      new THREE.Vector3(xPos * 1.4, 0.35, 0.85),
+      new THREE.Vector3(xPos * 0.9, 0.75, 1.05),
+    ]);
+    const nerve = new THREE.Mesh(
+      new THREE.TubeGeometry(nerveCurve, 20, 0.025, 8, false),
+      createOrganicMaterial(0xfacc15, { emissive: 0xca8a04, emissiveIntensity: 0.25 })
+    );
+    registerInteractiveMesh(
+      nerve,
+      {
+        structureId: `facial_nerve_${i}`,
+        structureNameAr: `تفرعات العصب الوجهي السابع ${sideAr} (CN VII)`,
+        structureNameEn: `${sideEn} Facial Nerve Temporal/Zygomatic Branches`,
+        category: 'nerve',
+        layer: 'nerves',
+      },
+      interactive
+    );
+    root.add(nerve);
   });
+
+  // Lips / Orbicularis Oris
+  const lips = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.1, 16, 28),
+    createOrganicMaterial(0xf43f5e, { roughness: 0.28, clearcoat: 0.55 })
+  );
+  lips.scale.set(1.25, 0.65, 0.7);
+  lips.position.set(0, -0.52, 1.18);
+  registerInteractiveMesh(
+    lips,
+    {
+      structureId: 'orbicularis_oris_lips',
+      structureNameAr: 'الشفاه والعضلة الدويرية الفموية',
+      structureNameEn: 'Lips & Orbicularis Oris',
+      category: 'muscle',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(lips);
+}
+
+// ============================================================================
+// 5. ENT & Pulmonology Airway Model (الصدرية والأنف والأذن والحنجرة)
+// ============================================================================
+function buildEntAirwayModel(root: THREE.Group, interactive: THREE.Mesh[]) {
+  // Larynx & Trachea
+  const trachea = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.17, 1.8, 24),
+    createOrganicMaterial(0xfda4af, { roughness: 0.35, clearcoat: 0.45 })
+  );
+  trachea.position.set(0, 1.05, 0);
+  registerInteractiveMesh(
+    trachea,
+    {
+      structureId: 'larynx_trachea',
+      structureNameAr: 'الحنجرة والرغامى (القصبة الهوائية)',
+      structureNameEn: 'Larynx & Cervical/Thoracic Trachea',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(trachea);
+
+  // Bilateral Lungs
+  [-0.88, 0.88].forEach((xPos, idx) => {
+    const isRight = idx === 0;
+    const lung = new THREE.Mesh(
+      new THREE.SphereGeometry(0.88, 32, 32),
+      createOrganicMaterial(0xfb7185, { roughness: 0.34, clearcoat: 0.4, opacity: 0.92 })
+    );
+    lung.scale.set(0.76, 1.48, 0.82);
+    lung.position.set(xPos, -0.25, 0);
+    registerInteractiveMesh(
+      lung,
+      {
+        structureId: isRight ? 'right_lung_lobes' : 'left_lung_lobes',
+        structureNameAr: isRight
+          ? 'الرئة اليمنى (الفصوص العلوي والمتوسط والسفلي)'
+          : 'الرئة اليسرى (الفص العلوي والسفلي)',
+        structureNameEn: isRight ? 'Right Lung (Upper, Middle & Lower Lobes)' : 'Left Lung (Upper & Lower Lobes)',
+        category: 'lobe',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(lung);
+  });
+}
+
+// ============================================================================
+// 6. Urology & Nephrology Renal Tract (الكلى والمسالك البولية)
+// ============================================================================
+function buildUrologyRenalModel(root: THREE.Group, interactive: THREE.Mesh[]) {
+  [-0.85, 0.85].forEach((xPos, idx) => {
+    const isRight = idx === 0;
+    const kidney = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 28, 28),
+      createOrganicMaterial(0x9f1239, { roughness: 0.28, clearcoat: 0.55 })
+    );
+    kidney.scale.set(0.68, 1.25, 0.62);
+    kidney.position.set(xPos, isRight ? 0.58 : 0.72, 0);
+    registerInteractiveMesh(
+      kidney,
+      {
+        structureId: isRight ? 'right_kidney' : 'left_kidney',
+        structureNameAr: isRight ? 'الكلية اليمنى وحويضة الكلية' : 'الكلية اليسرى وحويضة الكلية',
+        structureNameEn: isRight ? 'Right Kidney & Renal Pelvis' : 'Left Kidney & Renal Pelvis',
+        category: 'organ_part',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(kidney);
+
+    // Ureter
+    const ureterCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(xPos * 0.75, 0.45, 0),
+      new THREE.Vector3(xPos * 0.55, -0.45, 0.08),
+      new THREE.Vector3(xPos * 0.28, -1.25, 0.15),
+    ]);
+    const ureter = new THREE.Mesh(
+      new THREE.TubeGeometry(ureterCurve, 24, 0.045, 10, false),
+      createOrganicMaterial(0xfbbf24, { roughness: 0.3 })
+    );
+    registerInteractiveMesh(
+      ureter,
+      {
+        structureId: isRight ? 'right_ureter' : 'left_ureter',
+        structureNameAr: isRight ? 'الحالب الأيمن' : 'الحالب الأيسر',
+        structureNameEn: isRight ? 'Right Ureter' : 'Left Ureter',
+        category: 'organ_part',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(ureter);
+  });
+
+  // Urinary Bladder
+  const bladder = new THREE.Mesh(
+    new THREE.SphereGeometry(0.52, 28, 28),
+    createOrganicMaterial(0xf43f5e, { roughness: 0.32, clearcoat: 0.5 })
+  );
+  bladder.scale.set(1.05, 0.88, 0.9);
+  bladder.position.set(0, -1.35, 0.18);
+  registerInteractiveMesh(
+    bladder,
+    {
+      structureId: 'urinary_bladder',
+      structureNameAr: 'المثانة البولية وعنق المثانة',
+      structureNameEn: 'Urinary Bladder & Trigone',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(bladder);
+}
+
+// ============================================================================
+// 7. Remaining Specialized Models (Neuro, Ortho, Ocular, OB/GYN)
+// ============================================================================
+function buildNeuroBrainModel(root: THREE.Group, interactive: THREE.Mesh[]) {
+  [-0.58, 0.58].forEach((xPos, idx) => {
+    const isRight = idx === 0;
+    const hemi = new THREE.Mesh(
+      new THREE.SphereGeometry(1.12, 32, 32),
+      createOrganicMaterial(0xfda4af, { roughness: 0.42, clearcoat: 0.35 })
+    );
+    hemi.scale.set(0.62, 0.92, 1.24);
+    hemi.position.set(xPos, 0.35, 0);
+    registerInteractiveMesh(
+      hemi,
+      {
+        structureId: isRight ? 'right_cerebral_hemisphere' : 'left_cerebral_hemisphere',
+        structureNameAr: isRight ? 'نصف الكرة المخية الأيمن' : 'نصف الكرة المخية الأيسر',
+        structureNameEn: isRight ? 'Right Cerebral Hemisphere' : 'Left Cerebral Hemisphere',
+        category: 'lobe',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(hemi);
+  });
+
+  const cerebellum = new THREE.Mesh(
+    new THREE.SphereGeometry(0.68, 24, 24),
+    createOrganicMaterial(0xf43f5e, { roughness: 0.45 })
+  );
+  cerebellum.scale.set(1.25, 0.65, 0.78);
+  cerebellum.position.set(0, -0.58, -0.62);
+  registerInteractiveMesh(
+    cerebellum,
+    {
+      structureId: 'cerebellum',
+      structureNameAr: 'المخيخ (Cerebellum)',
+      structureNameEn: 'Cerebellum',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(cerebellum);
+
+  const brainstem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.16, 1.35, 20),
+    createOrganicMaterial(0xfecdd3, { roughness: 0.38 })
+  );
+  brainstem.position.set(0, -0.88, -0.15);
+  registerInteractiveMesh(
+    brainstem,
+    {
+      structureId: 'brainstem_cord',
+      structureNameAr: 'جذع الدماغ والنخاع الشوكي العنقي',
+      structureNameEn: 'Brainstem (Midbrain, Pons, Medulla)',
+      category: 'nerve',
+      layer: 'nerves',
+    },
+    interactive
+  );
+  root.add(brainstem);
+}
+
+function buildOrthopedicKneeModel(root: THREE.Group, interactive: THREE.Mesh[]) {
+  const boneMat = createOrganicMaterial(0xf1f5f9, { roughness: 0.48, clearcoat: 0.15 });
+  const femur = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.68, 1.65, 24), boneMat);
+  femur.position.set(0, 1.02, 0);
+  registerInteractiveMesh(
+    femur,
+    {
+      structureId: 'distal_femur',
+      structureNameAr: 'نهاية عظم الفخذ واللقمتان (Femoral Condyles)',
+      structureNameEn: 'Distal Femur & Condyles',
+      category: 'bone',
+      layer: 'skeletal',
+    },
+    interactive
+  );
+  root.add(femur);
+
+  const tibia = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.42, 1.65, 24), boneMat.clone());
+  tibia.position.set(0, -1.02, 0);
+  registerInteractiveMesh(
+    tibia,
+    {
+      structureId: 'proximal_tibia',
+      structureNameAr: 'الظنبوب والهضبة الظنبوبية (Tibial Plateau)',
+      structureNameEn: 'Proximal Tibia & Plateau',
+      category: 'bone',
+      layer: 'skeletal',
+    },
+    interactive
+  );
+  root.add(tibia);
+
+  const patella = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 20, 20),
+    createOrganicMaterial(0xe2e8f0, { roughness: 0.4 })
+  );
+  patella.scale.set(0.95, 1.05, 0.45);
+  patella.position.set(0, 0.18, 0.72);
+  registerInteractiveMesh(
+    patella,
+    {
+      structureId: 'patella',
+      structureNameAr: 'الرضفة (Patella)',
+      structureNameEn: 'Patella (Kneecap)',
+      category: 'bone',
+      layer: 'skeletal',
+    },
+    interactive
+  );
+  root.add(patella);
+
+  const acl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.08, 0.72, 12),
+    createOrganicMaterial(0x0ea5e9, { roughness: 0.25 })
+  );
+  acl.position.set(0, 0, 0.08);
+  acl.rotation.z = 0.42;
+  registerInteractiveMesh(
+    acl,
+    {
+      structureId: 'acl_meniscus',
+      structureNameAr: 'الرباط المتصالب الأمامي (ACL) والغضروف الهلالي',
+      structureNameEn: 'Anterior Cruciate Ligament (ACL) & Meniscus',
+      category: 'ligament',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(acl);
+}
+
+function buildOcularEyeModel(root: THREE.Group, interactive: THREE.Mesh[]) {
+  const sclera = new THREE.Mesh(
+    new THREE.SphereGeometry(1.32, 36, 36),
+    createOrganicMaterial(0xf8fafc, { roughness: 0.2, clearcoat: 0.8 })
+  );
+  registerInteractiveMesh(
+    sclera,
+    {
+      structureId: 'sclera_globe',
+      structureNameAr: 'الصلبة وكرة العين (Sclera)',
+      structureNameEn: 'Sclera & Ocular Globe',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(sclera);
+
+  const iris = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, 0.14, 32),
+    createOrganicMaterial(0x0284c7, { roughness: 0.25, clearcoat: 0.85 })
+  );
+  iris.rotation.x = Math.PI / 2;
+  iris.position.set(0, 0, 1.24);
+  registerInteractiveMesh(
+    iris,
+    {
+      structureId: 'cornea_iris_lens',
+      structureNameAr: 'القرنية والقزحية والعدسة البلورية',
+      structureNameEn: 'Cornea, Iris, Pupil & Crystalline Lens',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(iris);
+
+  const opticNerve = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.22, 1.25, 20),
+    createOrganicMaterial(0xfacc15, { roughness: 0.32 })
+  );
+  opticNerve.rotation.x = Math.PI / 2;
+  opticNerve.position.set(0.25, 0, -1.65);
+  registerInteractiveMesh(
+    opticNerve,
+    {
+      structureId: 'optic_nerve_retina',
+      structureNameAr: 'العصب البصري والبقعة الصفراء (Optic Nerve & Macula)',
+      structureNameEn: 'Optic Nerve (CN II) & Retina',
+      category: 'nerve',
+      layer: 'nerves',
+    },
+    interactive
+  );
+  root.add(opticNerve);
+}
+
+function buildObgynPelvicModel(root: THREE.Group, interactive: THREE.Mesh[]) {
+  const uterus = new THREE.Mesh(
+    new THREE.SphereGeometry(0.78, 32, 32),
+    createOrganicMaterial(0xe11d48, { roughness: 0.3, clearcoat: 0.55 })
+  );
+  uterus.scale.set(0.95, 1.28, 0.68);
+  uterus.position.set(0, 0.15, 0);
+  registerInteractiveMesh(
+    uterus,
+    {
+      structureId: 'uterus_endometrium',
+      structureNameAr: 'جسم الرحم وبطانة الرحم وعنق الرحم',
+      structureNameEn: 'Uterine Body, Endometrium & Cervix',
+      category: 'organ_part',
+      layer: 'organs',
+    },
+    interactive
+  );
+  root.add(uterus);
+
+  [-1.25, 1.25].forEach((xPos, idx) => {
+    const isRight = idx === 0;
+    const ovary = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 22, 22),
+      createOrganicMaterial(0xfbbf24, { roughness: 0.32, clearcoat: 0.5 })
+    );
+    ovary.scale.set(1.25, 0.85, 0.78);
+    ovary.position.set(xPos, 0.55, 0.08);
+    registerInteractiveMesh(
+      ovary,
+      {
+        structureId: isRight ? 'right_ovary_tube' : 'left_ovary_tube',
+        structureNameAr: isRight ? 'المبيض الأيمن وقناة فالوب' : 'المبيض الأيسر وقناة فالوب',
+        structureNameEn: isRight ? 'Right Ovary & Fallopian Tube' : 'Left Ovary & Fallopian Tube',
+        category: 'organ_part',
+        layer: 'organs',
+      },
+      interactive
+    );
+    root.add(ovary);
+  });
+}
+
+// ============================================================================
+// Master Builder Dispatcher
+// ============================================================================
+export function buildAnatomyModelGroup(
+  modelType: Anatomy3DModelType,
+  dentalChart: DentalToothRecord[] = []
+): {
+  group: THREE.Group;
+  interactiveMeshes: THREE.Mesh[];
+} {
+  const group = new THREE.Group();
+  const interactiveMeshes: THREE.Mesh[] = [];
+
+  switch (modelType) {
+    case 'cardiac_heart':
+      buildCardiacHeartModel(group, interactiveMeshes);
+      break;
+    case 'dental_jaw':
+      buildDentalJawModel(group, interactiveMeshes, dentalChart);
+      break;
+    case 'facial_anatomy':
+      buildFacialAnatomyModel(group, interactiveMeshes);
+      break;
+    case 'ent_airway':
+      buildEntAirwayModel(group, interactiveMeshes);
+      break;
+    case 'urology_renal':
+      buildUrologyRenalModel(group, interactiveMeshes);
+      break;
+    case 'neuro_brain_spine':
+      buildNeuroBrainModel(group, interactiveMeshes);
+      break;
+    case 'orthopedic_msk':
+      buildOrthopedicKneeModel(group, interactiveMeshes);
+      break;
+    case 'ocular_eye':
+      buildOcularEyeModel(group, interactiveMeshes);
+      break;
+    case 'obgyn_pelvic':
+      buildObgynPelvicModel(group, interactiveMeshes);
+      break;
+    case 'surgical_visceral':
+    case 'none':
+    default:
+      buildVisceralInternalModel(group, interactiveMeshes);
+      break;
+  }
+
+  return { group, interactiveMeshes };
+}
+
+// ============================================================================
+// 3D Clinical Pin Markers Builder
+// ============================================================================
+export function buildPinsGroup(pins: AnatomicalPinMark[]): THREE.Group {
+  const pinsGroup = new THREE.Group();
+
+  pins.forEach((pin) => {
+    const coords = pin.coordinates3D || pin.position;
+    if (!coords) return;
+
+    const pinColor =
+      pin.color ||
+      (pin.severity === 'lesion'
+        ? '#ef4444'
+        : pin.severity === 'finding'
+        ? '#f59e0b'
+        : pin.severity === 'target'
+        ? '#8b5cf6'
+        : '#10b981');
+
+    const markerHolder = new THREE.Group();
+    markerHolder.position.set(coords[0], coords[1], coords[2]);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 16, 16),
+      new THREE.MeshStandardMaterial({
+        color: pinColor,
+        emissive: pinColor,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+      })
+    );
+    markerHolder.add(head);
+
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.11, 0.15, 24),
+      new THREE.MeshBasicMaterial({
+        color: pinColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75,
+      })
+    );
+    markerHolder.add(halo);
+
+    pinsGroup.add(markerHolder);
+  });
+
+  return pinsGroup;
 }
