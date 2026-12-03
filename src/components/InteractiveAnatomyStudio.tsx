@@ -46,6 +46,12 @@ type PinSeverity = 'normal' | 'finding' | 'lesion' | 'target';
 const SEVERITY_CONFIG: Record<
 PinSeverity,
 { labelAr: string; labelEn: string; color: string }
+> = {
+normal: { labelAr: 'طبيعي', labelEn: 'Normal', color: '#10b981' },
+finding: { labelAr: 'موجودة سريرية', labelEn: 'Finding', color: '#f59e0b' },
+lesion: { labelAr: 'آفة / مرضي', labelEn: 'Lesion', color: '#ef4444' },
+target: { labelAr: 'هدف إجراء', labelEn: 'Procedure Target', color: '#3b82f6' },
+};
 export function InteractiveAnatomyStudio({
 specialtyId,
 initialModelType,
@@ -272,7 +278,7 @@ state.setSelectedToothFdi(meta.fdiNumber);
 if (state.onChangePins) {
 const sev = SEVERITY_CONFIG[state.pinSeverity];
 const newPin: AnatomicalPinMark = {
-id: ⁠pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}⁠,
+id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
 modelType: state.activeModel,
 structureId: meta.structureId,
 structureNameAr: meta.structureNameAr,
@@ -407,12 +413,12 @@ const dataUrl = renderer.domElement.toDataURL('image/png');
 const descriptor = ANATOMY_MODEL_CATALOG.find((m) => m.type === activeModel);
 const modelPins = pins.filter((p) => p.modelType === activeModel);
 onCaptureSnapshot({
-id: ⁠snap-${Date.now()}⁠,
+id: `snap-${Date.now()}`,
 modelType: activeModel,
 imageDataUrl: dataUrl,
 pins: modelPins,
 layerVisibility: { ...layers },
-caption: ⁠${descriptor?.titleAr || activeModel}${ patientName ? ⁠ — ${patientName}⁠ : '' } (${modelPins.length} علامات)⁠,
+caption: `${descriptor?.titleAr || activeModel}${ patientName ? ` — ${patientName}` : '' } (${modelPins.length} علامات)`,
 createdAt: new Date().toISOString(),
 });
 setCaptureFlash(true);
@@ -471,9 +477,9 @@ className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 t
 )}
 </div>
 </div>
-{/* Main 3D Viewport + Side Clinical Controls /}
+{/* Main 3D Viewport + Side Clinical Controls */}
 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-{/ 3D Canvas Container */}
+{/* 3D Canvas Container */}
 <div className="relative overflow-hidden rounded-2xl border border-clinic-border bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 shadow-clinical lg:col-span-8">
 {captureFlash && (
 <div className="pointer-events-none absolute inset-0 z-30 bg-white/40 transition-opacity" />
@@ -504,7 +510,7 @@ className="rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-200 trans
 <button
 type="button"
 onClick={() => setAutoRotate((prev) => !prev)}
-className={⁠inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${ autoRotate ? 'bg-teal-500 text-white' : 'text-slate-200 hover:bg-white/15' }⁠}
+className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${ autoRotate ? 'bg-teal-500 text-white' : 'text-slate-200 hover:bg-white/15' }`}
 >
 <RotateCcw className="h-3 w-3" />
 <span>تدوير</span>
@@ -522,7 +528,7 @@ className={⁠inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] 
 key={lyr.key}
 type="button"
 onClick={() => handleToggleLayer(lyr.key)}
-className={⁠inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${ layers[lyr.key] ? 'bg-teal-600/30 text-teal-200' : 'text-slate-400 hover:text-white' }⁠}
+className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${ layers[lyr.key] ? 'bg-teal-600/30 text-teal-200' : 'text-slate-400 hover:text-white' }`}
 >
 {layers[lyr.key] ? (
 <Eye className="h-3 w-3" />
@@ -568,9 +574,9 @@ className="h-[430px] w-full select-none touch-none"
 />
 )}
 </div>
-{/* Right Panel: Pin Severity, Dental FDI Condition & Saved Pins /}
+{/* Right Panel: Pin Severity, Dental FDI Condition & Saved Pins */}
 <div className="space-y-4 lg:col-span-4">
-{/ Active Pin Tool Config */}
+{/* Active Pin Tool Config */}
 <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
 <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold text-clinic-ink">
 <MapPin className="h-4 w-4 text-teal-600" />
@@ -585,7 +591,7 @@ return (
 key={sevKey}
 type="button"
 onClick={() => setPinSeverity(sevKey)}
-className={⁠flex items-center gap-2 rounded-xl border px-2.5 py-2 text-right text-[11px] font-bold transition ${ active ? 'border-teal-600 bg-teal-600/10 text-clinic-ink' : 'border-clinic-border bg-clinic-subtle/60 text-clinic-secondary hover:text-clinic-ink' }⁠}
+className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-right text-[11px] font-bold transition ${ active ? 'border-teal-600 bg-teal-600/10 text-clinic-ink' : 'border-clinic-border bg-clinic-subtle/60 text-clinic-secondary hover:text-clinic-ink' }`}
 >
 <span
 className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -636,7 +642,7 @@ type="button"
 onClick={() =>
 handleSetToothCondition(selectedToothFdi, condKey)
 }
-className={⁠flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${ isCurrent ? 'border-sky-600 bg-sky-500/15 text-clinic-ink' : 'border-clinic-border bg-clinic-subtle/60 text-clinic-secondary' }⁠}
+className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${ isCurrent ? 'border-sky-600 bg-sky-500/15 text-clinic-ink' : 'border-clinic-border bg-clinic-subtle/60 text-clinic-secondary' }`}
 >
 <span
 className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/20"

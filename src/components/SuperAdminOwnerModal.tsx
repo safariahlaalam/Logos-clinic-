@@ -26,7 +26,7 @@ function generateLicenseKey(tier: LicenseTier): string {
 const prefix = tier.toUpperCase().slice(0, 3);
 const seg = () =>
 Math.random().toString(36).substring(2, 6).toUpperCase();
-return ⁠LOGOS-${prefix}-${seg()}-${seg()}⁠;
+return `LOGOS-${prefix}-${seg()}-${seg()}`;
 }
 export default function SuperAdminOwnerModal({
 isOpen,
@@ -62,7 +62,7 @@ const now = new Date();
 const exp = new Date(now);
 exp.setMonth(exp.getMonth() + durationMonths);
 const record: ManagedLicenseRecord = {
-id: ⁠lic-${Date.now()}⁠,
+id: `lic-${Date.now()}`,
 licenseKey: key,
 clinicName: clinicName.trim() || 'عيادة جديدة',
 doctorName: doctorName.trim() || 'د. طبيب مشترك',
