@@ -1,37 +1,98 @@
-"use client";
+'use client';
 
-import React from "react";
+import React from 'react';
 
-interface LogosVisualIdentityProps {
+export interface LogosVisualIdentityProps {
   size?: number;
   className?: string;
+  customLogoUrl?: string;
+  primaryColor?: string;
+  accentColor?: string;
 }
 
+/**
+ * الشعار الرسمي لمنظومة LOGOS Clinic — حرف لامدا (Λ) الهندسي الطبي
+ * يدعم عرض الصورة المخصصة المرفوعة من الطبيب أو الشعار المتجهي عالي الدقة
+ */
 export function LogosVisualIdentity({
-  size = 48,
-  className = "",
+  size = 40,
+  className = '',
+  customLogoUrl,
+  primaryColor = '#0d9488',
+  accentColor = '#0284c7',
 }: LogosVisualIdentityProps) {
+  if (customLogoUrl) {
+    return (
+      <img
+        src={customLogoUrl}
+        alt="LOGOS Clinic Logo"
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        className={`shrink-0 object-cover ${className}`}
+      />
+    );
+  }
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 200 200"
+      viewBox="0 0 120 120"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      aria-label="LOGOS"
-      className={`shrink-0 select-none ${className}`}
+      aria-label="LOGOS Lambda Emblem"
+      className={`shrink-0 ${className}`}
     >
+      <defs>
+        <linearGradient
+          id="logosLambdaBg"
+          x1="10"
+          y1="10"
+          x2="110"
+          y2="110"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor={primaryColor} />
+          <stop offset="100%" stopColor={accentColor} />
+        </linearGradient>
+        <linearGradient
+          id="logosLambdaStroke"
+          x1="30"
+          y1="24"
+          x2="90"
+          y2="96"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#ccfbf1" />
+        </linearGradient>
+      </defs>
+
+      {/* الإطار الدائري الطبي */}
+      <circle cx="60" cy="60" r="56" fill="url(#logosLambdaBg)" />
       <circle
-        cx="100"
-        cy="100"
-        r="92"
-        fill="#000000"
-        stroke="#FFFFFF"
-        strokeWidth="6"
+        cx="60"
+        cy="60"
+        r="50"
+        stroke="#ffffff"
+        strokeOpacity="0.22"
+        strokeWidth="1.5"
       />
+
+      {/* حرف لامدا الكبير (Λ) بتصميم هندسي دقيق */}
       <path
-        d="M 95.5 57 L 104.5 57 L 128.8 132.2 C 129.5 134.3 131.2 135.2 136.5 135.4 L 136.5 138 L 111.5 138 L 111.5 135.4 C 116.5 135.2 118.2 134.3 117.5 132.2 L 98.3 71.5 L 79.5 132.2 C 78.8 134.3 80.5 135.2 86.5 135.4 L 86.5 138 L 63.5 138 L 63.5 135.4 C 68.8 135.2 70.5 134.3 71.2 132.2 Z"
-        fill="#FFFFFF"
+        d="M32 90L56.5 29C57.8 25.8 62.2 25.8 63.5 29L88 90H74.5L60 52.5L45.5 90H32Z"
+        fill="url(#logosLambdaStroke)"
+      />
+
+      {/* نبضة سريرية دقيقة أسفل قوس اللامدا */}
+      <path
+        d="M46 77H54L57.5 69L62.5 83L66 75H74"
+        stroke="#5eead4"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );
