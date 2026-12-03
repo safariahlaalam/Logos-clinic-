@@ -1,5 +1,5 @@
 // ============================================================================
-// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.1)
+// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.2)
 // ============================================================================
 
 export type UiLanguage = 'ar' | 'en';
@@ -92,8 +92,15 @@ export type WorkspaceSectionId =
   | 'import_legacy'
   | 'settings';
 
+export type ConsultationStepId =
+  | 'hx_exam'
+  | 'preliminary_dx'
+  | 'diagnostics'
+  | 'final_dx_rx';
+
 export type SubscriptionPlanId = 'starter' | 'pro' | 'pro_ai' | 'enterprise';
 export type LicenseTier = SubscriptionPlanId;
+export type SubscriptionTier = SubscriptionPlanId | 'polyclinic';
 
 export interface PlanQuotaConfig {
   id: SubscriptionPlanId;
@@ -121,7 +128,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'الباقة الأساسية للعيادات',
     nameEn: 'Starter Clinic',
     monthlyPriceUsd: 39,
-    monthlyPriceIqd: 50000,
+    monthlyPriceIqd: 25000,
     maxDoctors: 1,
     maxDevices: 2,
     maxDailyBookings: 35,
@@ -139,7 +146,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'الباقة الاحترافية',
     nameEn: 'Pro Clinic',
     monthlyPriceUsd: 79,
-    monthlyPriceIqd: 100000,
+    monthlyPriceIqd: 50000,
     maxDoctors: 3,
     maxDevices: 3,
     maxDailyBookings: 100,
@@ -157,7 +164,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'باقة الذكاء السريري المتكاملة',
     nameEn: 'Pro AI Clinical',
     monthlyPriceUsd: 119,
-    monthlyPriceIqd: 150000,
+    monthlyPriceIqd: 75000,
     maxDoctors: 5,
     maxDevices: 5,
     maxDailyBookings: 200,
@@ -175,7 +182,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'باقة المراكز الطبية التخصصية',
     nameEn: 'Enterprise Center',
     monthlyPriceUsd: 199,
-    monthlyPriceIqd: 250000,
+    monthlyPriceIqd: 135000,
     maxDoctors: 15,
     maxDevices: 10,
     maxDailyBookings: 500,
@@ -189,11 +196,72 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
   },
 ];
 
-export function calculatePlanQuotas(tier: LicenseTier | string = 'pro_ai'): PlanQuotaConfig {
-  return (
-    SUBSCRIPTION_PLANS.find((plan) => plan.id === tier) ||
-    SUBSCRIPTION_PLANS.find((plan) => plan.id === 'pro_ai')!
-  );
+export function calculatePlanQuotas(
+  tier: SubscriptionTier | string = 'pro_ai',
+  doctorsCount = 1
+): PlanQuotaConfig {
+  const normalizedId: SubscriptionPlanId =
+    tier === 'polyclinic'
+      ? 'enterprise'
+      : (tier as SubscriptionPlanId);
+
+  const basePlan =
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === normalizedId) ||
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === 'pro_ai')!;
+
+  const effectiveDoctors = Math.max(1, doctorsCount);
+  if (effectiveDoctors <= basePlan.maxDoctors) {
+    return basePlan;
+  }
+
+  const extraDoctors = effectiveDoctors - basePlan.maxDoctors;
+  return {
+    ...basePlan,
+    maxDoctors: effectiveDoctors,
+    maxDevices: basePlan.maxDevices + extraDoctors * 2,
+    maxDailyBookings: basePlan.maxDailyBookings + extraDoctors * 40,
+    aiScribeMonthlyLimit: basePlan.aiScribeMonthlyLimit + extraDoctors * 250,
+    monthlyWhatsAppMessages: basePlan.monthlyWhatsAppMessages + extraDoctors * 600,
+    monthlyVoiceMinutes: basePlan.monthlyVoiceMinutes + extraDoctors * 300,
+  };
+}
+
+export function calculateSubscriptionPrice(
+  tier: SubscriptionTier | string = 'pro_ai',
+  doctorsCount = 1
+) {
+  const normalizedId: SubscriptionPlanId =
+    tier === 'polyclinic'
+      ? 'enterprise'
+      : (tier as SubscriptionPlanId);
+
+  const plan = calculatePlanQuotas(normalizedId, doctorsCount);
+  const effectiveDoctors =
+    tier === 'polyclinic' || normalizedId === 'enterprise'
+      ? Math.max(3, doctorsCount)
+      : Math.max(1, doctorsCount);
+
+  const baseMonthlyIqd =
+    normalizedId === 'starter'
+      ? 25000
+      : normalizedId === 'pro'
+      ? 50000
+      : normalizedId === 'pro_ai'
+      ? 75000
+      : 45000 * effectiveDoctors;
+
+  const yearlyIqd = baseMonthlyIqd * 10;
+  const linearMonthlyIqd = 75000 * effectiveDoctors;
+  const savedVsLinearIqd =
+    effectiveDoctors >= 3 ? Math.max(0, linearMonthlyIqd - baseMonthlyIqd) : 0;
+
+  return {
+    plan,
+    effectiveDoctors,
+    monthlyIqd: baseMonthlyIqd,
+    yearlyIqd,
+    savedVsLinearIqd,
+  };
 }
 
 export type SpecialtyId =
@@ -235,6 +303,37 @@ export type AestheticProcedureCategory =
   | 'skin_therapy'
   | 'general_procedure';
 
+export type ClinicalFieldKey =
+  | 'complaint'
+  | 'history'
+  | 'examination'
+  | 'preliminary_diagnosis'
+  | 'diagnosis'
+  | 'medication'
+  | 'lab'
+  | 'radiology'
+  | 'diagnostic'
+  | 'procedure'
+  | 'advice';
+
+export interface AutocompleteItem {
+  id: string;
+  value: string;
+  labelAr?: string;
+  labelEn?: string;
+  icdCode?: string;
+  category?: string;
+  defaultDoseOrDetail?: string;
+  dosage?: string;
+  frequency?: string;
+  duration?: string;
+  instructions?: string;
+  diagnosticType?: 'lab' | 'radiology' | 'pathology';
+  procedureCategory?: AestheticProcedureCategory;
+  defaultFee?: number;
+  isAiSuggested?: boolean;
+}
+
 export interface SpecialtyDefaultProcedure {
   name: string;
   nameEn?: string;
@@ -273,10 +372,12 @@ export interface SpecialtyConfig {
   commonDiagnostics?: SpecialtyDiagnosticPreset[];
   quickTemplates?: {
     chiefComplaints?: string[];
+    examinations?: string[];
     diagnoses?: string[];
     labs?: string[];
     radiology?: string[];
     medications?: SpecialtyMedicationPreset[];
+    advice?: string[];
   };
 }
 
@@ -383,8 +484,10 @@ export type AnatomicalStructureCategory =
 export type DentalToothCondition =
   | 'healthy'
   | 'caries'
+  | 'filling'
   | 'filled'
   | 'crown'
+  | 'root_canal'
   | 'rct'
   | 'implant'
   | 'missing'
@@ -490,6 +593,14 @@ export interface DiagnosticOrderItem {
   isAbnormal?: boolean;
 }
 
+export interface ReferralLetterRecord {
+  targetSpecialtyOrHospital: string;
+  reasonForReferral: string;
+  clinicalSummary: string;
+  urgency: 'routine' | 'urgent' | 'emergency';
+  createdAt: string;
+}
+
 export type VisitKind =
   | 'consultation'
   | 'follow_up'
@@ -539,6 +650,7 @@ export interface ClinicalVisit {
   status: QueueStatus;
   visitDate: string;
   feeCharged?: number;
+  consultationStep?: ConsultationStepId;
   chiefComplaint: string;
   historyOfPresentIllness: string;
   vitalSigns?: {
@@ -552,6 +664,8 @@ export interface ClinicalVisit {
     rbs?: string;
   };
   examinationFindings: string;
+  preliminaryDiagnosis?: string;
+  differentialDiagnoses?: string[];
   diagnosis: string;
   icdCode?: string;
   procedures: ProcedureEntry[];
@@ -559,6 +673,7 @@ export interface ClinicalVisit {
   prescriptions: PrescriptionItem[];
   clinicalAdvice: string;
   nextFollowUpDate?: string;
+  referralNote?: ReferralLetterRecord;
   anatomyPins?: AnatomicalPinMark[];
   anatomySnapshots?: AnatomySnapshot[];
   dentalChart?: DentalToothRecord[];
@@ -613,79 +728,6 @@ export interface SuperAdminAuditLog {
   clinicName: string;
   details: string;
 }
-// ============================================================================
-// Phase 2 Additions: Unified Pricing, Quotas & WhatsApp Queue Types
-// ============================================================================
-
-export type SubscriptionTier = SubscriptionPlanId | 'polyclinic';
-
-export function calculatePlanQuotas(
-  tier: SubscriptionTier | string = 'pro_ai',
-  doctorsCount = 1
-): PlanQuotaConfig {
-  const normalizedId: SubscriptionPlanId =
-    tier === 'polyclinic'
-      ? 'enterprise'
-      : (tier as SubscriptionPlanId);
-
-  const basePlan =
-    SUBSCRIPTION_PLANS.find((plan) => plan.id === normalizedId) ||
-    SUBSCRIPTION_PLANS.find((plan) => plan.id === 'pro_ai')!;
-
-  const effectiveDoctors = Math.max(1, doctorsCount);
-  if (effectiveDoctors <= basePlan.maxDoctors) {
-    return basePlan;
-  }
-
-  const extraDoctors = effectiveDoctors - basePlan.maxDoctors;
-  return {
-    ...basePlan,
-    maxDoctors: effectiveDoctors,
-    maxDevices: basePlan.maxDevices + extraDoctors * 2,
-    maxDailyBookings: basePlan.maxDailyBookings + extraDoctors * 40,
-    aiScribeMonthlyLimit: basePlan.aiScribeMonthlyLimit + extraDoctors * 250,
-    monthlyWhatsAppMessages: basePlan.monthlyWhatsAppMessages + extraDoctors * 600,
-    monthlyVoiceMinutes: basePlan.monthlyVoiceMinutes + extraDoctors * 300,
-  };
-}
-
-export function calculateSubscriptionPrice(
-  tier: SubscriptionTier | string = 'pro_ai',
-  doctorsCount = 1
-) {
-  const normalizedId: SubscriptionPlanId =
-    tier === 'polyclinic'
-      ? 'enterprise'
-      : (tier as SubscriptionPlanId);
-
-  const plan = calculatePlanQuotas(normalizedId, doctorsCount);
-  const effectiveDoctors =
-    tier === 'polyclinic' || normalizedId === 'enterprise'
-      ? Math.max(3, doctorsCount)
-      : Math.max(1, doctorsCount);
-
-  const baseMonthlyIqd =
-    normalizedId === 'starter'
-      ? 25000
-      : normalizedId === 'pro'
-      ? 50000
-      : normalizedId === 'pro_ai'
-      ? 75000
-      : 45000 * effectiveDoctors;
-
-  const yearlyIqd = baseMonthlyIqd * 10; // شهران مجاناً عند الاشتراك السنوي
-  const linearMonthlyIqd = 75000 * effectiveDoctors;
-  const savedVsLinearIqd =
-    effectiveDoctors >= 3 ? Math.max(0, linearMonthlyIqd - baseMonthlyIqd) : 0;
-
-  return {
-    plan,
-    effectiveDoctors,
-    monthlyIqd: baseMonthlyIqd,
-    yearlyIqd,
-    savedVsLinearIqd,
-  };
-}
 
 export interface ClinicBookingSettings {
   clinicId: string;
@@ -739,4 +781,3 @@ export interface PatientBookingSession {
   tempPatientName?: string;
   updatedAt: string;
 }
-
