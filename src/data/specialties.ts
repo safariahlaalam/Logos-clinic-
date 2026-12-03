@@ -1,6 +1,6 @@
 import { SpecialtyConfig, SpecialtyId } from '@/types/logos';
 
-export const SPECIALTIES: SpecialtyConfig[] = [
+const RAW_SPECIALTIES: SpecialtyConfig[] = [
   {
     id: 'cardiology',
     category: 'internal_medical',
@@ -8,6 +8,9 @@ export const SPECIALTIES: SpecialtyConfig[] = [
     nameEn: 'Cardiology',
     anatomyModel: 'cardiac_heart',
     supportsProcedures: true,
+    examinationTemplates: [
+      'Conscious, alert, no acute distress. Regular S1/S2, no audible murmurs, clear lung bases, no peripheral edema.',
+    ],
     defaultProcedures: [
       { name: 'تخطيط القلب الكهربائي (ECG)', nameEn: '12-Lead ECG', category: 'general_procedure', defaultFee: 15000 },
       { name: 'فحص الإيكو للقلب (Echocardiography)', nameEn: 'Transthoracic Echo', category: 'general_procedure', defaultFee: 50000 },
@@ -32,6 +35,9 @@ export const SPECIALTIES: SpecialtyConfig[] = [
     anatomyModel: 'dental_jaw',
     supportsProcedures: true,
     supportsBeforeAfter: true,
+    examinationTemplates: [
+      'Extraoral exam symmetric, no facial swelling or trismus. Intraoral exam performed with pulp vitality and percussion testing.',
+    ],
     defaultProcedures: [
       { name: 'حشوة ضوئية تجميلية (Composite)', nameEn: 'Composite Restoration', category: 'dental_procedure', defaultFee: 50000 },
       { name: 'حشوة جذر (Root Canal Treatment)', nameEn: 'Endodontic RCT', category: 'dental_procedure', defaultFee: 125000 },
@@ -59,6 +65,9 @@ export const SPECIALTIES: SpecialtyConfig[] = [
     supportsProcedures: true,
     supportsBeforeAfter: true,
     supportsSessionTracker: true,
+    examinationTemplates: [
+      'Fitzpatrick skin type assessed. Focused cutaneous and dermoscopic examination performed.',
+    ],
     defaultProcedures: [
       { name: 'جلسة ليزر فراكشنال CO2', nameEn: 'Fractional CO2 Laser', category: 'laser', defaultFee: 150000 },
       { name: 'حقن بوتوكس (Botulinum Toxin)', nameEn: 'Botox Injection', category: 'injection', defaultFee: 200000 },
@@ -83,6 +92,9 @@ export const SPECIALTIES: SpecialtyConfig[] = [
     nameEn: 'Pediatrics & Neonatology',
     anatomyModel: 'pulmonary_lungs',
     supportsProcedures: false,
+    examinationTemplates: [
+      'Active, alert child, good hydration, capillary refill < 2 sec, clear chest, normal ENT exam.',
+    ],
     quickTemplates: {
       chiefComplaints: ['ارتفاع درجة الحرارة', 'سعال وضيق نفس', 'إسهال وقيء متكرر', 'متابعة النمو واللقاحات'],
       diagnoses: ['Acute Upper Respiratory Infection (J06.9)', 'Acute Gastroenteritis (A09)', 'Acute Bronchiolitis (J21.9)', 'Acute Otitis Media (H66.9)'],
@@ -266,6 +278,28 @@ export const SPECIALTIES: SpecialtyConfig[] = [
   },
 ];
 
+export const SPECIALTIES: SpecialtyConfig[] = RAW_SPECIALTIES.map((sp) => ({
+  ...sp,
+  diagnosesTemplates: sp.diagnosesTemplates || sp.quickTemplates?.diagnoses || [],
+  commonMedications: sp.commonMedications || sp.quickTemplates?.medications || [],
+  commonDiagnostics: sp.commonDiagnostics || [
+    ...(sp.quickTemplates?.labs || []).map((name) => ({
+      type: 'lab' as const,
+      name,
+      urgency: 'routine' as const,
+    })),
+    ...(sp.quickTemplates?.radiology || []).map((name) => ({
+      type: 'radiology' as const,
+      name,
+      urgency: 'routine' as const,
+    })),
+  ],
+}));
+
 export function getSpecialtyById(id?: SpecialtyId): SpecialtyConfig {
   return SPECIALTIES.find((item) => item.id === id) || SPECIALTIES[0];
+}
+
+export function getSpecialtyConfig(id?: SpecialtyId): SpecialtyConfig {
+  return getSpecialtyById(id);
 }
