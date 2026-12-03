@@ -1,15 +1,20 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { FileText, Pill, Printer, X } from 'lucide-react';
+import {
+  FileText,
+  Printer,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {
   ClinicSettings,
   ClinicalVisit,
   PrintDocumentMode,
 } from '@/types/logos';
-import { getSpecialtyConfig } from '@/data/specialties';
 
-export interface PrescriptionPreviewModalProps {
+interface PrescriptionPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
   clinicSettings: ClinicSettings;
@@ -17,325 +22,430 @@ export interface PrescriptionPreviewModalProps {
   initialMode?: PrintDocumentMode;
 }
 
-export function PrescriptionPreviewModal({
+export default function PrescriptionPreviewModal({
   isOpen,
   onClose,
   clinicSettings,
   visit,
-  initialMode = 'full_report_with_rx',
+  initialMode = 'prescription_only',
 }: PrescriptionPreviewModalProps) {
-  // Tracks which paper format is currently selected in the modal
   const [mode, setMode] = useState<PrintDocumentMode>(initialMode);
+  const [includeHeader, setIncludeHeader] = useState<boolean>(
+    clinicSettings.showHeaderOnPrint !== false
+  );
+  const [includeVitals, setIncludeVitals] = useState<boolean>(true);
+  const [includeAnatomySnapshot, setIncludeAnatomySnapshot] =
+    useState<boolean>(true);
 
-  // Syncs the selected print mode whenever the modal opens
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode, isOpen]);
 
-  // Do not render anything while the modal is closed
+  useEffect(() => {
+    setIncludeHeader(clinicSettings.showHeaderOnPrint !== false);
+  }, [clinicSettings.showHeaderOnPrint]);
+
   if (!isOpen) return null;
 
-  const isArabic = (clinicSettings.language || 'ar') === 'ar';
-  const specialty = getSpecialtyConfig(clinicSettings.specialtyId);
-  const showHeader = clinicSettings.showHeaderOnPrint !== false;
+  // قراءة إعدادات التصميم المخصصة بأمان مع قيم افتراضية
+  const design = (clinicSettings.printDesign || {}) as {
+    primaryColor?: string;
+    footerNote?: string;
+    showQrCode?: boolean;
+  };
+  const accentColor = design.primaryColor || '#0d9488';
   const isFullReport = mode === 'full_report_with_rx';
+  const latestSnapshot = visit.anatomySnapshots?.[0];
 
-  // Triggers the browser print dialog
   const handlePrint = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
+    window.print();
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
-      dir={isArabic ? 'rtl' : 'ltr'}
+      dir="rtl"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm print:static print:bg-white print:p-0"
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl">
-        {/* Top Toolbar (Hidden automatically when printing) */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-clinic-border bg-clinic-subtle px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMode('prescription_only')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                !isFullReport
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'bg-clinic-card text-clinic-secondary hover:text-clinic-ink'
-              }`}
-            >
-              <Pill className="h-3.5 w-3.5" />
-              <span>{isArabic ? 'وصفة طبية A5' : 'Prescription A5'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMode('full_report_with_rx')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                isFullReport
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'bg-clinic-card text-clinic-secondary hover:text-clinic-ink'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>{isArabic ? 'تقرير سريري شامل A4' : 'Full Report A4'}</span>
-            </button>
+      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl print:max-h-none print:max-w-none print:rounded-none print:border-0 print:shadow-none">
+        {/* شريط التحكم العلوي (يُخفى تلقائياً أثناء الطباعة) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-clinic-border bg-clinic-subtle/70 px-5 py-3.5 print:hidden">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-600 text-white">
+              <Printer className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-clinic-ink">
+                معاينة الطباعة الطبية الاحترافية
+              </h3>
+              <p className="text-[11px] text-clinic-secondary">
+                اختر تنسيق الورقة (A5 للوصفة أو A4 للتقرير الشامل) قبل الطباعة
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* التبديل بين الوصفة A5 والتقرير الشامل A4 */}
+            <div className="flex rounded-xl border border-clinic-border bg-clinic-card p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setMode('prescription_only')}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  !isFullReport
+                    ? 'bg-teal-600 text-white'
+                    : 'text-clinic-secondary hover:text-clinic-ink'
+                }`}
+              >
+                وصفة علاجية (A5)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('full_report_with_rx')}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  isFullReport
+                    ? 'bg-teal-600 text-white'
+                    : 'text-clinic-secondary hover:text-clinic-ink'
+                }`}
+              >
+                تقرير سريري شامل (A4)
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700"
             >
               <Printer className="h-4 w-4" />
-              <span>{isArabic ? 'طباعة المستند' : 'Print Document'}</span>
+              <span>طباعة الآن</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl p-2 text-clinic-secondary transition hover:bg-clinic-card hover:text-clinic-ink"
-              aria-label="Close preview"
+              className="rounded-xl border border-clinic-border bg-clinic-card p-2 text-clinic-secondary hover:text-rose-600"
+              title="إغلاق"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Printable Paper Area */}
-        <div className="flex-1 overflow-y-auto bg-slate-200/70 p-4 sm:p-6 dark:bg-slate-900/70">
+        {/* شريط خيارات التخصيص السريع (يُخفى أثناء الطباعة) */}
+        <div className="flex flex-wrap items-center gap-4 border-b border-clinic-border bg-clinic-card px-5 py-2.5 text-xs print:hidden">
+          <span className="inline-flex items-center gap-1 font-bold text-clinic-secondary">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-teal-600" />
+            <span>خيارات الورقة:</span>
+          </span>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-clinic-ink">
+            <input
+              type="checkbox"
+              checked={includeHeader}
+              onChange={(e) => setIncludeHeader(e.target.checked)}
+              className="accent-teal-600"
+            />
+            <span>إظهار ترويسة العيادة</span>
+          </label>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-clinic-ink">
+            <input
+              type="checkbox"
+              checked={includeVitals}
+              onChange={(e) => setIncludeVitals(e.target.checked)}
+              className="accent-teal-600"
+            />
+            <span>إظهار العلامات الحيوية</span>
+          </label>
+
+          {isFullReport && latestSnapshot?.imageDataUrl && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-clinic-ink">
+              <input
+                type="checkbox"
+                checked={includeAnatomySnapshot}
+                onChange={(e) => setIncludeAnatomySnapshot(e.target.checked)}
+                className="accent-teal-600"
+              />
+              <span>إرفاق لقطة التشريح 3D</span>
+            </label>
+          )}
+        </div>
+
+        {/* منطقة الورقة القابلة للطباعة */}
+        <div className="flex-1 overflow-y-auto bg-slate-200/70 p-4 dark:bg-slate-900/70 print:overflow-visible print:bg-white print:p-0">
           <div
-            className={`mx-auto rounded-2xl border border-slate-300 bg-white p-6 text-slate-900 shadow-lg sm:p-8 ${
-              isFullReport ? 'max-w-[210mm]' : 'max-w-[148mm]'
+            className={`mx-auto bg-white text-slate-900 shadow-lg print:shadow-none ${
+              isFullReport
+                ? 'min-h-[275mm] w-full max-w-[210mm] p-8'
+                : 'min-h-[195mm] w-full max-w-[148mm] p-6'
             }`}
           >
-            {/* Clinic Letterhead */}
-            {showHeader && (
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-teal-700 pb-4">
-                <div>
-                  <h1 className="text-lg font-extrabold text-teal-800">
+            {/* 1. ترويسة العيادة */}
+            {includeHeader ? (
+              <header
+                className="mb-5 flex items-center justify-between border-b-2 pb-4"
+                style={{ borderColor: accentColor }}
+              >
+                <div className="space-y-0.5">
+                  <h1
+                    className="text-lg font-extrabold"
+                    style={{ color: accentColor }}
+                  >
                     {clinicSettings.clinicName}
                   </h1>
                   <p className="text-xs font-bold text-slate-700">
-                    {clinicSettings.doctorTitle || 'د.'}{' '}
                     {clinicSettings.doctorName}
                   </p>
-                  <p className="mt-0.5 text-[11px] font-semibold text-teal-700">
-                    {isArabic ? specialty.nameAr : specialty.nameEn}
-                  </p>
+                  {clinicSettings.address && (
+                    <p className="text-[11px] text-slate-500">
+                      {clinicSettings.address}
+                      {clinicSettings.phone ? ` • ${clinicSettings.phone}` : ''}
+                    </p>
+                  )}
                 </div>
 
-                <div className="text-end text-xs" dir="ltr">
-                  {clinicSettings.clinicNameEn && (
-                    <div className="font-extrabold text-teal-800">
-                      {clinicSettings.clinicNameEn}
-                    </div>
-                  )}
-                  {clinicSettings.doctorNameEn && (
-                    <div className="font-bold text-slate-700">
-                      {clinicSettings.doctorTitleEn || 'Dr.'}{' '}
-                      {clinicSettings.doctorNameEn}
-                    </div>
-                  )}
-                  <div className="mt-0.5 text-[11px] text-slate-500">
-                    {specialty.nameEn}
+                {clinicSettings.logoDataUrl && (
+                  <img
+                    src={clinicSettings.logoDataUrl}
+                    alt="Clinic Logo"
+                    className="h-14 w-14 object-contain"
+                  />
+                )}
+
+                <div dir="ltr" className="text-left">
+                  <div
+                    className="text-sm font-extrabold"
+                    style={{ color: accentColor }}
+                  >
+                    {clinicSettings.clinicNameEn || 'LOGOS Clinic'}
+                  </div>
+                  <div className="text-xs font-semibold text-slate-700">
+                    {clinicSettings.doctorNameEn || ''}
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-500">
+                    Date: {visit.visitDate}
                   </div>
                 </div>
-              </div>
+              </header>
+            ) : (
+              /* ترك مسافة فارغة للطباعة على ورق العيادة المطبوع مسبقاً */
+              <div className="h-24" />
             )}
 
-            {/* Patient Information Bar */}
-            <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:grid-cols-4">
+            {/* 2. بيانات المراجع */}
+            <section className="mb-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
               <div>
-                <span className="text-slate-500">
-                  {isArabic ? 'المريض: ' : 'Patient: '}
-                </span>
+                <span className="text-slate-500">اسم المراجع: </span>
                 <strong className="text-slate-900">{visit.patientName}</strong>
               </div>
               <div>
-                <span className="text-slate-500">
-                  {isArabic ? 'العمر / الجنس: ' : 'Age / Sex: '}
-                </span>
+                <span className="text-slate-500">العمر / الجنس: </span>
                 <strong className="text-slate-900">
-                  {visit.patientAge} {isArabic ? 'سنة' : 'y'} (
-                  {visit.patientGender === 'male'
-                    ? isArabic
-                      ? 'ذكر'
-                      : 'M'
-                    : isArabic
-                    ? 'أنثى'
-                    : 'F'}
-                  )
+                  {visit.patientAge} سنة •{' '}
+                  {visit.patientGender === 'female' ? 'أنثى' : 'ذكر'}
                 </strong>
               </div>
-              <div>
-                <span className="text-slate-500">
-                  {isArabic ? 'التاريخ: ' : 'Date: '}
-                </span>
-                <strong dir="ltr" className="font-mono text-slate-900">
-                  {visit.visitDate}
-                </strong>
+              <div className="text-left font-mono">
+                <span className="text-slate-500">Visit #: </span>
+                <strong>{visit.queueNumber || 1}</strong>
               </div>
-              <div>
-                <span className="text-slate-500">
-                  {isArabic ? 'رقم الدور: ' : 'Queue #: '}
-                </span>
-                <strong className="font-mono text-teal-700">
-                  #{visit.queueNumber}
-                </strong>
-              </div>
-            </div>
+            </section>
 
-            {/* Clinical Examination Details (Shown in A4 Full Report Mode Only) */}
+            {/* 3. العلامات الحيوية */}
+            {includeVitals && visit.vitalSigns && (
+              <section
+                dir="ltr"
+                className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-3 py-1.5 font-mono text-[11px] text-slate-700"
+              >
+                {visit.vitalSigns.bp && (
+                  <span>
+                    <strong>BP:</strong> {visit.vitalSigns.bp} mmHg
+                  </span>
+                )}
+                {visit.vitalSigns.hr && (
+                  <span>
+                    <strong>HR:</strong> {visit.vitalSigns.hr} bpm
+                  </span>
+                )}
+                {visit.vitalSigns.spo2 && (
+                  <span>
+                    <strong>SpO2:</strong> {visit.vitalSigns.spo2}%
+                  </span>
+                )}
+                {visit.vitalSigns.temp && (
+                  <span>
+                    <strong>Temp:</strong> {visit.vitalSigns.temp}°C
+                  </span>
+                )}
+                {visit.vitalSigns.rbs && (
+                  <span>
+                    <strong>RBS:</strong> {visit.vitalSigns.rbs} mg/dL
+                  </span>
+                )}
+                {visit.vitalSigns.weight && (
+                  <span>
+                    <strong>Wt:</strong> {visit.vitalSigns.weight} kg
+                  </span>
+                )}
+              </section>
+            )}
+
+            {/* 4. تفاصيل التقرير الشامل (تظهر في وضع A4 فقط) */}
             {isFullReport && (
-              <div className="mt-4 space-y-3 border-b border-slate-200 pb-4 text-xs">
-                {visit.vitalSigns &&
-                  Object.values(visit.vitalSigns).some(Boolean) && (
-                    <div className="flex flex-wrap gap-2 rounded-lg bg-teal-50/70 px-3 py-2 font-mono text-[11px] text-slate-800">
-                      {visit.vitalSigns.bp && <span>BP: {visit.vitalSigns.bp}</span>}
-                      {visit.vitalSigns.hr && <span>| HR: {visit.vitalSigns.hr}</span>}
-                      {visit.vitalSigns.temp && (
-                        <span>| Temp: {visit.vitalSigns.temp}°C</span>
-                      )}
-                      {visit.vitalSigns.spo2 && (
-                        <span>| SpO₂: {visit.vitalSigns.spo2}%</span>
-                      )}
-                      {visit.vitalSigns.weight && (
-                        <span>| Wt: {visit.vitalSigns.weight}kg</span>
-                      )}
-                    </div>
-                  )}
-
+              <section className="mb-5 space-y-3 text-xs leading-relaxed">
                 {visit.chiefComplaint && (
                   <div>
-                    <strong className="text-teal-800">
-                      {isArabic ? 'الشكوى الرئيسية: ' : 'Chief Complaint: '}
-                    </strong>
-                    <span>{visit.chiefComplaint}</span>
+                    <div className="font-extrabold text-slate-800">
+                      الشكوى الرئيسية (Chief Complaint):
+                    </div>
+                    <p className="text-slate-700">{visit.chiefComplaint}</p>
+                  </div>
+                )}
+
+                {visit.historyOfPresentIllness && (
+                  <div>
+                    <div className="font-extrabold text-slate-800">
+                      تاريخ المرض الحالي (History of Present Illness):
+                    </div>
+                    <p className="whitespace-pre-line text-slate-700">
+                      {visit.historyOfPresentIllness}
+                    </p>
                   </div>
                 )}
 
                 {visit.examinationFindings && (
                   <div>
-                    <strong className="text-teal-800">
-                      {isArabic ? 'الفحص السريري: ' : 'Examination Findings: '}
-                    </strong>
-                    <p className="mt-0.5 whitespace-pre-line text-slate-700">
+                    <div className="font-extrabold text-slate-800">
+                      الفحص السريري (Clinical Examination):
+                    </div>
+                    <p className="whitespace-pre-line text-slate-700">
                       {visit.examinationFindings}
                     </p>
                   </div>
                 )}
 
-                {visit.diagnosis && (
-                  <div className="rounded-lg bg-slate-100 px-3 py-2">
-                    <strong className="text-teal-800">
-                      {isArabic ? 'التشخيص: ' : 'Diagnosis: '}
-                    </strong>
-                    <span className="font-bold">{visit.diagnosis}</span>
+                {(visit.diagnostics || []).length > 0 && (
+                  <div>
+                    <div className="font-extrabold text-slate-800">
+                      الفحوصات المطلوبة (Diagnostics & Labs):
+                    </div>
+                    <ul className="mt-1 list-inside list-disc text-slate-700">
+                      {visit.diagnostics.map((d) => (
+                        <li key={d.id}>{d.name}</li>
+                      ))}
+                    </ul>
                   </div>
                 )}
-              </div>
+
+                {(visit.procedures || []).length > 0 && (
+                  <div>
+                    <div className="font-extrabold text-slate-800">
+                      الإجراءات الخاصة المنفذة (Special Procedures):
+                    </div>
+                    <ul className="mt-1 space-y-1 text-slate-700">
+                      {visit.procedures.map((p) => (
+                        <li key={p.id}>
+                          <strong>• {p.name}</strong>
+                          {p.notes ? `: ${p.notes}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {includeAnatomySnapshot && latestSnapshot?.imageDataUrl && (
+                  <div className="rounded-xl border border-slate-200 p-2.5">
+                    <div className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-slate-600">
+                      <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+                      <span>التوضيح التشريحي المرفق (3D Clinical Finding)</span>
+                    </div>
+                    <img
+                      src={latestSnapshot.imageDataUrl}
+                      alt="3D Anatomy Snapshot"
+                      className="mx-auto max-h-48 rounded-lg object-contain"
+                    />
+                  </div>
+                )}
+              </section>
             )}
 
-            {/* Prescribed Medications (Rx) */}
-            <div className="mt-4">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-serif text-2xl font-black italic text-teal-700">
-                  ℞
+            {/* 5. التشخيص */}
+            {visit.diagnosis && (
+              <section className="mb-4 rounded-lg border-r-4 bg-slate-50 px-3 py-2 text-xs" style={{ borderColor: accentColor }}>
+                <span className="font-extrabold text-slate-800">
+                  التشخيص (Diagnosis):{' '}
                 </span>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isArabic ? 'العلاج الموصوف' : 'Prescribed Medications'}
+                <span className="font-bold text-slate-900">
+                  {visit.diagnosis}
                 </span>
+              </section>
+            )}
+
+            {/* 6. جدول الوصفة العلاجية Rx */}
+            <section className="mb-5">
+              <div
+                dir="ltr"
+                className="mb-2 flex items-center gap-1.5 font-serif text-xl font-black italic"
+                style={{ color: accentColor }}
+              >
+                <span>Rx</span>
+                <FileText className="h-4 w-4 opacity-60" />
               </div>
 
               {(visit.prescriptions || []).length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
-                  {isArabic
-                    ? 'لم يتم إضافة أدوية في هذه الوصفة.'
-                    : 'No medications listed in this prescription.'}
+                <p className="text-xs italic text-slate-400">
+                  لا توجد أدوية مضافة في هذه الوصفة.
                 </p>
               ) : (
-                <div className="divide-y divide-slate-200">
-                  {visit.prescriptions.map((rx, idx) => (
+                <div className="divide-y divide-slate-200 border-y border-slate-300">
+                  {visit.prescriptions.map((rx, index) => (
                     <div
-                      key={rx.id || idx}
+                      key={rx.id}
                       className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-xs"
                     >
                       <div dir="ltr" className="font-mono">
-                        <span className="font-bold text-teal-700">
-                          {idx + 1}.{' '}
-                        </span>
-                        <strong className="text-sm text-slate-900">
-                          {rx.drugName}
-                        </strong>
+                        <strong className="text-slate-900">
+                          {index + 1}. {rx.drugName}
+                        </strong>{' '}
                         {rx.dosage && (
-                          <span className="ms-2 text-slate-600">
+                          <span className="font-bold text-slate-700">
                             ({rx.dosage})
                           </span>
                         )}
                       </div>
                       <div className="text-slate-700">
-                        {rx.frequency} • {rx.duration}
-                        {rx.instructions ? ` — ${rx.instructions}` : ''}
+                        <span>{rx.frequency}</span>
+                        {rx.duration ? ` • لمدة ${rx.duration}` : ''}
+                        {rx.instructions ? ` (${rx.instructions})` : ''}
                       </div>
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+            </section>
 
-            {/* Lab & Diagnostic Orders */}
-            {(visit.diagnostics || []).length > 0 && (
-              <div className="mt-4 border-t border-slate-200 pt-3 text-xs">
-                <strong className="text-teal-800">
-                  {isArabic
-                    ? 'الفحوصات والتحاليل المطلوبة: '
-                    : 'Requested Investigations: '}
-                </strong>
-                <span className="font-mono">
-                  {visit.diagnostics.map((d) => d.name).join(' • ')}
-                </span>
-              </div>
+            {/* 7. الإرشادات الطبية والتوقيع */}
+            {visit.clinicalAdvice && (
+              <section className="mb-6 text-xs text-slate-700">
+                <strong className="text-slate-900">إرشادات المتابعة: </strong>
+                <span>{visit.clinicalAdvice}</span>
+              </section>
             )}
 
-            {/* Clinical Advice & Next Follow-Up */}
-            {(visit.clinicalAdvice || visit.nextFollowUpDate) && (
-              <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                {visit.clinicalAdvice && (
-                  <p>
-                    <strong>
-                      {isArabic ? 'إرشادات الطبيب: ' : 'Clinical Advice: '}
-                    </strong>
-                    {visit.clinicalAdvice}
-                  </p>
-                )}
-                {visit.nextFollowUpDate && (
-                  <p className="mt-1 font-bold text-teal-800">
-                    {isArabic ? 'موعد المراجعة القادم: ' : 'Next Follow-Up: '}
-                    <span dir="ltr" className="font-mono">
-                      {visit.nextFollowUpDate}
-                    </span>
-                  </p>
-                )}
+            <footer className="mt-10 flex items-end justify-between border-t border-slate-200 pt-4 text-[11px] text-slate-500">
+              <div>
+                {design.footerNote ||
+                  'نتمنى لكم دوام الصحة والعافية — يُرجى الالتزام بالجرعات المحددة.'}
               </div>
-            )}
-
-            {/* Footer */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-[11px] text-slate-500">
-              <span>
-                {clinicSettings.address} • {clinicSettings.phone}
-              </span>
-              <span className="font-semibold text-teal-700">
-                {isArabic ? 'توقيع وختم الطبيب' : 'Doctor Signature & Stamp'}
-              </span>
-            </div>
+              <div className="text-center font-bold text-slate-800">
+                <div>توقيع وختم الطبيب</div>
+                <div className="mt-6 border-t border-slate-400 px-8 pt-1">
+                  {clinicSettings.doctorName}
+                </div>
+              </div>
+            </footer>
           </div>
         </div>
       </div>
     </div>
   );
 }
-
-export default PrescriptionPreviewModal;
