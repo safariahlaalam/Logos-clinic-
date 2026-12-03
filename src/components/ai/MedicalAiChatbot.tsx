@@ -1,260 +1,42 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertOctagon,
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Info,
-  MessageSquare,
-  Plus,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
   Sparkles,
+  ShieldAlert,
+  CheckCircle2,
+  AlertTriangle,
+  Plus,
+  RefreshCw,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
   Stethoscope,
-  X,
+  FlaskConical,
+  Pill,
+  Zap,
+  HeartHandshake,
 } from 'lucide-react';
 import {
   ClinicalSignal,
-  SpecialtyConfig,
-  UiLanguage,
+  DiagnosticOrderItem,
+  PatientRecord,
+  PrescriptionItem,
+  SpecialtyId,
 } from '@/types/logos';
 import {
   evaluateClinicalSafety,
   MedicationSafetyInput,
 } from '@/lib/clinicalSafetyEngine';
+import { getSpecialtyConfig, getSpecialtySuggestions } from '@/data/specialties';
 
-export type CompanionOrbMood = 'idle' | 'insight' | 'caution' | 'critical' | 'thinking';
-
-export interface LogosCompanionOrbProps {
-  mood: CompanionOrbMood;
-  size?: 'sm' | 'md' | 'lg';
-  reducedMotion?: boolean;
-  accentHex?: string;
-}
-
-/**
- * Animated LOGOS Medical Companion Orb-Bot
- * Features harmonic breathing glow, counter-rotating orbital telemetry arcs,
- * alert sonar ripples, and expressive reactive eyes.
- */
-export function LogosCompanionOrb({
-  mood,
-  size = 'md',
-  reducedMotion = false,
-  accentHex = '#0F766E',
-}: LogosCompanionOrbProps) {
-  const dimensions =
-    size === 'sm' ? 'h-5 w-5' : size === 'lg' ? 'h-11 w-11' : 'h-7 w-7';
-
-  const palette = useMemo(() => {
-    switch (mood) {
-      case 'critical':
-        return {
-          coreLight: '#FDA4AF',
-          coreMain: '#B42318',
-          coreDeep: '#7A271A',
-          ringStroke: '#F43F5E',
-          aura: 'rgba(180, 35, 24, 0.32)',
-          glow: '0 0 16px rgba(180, 35, 24, 0.55)',
-        };
-      case 'caution':
-        return {
-          coreLight: '#FDE68A',
-          coreMain: '#B45309',
-          coreDeep: '#78350F',
-          ringStroke: '#F59E0B',
-          aura: 'rgba(180, 83, 9, 0.28)',
-          glow: '0 0 14px rgba(180, 83, 9, 0.45)',
-        };
-      case 'insight':
-        return {
-          coreLight: '#BAE6FD',
-          coreMain: '#0284C7',
-          coreDeep: '#0C4A6E',
-          ringStroke: '#38BDF8',
-          aura: 'rgba(2, 132, 199, 0.26)',
-          glow: '0 0 13px rgba(2, 132, 199, 0.42)',
-        };
-      case 'thinking':
-        return {
-          coreLight: '#99F6E4',
-          coreMain: '#0D9488',
-          coreDeep: '#115E59',
-          ringStroke: '#2DD4BF',
-          aura: 'rgba(13, 148, 136, 0.30)',
-          glow: '0 0 15px rgba(13, 148, 136, 0.48)',
-        };
-      default:
-        return {
-          coreLight: '#A7F3D0',
-          coreMain: accentHex,
-          coreDeep: '#064E3B',
-          ringStroke: '#5EEAD4',
-          aura: 'rgba(15, 118, 110, 0.24)',
-          glow: '0 0 12px rgba(15, 118, 110, 0.35)',
-        };
-    }
-  }, [mood, accentHex]);
-
-  const gradId = useMemo(
-    () => `logos-orb-grad-${mood}-${size}`,
-    [mood, size]
-  );
-
-  return (
-    <span
-      className={`relative inline-flex shrink-0 items-center justify-center select-none ${dimensions}`}
-      aria-hidden="true"
-    >
-      {/* Ambient Breathing Aura */}
-      <span
-        style={{ backgroundColor: palette.aura }}
-        className={`absolute inset-0 rounded-full blur-[2px] ${
-          reducedMotion
-            ? ''
-            : mood === 'critical'
-              ? 'logos-orb-ripple-fast'
-              : 'logos-orb-breathe'
-        }`}
-      />
-
-      {/* Alert Expanding Sonar Ring for Caution / Critical */}
-      {!reducedMotion && (mood === 'critical' || mood === 'caution') && (
-        <span
-          style={{ borderColor: palette.ringStroke }}
-          className="logos-orb-sonar absolute inset-0 rounded-full border-2"
-        />
-      )}
-
-      {/* Animated SVG Orb-Bot Core, Orbital Rings & Reactive Eyes */}
-      <svg
-        viewBox="0 0 48 48"
-        className={`relative h-full w-full overflow-visible ${
-          reducedMotion ? '' : 'logos-orb-float'
-        }`}
-      >
-        <defs>
-          <radialGradient id={gradId} cx="34%" cy="28%" r="70%">
-            <stop offset="0%" stopColor={palette.coreLight} />
-            <stop offset="52%" stopColor={palette.coreMain} />
-            <stop offset="100%" stopColor={palette.coreDeep} />
-          </radialGradient>
-        </defs>
-
-        {/* Outer Dashed Telemetry Orbit */}
-        <circle
-          cx="24"
-          cy="24"
-          r="21.5"
-          fill="none"
-          stroke={palette.ringStroke}
-          strokeWidth="1.4"
-          strokeDasharray="10 6 3 6"
-          opacity="0.75"
-          className={reducedMotion ? '' : 'logos-orbit-cw'}
-        />
-
-        {/* Inner Counter-Rotating Arc */}
-        <circle
-          cx="24"
-          cy="24"
-          r="18.2"
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="1.1"
-          strokeDasharray="14 22"
-          opacity="0.5"
-          className={reducedMotion ? '' : 'logos-orbit-ccw'}
-        />
-
-        {/* Main Luminous Sphere */}
-        <circle
-          cx="24"
-          cy="24"
-          r="14.5"
-          fill={`url(#${gradId})`}
-          stroke="rgba(255,255,255,0.75)"
-          strokeWidth="1.2"
-          style={{ filter: `drop-shadow(${palette.glow})` }}
-        />
-
-        {/* Top Specular Glass Reflection */}
-        <ellipse
-          cx="19.5"
-          cy="16.5"
-          rx="4.5"
-          ry="2.2"
-          transform="rotate(-24 19.5 16.5)"
-          fill="rgba(255,255,255,0.52)"
-        />
-
-        {/* Expressive Bot Visor & Reactive Eyes */}
-        <g className={reducedMotion ? '' : 'logos-visor-scan'}>
-          {mood === 'critical' ? (
-            /* Attentive Alert Visor */
-            <>
-              <path
-                d="M16.5 22.5 L20.5 24.2 M16.5 25.5 L20.5 23.8"
-                stroke="#FFFFFF"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-              <path
-                d="M31.5 22.5 L27.5 24.2 M31.5 25.5 L27.5 23.8"
-                stroke="#FFFFFF"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </>
-          ) : mood === 'caution' ? (
-            /* Focused Warning Eyes */
-            <>
-              <rect x="17" y="22.5" width="4.4" height="3.2" rx="1.6" fill="#FFFFFF" />
-              <rect x="26.6" y="22.5" width="4.4" height="3.2" rx="1.6" fill="#FFFFFF" />
-            </>
-          ) : mood === 'thinking' ? (
-            /* Thinking / Processing Pulse Dots */
-            <>
-              <circle cx="18" cy="24" r="1.7" fill="#FFFFFF" className="logos-dot-1" />
-              <circle cx="24" cy="24" r="1.7" fill="#FFFFFF" className="logos-dot-2" />
-              <circle cx="30" cy="24" r="1.7" fill="#FFFFFF" className="logos-dot-3" />
-            </>
-          ) : (
-            /* Calm Friendly Blinking Eyes (Idle / Insight) */
-            <g className={reducedMotion ? '' : 'logos-eye-blink'}>
-              <rect x="17.4" y="21.6" width="3.6" height="4.8" rx="1.8" fill="#FFFFFF" />
-              <rect x="27" y="21.6" width="3.6" height="4.8" rx="1.8" fill="#FFFFFF" />
-            </g>
-          )}
-        </g>
-      </svg>
-    </span>
-  );
-}
-
-export interface MedicalAiChatbotProps {
-  specialty: SpecialtyConfig;
-  patientName?: string;
-  patientAge?: string;
-  patientWeightKg?: number;
-  patientGender?: 'male' | 'female';
-  isPregnant?: boolean;
-  isBreastfeeding?: boolean;
-  patientEgfr?: number;
-  hasHepaticImpairment?: boolean;
-  allergies?: string;
-  chronicDiseases?: string[];
-  chronicHomeMedications?: string[];
-  chiefComplaint?: string;
-  historyOfPresentIllness?: string;
-  examNotes?: string;
-  currentDiagnosis?: string;
-  currentMedications?: MedicationSafetyInput[];
+export interface DynamicClinicalCopilotProps {
+  specialtyId: SpecialtyId;
+  patient?: PatientRecord | null;
+  chiefComplaint: string;
+  historyOfPresentIllness: string;
+  examinationFindings: string;
+  diagnosis: string;
   vitalSigns?: {
     bp?: string;
     hr?: string;
@@ -265,686 +47,812 @@ export interface MedicalAiChatbotProps {
     weight?: string;
     height?: string;
   };
-  selectedOrdersCount?: number;
-  accentHex?: string;
-  language?: UiLanguage;
-  reducedMotion?: boolean;
-  onQuickAddOrder?: (
-    orderName: string,
-    category: 'lab' | 'radiology' | 'histopathology'
+  prescriptions: PrescriptionItem[];
+  diagnostics: DiagnosticOrderItem[];
+  onApplyDiagnosis: (dx: string) => void;
+  onAddDiagnostic: (order: Omit<DiagnosticOrderItem, 'id'>) => void;
+  onAddMedication: (med: Omit<PrescriptionItem, 'id'>) => void;
+  onReplaceMedication: (
+    targetDrugName: string,
+    replacement: Omit<PrescriptionItem, 'id'>
   ) => void;
-  onSuggestAlternativeMed?: (alternativeText: string) => void;
-  onSignalsChange?: (signals: ClinicalSignal[]) => void;
+  onRemoveMedication: (targetDrugName: string) => void;
+  onAcknowledgeSignal?: (signal: ClinicalSignal, reason?: string) => void;
 }
 
-interface ChatMessage {
-  id: string;
-  sender: 'doctor' | 'copilot';
-  text: string;
-  timestamp: string;
+type CopilotMood = 'happy' | 'thinking' | 'caution' | 'alert';
+
+/**
+ * Cute Animated Robot Avatar whose facial expression, antenna glow, and motion
+ * react dynamically to real-time clinical safety & diagnostic state.
+ */
+function CuteBotAvatar({ mood }: { mood: CopilotMood }) {
+  const [blink, setBlink] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setBlink(true);
+      setTimeout(() => setBlink(false), 160);
+    }, 3800);
+    return () => clearInterval(timer);
+  }, []);
+
+  const palette =
+    mood === 'alert'
+      ? {
+          ring: 'from-rose-500 to-red-600',
+          antenna: '#fecaca',
+          eye: '#fda4af',
+          anim: 'animate-copilot-danger-pulse',
+        }
+      : mood === 'caution'
+      ? {
+          ring: 'from-amber-500 to-orange-600',
+          antenna: '#fde68a',
+          eye: '#fcd34d',
+          anim: 'animate-copilot-breathe',
+        }
+      : mood === 'thinking'
+      ? {
+          ring: 'from-indigo-500 to-teal-600',
+          antenna: '#99f6e4',
+          eye: '#5eead4',
+          anim: 'animate-copilot-wave',
+        }
+      : {
+          ring: 'from-teal-500 to-emerald-600',
+          antenna: '#a7f3d0',
+          eye: '#5eead4',
+          anim: 'animate-copilot-breathe',
+        };
+
+  return (
+    <div
+      className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${palette.ring} p-1.5 text-white shadow-copilot-orb ${palette.anim}`}
+    >
+      <svg
+        viewBox="0 0 64 64"
+        className="h-full w-full"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        {/* Antenna */}
+        <line
+          x1="32"
+          y1="6"
+          x2="32"
+          y2="14"
+          stroke="white"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <circle cx="32" cy="5" r="3.5" fill={palette.antenna} />
+
+        {/* Ears */}
+        <rect x="6" y="26" width="5" height="14" rx="2.5" fill="white" fillOpacity="0.85" />
+        <rect x="53" y="26" width="5" height="14" rx="2.5" fill="white" fillOpacity="0.85" />
+
+        {/* Head Shell */}
+        <rect
+          x="11"
+          y="14"
+          width="42"
+          height="38"
+          rx="13"
+          fill="white"
+          fillOpacity="0.96"
+        />
+
+        {/* Visor Screen */}
+        <rect x="16" y="20" width="32" height="24" rx="8" fill="#0f172a" />
+
+        {/* Eyes */}
+        {mood === 'alert' ? (
+          <>
+            <path
+              d="M21 27L27 31M27 27L21 31"
+              stroke={palette.eye}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M37 27L43 31M43 27L37 31"
+              stroke={palette.eye}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+            />
+          </>
+        ) : blink ? (
+          <>
+            <line x1="21" y1="29" x2="27" y2="29" stroke={palette.eye} strokeWidth="2.5" strokeLinecap="round" />
+            <line x1="37" y1="29" x2="43" y2="29" stroke={palette.eye} strokeWidth="2.5" strokeLinecap="round" />
+          </>
+        ) : (
+          <>
+            <circle cx="24" cy="29" r="3" fill={palette.eye} />
+            <circle cx="40" cy="29" r="3" fill={palette.eye} />
+            <circle cx="25" cy="28" r="1" fill="white" />
+            <circle cx="41" cy="28" r="1" fill="white" />
+          </>
+        )}
+
+        {/* Cute Mouth Expression */}
+        {mood === 'alert' ? (
+          <path
+            d="M26 38C28 35 36 35 38 38"
+            stroke="#fb7185"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        ) : mood === 'caution' ? (
+          <line
+            x1="27"
+            y1="37"
+            x2="37"
+            y2="37"
+            stroke="#fbbf24"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        ) : (
+          <path
+            d="M26 35.5C28.2 38.8 35.8 38.8 38 35.5"
+            stroke="#5eead4"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        )}
+      </svg>
+    </div>
+  );
 }
 
-export default function MedicalAiChatbot({
-  specialty,
-  patientName,
-  patientAge,
-  patientWeightKg,
-  patientGender,
-  isPregnant,
-  isBreastfeeding,
-  patientEgfr,
-  hasHepaticImpairment,
-  allergies,
-  chronicDiseases,
-  chronicHomeMedications,
+/**
+ * Parse a safe alternative string like "Paracetamol 500 mg" or "Azithromycin 500 mg"
+ * into a structured PrescriptionItem draft so the doctor can fix Rx in one click.
+ */
+function buildReplacementPrescription(
+  altText: string
+): Omit<PrescriptionItem, 'id'> {
+  const doseMatch = altText.match(/(\d+(?:\.\d+)?\s*(?:mg|g|mcg|ml|IU))/i);
+  const dosage = doseMatch ? doseMatch[1] : '500 mg';
+  return {
+    drugName: altText,
+    genericName: altText.split(/\d/)[0]?.trim() || altText,
+    dosage,
+    frequency: 'BID (q12h)',
+    duration: '5 days',
+    instructions: 'بديل آمن مقترح تلقائياً بواسطة مساعد LOGOS الذكي',
+    route: 'oral',
+  };
+}
+
+export default function DynamicClinicalCopilot({
+  specialtyId,
+  patient,
   chiefComplaint,
   historyOfPresentIllness,
-  examNotes,
-  currentDiagnosis,
-  currentMedications = [],
+  examinationFindings,
+  diagnosis,
   vitalSigns,
-  accentHex = '#0F766E',
-  language = 'ar',
-  reducedMotion = false,
-  onQuickAddOrder,
-  onSuggestAlternativeMed,
-  onSignalsChange,
-}: MedicalAiChatbotProps) {
-  const isAr = language !== 'en';
-  const [isOpen, setIsOpen] = useState(false);
-  const [activePanelTab, setActivePanelTab] = useState<'safety' | 'consult_chat'>('safety');
-  const [acknowledgedIds, setAcknowledgedIds] = useState<Record<string, string>>({});
-  const [addedOrderFeedback, setAddedOrderFeedback] = useState<Record<string, boolean>>({});
-  const [isBotThinking, setIsBotThinking] = useState(false);
+  prescriptions,
+  diagnostics,
+  onApplyDiagnosis,
+  onAddDiagnostic,
+  onAddMedication,
+  onReplaceMedication,
+  onRemoveMedication,
+  onAcknowledgeSignal,
+}: DynamicClinicalCopilotProps) {
+  const [isExpanded, setIsExpanded] = useState(true);
+  const [activeTab, setActiveTab] = useState<'safety' | 'ddx' | 'orders'>('safety');
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [isTypingPulse, setIsTypingPulse] = useState(false);
 
-  // Quick Clinical Q&A State
-  const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-msg',
-      sender: 'copilot',
-      text: isAr
-        ? 'مرحباً دكتور. المساعد الذكي LOGOS نشط الآن لمراقبة الجرعات، التحسس الدوائي، وظائف الكلى، والعلامات الحيوية لحظياً.'
-        : 'Welcome Doctor. LOGOS Clinical Copilot is actively monitoring dosing, allergies, renal/hepatic modifiers, and vitals in real time.',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
+  const specialty = useMemo(() => getSpecialtyConfig(specialtyId), [specialtyId]);
+
+  // Brief lively "thinking" animation whenever clinical notes or Rx change
+  useEffect(() => {
+    const combinedLen =
+      chiefComplaint.length +
+      historyOfPresentIllness.length +
+      examinationFindings.length +
+      diagnosis.length +
+      prescriptions.length;
+    if (combinedLen === 0) return;
+
+    setIsTypingPulse(true);
+    const t = setTimeout(() => setIsTypingPulse(false), 550);
+    return () => clearTimeout(t);
+  }, [
+    chiefComplaint,
+    historyOfPresentIllness,
+    examinationFindings,
+    diagnosis,
+    prescriptions.length,
   ]);
 
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  // 1. Real-Time Clinical Safety & Rx Evaluation
+  const safetySignals = useMemo<ClinicalSignal[]>(() => {
+    const medInputs: MedicationSafetyInput[] = prescriptions.map((p) => ({
+      id: p.id,
+      drugName: p.drugName,
+      genericName: p.genericName,
+      brandName: p.brandName,
+      dosage: p.dosage,
+      dosageValue: p.dosageValue,
+      dosageUnit: p.dosageUnit,
+      frequency: p.frequency,
+      duration: p.duration,
+      instructions: p.instructions,
+    }));
 
-  const parsedAge = useMemo(() => {
-    const n = parseFloat(patientAge || '');
-    return Number.isNaN(n) ? undefined : n;
-  }, [patientAge]);
+    const weightKg =
+      patient?.latestWeightKg ||
+      (vitalSigns?.weight ? parseFloat(vitalSigns.weight) : undefined);
 
-  // Run Deterministic Safety Engine on Every Clinical Context Change
-  const computedSignals = useMemo(() => {
-    const raw = evaluateClinicalSafety({
+    const ageYears =
+      patient?.age !== undefined
+        ? patient.ageUnit === 'months'
+          ? patient.age / 12
+          : patient.age
+        : undefined;
+
+    const baseSignals = evaluateClinicalSafety({
       specialty,
-      patientName,
-      patientAgeYears: parsedAge,
-      patientWeightKg,
-      patientGender,
-      isPregnant,
-      isBreastfeeding,
-      patientEgfr,
-      hasHepaticImpairment,
-      allergiesText: allergies,
-      chronicDiseases,
-      chronicHomeMedications,
+      patientName: patient?.fullName,
+      patientAgeYears: ageYears,
+      patientWeightKg: Number.isFinite(weightKg) ? weightKg : undefined,
+      patientGender: patient?.gender,
+      isPregnant: patient?.isPregnant,
+      isBreastfeeding: patient?.isBreastfeeding,
+      patientEgfr: patient?.latestEgfr,
+      hasHepaticImpairment: patient?.hasHepaticImpairment,
+      allergiesText: (patient?.allergies || []).join(', '),
+      chronicDiseases: patient?.chronicDiseases || [],
+      chronicHomeMedications: patient?.currentMedications || [],
       chiefComplaint,
       historyOfPresentIllness,
-      examNotes,
-      currentDiagnosis,
-      currentMedications,
+      examNotes: examinationFindings,
+      currentDiagnosis: diagnosis,
+      currentMedications: medInputs,
       vitalSigns,
     });
 
-    return raw.map((sig) => ({
-      ...sig,
-      acknowledgedAt: acknowledgedIds[sig.id],
-    }));
-  }, [
-    specialty,
-    patientName,
-    parsedAge,
-    patientWeightKg,
-    patientGender,
-    isPregnant,
-    isBreastfeeding,
-    patientEgfr,
-    hasHepaticImpairment,
-    allergies,
-    chronicDiseases,
-    chronicHomeMedications,
-    chiefComplaint,
-    historyOfPresentIllness,
-    examNotes,
-    currentDiagnosis,
-    currentMedications,
-    vitalSigns,
-    acknowledgedIds,
-  ]);
+    // Also evaluate specialty-specific red flag keywords
+    const combinedText =
+      `${chiefComplaint} ${historyOfPresentIllness} ${examinationFindings} ${diagnosis}`.toLowerCase();
+    const redFlagSignals: ClinicalSignal[] = [];
 
-  const prevSignalsSignatureRef = useRef<string>('');
-  useEffect(() => {
-    const signature = JSON.stringify(
-      computedSignals.map((s) => ({ id: s.id, ack: s.acknowledgedAt }))
-    );
-    if (signature !== prevSignalsSignatureRef.current) {
-      prevSignalsSignatureRef.current = signature;
-      onSignalsChange?.(computedSignals);
-    }
-  }, [computedSignals, onSignalsChange]);
-
-  // Auto-open panel if a new unacknowledged critical alert appears
-  const prevCriticalCountRef = useRef(0);
-  useEffect(() => {
-    const unackCritical = computedSignals.filter(
-      (s) => s.severity === 'critical' && !s.acknowledgedAt
-    ).length;
-    if (unackCritical > prevCriticalCountRef.current) {
-      setIsOpen(true);
-      setActivePanelTab('safety');
-    }
-    prevCriticalCountRef.current = unackCritical;
-  }, [computedSignals]);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
-  }, [messages, isBotThinking, reducedMotion]);
-
-  const criticalCount = computedSignals.filter(
-    (s) => s.severity === 'critical' && !s.acknowledgedAt
-  ).length;
-  const warningCount = computedSignals.filter(
-    (s) => s.severity === 'high' || s.severity === 'caution'
-  ).length;
-
-  const orbMood: CompanionOrbMood = isBotThinking
-    ? 'thinking'
-    : criticalCount > 0
-      ? 'critical'
-      : warningCount > 0
-        ? 'caution'
-        : computedSignals.length > 0
-          ? 'insight'
-          : 'idle';
-
-  const handleAcknowledgeSignal = (id: string) => {
-    setAcknowledgedIds((prev) => ({
-      ...prev,
-      [id]: new Date().toISOString(),
-    }));
-  };
-
-  const handleTriggerQuickOrder = (
-    orderName: string,
-    category: 'lab' | 'radiology' | 'histopathology'
-  ) => {
-    onQuickAddOrder?.(orderName, category);
-    setAddedOrderFeedback((prev) => ({ ...prev, [orderName]: true }));
-    setTimeout(() => {
-      setAddedOrderFeedback((prev) => ({ ...prev, [orderName]: false }));
-    }, 2000);
-  };
-
-  const generateClinicalReply = (questionText: string): string => {
-    const qLower = questionText.toLowerCase();
-
-    if (
-      qLower.includes('augmentin') ||
-      qLower.includes('amoxicillin') ||
-      qLower.includes('جرعة') ||
-      qLower.includes('dose')
-    ) {
-      const wt = patientWeightKg || 20;
-      const pedsDose = Math.min(875, Math.round(wt * 22.5));
-      return isAr
-        ? `الجرعة القياسية لـ Amoxicillin/Clavulanate: للبالغين 875/125 mg كل 12 ساعة (أو 625 mg كل 8 ساعات). للأطفال بوزن (${wt} كغم): ${pedsDose} mg مرتين يومياً (45 mg/kg/day مقسمة كل 12 ساعة).`
-        : `Standard Amoxicillin/Clavulanate dosing: Adults 875/125 mg BID (or 625 mg TID). For ${wt} kg child: ${pedsDose} mg BID (45 mg/kg/day divided q12h).`;
+    if (combinedText.trim().length >= 3 && specialty.redFlags?.length) {
+      specialty.redFlags.forEach((rf, idx) => {
+        if (rf.keywords.some((kw) => combinedText.includes(kw.toLowerCase()))) {
+          redFlagSignals.push({
+            id: `spec-rf-${specialty.id}-${idx}`,
+            domain: 'vital_red_flag',
+            severity: 'critical',
+            titleAr: rf.alertAr,
+            titleEn: rf.alertEn,
+            detailAr: rf.actionAr,
+            detailEn: rf.actionEn,
+          });
+        }
+      });
     }
 
-    if (
-      qLower.includes('egfr') ||
-      qLower.includes('كلى') ||
-      qLower.includes('renal')
-    ) {
-      return isAr
-        ? `حالة وظائف الكلى المسجلة حالياً: ${
-            patientEgfr ? `eGFR = ${patientEgfr} mL/min` : 'غير مدخلة بعد'
-          }. يُنصح بتجنب NSAIDs إذا كان eGFR < 60 وإيقاف Metformin إذا كان eGFR < 30.`
-        : `Current recorded renal status: ${
-            patientEgfr ? `eGFR = ${patientEgfr} mL/min` : 'Not entered yet'
-          }. Avoid NSAIDs if eGFR < 60 and contraindicate Metformin if eGFR < 30.`;
-    }
-
-    if (
-      qLower.includes('interaction') ||
-      qLower.includes('تداخل') ||
-      qLower.includes('حساسية') ||
-      qLower.includes('allergy')
-    ) {
-      return isAr
-        ? `تم فحص (${currentMedications.length}) دواءً في الوصفة الحالية مقابل التحسس المسجل (${
-            allergies || 'لا يوجد'
-          }). عدد التنبيهات النشطة حالياً: ${computedSignals.length}.`
-        : `Verified ${currentMedications.length} active medication(s) against recorded allergies (${
-            allergies || 'None'
-          }). Active safety signals: ${computedSignals.length}.`;
-    }
-
-    return isAr
-      ? `بناءً على معطيات الحالة (${currentDiagnosis || chiefComplaint || specialty.nameAr}): يوجد حالياً (${computedSignals.length}) إشارة سريرية نشطة. تأكد من مطابقة الجرعات لوزن المريض (${
-          patientWeightKg ? `${patientWeightKg} كغم` : 'غير محدد'
-        }) والتحسس الدوائي.`
-      : `Based on current case context (${
-          currentDiagnosis || chiefComplaint || specialty.nameEn
-        }): there are ${computedSignals.length} active clinical signals. Verify dosing against weight (${
-          patientWeightKg ? `${patientWeightKg} kg` : 'unspecified'
-        }) and recorded allergies.`;
-  };
-
-  const submitQuestion = (rawQuestion: string) => {
-    const q = rawQuestion.trim();
-    if (!q || isBotThinking) return;
-
-    const nowTime = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
+    // Duplicate therapy detector in current prescription
+    const seenGenerics = new Map<string, string>();
+    prescriptions.forEach((item) => {
+      const key = (item.genericName || item.drugName.split(/\d/)[0] || '')
+        .trim()
+        .toLowerCase();
+      if (key.length >= 4) {
+        if (seenGenerics.has(key)) {
+          redFlagSignals.push({
+            id: `dup-therapy-${key}`,
+            domain: 'medication_dose',
+            severity: 'high',
+            titleAr: `تكرار علاجي محتمل: ${item.drugName}`,
+            titleEn: `Duplicate Therapy Detected: ${item.drugName}`,
+            detailAr: `يوجد دواءان في الوصفة ينتميان لنفس المادة الفعالة (${key})؛ يُرجى المراجعة لتجنب التسمم الجرعي.`,
+            detailEn: `Two prescribed items share the same active moiety (${key}).`,
+            involvedItems: [item.drugName],
+          });
+        } else {
+          seenGenerics.set(key, item.drugName);
+        }
+      }
     });
 
-    const userMsg: ChatMessage = {
-      id: `doc-${Date.now()}`,
-      sender: 'doctor',
-      text: q,
-      timestamp: nowTime,
-    };
+    return [...redFlagSignals, ...baseSignals].filter(
+      (s) => !dismissedIds.includes(s.id)
+    );
+  }, [
+    specialty,
+    patient,
+    chiefComplaint,
+    historyOfPresentIllness,
+    examinationFindings,
+    diagnosis,
+    vitalSigns,
+    prescriptions,
+    dismissedIds,
+  ]);
 
-    setMessages((prev) => [...prev, userMsg]);
-    setChatInput('');
-    setIsBotThinking(true);
+  // Auto-switch to safety tab when a critical or high alert appears
+  useEffect(() => {
+    const hasHighAlert = safetySignals.some(
+      (s) => s.severity === 'critical' || s.severity === 'high'
+    );
+    if (hasHighAlert) {
+      setActiveTab('safety');
+      setIsExpanded(true);
+    }
+  }, [safetySignals]);
 
-    setTimeout(() => {
-      const botMsg: ChatMessage = {
-        id: `bot-${Date.now() + 1}`,
-        sender: 'copilot',
-        text: generateClinicalReply(q),
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-      };
-      setMessages((prev) => [...prev, botMsg]);
-      setIsBotThinking(false);
-    }, reducedMotion ? 80 : 420);
+  // 2. Live Differential Diagnosis (DDx) Suggestions from clinical notes
+  const suggestedDiagnoses = useMemo(() => {
+    const query = `${chiefComplaint} ${examinationFindings}`.trim();
+    const allDx = getSpecialtySuggestions(specialtyId, 'diagnosis', '');
+    if (!query) return allDx.slice(0, 4);
+
+    const tokens = query
+      .toLowerCase()
+      .split(/[\s,،.;/]+/)
+      .filter((t) => t.length >= 3);
+
+    const scored = allDx.map((item) => {
+      const hay = `${item.value} ${item.labelAr || ''} ${item.labelEn || ''}`.toLowerCase();
+      let score = item.priority || 50;
+      tokens.forEach((tok) => {
+        if (hay.includes(tok)) score += 35;
+      });
+      return { item, score };
+    });
+
+    return scored
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((s) => s.item);
+  }, [specialtyId, chiefComplaint, examinationFindings]);
+
+  // 3. Smart Suggested Labs, Imaging & Medications
+  const suggestedOrders = useMemo(() => {
+    const signalOrders = safetySignals.flatMap((s) => s.suggestedOrders || []);
+    const specOrders = (specialty.commonDiagnostics || []).slice(0, 5);
+
+    const merged: Array<{
+      name: string;
+      type: 'lab' | 'radiology' | 'pathology';
+      urgency: 'routine' | 'urgent';
+    }> = [];
+    const seen = new Set<string>();
+
+    signalOrders.forEach((o) => {
+      const key = o.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push({
+          name: o.name,
+          type: o.category === 'histopathology' ? 'pathology' : o.category,
+          urgency: 'urgent',
+        });
+      }
+    });
+
+    specOrders.forEach((o) => {
+      const key = o.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push({
+          name: o.name,
+          type: o.type,
+          urgency: o.urgency || 'routine',
+        });
+      }
+    });
+
+    return merged.slice(0, 6);
+  }, [safetySignals, specialty]);
+
+  const suggestedMeds = useMemo(() => {
+    return (specialty.commonMedications || []).slice(0, 4);
+  }, [specialty]);
+
+  // Determine Cute Bot Mood & Contextual Speech Bubble
+  const criticalCount = safetySignals.filter(
+    (s) => s.severity === 'critical' || s.severity === 'high'
+  ).length;
+  const cautionCount = safetySignals.filter(
+    (s) => s.severity === 'caution' || s.severity === 'info'
+  ).length;
+
+  const mood: CopilotMood =
+    criticalCount > 0
+      ? 'alert'
+      : cautionCount > 0
+      ? 'caution'
+      : isTypingPulse
+      ? 'thinking'
+      : 'happy';
+
+  const statusBubbleText = useMemo(() => {
+    if (criticalCount > 0) {
+      return `انتباه دكتور! رصدتُ ${criticalCount} تنبيه سريري/دوائي مهم يحتاج مراجعتك الفورية.`;
+    }
+    if (cautionCount > 0) {
+      return `أتابع معك الحالة بدقة — لديّ ${cautionCount} ملاحظة إرشادية وفحوصات مقترحة.`;
+    }
+    if (chiefComplaint.trim() || diagnosis.trim()) {
+      return `ممتاز! حلّلتُ معطيات (${specialty.nameAr}) وجهّزتُ لك التشخيصات التفريقية وخطة العلاج.`;
+    }
+    return `أهلاً دكتور! أنا مساعدك الذكي LOGOS — ابدأ بكتابة الشكوى أو الوصفة وسأراقب التداخلات والجرعات لحظياً.`;
+  }, [criticalCount, cautionCount, chiefComplaint, diagnosis, specialty.nameAr]);
+
+  const findMatchingPrescribedDrug = (signal: ClinicalSignal): string | null => {
+    if (!signal.involvedItems?.length || prescriptions.length === 0) return null;
+    for (const item of signal.involvedItems) {
+      const lower = item.toLowerCase();
+      const found = prescriptions.find(
+        (p) =>
+          p.drugName.toLowerCase().includes(lower) ||
+          lower.includes(p.drugName.toLowerCase()) ||
+          (p.genericName && p.genericName.toLowerCase().includes(lower))
+      );
+      if (found) return found.drugName;
+    }
+    return null;
   };
-
-  const handleSendClinicalQuestion = (e: React.FormEvent) => {
-    e.preventDefault();
-    submitQuestion(chatInput);
-  };
-
-  const quickPrompts = isAr
-    ? [
-        'فحص الجرعة حسب الوزن',
-        'تعديل الجرعة الكلوية eGFR',
-        'ملخص التداخلات والتحسس',
-      ]
-    : [
-        'Weight-based dose check',
-        'Renal eGFR adjustment',
-        'Interactions & allergy summary',
-      ];
 
   return (
-    <>
-      {/* Scoped GPU-Accelerated Animations for LOGOS Companion Orb & Drawer */}
-      <style>{`
-        @keyframes logosOrbBreathe {
-          0%, 100% { transform: scale(0.95); opacity: 0.65; }
-          50% { transform: scale(1.16); opacity: 1; }
-        }
-        @keyframes logosOrbFloat {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-2px); }
-        }
-        @keyframes logosOrbitCw {
-          from { transform: rotate(0deg); transform-origin: 24px 24px; }
-          to { transform: rotate(360deg); transform-origin: 24px 24px; }
-        }
-        @keyframes logosOrbitCcw {
-          from { transform: rotate(360deg); transform-origin: 24px 24px; }
-          to { transform: rotate(0deg); transform-origin: 24px 24px; }
-        }
-        @keyframes logosOrbSonar {
-          0% { transform: scale(0.92); opacity: 0.85; }
-          100% { transform: scale(1.65); opacity: 0; }
-        }
-        @keyframes logosEyeBlink {
-          0%, 46%, 50%, 96%, 100% { transform: scaleY(1); transform-origin: 24px 24px; }
-          48%, 98% { transform: scaleY(0.12); transform-origin: 24px 24px; }
-        }
-        @keyframes logosDotBounce {
-          0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
-          40% { transform: translateY(-2.4px); opacity: 1; }
-        }
-        @keyframes logosPanelSpring {
-          0% { opacity: 0; transform: translateY(14px) scale(0.96); }
-          100% { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        .logos-orb-breathe { animation: logosOrbBreathe 3.2s ease-in-out infinite; }
-        .logos-orb-ripple-fast { animation: logosOrbBreathe 1.2s ease-in-out infinite; }
-        .logos-orb-float { animation: logosOrbFloat 3.6s ease-in-out infinite; }
-        .logos-orbit-cw { animation: logosOrbitCw 9s linear infinite; }
-        .logos-orbit-ccw { animation: logosOrbitCcw 6.5s linear infinite; }
-        .logos-orb-sonar { animation: logosOrbSonar 1.75s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
-        .logos-eye-blink { animation: logosEyeBlink 5.4s ease-in-out infinite; }
-        .logos-dot-1 { animation: logosDotBounce 1.1s infinite ease-in-out; }
-        .logos-dot-2 { animation: logosDotBounce 1.1s 0.18s infinite ease-in-out; }
-        .logos-dot-3 { animation: logosDotBounce 1.1s 0.36s infinite ease-in-out; }
-        .logos-panel-enter { animation: logosPanelSpring 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-      `}</style>
-
-      <div className="fixed bottom-4 left-4 z-40 flex flex-col items-start">
-        {/* Expanded Copilot Panel */}
-        {isOpen && (
-          <div
-            className={`mb-3 flex w-[372px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#FFFFFF] shadow-xl dark:border-slate-700 dark:bg-[#111827] ${
-              reducedMotion ? '' : 'logos-panel-enter'
-            }`}
-          >
-            {/* Panel Header with Animated Orb-Bot */}
-            <div className="flex items-center justify-between border-b border-slate-100 bg-[#F7F9F8] px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center gap-3">
-                <LogosCompanionOrb
-                  mood={orbMood}
-                  size="lg"
-                  reducedMotion={reducedMotion}
-                  accentHex={accentHex}
-                />
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
-                      {isAr ? 'مساعد السلامة السريري LOGOS' : 'LOGOS Clinical Safety Copilot'}
-                    </h3>
-                    <span className="rounded-full bg-[#E6F4F1] px-1.5 py-0.5 text-[9px] font-extrabold text-[#0F766E] dark:bg-teal-950 dark:text-teal-300">
-                      LIVE
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-[#667085] dark:text-slate-400">
-                    {isAr
-                      ? 'مراقبة فورية للجرعات، التحسس، والتداخلات الدوائية'
-                      : 'Real-Time Dosing, Allergy & Interaction Guard'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="rounded-lg p-1.5 text-[#667085] transition hover:bg-slate-200/70 hover:text-[#1F2933] dark:hover:bg-slate-800"
-                title={isAr ? 'تصغير' : 'Minimize'}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Sub-Tabs: Live Safety Signals vs Quick Clinical Q&A */}
-            <div className="grid grid-cols-2 border-b border-slate-100 bg-white p-1 text-[11px] dark:border-slate-800 dark:bg-[#111827]">
-              <button
-                type="button"
-                onClick={() => setActivePanelTab('safety')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-extrabold transition ${
-                  activePanelTab === 'safety'
-                    ? 'bg-[#E6F4F1] text-[#0F766E] dark:bg-teal-950 dark:text-teal-300'
-                    : 'text-[#667085] hover:text-[#1F2933]'
-                }`}
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                <span>
-                  {isAr
-                    ? `تنبيهات الأمان (${computedSignals.length})`
-                    : `Safety Signals (${computedSignals.length})`}
+    <div
+      data-copilot-bot
+      className={`overflow-hidden rounded-2xl border transition-all duration-200 shadow-clinical ${
+        mood === 'alert'
+          ? 'border-rose-500/50 bg-rose-500/[0.04]'
+          : mood === 'caution'
+          ? 'border-amber-500/40 bg-amber-500/[0.03]'
+          : 'border-teal-600/30 bg-clinic-card'
+      }`}
+    >
+      {/* Cute Bot Header & Live Speech Bubble */}
+      <div className="flex items-start justify-between gap-3 p-3.5">
+        <div className="flex items-start gap-3">
+          <CuteBotAvatar mood={mood} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-extrabold text-clinic-ink">
+                مساعد LOGOS السريري الذكي
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-teal-600/15 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                <Zap className="h-2.5 w-2.5" />
+                <span>تفاعل حيّ</span>
+              </span>
+              {criticalCount > 0 && (
+                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {criticalCount} تنبيه حرج
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActivePanelTab('consult_chat')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-extrabold transition ${
-                  activePanelTab === 'consult_chat'
-                    ? 'bg-[#E6F4F1] text-[#0F766E] dark:bg-teal-950 dark:text-teal-300'
-                    : 'text-[#667085] hover:text-[#1F2933]'
-                }`}
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                <span>{isAr ? 'استشارة دوائية سريعة' : 'Clinical Q&A'}</span>
-              </button>
+              )}
             </div>
 
-            {/* TAB 1: DETERMINISTIC SAFETY SIGNALS FEED */}
-            {activePanelTab === 'safety' && (
-              <div className="max-h-[360px] space-y-2.5 overflow-y-auto p-3.5">
-                {computedSignals.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#A7C4BC] bg-[#F7F9F8] px-4 py-8 text-center dark:border-slate-700 dark:bg-slate-800/40">
-                    <ShieldCheck className="mb-2 h-7 w-7 text-[#067647]" />
-                    <p className="text-xs font-extrabold text-[#1F2933] dark:text-slate-100">
-                      {isAr
-                        ? 'لا توجد تعارضات دوائية أو إنذارات خطورة حالياً'
-                        : 'No Medication Conflicts or Critical Red Flags Detected'}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#667085] dark:text-slate-400">
-                      {isAr
-                        ? 'سيتم فحص أي دواء أو علامة حيوية أو تشخيص تضيفه تلقائياً في أجزاء من الثانية.'
-                        : 'Every added medication, vital sign, or diagnosis is verified instantaneously.'}
-                    </p>
-                  </div>
-                ) : (
-                  computedSignals.map((sig) => {
-                    const isCritical = sig.severity === 'critical';
-                    const isHighOrCaution =
-                      sig.severity === 'high' || sig.severity === 'caution';
-                    const isAck = Boolean(sig.acknowledgedAt);
-
-                    return (
-                      <div
-                        key={sig.id}
-                        className={`rounded-xl border p-3 text-xs transition ${
-                          isCritical
-                            ? 'border-[#B42318]/45 bg-rose-50/85 dark:bg-rose-950/35'
-                            : isHighOrCaution
-                              ? 'border-[#B45309]/40 bg-amber-50/80 dark:bg-amber-950/30'
-                              : 'border-[#A7C4BC] bg-[#E6F4F1]/55 dark:border-teal-800 dark:bg-teal-950/30'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-start gap-2">
-                            {isCritical ? (
-                              <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318]" />
-                            ) : isHighOrCaution ? (
-                              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
-                            ) : (
-                              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0F766E]" />
-                            )}
-                            <h4
-                              className={`font-extrabold ${
-                                isCritical
-                                  ? 'text-[#B42318] dark:text-rose-200'
-                                  : isHighOrCaution
-                                    ? 'text-[#B45309] dark:text-amber-200'
-                                    : 'text-[#0F766E] dark:text-teal-200'
-                              }`}
-                            >
-                              {isAr ? sig.titleAr : sig.titleEn}
-                            </h4>
-                          </div>
-
-                          {isAck && (
-                            <span className="shrink-0 rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-bold text-[#067647]">
-                              {isAr ? 'مُطّلع عليه ✓' : 'Ack ✓'}
-                            </span>
-                          )}
-                        </div>
-
-                        <p className="mt-1.5 text-[11px] leading-relaxed text-[#1F2933] dark:text-slate-200">
-                          {isAr ? sig.detailAr : sig.detailEn}
-                        </p>
-
-                        {/* Safe Alternative One-Tap Action */}
-                        {sig.safeAlternative && onSuggestAlternativeMed && (
-                          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#067647]/30 bg-white/90 px-2.5 py-1.5 dark:bg-slate-900">
-                            <span className="text-[11px] font-bold text-[#067647]">
-                              {isAr ? 'البديل الآمن: ' : 'Safe Alt: '}
-                              {sig.safeAlternative}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onSuggestAlternativeMed(sig.safeAlternative!)}
-                              className="rounded-md bg-[#067647] px-2 py-0.5 text-[10px] font-extrabold text-white transition hover:opacity-90"
-                            >
-                              {isAr ? 'اعتماد البديل' : 'Use Alt'}
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Quick Diagnostic Order Suggestions */}
-                        {sig.suggestedOrders &&
-                          sig.suggestedOrders.length > 0 &&
-                          onQuickAddOrder && (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {sig.suggestedOrders.map((ord) => {
-                                const isAdded = Boolean(addedOrderFeedback[ord.name]);
-                                return (
-                                  <button
-                                    key={ord.name}
-                                    type="button"
-                                    onClick={() =>
-                                      handleTriggerQuickOrder(ord.name, ord.category)
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-lg border border-[#0F766E]/30 bg-white px-2 py-1 text-[10px] font-extrabold text-[#0F766E] transition hover:bg-[#E6F4F1] dark:bg-slate-900 dark:text-teal-300"
-                                  >
-                                    {isAdded ? (
-                                      <>
-                                        <Check className="h-3 w-3 text-[#067647]" />
-                                        <span>{isAr ? 'أُضيف للطلبات' : 'Added'}</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Plus className="h-3 w-3" />
-                                        <span>{ord.name}</span>
-                                      </>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                        {/* Acknowledge Button for Critical Alerts */}
-                        {isCritical && !isAck && (
-                          <div className="mt-2 flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => handleAcknowledgeSignal(sig.id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#B42318]/30 bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#B42318] transition hover:bg-rose-100 dark:bg-slate-900 dark:text-rose-300"
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                              <span>{isAr ? 'تأكيد الاطلاع السريري' : 'Acknowledge Alert'}</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {/* TAB 2: QUICK CLINICAL Q&A ASSISTANT */}
-            {activePanelTab === 'consult_chat' && (
-              <div className="flex h-[360px] flex-col">
-                <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`flex flex-col ${
-                        m.sender === 'doctor' ? 'items-start' : 'items-end'
-                      }`}
-                    >
-                      <div
-                        className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
-                          m.sender === 'doctor'
-                            ? 'bg-[#0F766E] text-white'
-                            : 'border border-slate-200 bg-[#F7F9F8] text-[#1F2933] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
-                        }`}
-                      >
-                        {m.text}
-                      </div>
-                      <span className="mt-0.5 text-[9px] text-[#667085]">{m.timestamp}</span>
-                    </div>
-                  ))}
-
-                  {isBotThinking && (
-                    <div className="flex items-end justify-end gap-2">
-                      <div className="flex items-center gap-2 rounded-2xl border border-[#A7C4BC]/60 bg-[#E6F4F1]/60 px-3 py-2 text-[11px] font-bold text-[#0F766E] dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300">
-                        <LogosCompanionOrb
-                          mood="thinking"
-                          size="sm"
-                          reducedMotion={reducedMotion}
-                          accentHex={accentHex}
-                        />
-                        <span>{isAr ? 'جاري التحليل السريري...' : 'Analyzing context...'}</span>
-                      </div>
-                    </div>
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
-
-                {/* Quick Clinical Prompt Pills */}
-                <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-[#111827]">
-                  {quickPrompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => submitQuestion(prompt)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-[#F7F9F8] px-2.5 py-1 text-[10px] font-bold text-[#1F2933] transition hover:border-[#0F766E] hover:text-[#0F766E] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <Sparkles className="h-2.5 w-2.5 text-[#0F766E]" />
-                      <span>{prompt}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleSendClinicalQuestion}
-                  className="flex items-center gap-1.5 border-t border-slate-100 bg-[#F7F9F8] p-2.5 dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder={
-                      isAr
-                        ? 'اسأل عن جرعة، تداخل، أو تعديل كلوي...'
-                        : 'Ask about dosing, interaction, or renal adjustment...'
-                    }
-                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0F766E] dark:border-slate-700 dark:bg-slate-800"
-                  />
-                  <button
-                    type="submit"
-                    style={{ backgroundColor: accentHex }}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl text-white transition hover:opacity-95"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                  </button>
-                </form>
-              </div>
-            )}
+            {/* Speech Bubble */}
+            <div className="mt-1.5 rounded-xl rounded-tr-sm border border-clinic-border bg-clinic-subtle/80 px-3 py-2 text-xs leading-relaxed text-clinic-ink">
+              {statusBubbleText}
+            </div>
           </div>
-        )}
+        </div>
 
-        {/* Floating Synchronized Animated Orb-Bot Trigger Pill */}
         <button
           type="button"
-          onClick={() => setIsOpen((v) => !v)}
-          className={`group flex items-center gap-2.5 rounded-full border px-4 py-2 text-xs font-extrabold shadow-md transition-all hover:scale-[1.02] active:scale-[0.99] ${
-            criticalCount > 0
-              ? 'border-[#B42318]/50 bg-rose-50 text-[#B42318] dark:bg-rose-950 dark:text-rose-200'
-              : warningCount > 0
-                ? 'border-[#B45309]/50 bg-amber-50 text-[#B45309] dark:bg-amber-950 dark:text-amber-200'
-                : 'border-[#A7C4BC] bg-[#FFFFFF] text-[#1F2933] hover:border-[#0F766E] dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100'
-          }`}
+          onClick={() => setIsExpanded((prev) => !prev)}
+          className="rounded-lg border border-clinic-border bg-clinic-subtle p-1.5 text-clinic-secondary transition hover:text-clinic-ink"
+          title={isExpanded ? 'تصغير المساعد' : 'توسيع المساعد'}
         >
-          <LogosCompanionOrb
-            mood={orbMood}
-            size="md"
-            reducedMotion={reducedMotion}
-            accentHex={accentHex}
-          />
-          <span className="flex items-center gap-1.5">
-            <Stethoscope className="h-3.5 w-3.5 text-[#0F766E]" />
-            <span>
-              {criticalCount > 0
-                ? isAr
-                  ? `تنبيه حرج (${criticalCount})`
-                  : `Critical Alert (${criticalCount})`
-                : computedSignals.length > 0
-                  ? isAr
-                    ? `مساعد LOGOS (${computedSignals.length})`
-                    : `LOGOS Copilot (${computedSignals.length})`
-                  : isAr
-                    ? 'مساعد LOGOS'
-                    : 'LOGOS Copilot'}
-            </span>
-          </span>
-          {isOpen ? (
-            <ChevronDown className="h-3.5 w-3.5 text-[#667085]" />
+          {isExpanded ? (
+            <ChevronUp className="h-4 w-4" />
           ) : (
-            <ChevronUp className="h-3.5 w-3.5 text-[#667085]" />
+            <ChevronDown className="h-4 w-4" />
           )}
         </button>
       </div>
-    </>
+
+      {/* Expandable Interactive Clinical Body */}
+      {isExpanded && (
+        <div className="border-t border-clinic-border bg-clinic-card/90 p-3.5 space-y-3">
+          {/* Navigation Pills */}
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-clinic-subtle p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('safety')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                activeTab === 'safety'
+                  ? 'bg-clinic-card text-clinic-ink shadow-sm'
+                  : 'text-clinic-secondary hover:text-clinic-ink'
+              }`}
+            >
+              <ShieldAlert
+                className={`h-3.5 w-3.5 ${
+                  criticalCount > 0 ? 'text-rose-600' : 'text-teal-600'
+                }`}
+              />
+              <span>الأمان والوصفة ({safetySignals.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('ddx')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                activeTab === 'ddx'
+                  ? 'bg-clinic-card text-clinic-ink shadow-sm'
+                  : 'text-clinic-secondary hover:text-clinic-ink'
+              }`}
+            >
+              <Stethoscope className="h-3.5 w-3.5 text-indigo-500" />
+              <span>التشخيص التفريقي ({suggestedDiagnoses.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                activeTab === 'orders'
+                  ? 'bg-clinic-card text-clinic-ink shadow-sm'
+                  : 'text-clinic-secondary hover:text-clinic-ink'
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5 text-amber-500" />
+              <span>فحوصات وعلاج</span>
+            </button>
+          </div>
+
+          {/* TAB 1: Real-Time Rx & Safety Guardrails with One-Click Auto-Fix */}
+          {activeTab === 'safety' && (
+            <div className="space-y-2.5">
+              {safetySignals.length === 0 ? (
+                <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                  <div>
+                    <div className="font-bold">
+                      الوصفة والعلامات الحيوية آمنة ومتوافقة
+                    </div>
+                    <div className="text-[11px] opacity-85">
+                      لا توجد تداخلات دوائية (DDI)، تعارضات تحسس، أو تجاوز للجرعات القصوى.
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                safetySignals.map((signal) => {
+                  const isCrit =
+                    signal.severity === 'critical' || signal.severity === 'high';
+                  const matchedDrug = findMatchingPrescribedDrug(signal);
+
+                  return (
+                    <div
+                      key={signal.id}
+                      className={`rounded-xl border p-3 text-xs space-y-2 ${
+                        isCrit
+                          ? 'border-rose-500/40 bg-rose-500/10'
+                          : 'border-amber-500/40 bg-amber-500/10'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle
+                            className={`mt-0.5 h-4 w-4 shrink-0 ${
+                              isCrit ? 'text-rose-600' : 'text-amber-600'
+                            }`}
+                          />
+                          <div>
+                            <div className="font-extrabold text-clinic-ink">
+                              {signal.titleAr}
+                            </div>
+                            <p className="mt-0.5 text-[11px] leading-relaxed text-clinic-secondary">
+                              {signal.detailAr}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Direct Interactive Rx Correction Buttons */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {signal.safeAlternative && matchedDrug && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onReplaceMedication(
+                                matchedDrug,
+                                buildReplacementPrescription(signal.safeAlternative!)
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>
+                              تصحيح تلقائي إلى: {signal.safeAlternative}
+                            </span>
+                          </button>
+                        )}
+
+                        {matchedDrug && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveMedication(matchedDrug)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-clinic-card px-2.5 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/10"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>حذف {matchedDrug} من الوصفة</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDismissedIds((prev) => [...prev, signal.id]);
+                            onAcknowledgeSignal?.(
+                              signal,
+                              'تمت المراجعة السريرية من قِبل الطبيب'
+                            );
+                          }}
+                          className="rounded-lg border border-clinic-border bg-clinic-card px-2.5 py-1 text-[11px] font-semibold text-clinic-secondary transition hover:text-clinic-ink"
+                        >
+                          تجاوز مع التوثيق
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: Live Differential Diagnosis (DDx) */}
+          {activeTab === 'ddx' && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold text-clinic-secondary">
+                انقر لاعتماد التشخيص في السجل فوراً:
+              </div>
+              {suggestedDiagnoses.map((dxItem) => {
+                const isAlreadySelected =
+                  diagnosis.trim().toLowerCase() ===
+                  dxItem.value.trim().toLowerCase();
+                return (
+                  <button
+                    key={dxItem.id}
+                    type="button"
+                    onClick={() => onApplyDiagnosis(dxItem.value)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-right text-xs transition ${
+                      isAlreadySelected
+                        ? 'border-teal-600 bg-teal-600/15 font-bold text-clinic-ink'
+                        : 'border-clinic-border bg-clinic-subtle/60 text-clinic-ink hover:border-teal-600/40 hover:bg-teal-600/5'
+                    }`}
+                  >
+                    <span className="truncate">{dxItem.value}</span>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-teal-600/15 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                      <Plus className="h-3 w-3" />
+                      <span>اعتماد</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* TAB 3: One-Tap Recommended Diagnostics & Specialty Medications */}
+          {activeTab === 'orders' && (
+            <div className="space-y-3">
+              <div>
+                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-clinic-ink">
+                  <FlaskConical className="h-3.5 w-3.5 text-amber-500" />
+                  <span>فحوصات مخبرية وشعاعية مقترحة</span>
+                </div>
+                <div className="space-y-1.5">
+                  {suggestedOrders.map((ord, idx) => {
+                    const exists = diagnostics.some(
+                      (d) => d.name.toLowerCase() === ord.name.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={`ord-${idx}`}
+                        type="button"
+                        disabled={exists}
+                        onClick={() =>
+                          onAddDiagnostic({
+                            type: ord.type,
+                            name: ord.name,
+                            urgency: ord.urgency,
+                          })
+                        }
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-clinic-border bg-clinic-subtle/60 px-3 py-1.5 text-right text-xs transition hover:border-teal-600/40 disabled:opacity-50"
+                      >
+                        <span className="truncate font-medium text-clinic-ink">
+                          {ord.name}
+                        </span>
+                        <span className="shrink-0 rounded bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                          {exists ? 'مُضاف ✓' : '+ طلب'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-clinic-ink">
+                  <Pill className="h-3.5 w-3.5 text-teal-600" />
+                  <span>بروتوكول علاج {specialty.nameAr}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {suggestedMeds.map((med, idx) => {
+                    const exists = prescriptions.some(
+                      (p) =>
+                        p.drugName.toLowerCase() === med.drugName.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={`med-${idx}`}
+                        type="button"
+                        disabled={exists}
+                        onClick={() =>
+                          onAddMedication({
+                            drugName: med.drugName,
+                            genericName: med.genericName,
+                            dosage: med.dosage,
+                            frequency: med.frequency,
+                            duration: med.duration,
+                            instructions: med.instructions,
+                            route: med.route || 'oral',
+                          })
+                        }
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-clinic-border bg-clinic-subtle/60 px-3 py-1.5 text-right text-xs transition hover:border-teal-600/40 disabled:opacity-50"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-clinic-ink">
+                            {med.drugName}
+                          </div>
+                          <div className="truncate text-[10px] text-clinic-secondary">
+                            {med.dosage} • {med.frequency} • {med.duration}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded bg-teal-600/15 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                          {exists ? 'بالوصفة ✓' : '+ وصفة'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Patient Safety Context Strip */}
+          {patient && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-clinic-border pt-2 text-[10px] text-clinic-secondary">
+              <HeartHandshake className="h-3.5 w-3.5 text-teal-600" />
+              <span>ملف المراقبة النشط:</span>
+              {patient.allergies?.length > 0 && (
+                <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-bold text-rose-600">
+                  تحسس: {patient.allergies.join('، ')}
+                </span>
+              )}
+              {patient.isPregnant && (
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-700 dark:text-amber-300">
+                  حامل (Pregnancy Guard)
+                </span>
+              )}
+              {patient.latestEgfr !== undefined && (
+                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-bold text-sky-700 dark:text-sky-300">
+                  eGFR: {patient.latestEgfr}
+                </span>
+              )}
+              {!patient.allergies?.length &&
+                !patient.isPregnant &&
+                patient.latestEgfr === undefined && (
+                  <span>لا توجد موانع خاصة مسجلة</span>
+                )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
