@@ -613,3 +613,130 @@ export interface SuperAdminAuditLog {
   clinicName: string;
   details: string;
 }
+// ============================================================================
+// Phase 2 Additions: Unified Pricing, Quotas & WhatsApp Queue Types
+// ============================================================================
+
+export type SubscriptionTier = SubscriptionPlanId | 'polyclinic';
+
+export function calculatePlanQuotas(
+  tier: SubscriptionTier | string = 'pro_ai',
+  doctorsCount = 1
+): PlanQuotaConfig {
+  const normalizedId: SubscriptionPlanId =
+    tier === 'polyclinic'
+      ? 'enterprise'
+      : (tier as SubscriptionPlanId);
+
+  const basePlan =
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === normalizedId) ||
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === 'pro_ai')!;
+
+  const effectiveDoctors = Math.max(1, doctorsCount);
+  if (effectiveDoctors <= basePlan.maxDoctors) {
+    return basePlan;
+  }
+
+  const extraDoctors = effectiveDoctors - basePlan.maxDoctors;
+  return {
+    ...basePlan,
+    maxDoctors: effectiveDoctors,
+    maxDevices: basePlan.maxDevices + extraDoctors * 2,
+    maxDailyBookings: basePlan.maxDailyBookings + extraDoctors * 40,
+    aiScribeMonthlyLimit: basePlan.aiScribeMonthlyLimit + extraDoctors * 250,
+    monthlyWhatsAppMessages: basePlan.monthlyWhatsAppMessages + extraDoctors * 600,
+    monthlyVoiceMinutes: basePlan.monthlyVoiceMinutes + extraDoctors * 300,
+  };
+}
+
+export function calculateSubscriptionPrice(
+  tier: SubscriptionTier | string = 'pro_ai',
+  doctorsCount = 1
+) {
+  const normalizedId: SubscriptionPlanId =
+    tier === 'polyclinic'
+      ? 'enterprise'
+      : (tier as SubscriptionPlanId);
+
+  const plan = calculatePlanQuotas(normalizedId, doctorsCount);
+  const effectiveDoctors =
+    tier === 'polyclinic' || normalizedId === 'enterprise'
+      ? Math.max(3, doctorsCount)
+      : Math.max(1, doctorsCount);
+
+  const baseMonthlyIqd =
+    normalizedId === 'starter'
+      ? 25000
+      : normalizedId === 'pro'
+      ? 50000
+      : normalizedId === 'pro_ai'
+      ? 75000
+      : 45000 * effectiveDoctors;
+
+  const yearlyIqd = baseMonthlyIqd * 10; // شهران مجاناً عند الاشتراك السنوي
+  const linearMonthlyIqd = 75000 * effectiveDoctors;
+  const savedVsLinearIqd =
+    effectiveDoctors >= 3 ? Math.max(0, linearMonthlyIqd - baseMonthlyIqd) : 0;
+
+  return {
+    plan,
+    effectiveDoctors,
+    monthlyIqd: baseMonthlyIqd,
+    yearlyIqd,
+    savedVsLinearIqd,
+  };
+}
+
+export interface ClinicBookingSettings {
+  clinicId: string;
+  clinicName: string;
+  doctorName: string;
+  phoneNumberId?: string;
+  whatsappEnabled: boolean;
+  autoReminderHoursBefore: number;
+  autoReplaceNoShowMinutes: number;
+  slotDurationMinutes: number;
+  shiftStart: string;
+  shiftEnd: string;
+  delayOffsetMinutes?: number;
+  locationMapUrl?: string;
+}
+
+export interface QueueItem {
+  id: string;
+  queueNumber: number;
+  patientName: string;
+  patientPhone: string;
+  patientAge?: number;
+  patientGender?: 'male' | 'female';
+  visitKind?: VisitKind;
+  scheduledTime: string;
+  estimatedCallTime?: string;
+  status:
+    | 'waiting'
+    | 'confirmed'
+    | 'in_consultation'
+    | 'completed'
+    | 'no_show'
+    | 'cancelled'
+    | 'waitlist';
+  reminderSent?: boolean;
+  reminderSentAt?: string;
+  confirmedByPatient?: boolean;
+  notes?: string;
+}
+
+export interface PatientBookingSession {
+  phone: string;
+  clinicId: string;
+  state:
+    | 'IDLE'
+    | 'AWAITING_NAME'
+    | 'AWAITING_ARRIVAL_CONFIRM'
+    | 'WAITLIST_OFFER_SENT'
+    | 'CONFIRMED';
+  activeQueueItemId?: string;
+  tempPatientName?: string;
+  updatedAt: string;
+}
+
