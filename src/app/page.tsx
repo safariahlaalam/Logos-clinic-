@@ -33,14 +33,13 @@ import {
   LogosSplashScreen,
   MedicalThemeSync,
 } from '@/components/LogosSplashAndTheme';
+import SmartAutocompleteInput from '@/components/ui/SmartAutocompleteInput';
 import { SPECIALTIES, getSpecialtyById } from '@/data/specialties';
-import {
-  EXPANDED_CATALOG_STATS,
-  searchClinicalCatalog,
-} from '@/data/catalogExpansion';
+import { EXPANDED_CATALOG_STATS } from '@/data/catalogExpansion';
 import {
   Anatomy3DModelType,
   AnatomySnapshot,
+  AutocompleteItem,
   ClinicExpenseRecord,
   ClinicSettings,
   ClinicalVisit,
@@ -216,9 +215,8 @@ export default function UnifiedDoctorWorkspacePage() {
     'lab'
   );
   const [diagName, setDiagName] = useState('');
-  const [focusedCatalogField, setFocusedCatalogField] = useState<
-    'complaint' | 'diagnosis' | 'medication' | 'diagnostic' | null
-  >(null);
+  const [procInputName, setProcInputName] = useState('');
+  const [procInputFee, setProcInputFee] = useState('');
   const [overrideModel, setOverrideModel] =
     useState<Anatomy3DModelType | null>(null);
   const [pedWeightKg, setPedWeightKg] = useState<number>(14);
@@ -354,46 +352,6 @@ export default function UnifiedDoctorWorkspacePage() {
     [settings.themeColorId]
   );
 
-  const complaintSuggestions = useMemo(() => {
-    if (focusedCatalogField !== 'complaint') return [];
-    return searchClinicalCatalog({
-      query: activeVisit?.chiefComplaint || '',
-      category: 'complaint',
-      specialtyId: settings.specialtyId,
-      limit: 8,
-    });
-  }, [focusedCatalogField, activeVisit?.chiefComplaint, settings.specialtyId]);
-
-  const diagnosisSuggestions = useMemo(() => {
-    if (focusedCatalogField !== 'diagnosis') return [];
-    return searchClinicalCatalog({
-      query: activeVisit?.diagnosis || '',
-      category: 'diagnosis',
-      specialtyId: settings.specialtyId,
-      limit: 8,
-    });
-  }, [focusedCatalogField, activeVisit?.diagnosis, settings.specialtyId]);
-
-  const medicationSuggestions = useMemo(() => {
-    if (focusedCatalogField !== 'medication') return [];
-    return searchClinicalCatalog({
-      query: rxDrug,
-      category: 'medication',
-      specialtyId: settings.specialtyId,
-      limit: 8,
-    });
-  }, [focusedCatalogField, rxDrug, settings.specialtyId]);
-
-  const diagnosticSuggestions = useMemo(() => {
-    if (focusedCatalogField !== 'diagnostic') return [];
-    return searchClinicalCatalog({
-      query: diagName,
-      category: diagType === 'radiology' ? 'radiology' : 'lab',
-      specialtyId: settings.specialtyId,
-      limit: 8,
-    });
-  }, [focusedCatalogField, diagName, diagType, settings.specialtyId]);
-
   const updateActiveVisit = (
     updater: (visit: ClinicalVisit) => ClinicalVisit
   ) => {
@@ -512,7 +470,6 @@ export default function UnifiedDoctorWorkspacePage() {
     setRxDrug('');
     setRxDose('');
     setRxNotes('');
-    setFocusedCatalogField(null);
   };
 
   const handleAddDiagnostic = (e: React.FormEvent) => {
@@ -529,7 +486,6 @@ export default function UnifiedDoctorWorkspacePage() {
       diagnostics: [...v.diagnostics, item],
     }));
     setDiagName('');
-    setFocusedCatalogField(null);
   };
 
   const handleAddProcedure = (proc: {
@@ -549,6 +505,18 @@ export default function UnifiedDoctorWorkspacePage() {
       ...v,
       procedures: [...v.procedures, entry],
     }));
+  };
+
+  const handleManualOrSmartProcedureSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!procInputName.trim()) return;
+    handleAddProcedure({
+      name: procInputName.trim(),
+      category: 'general_procedure',
+      defaultFee: Number(procInputFee) || 0,
+    });
+    setProcInputName('');
+    setProcInputFee('');
   };
 
   const handleRegisterAndQueuePatient = (e: React.FormEvent) => {
@@ -635,6 +603,16 @@ export default function UnifiedDoctorWorkspacePage() {
       ? Number(((calculatedPedMg / pedConcMgPer5Ml) * 5).toFixed(2))
       : 0;
 
+  const clinicalContext = activeVisit
+    ? {
+        patientAge: activeVisit.patientAge,
+        patientGender: activeVisit.patientGender,
+        chiefComplaint: activeVisit.chiefComplaint,
+        diagnosis: activeVisit.diagnosis,
+        vitalSigns: activeVisit.vitalSigns,
+      }
+    : undefined;
+
   return (
     <div className="space-y-4">
       <MedicalThemeSync themeColorId={settings.themeColorId} />
@@ -649,6 +627,7 @@ export default function UnifiedDoctorWorkspacePage() {
 
       {activeSection === 'consultation' && activeVisit && (
         <div className="space-y-4">
+          {/* Patient Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-600/10 font-extrabold text-teal-700 dark:text-teal-300">
@@ -753,6 +732,7 @@ export default function UnifiedDoctorWorkspacePage() {
           )}
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            {/* Left Column: Vitals, Assessment, Diagnosis & Procedures */}
             <div className="space-y-4 xl:col-span-6">
               <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold text-clinic-ink">
@@ -800,221 +780,153 @@ export default function UnifiedDoctorWorkspacePage() {
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+              {/* Dual Smart Input: Chief Complaint, Examination, Diagnosis */}
+              <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-clinic-ink">
                     {isArabic
-                      ? 'التقييم السريري والتشخيص (إكمال تلقائي ذكي)'
-                      : 'Clinical Assessment & Diagnosis (Smart Autocomplete)'}
+                      ? 'التقييم السريري والتشخيص (يدوي + قوالب الاختصاص + AI)'
+                      : 'Clinical Assessment & Diagnosis (Manual + Specialty Templates + AI)'}
                   </span>
                 </div>
 
-                <div className="relative">
-                  <label className="mb-1 block text-[11px] font-semibold text-clinic-secondary">
-                    {isArabic
+                <SmartAutocompleteInput
+                  specialtyId={settings.specialtyId}
+                  field="complaint"
+                  language={lang}
+                  clinicalContext={clinicalContext}
+                  label={
+                    isArabic
                       ? 'الشكوى الرئيسية (Chief Complaint)'
-                      : 'Chief Complaint'}
-                  </label>
-                  <input
-                    type="text"
-                    value={activeVisit.chiefComplaint}
-                    onFocus={() => setFocusedCatalogField('complaint')}
-                    onBlur={() =>
-                      setTimeout(
-                        () =>
-                          setFocusedCatalogField((curr) =>
-                            curr === 'complaint' ? null : curr
-                          ),
-                        180
-                      )
-                    }
-                    onChange={(e) => {
-                      setFocusedCatalogField('complaint');
-                      updateActiveVisit((v) => ({
-                        ...v,
-                        chiefComplaint: e.target.value,
-                      }));
-                    }}
-                    placeholder={
-                      isArabic
-                        ? 'ابدأ الكتابة للبحث الفوري في آلاف الشكاوى الطبية...'
-                        : 'Start typing to search thousands of complaints...'
-                    }
-                    className="logos-input w-full"
-                  />
-                  {complaintSuggestions.length > 0 && (
-                    <div className="absolute inset-x-0 z-20 mt-1 max-h-48 overflow-y-auto rounded-xl border border-clinic-border bg-clinic-card p-1 shadow-lg">
-                      {complaintSuggestions.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            const chosen = isArabic
-                              ? item.labelAr
-                              : item.labelEn;
-                            updateActiveVisit((v) => ({
-                              ...v,
-                              chiefComplaint: v.chiefComplaint
-                                ? v.chiefComplaint + '، ' + chosen
-                                : chosen,
-                            }));
-                            setFocusedCatalogField(null);
-                          }}
-                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start text-xs hover:bg-clinic-subtle"
-                        >
-                          <span className="font-semibold text-clinic-ink">
-                            {isArabic ? item.labelAr : item.labelEn}
-                          </span>
-                          <span className="text-[10px] text-clinic-muted">
-                            {isArabic ? item.labelEn : item.labelAr}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {(activeSpecialty.quickTemplates?.chiefComplaints || []).map(
-                      (cc) => (
-                        <button
-                          key={cc}
-                          type="button"
-                          onClick={() =>
-                            updateActiveVisit((v) => ({
-                              ...v,
-                              chiefComplaint: v.chiefComplaint
-                                ? v.chiefComplaint + '، ' + cc
-                                : cc,
-                            }))
-                          }
-                          className="rounded-lg border border-clinic-border bg-clinic-subtle/70 px-2 py-0.5 text-[11px] text-clinic-secondary transition hover:border-teal-600/40 hover:text-clinic-ink"
-                        >
-                          + {cc}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
+                      : 'Chief Complaint'
+                  }
+                  value={activeVisit.chiefComplaint}
+                  appendMode
+                  appendSeparator="، "
+                  onChange={(val) =>
+                    updateActiveVisit((v) => ({ ...v, chiefComplaint: val }))
+                  }
+                  placeholder={
+                    isArabic
+                      ? 'اكتب الشكوى يدوياً أو اختر من القوالب فوق الحقل أو اضغط AI...'
+                      : 'Type complaint manually, tap quick templates above, or use AI...'
+                  }
+                />
 
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-clinic-secondary">
-                    {isArabic
-                      ? 'الفحص السريري والموجودات (Examination)'
-                      : 'Physical Examination'}
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={activeVisit.examinationFindings}
-                    onChange={(e) =>
-                      updateActiveVisit((v) => ({
-                        ...v,
-                        examinationFindings: e.target.value,
-                      }))
-                    }
-                    className="logos-input w-full"
-                  />
-                </div>
+                <SmartAutocompleteInput
+                  specialtyId={settings.specialtyId}
+                  field="examination"
+                  language={lang}
+                  clinicalContext={clinicalContext}
+                  label={
+                    isArabic
+                      ? 'الفحص السريري والموجودات (Physical Examination)'
+                      : 'Physical Examination'
+                  }
+                  value={activeVisit.examinationFindings}
+                  multiline
+                  rows={2}
+                  appendMode
+                  appendSeparator="\n• "
+                  onChange={(val) =>
+                    updateActiveVisit((v) => ({
+                      ...v,
+                      examinationFindings: val,
+                    }))
+                  }
+                  placeholder={
+                    isArabic
+                      ? 'أدخل نتائج الفحص يدوياً أو استخدم قوالب الفحص السريري أو AI...'
+                      : 'Enter physical exam findings or pick specialty template...'
+                  }
+                />
 
-                <div className="relative">
-                  <label className="mb-1 block text-[11px] font-semibold text-clinic-secondary">
-                    {isArabic
-                      ? 'التشخيص النهائي مع كود ICD-10'
-                      : 'Diagnosis & ICD-10 Code'}
-                  </label>
-                  <input
-                    type="text"
-                    value={activeVisit.diagnosis}
-                    onFocus={() => setFocusedCatalogField('diagnosis')}
-                    onBlur={() =>
-                      setTimeout(
-                        () =>
-                          setFocusedCatalogField((curr) =>
-                            curr === 'diagnosis' ? null : curr
-                          ),
-                        180
-                      )
-                    }
-                    onChange={(e) => {
-                      setFocusedCatalogField('diagnosis');
-                      updateActiveVisit((v) => ({
-                        ...v,
-                        diagnosis: e.target.value,
-                      }));
-                    }}
-                    placeholder={
-                      isArabic
-                        ? 'ابحث بالاسم العربي، الإنجليزي، أو كود ICD-10...'
-                        : 'Search diagnosis or ICD-10 code...'
-                    }
-                    className="logos-input w-full font-semibold"
-                  />
-                  {diagnosisSuggestions.length > 0 && (
-                    <div className="absolute inset-x-0 z-20 mt-1 max-h-52 overflow-y-auto rounded-xl border border-clinic-border bg-clinic-card p-1 shadow-lg">
-                      {diagnosisSuggestions.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            updateActiveVisit((v) => ({
-                              ...v,
-                              diagnosis: item.labelEn,
-                              icdCode: item.code,
-                            }));
-                            setFocusedCatalogField(null);
-                          }}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-xs hover:bg-clinic-subtle"
-                        >
-                          <span className="font-bold text-clinic-ink">
-                            {item.labelEn}
-                          </span>
-                          <span className="text-[11px] text-teal-600">
-                            {item.labelAr}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {(activeSpecialty.quickTemplates?.diagnoses || []).map(
-                      (dx) => (
-                        <button
-                          key={dx}
-                          type="button"
-                          onClick={() =>
-                            updateActiveVisit((v) => ({ ...v, diagnosis: dx }))
-                          }
-                          className="rounded-lg border border-clinic-border bg-clinic-subtle/70 px-2 py-0.5 text-[11px] text-clinic-secondary transition hover:border-teal-600/40 hover:text-clinic-ink"
-                        >
-                          {dx}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
+                <SmartAutocompleteInput
+                  specialtyId={settings.specialtyId}
+                  field="diagnosis"
+                  language={lang}
+                  clinicalContext={clinicalContext}
+                  label={
+                    isArabic
+                      ? 'التشخيص النهائي وكود ICD-10'
+                      : 'Diagnosis & ICD-10 Code'
+                  }
+                  value={activeVisit.diagnosis}
+                  onSelectItem={(item: AutocompleteItem) => {
+                    updateActiveVisit((v) => ({
+                      ...v,
+                      diagnosis: item.value,
+                      icdCode: item.icdCode || v.icdCode,
+                    }));
+                  }}
+                  onChange={(val) =>
+                    updateActiveVisit((v) => ({ ...v, diagnosis: val }))
+                  }
+                  placeholder={
+                    isArabic
+                      ? 'ابحث بالعربي أو الإنجليزي أو كود ICD-10 أو اكتب التشخيص يدوياً...'
+                      : 'Search diagnosis or ICD-10 code or enter manually...'
+                  }
+                />
               </div>
 
+              {/* Dual Smart Input: Clinical Procedures */}
               <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-clinic-ink">
                     {isArabic
-                      ? 'الإجراءات والتداخلات السريرية'
-                      : 'Clinical Procedures'}
+                      ? 'الإجراءات والتداخلات السريرية (قوالب الاختصاص + AI + إدخال يدوي)'
+                      : 'Clinical Procedures (Templates + AI + Manual)'}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(activeSpecialty.defaultProcedures || []).map((proc) => (
+
+                <form
+                  onSubmit={handleManualOrSmartProcedureSubmit}
+                  className="space-y-2"
+                >
+                  <SmartAutocompleteInput
+                    specialtyId={settings.specialtyId}
+                    field="procedure"
+                    language={lang}
+                    clinicalContext={clinicalContext}
+                    value={procInputName}
+                    onSelectItem={(item: AutocompleteItem) => {
+                      handleAddProcedure({
+                        name: item.value,
+                        nameEn: item.labelEn,
+                        category: item.procedureCategory || 'general_procedure',
+                        defaultFee: item.defaultFee || 0,
+                      });
+                      setProcInputName('');
+                      setProcInputFee('');
+                    }}
+                    onChange={setProcInputName}
+                    placeholder={
+                      isArabic
+                        ? 'اختر إجراءً من قوالب الاختصاص أو اكتب اسم الإجراء يدوياً...'
+                        : 'Select specialty procedure or enter manually...'
+                    }
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      value={procInputFee}
+                      onChange={(e) => setProcInputFee(e.target.value)}
+                      placeholder={
+                        isArabic ? 'أجور الإجراء (اختياري)' : 'Procedure Fee'
+                      }
+                      className="logos-input w-44 font-mono text-xs"
+                    />
                     <button
-                      key={proc.name}
-                      type="button"
-                      onClick={() => handleAddProcedure(proc)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-clinic-border bg-clinic-subtle px-2.5 py-1 text-[11px] font-semibold text-clinic-ink transition hover:border-teal-600"
+                      type="submit"
+                      className="inline-flex items-center gap-1 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-teal-700"
                     >
-                      <Plus className="h-3 w-3 text-teal-600" />
-                      <span>{proc.name}</span>
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{isArabic ? 'إضافة الإجراء' : 'Add Procedure'}</span>
                     </button>
-                  ))}
-                </div>
+                  </div>
+                </form>
+
                 {activeVisit.procedures.length > 0 && (
                   <div className="space-y-1.5">
                     {activeVisit.procedures.map((proc) => (
@@ -1062,6 +974,7 @@ export default function UnifiedDoctorWorkspacePage() {
               </div>
             </div>
 
+            {/* Right Column: Electronic Rx, Labs/Radiology & Advice */}
             <div className="space-y-4 xl:col-span-6">
               <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                 <div className="flex items-center justify-between">
@@ -1078,140 +991,76 @@ export default function UnifiedDoctorWorkspacePage() {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-1">
-                  {(activeSpecialty.quickTemplates?.medications || []).map(
-                    (med) => (
-                      <button
-                        key={med.drugName}
-                        type="button"
-                        onClick={() =>
-                          updateActiveVisit((v) => ({
-                            ...v,
-                            prescriptions: [
-                              ...v.prescriptions,
-                              {
-                                id:
-                                  'rx-' +
-                                  Date.now() +
-                                  '-' +
-                                  Math.floor(Math.random() * 1000),
-                                ...med,
-                              },
-                            ],
-                          }))
-                        }
-                        className="rounded-lg border border-teal-600/25 bg-teal-600/5 px-2 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-600/15 dark:text-teal-300"
-                      >
-                        + {med.drugName} {med.dosage}
-                      </button>
-                    )
-                  )}
-                </div>
-
-                <form
-                  onSubmit={handleAddPrescription}
-                  className="relative grid grid-cols-1 gap-2 sm:grid-cols-12"
-                >
-                  <div className="relative sm:col-span-5">
-                    <input
-                      type="text"
-                      value={rxDrug}
-                      onFocus={() => setFocusedCatalogField('medication')}
-                      onBlur={() =>
-                        setTimeout(
-                          () =>
-                            setFocusedCatalogField((curr) =>
-                              curr === 'medication' ? null : curr
-                            ),
-                          180
-                        )
-                      }
-                      onChange={(e) => {
-                        setFocusedCatalogField('medication');
-                        setRxDrug(e.target.value);
-                      }}
-                      placeholder={
-                        isArabic
-                          ? 'ابحث في دليل الأدوية (الاسم العلمي/التجاري)...'
-                          : 'Search medication formulary...'
-                      }
-                      className="logos-input w-full"
-                    />
-                    {medicationSuggestions.length > 0 && (
-                      <div className="absolute start-0 z-20 mt-1 max-h-52 w-full max-w-[90vw] overflow-y-auto rounded-xl border border-clinic-border bg-clinic-card p-1 shadow-lg sm:w-80">
-                        {medicationSuggestions.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              setRxDrug(item.labelEn || item.labelAr);
-                              if (item.dosage) setRxDose(item.dosage);
-                              if (item.frequency) setRxFreq(item.frequency);
-                              if (item.duration) setRxDur(item.duration);
-                              if (item.instructions)
-                                setRxNotes(item.instructions);
-                              setFocusedCatalogField(null);
-                            }}
-                            className="block w-full rounded-lg px-2.5 py-1.5 text-start text-xs hover:bg-clinic-subtle"
-                          >
-                            <div className="font-bold text-clinic-ink">
-                              {item.labelEn}
-                            </div>
-                            <div className="text-[10px] text-teal-600">
-                              {item.frequency} • {item.duration}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    value={rxDose}
-                    onChange={(e) => setRxDose(e.target.value)}
-                    placeholder={isArabic ? 'الجرعة (500mg)' : 'Dose'}
-                    className="logos-input sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={rxFreq}
-                    onChange={(e) => setRxFreq(e.target.value)}
-                    placeholder={isArabic ? 'التكرار' : 'Frequency'}
-                    className="logos-input sm:col-span-3"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-700 sm:col-span-2"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>{isArabic ? 'إضافة' : 'Add'}</span>
-                  </button>
-                  <input
-                    type="text"
-                    value={rxDur}
-                    onChange={(e) => setRxDur(e.target.value)}
-                    placeholder={isArabic ? 'المدة (7 أيام)' : 'Duration'}
-                    className="logos-input sm:col-span-4"
-                  />
-                  <input
-                    type="text"
-                    value={rxNotes}
-                    onChange={(e) => setRxNotes(e.target.value)}
+                <form onSubmit={handleAddPrescription} className="space-y-2.5">
+                  <SmartAutocompleteInput
+                    specialtyId={settings.specialtyId}
+                    field="medication"
+                    language={lang}
+                    clinicalContext={clinicalContext}
+                    value={rxDrug}
+                    onSelectItem={(item: AutocompleteItem) => {
+                      setRxDrug(item.value);
+                      if (item.dosage) setRxDose(item.dosage);
+                      if (item.frequency) setRxFreq(item.frequency);
+                      if (item.duration) setRxDur(item.duration);
+                      if (item.instructions) setRxNotes(item.instructions);
+                    }}
+                    onChange={setRxDrug}
                     placeholder={
                       isArabic
-                        ? 'ملاحظات الاستخدام (بعد الطعام...)'
-                        : 'Instructions'
+                        ? 'ابحث في دليل الأدوية أو اختر من القوالب أعلاه أو اكتب اسم الدواء...'
+                        : 'Search medication formulary or enter drug name...'
                     }
-                    className="logos-input sm:col-span-8"
                   />
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={rxDose}
+                      onChange={(e) => setRxDose(e.target.value)}
+                      placeholder={isArabic ? 'الجرعة (500mg)' : 'Dose'}
+                      className="logos-input sm:col-span-4"
+                    />
+                    <input
+                      type="text"
+                      value={rxFreq}
+                      onChange={(e) => setRxFreq(e.target.value)}
+                      placeholder={isArabic ? 'التكرار' : 'Frequency'}
+                      className="logos-input sm:col-span-5"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-700 sm:col-span-3"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>{isArabic ? 'إضافة' : 'Add'}</span>
+                    </button>
+                    <input
+                      type="text"
+                      value={rxDur}
+                      onChange={(e) => setRxDur(e.target.value)}
+                      placeholder={isArabic ? 'المدة (7 أيام)' : 'Duration'}
+                      className="logos-input sm:col-span-4"
+                    />
+                    <input
+                      type="text"
+                      value={rxNotes}
+                      onChange={(e) => setRxNotes(e.target.value)}
+                      placeholder={
+                        isArabic
+                          ? 'ملاحظات الاستخدام (بعد الطعام...)'
+                          : 'Instructions'
+                      }
+                      className="logos-input sm:col-span-8"
+                    />
+                  </div>
                 </form>
 
                 <div className="space-y-2">
                   {activeVisit.prescriptions.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-clinic-border p-4 text-center text-xs text-clinic-muted">
                       {isArabic
-                        ? 'لم تُضف أدوية بعد. أضف دواءً أعلاه أو اختر من القوالب السريعة.'
+                        ? 'لم تُضف أدوية بعد. اختر من قوالب الاختصاص أعلاه أو ابحث وأضف يدوياً.'
                         : 'No medications added yet.'}
                     </div>
                   ) : (
@@ -1252,132 +1101,78 @@ export default function UnifiedDoctorWorkspacePage() {
                 </div>
               </div>
 
+              {/* Dual Smart Input: Labs, Radiology & Advice */}
               <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                 <div className="flex items-center gap-2 text-xs font-bold text-clinic-ink">
                   <FlaskConical className="h-4 w-4 text-indigo-500" />
                   <span>
                     {isArabic
-                      ? 'التحاليل المختبرية والأشعة'
-                      : 'Laboratory & Radiology Orders'}
+                      ? 'التحاليل المختبرية والأشعة (قوالب الاختصاص + AI + يدوي)'
+                      : 'Laboratory & Radiology Orders (Templates + AI + Manual)'}
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-1">
-                  {[
-                    ...(activeSpecialty.quickTemplates?.labs || []).map(
-                      (name) => ({
-                        name,
-                        type: 'lab' as const,
-                      })
-                    ),
-                    ...(activeSpecialty.quickTemplates?.radiology || []).map(
-                      (name) => ({
-                        name,
-                        type: 'radiology' as const,
-                      })
-                    ),
-                  ].map((item) => (
-                    <button
-                      key={item.name}
-                      type="button"
-                      onClick={() =>
-                        updateActiveVisit((v) => ({
-                          ...v,
-                          diagnostics: [
-                            ...v.diagnostics,
-                            {
-                              id:
-                                'diag-' +
-                                Date.now() +
-                                '-' +
-                                Math.floor(Math.random() * 1000),
-                              type: item.type,
-                              name: item.name,
-                              urgency: 'routine',
-                            },
-                          ],
-                        }))
-                      }
-                      className="rounded-lg border border-clinic-border bg-clinic-subtle/70 px-2 py-0.5 text-[11px] text-clinic-secondary transition hover:border-indigo-500/40 hover:text-clinic-ink"
-                    >
-                      + {item.name}
-                    </button>
-                  ))}
-                </div>
-
-                <form onSubmit={handleAddDiagnostic} className="relative flex gap-2">
-                  <select
-                    value={diagType}
-                    onChange={(e) =>
-                      setDiagType(
-                        e.target.value as 'lab' | 'radiology' | 'pathology'
-                      )
+                <form onSubmit={handleAddDiagnostic} className="space-y-2">
+                  <SmartAutocompleteInput
+                    specialtyId={settings.specialtyId}
+                    field="diagnostic"
+                    language={lang}
+                    clinicalContext={clinicalContext}
+                    value={diagName}
+                    onSelectItem={(item: AutocompleteItem) => {
+                      const nextType = item.diagnosticType || diagType;
+                      updateActiveVisit((v) => ({
+                        ...v,
+                        diagnostics: [
+                          ...v.diagnostics,
+                          {
+                            id:
+                              'diag-' +
+                              Date.now() +
+                              '-' +
+                              Math.floor(Math.random() * 1000),
+                            type: nextType,
+                            name: item.value,
+                            urgency: 'routine',
+                          },
+                        ],
+                      }));
+                      setDiagName('');
+                    }}
+                    onChange={setDiagName}
+                    placeholder={
+                      isArabic
+                        ? 'اختر من قوالب التحاليل والأشعة أو ابحث أو اكتب يدوياً...'
+                        : 'Pick lab/radiology template or type manually...'
                     }
-                    className="logos-input w-28"
-                  >
-                    <option value="lab">{isArabic ? 'مختبر' : 'Lab'}</option>
-                    <option value="radiology">
-                      {isArabic ? 'أشعة' : 'Radiology'}
-                    </option>
-                    <option value="pathology">
-                      {isArabic ? 'نسيجي' : 'Pathology'}
-                    </option>
-                  </select>
-                  <div className="relative flex-1">
-                    <input
-                      type="text"
-                      value={diagName}
-                      onFocus={() => setFocusedCatalogField('diagnostic')}
-                      onBlur={() =>
-                        setTimeout(
-                          () =>
-                            setFocusedCatalogField((curr) =>
-                              curr === 'diagnostic' ? null : curr
-                            ),
-                          180
+                  />
+
+                  <div className="flex gap-2">
+                    <select
+                      value={diagType}
+                      onChange={(e) =>
+                        setDiagType(
+                          e.target.value as 'lab' | 'radiology' | 'pathology'
                         )
                       }
-                      onChange={(e) => {
-                        setFocusedCatalogField('diagnostic');
-                        setDiagName(e.target.value);
-                      }}
-                      placeholder={
-                        isArabic
-                          ? 'ابحث في مئات التحاليل والأشعة...'
-                          : 'Search labs & radiology catalog...'
-                      }
-                      className="logos-input w-full"
-                    />
-                    {diagnosticSuggestions.length > 0 && (
-                      <div className="absolute inset-x-0 z-20 mt-1 max-h-48 overflow-y-auto rounded-xl border border-clinic-border bg-clinic-card p-1 shadow-lg">
-                        {diagnosticSuggestions.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              setDiagName(item.labelEn);
-                              setFocusedCatalogField(null);
-                            }}
-                            className="block w-full rounded-lg px-2.5 py-1.5 text-start text-xs hover:bg-clinic-subtle"
-                          >
-                            <div className="font-bold text-clinic-ink">
-                              {item.labelEn}
-                            </div>
-                            <div className="text-[10px] text-indigo-500">
-                              {item.labelAr}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                      className="logos-input w-32 text-xs font-bold"
+                    >
+                      <option value="lab">{isArabic ? 'مختبر' : 'Lab'}</option>
+                      <option value="radiology">
+                        {isArabic ? 'أشعة' : 'Radiology'}
+                      </option>
+                      <option value="pathology">
+                        {isArabic ? 'نسيجي' : 'Pathology'}
+                      </option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{isArabic ? 'إضافة الفحص' : 'Order Test'}</span>
+                    </button>
                   </div>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-700"
-                  >
-                    {isArabic ? 'طلب' : 'Order'}
-                  </button>
                 </form>
 
                 {activeVisit.diagnostics.length > 0 && (
@@ -1387,6 +1182,9 @@ export default function UnifiedDoctorWorkspacePage() {
                         key={d.id}
                         className="inline-flex items-center gap-1.5 rounded-full border border-clinic-border bg-clinic-subtle px-3 py-1 text-xs font-semibold text-clinic-ink"
                       >
+                        <span className="text-[10px] font-bold text-indigo-600">
+                          [{d.type === 'radiology' ? 'RAD' : d.type === 'pathology' ? 'PATH' : 'LAB'}]
+                        </span>
                         <span>{d.name}</span>
                         <button
                           type="button"
@@ -1407,29 +1205,31 @@ export default function UnifiedDoctorWorkspacePage() {
                   </div>
                 )}
 
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-clinic-secondary">
-                    {isArabic
+                <SmartAutocompleteInput
+                  specialtyId={settings.specialtyId}
+                  field="advice"
+                  language={lang}
+                  clinicalContext={clinicalContext}
+                  label={
+                    isArabic
                       ? 'التوصيات وموعد المراجعة'
-                      : 'Clinical Advice & Follow-Up'}
-                  </label>
-                  <input
-                    type="text"
-                    value={activeVisit.clinicalAdvice}
-                    onChange={(e) =>
-                      updateActiveVisit((v) => ({
-                        ...v,
-                        clinicalAdvice: e.target.value,
-                      }))
-                    }
-                    placeholder={
-                      isArabic
-                        ? 'مثال: المراجعة بعد أسبوع مع نتائج التحاليل...'
-                        : 'Follow up in 1 week with results...'
-                    }
-                    className="logos-input w-full"
-                  />
-                </div>
+                      : 'Clinical Advice & Follow-Up'
+                  }
+                  value={activeVisit.clinicalAdvice}
+                  appendMode
+                  appendSeparator=" • "
+                  onChange={(val) =>
+                    updateActiveVisit((v) => ({
+                      ...v,
+                      clinicalAdvice: val,
+                    }))
+                  }
+                  placeholder={
+                    isArabic
+                      ? 'مثال: المراجعة بعد أسبوع مع نتائج التحاليل...'
+                      : 'Follow up in 1 week with results...'
+                  }
+                />
               </div>
             </div>
           </div>
@@ -1819,7 +1619,6 @@ export default function UnifiedDoctorWorkspacePage() {
                 </p>
               </div>
 
-              {/* Clinic Logo in Center */}
               <div className="flex items-center justify-center">
                 {settings.clinicLogoDataUrl ? (
                   <img
@@ -2154,7 +1953,6 @@ export default function UnifiedDoctorWorkspacePage() {
             </button>
           </div>
 
-          {/* Basic Clinic & Specialty Fields */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-clinic-secondary">
@@ -2247,7 +2045,6 @@ export default function UnifiedDoctorWorkspacePage() {
             </div>
           </div>
 
-          {/* Eye-Comfort Medical Color Theme Dropdown (24 Palettes) */}
           <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-4">
             <div className="mb-2 flex items-center gap-2 text-xs font-extrabold text-clinic-ink">
               <Palette className="h-4 w-4 text-teal-600" />
@@ -2282,15 +2079,11 @@ export default function UnifiedDoctorWorkspacePage() {
             </div>
           </div>
 
-          {/* Clinic Logo & Doctor Stamp Upload */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Clinic Logo Upload Card */}
             <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/40 p-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-extrabold text-clinic-ink">
-                  {isArabic
-                    ? 'شعار العيادة (Clinic Logo)'
-                    : 'Clinic Logo'}
+                  {isArabic ? 'شعار العيادة (Clinic Logo)' : 'Clinic Logo'}
                 </span>
                 {settings.clinicLogoDataUrl && (
                   <button
@@ -2345,7 +2138,6 @@ export default function UnifiedDoctorWorkspacePage() {
               </div>
             </div>
 
-            {/* Doctor Stamp Upload Card */}
             <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/40 p-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-extrabold text-clinic-ink">
