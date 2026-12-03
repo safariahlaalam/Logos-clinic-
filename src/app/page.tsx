@@ -20,8 +20,9 @@ import {
   Pill,
   Activity,
   Phone,
-  Building2,
   Camera,
+  Palette,
+  Calendar,
 } from 'lucide-react';
 import {
   AnatomySnapshot,
@@ -29,6 +30,8 @@ import {
   ConsultationRecord,
   DEFAULT_CLINIC_SETTINGS,
   FinancialEntry,
+  MEDICAL_THEME_PALETTE,
+  MedicalThemeColorId,
   PatientRecord,
   PrescriptionItem,
   UiLanguage,
@@ -36,10 +39,11 @@ import {
   calculatePediatricDose,
 } from '@/types/logos';
 import { useSafeClinicStorage } from '@/lib/clinicSync';
-import { getLocalTodayISO } from '@/lib/queueDelay';
+import { QueueAppointmentItem, getLocalTodayISO } from '@/lib/queueDelay';
 import { ClinicQueueWorkspace } from '@/components/ClinicQueueWorkspace';
 import HighResAnatomy3DViewer from '@/components/HighResAnatomy3DViewer';
 import { LogosVisualIdentity } from '@/components/ui/LogosVisualIdentity';
+import { applyMedicalColorVariables } from '@/components/LogosSplashAndTheme';
 
 const STORAGE_KEYS = {
   settings: 'logos_clinic_settings_v2',
@@ -61,7 +65,6 @@ export default function HomePage() {
   const [lang, setLang] = useState<UiLanguage>('ar');
   const isArabic = lang === 'ar';
 
-  // التخزين المحلي الآمن
   const [settings, setSettings] = useSafeClinicStorage<ClinicSettings>(
     STORAGE_KEYS.settings,
     DEFAULT_CLINIC_SETTINGS
@@ -77,10 +80,11 @@ export default function HomePage() {
     FinancialEntry[]
   >(STORAGE_KEYS.finance, []);
 
-  // الاستماع لأحداث القائمة الجانبية وتبديل اللغة
   useEffect(() => {
     try {
-      const savedLang = localStorage.getItem('logos_ui_lang') as UiLanguage | null;
+      const savedLang = localStorage.getItem(
+        'logos_ui_lang'
+      ) as UiLanguage | null;
       if (savedLang === 'en' || savedLang === 'ar') setLang(savedLang);
     } catch {
       // ignore
@@ -97,13 +101,32 @@ export default function HomePage() {
       if (nextLang) setLang(nextLang);
     };
 
+    const onThemeChanged = () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.settings);
+        if (raw) {
+          const parsed = JSON.parse(raw) as ClinicSettings;
+          if (parsed?.themeColorId) {
+            setSettings((prev) => ({
+              ...prev,
+              themeColorId: parsed.themeColorId,
+            }));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+
     window.addEventListener('logos:navigate-section', onNavigate);
     window.addEventListener('logos:lang-changed', onLangChanged);
+    window.addEventListener('logos:theme-changed', onThemeChanged);
     return () => {
       window.removeEventListener('logos:navigate-section', onNavigate);
       window.removeEventListener('logos:lang-changed', onLangChanged);
+      window.removeEventListener('logos:theme-changed', onThemeChanged);
     };
-  }, []);
+  }, [setSettings]);
 
   // حالة غرفة الفحص والوصفة الطبية
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
@@ -114,6 +137,7 @@ export default function HomePage() {
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [clinicalNotes, setClinicalNotes] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
   const [bp, setBp] = useState('120/80');
   const [hr, setHr] = useState('78');
   const [temp, setTemp] = useState('37.0');
@@ -123,7 +147,6 @@ export default function HomePage() {
     DEFAULT_CLINIC_SETTINGS.defaultConsultationFeeIqd
   );
 
-  // الأدوية في الوصفة الحالية
   const [rxItems, setRxItems] = useState<PrescriptionItem[]>([]);
   const [drugName, setDrugName] = useState('');
   const [dosage, setDosage] = useState('');
@@ -137,7 +160,6 @@ export default function HomePage() {
   const [activePrintRecord, setActivePrintRecord] =
     useState<ConsultationRecord | null>(null);
 
-  // مزامنة شارة المريض الحالي مع الشريط العلوي في ClinicShell
   useEffect(() => {
     window.dispatchEvent(
       new CustomEvent('logos:workspace-state', {
@@ -163,6 +185,26 @@ export default function HomePage() {
     setSection('consultation');
   };
 
+  const handleOpenQueuePatientInConsultation = (apt: QueueAppointmentItem) => {
+    const existing = patients.find(
+      (p) =>
+        p.fullName.trim() === apt.patientName.trim() ||
+        (apt.phone && p.phone.trim() === apt.phone.trim())
+    );
+    if (existing) {
+      setSelectedPatientId(existing.id);
+      setPatientAge(existing.age);
+      setPatientGender(existing.gender);
+    } else {
+      setSelectedPatientId('');
+      setPatientAge('');
+    }
+    setPatientName(apt.patientName);
+    setPatientPhone(apt.phone || '');
+    setSection('consultation');
+    showToast(`تم فتح ملف المراجع (${apt.patientName}) في غرفة الفحص`);
+  };
+
   const handleAddDrugToRx = (e: React.FormEvent) => {
     e.preventDefault();
     if (!drugName.trim()) return;
@@ -181,20 +223,19 @@ export default function HomePage() {
     setDosage('');
   };
 
-  const handleSaveConsultation = () => {
+  const saveConsultationInternal = (): ConsultationRecord | null => {
     if (!patientName.trim()) {
       showToast(
         isArabic
           ? 'يرجى إدخال اسم المريض أولاً'
           : 'Please enter patient name first'
       );
-      return;
+      return null;
     }
 
     const today = getLocalTodayISO();
     let finalPatientId = selectedPatientId;
 
-    // تحديث سجل المريض أو إنشاء سجل جديد في EMR
     if (finalPatientId) {
       setPatients((prev) =>
         prev.map((p) =>
@@ -202,7 +243,7 @@ export default function HomePage() {
             ? {
                 ...p,
                 fullName: patientName.trim(),
-                age: patientAge.trim(),
+                age: patientAge.trim() || p.age,
                 gender: patientGender,
                 phone: patientPhone.trim(),
                 visitsCount: (p.visitsCount || 0) + 1,
@@ -239,6 +280,7 @@ export default function HomePage() {
       chiefComplaint: chiefComplaint.trim(),
       diagnosis: diagnosis.trim(),
       clinicalNotes: clinicalNotes.trim(),
+      followUpDate: followUpDate.trim() || undefined,
       vitals: { bp, hr, temp, spo2, weightKg },
       prescriptions: rxItems,
       feeIqd: Number(feeIqd) || 0,
@@ -248,7 +290,6 @@ export default function HomePage() {
     setConsultations((prev) => [record, ...prev]);
     setActivePrintRecord(record);
 
-    // تسجيل كشفية الفحص تلقائياً في السجل المالي
     if (record.feeIqd > 0) {
       const incomeEntry: FinancialEntry = {
         id: `FIN-${Date.now()}`,
@@ -261,11 +302,25 @@ export default function HomePage() {
       setFinanceEntries((prev) => [incomeEntry, ...prev]);
     }
 
-    showToast(
-      isArabic
-        ? 'تم حفظ الزيارة والوصفة الطبية وتسجيلها في السجل المالي'
-        : 'Consultation & Rx saved successfully'
-    );
+    return record;
+  };
+
+  const handleSaveConsultation = () => {
+    const saved = saveConsultationInternal();
+    if (saved) {
+      showToast(
+        isArabic
+          ? 'تم حفظ الزيارة والوصفة الطبية وتسجيلها في السجل المالي'
+          : 'Consultation & Rx saved successfully'
+      );
+    }
+  };
+
+  const handleSaveAndOpenPrint = () => {
+    const saved = saveConsultationInternal();
+    if (saved) {
+      setSection('print_studio');
+    }
   };
 
   const handleNewBlankConsultation = () => {
@@ -276,12 +331,24 @@ export default function HomePage() {
     setChiefComplaint('');
     setDiagnosis('');
     setClinicalNotes('');
+    setFollowUpDate('');
     setRxItems([]);
     setCapturedAnatomy(null);
     setFeeIqd(settings.defaultConsultationFeeIqd);
   };
 
-  // حالة التبويب الفرعي في قسم التشريح 3D / جرعات الأطفال
+  const handleSelectThemeColor = (colorId: MedicalThemeColorId) => {
+    setSettings((prev) => ({ ...prev, themeColorId: colorId }));
+    applyMedicalColorVariables(colorId);
+    try {
+      localStorage.setItem('logos_theme_color', colorId);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new Event('logos:theme-changed'));
+  };
+
+  // التبويب الفرعي في قسم التشريح 3D / جرعات الأطفال
   const [subToolTab, setSubToolTab] = useState<'anatomy' | 'pediatrics'>(
     'anatomy'
   );
@@ -301,7 +368,7 @@ export default function HomePage() {
     [pedWeight, pedMgKgDay, pedFreq, pedConc]
   );
 
-  // حالة البحث في سجلات المرضى EMR
+  // البحث في سجلات المرضى EMR
   const [patientSearch, setPatientSearch] = useState('');
   const [newEmrName, setNewEmrName] = useState('');
   const [newEmrAge, setNewEmrAge] = useState('');
@@ -342,7 +409,7 @@ export default function HomePage() {
     showToast('تمت إضافة ملف المريض إلى السجل الإلكتروني');
   };
 
-  // حالة السجل المالي
+  // السجل المالي
   const [finType, setFinType] = useState<'income' | 'expense'>('expense');
   const [finDesc, setFinDesc] = useState('');
   const [finAmount, setFinAmount] = useState('');
@@ -375,7 +442,7 @@ export default function HomePage() {
     setFinAmount('');
   };
 
-  // تصدير واستيراد النسخ الاحتياطية
+  // النسخ الاحتياطي
   const [importStatus, setImportStatus] = useState<string | null>(null);
 
   const handleExportBackupJson = () => {
@@ -410,7 +477,12 @@ export default function HomePage() {
           setConsultations(parsed.consultations);
         if (Array.isArray(parsed.financeEntries))
           setFinanceEntries(parsed.financeEntries);
-        if (parsed.settings) setSettings(parsed.settings);
+        if (parsed.settings) {
+          setSettings(parsed.settings);
+          if (parsed.settings.themeColorId) {
+            applyMedicalColorVariables(parsed.settings.themeColorId);
+          }
+        }
         setImportStatus('تم استيراد جميع بيانات العيادة والمرضى بنجاح.');
       } catch {
         setImportStatus('تعذر قراءة الملف. تأكد أن الملف بصيغة JSON صحيحة.');
@@ -419,7 +491,6 @@ export default function HomePage() {
     reader.readAsText(file);
   };
 
-  // السجل المعروض حالياً في استوديو الطباعة
   const printableVisit: ConsultationRecord = activePrintRecord ||
     consultations[0] || {
       id: 'PREVIEW',
@@ -432,6 +503,7 @@ export default function HomePage() {
       chiefComplaint: chiefComplaint || 'فحص سريري ومتابعة',
       diagnosis: diagnosis || 'حالة مستقرة',
       clinicalNotes,
+      followUpDate: followUpDate || undefined,
       vitals: { bp, hr, temp, spo2, weightKg },
       prescriptions: rxItems,
       feeIqd,
@@ -440,9 +512,8 @@ export default function HomePage() {
 
   return (
     <div className="space-y-5">
-      {/* إشعار عائم عند الحفظ */}
       {savedToast && (
-        <div className="no-print fixed bottom-5 start-5 z-50 flex items-center gap-2 rounded-2xl bg-teal-600 px-4 py-3 text-xs font-extrabold text-white shadow-xl">
+        <div className="logos-btn-primary no-print fixed bottom-5 start-5 z-50 flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-extrabold shadow-xl">
           <CheckCircle2 className="h-4 w-4" />
           <span>{savedToast}</span>
         </div>
@@ -456,6 +527,7 @@ export default function HomePage() {
           clinicName={settings.clinicNameAr}
           language={lang}
           defaultRole="doctor"
+          onStartConsultation={handleOpenQueuePatientInConsultation}
         />
       )}
 
@@ -471,7 +543,7 @@ export default function HomePage() {
                 onClick={() => setSubToolTab('anatomy')}
                 className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 font-extrabold transition ${
                   subToolTab === 'anatomy'
-                    ? 'bg-teal-600 text-white shadow-xs'
+                    ? 'logos-btn-primary shadow-xs'
                     : 'text-clinic-secondary hover:text-clinic-ink'
                 }`}
               >
@@ -488,7 +560,7 @@ export default function HomePage() {
                 onClick={() => setSubToolTab('pediatrics')}
                 className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 font-extrabold transition ${
                   subToolTab === 'pediatrics'
-                    ? 'bg-teal-600 text-white shadow-xs'
+                    ? 'logos-btn-primary shadow-xs'
                     : 'text-clinic-secondary hover:text-clinic-ink'
                 }`}
               >
@@ -520,7 +592,7 @@ export default function HomePage() {
           ) : (
             <div className="mx-auto max-w-2xl rounded-3xl border border-clinic-border bg-clinic-card p-6 shadow-clinical">
               <div className="mb-4 flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600/15 text-teal-600">
+                <div className="logos-badge-soft flex h-10 w-10 items-center justify-center rounded-xl">
                   <Baby className="h-5 w-5" />
                 </div>
                 <div>
@@ -590,7 +662,7 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="mt-6 grid grid-cols-1 gap-3 rounded-2xl border border-teal-600/30 bg-teal-600/10 p-4 sm:grid-cols-3">
+              <div className="logos-badge-soft mt-6 grid grid-cols-1 gap-3 rounded-2xl border border-current/20 p-4 sm:grid-cols-3">
                 <div className="text-center">
                   <div className="text-[11px] font-bold text-clinic-secondary">
                     الجرعة الواحدة (mg)
@@ -604,7 +676,7 @@ export default function HomePage() {
                   <div className="text-[11px] font-bold text-clinic-secondary">
                     الكمية بالملليلتر للجرعة
                   </div>
-                  <div className="mt-1 font-mono text-xl font-extrabold text-teal-600">
+                  <div className="mt-1 font-mono text-xl font-extrabold">
                     {pediatricResult.singleDoseMl ?? '—'} ml
                   </div>
                 </div>
@@ -650,7 +722,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* إضافة مريض سريع */}
           <form
             onSubmit={handleCreateEmrPatient}
             className="grid grid-cols-1 gap-2.5 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical sm:grid-cols-12"
@@ -694,14 +765,13 @@ export default function HomePage() {
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-teal-500 sm:col-span-1"
+              className="logos-btn-primary inline-flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-extrabold sm:col-span-1"
             >
               <UserPlus className="h-4 w-4" />
               <span>حفظ</span>
             </button>
           </form>
 
-          {/* جدول المرضى */}
           <div className="overflow-hidden rounded-2xl border border-clinic-border bg-clinic-card shadow-clinical">
             {filteredPatients.length === 0 ? (
               <div className="p-8 text-center text-xs text-clinic-muted">
@@ -733,7 +803,7 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={() => handleSelectExistingPatient(p)}
-                      className="rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-teal-500"
+                      className="logos-btn-primary rounded-xl px-3.5 py-2 text-xs font-extrabold"
                     >
                       فتح في غرفة الفحص
                     </button>
@@ -760,7 +830,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {consultations.length > 0 && (
                 <select
                   value={printableVisit.id}
@@ -783,7 +853,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-teal-500"
+                className="logos-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold shadow-md"
               >
                 <Printer className="h-4 w-4" />
                 <span>طباعة الوصفة الآن</span>
@@ -791,11 +861,21 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* ورقة الوصفة الطبية القابلة للطباعة */}
-          <div className="mx-auto max-w-2xl rounded-2xl border border-slate-300 bg-white p-8 text-slate-900 shadow-lg">
-            <div className="flex items-start justify-between border-b-2 border-teal-700 pb-4">
+          <div
+            id="printable-rx-sheet"
+            className={`mx-auto rounded-2xl border border-slate-300 bg-white p-8 text-slate-900 shadow-lg ${
+              settings.paperSize === 'A4' ? 'max-w-3xl' : 'max-w-xl'
+            }`}
+          >
+            <div
+              style={{ borderBottomColor: 'var(--clinic-accent)' }}
+              className="flex items-start justify-between border-b-2 pb-4"
+            >
               <div>
-                <h1 className="text-xl font-extrabold text-teal-800">
+                <h1
+                  style={{ color: 'var(--clinic-accent)' }}
+                  className="text-xl font-extrabold"
+                >
                   {settings.clinicNameAr}
                 </h1>
                 <p className="text-sm font-bold text-slate-700">
@@ -817,7 +897,6 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* بيانات المريض */}
             <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-3 text-xs">
               <div>
                 <span className="text-slate-500">اسم المريض: </span>
@@ -848,9 +927,11 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* جدول الأدوية Rx */}
             <div className="mt-5">
-              <div className="mb-2 font-serif text-2xl font-extrabold italic text-teal-800">
+              <div
+                style={{ color: 'var(--clinic-accent)' }}
+                className="mb-2 font-serif text-2xl font-extrabold italic"
+              >
                 Rx /
               </div>
 
@@ -868,9 +949,11 @@ export default function HomePage() {
                       <div>
                         <div className="font-mono text-sm font-extrabold text-slate-900">
                           {index + 1}. {rx.drugName}{' '}
-                          <span className="font-normal text-slate-600">
-                            ({rx.dosage})
-                          </span>
+                          {rx.dosage !== '—' && (
+                            <span className="font-normal text-slate-600">
+                              ({rx.dosage})
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 text-slate-600">
                           {rx.frequency} — {rx.instructions}
@@ -885,6 +968,25 @@ export default function HomePage() {
               )}
             </div>
 
+            {(printableVisit.clinicalNotes || printableVisit.followUpDate) && (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                {printableVisit.clinicalNotes && (
+                  <div className="text-slate-700">
+                    <strong>ملاحظات وتوصيات الطبيب: </strong>
+                    <span>{printableVisit.clinicalNotes}</span>
+                  </div>
+                )}
+                {printableVisit.followUpDate && (
+                  <div className="mt-1 font-bold text-slate-900">
+                    موعد المراجعة القادمة:{' '}
+                    <span className="font-mono">
+                      {printableVisit.followUpDate}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {printableVisit.anatomySnapshot && (
               <div className="mt-5 border-t border-slate-200 pt-3">
                 <div className="mb-1.5 text-[11px] font-bold text-slate-600">
@@ -893,7 +995,7 @@ export default function HomePage() {
                 <img
                   src={printableVisit.anatomySnapshot.imageDataUrl}
                   alt="3D Anatomy Snapshot"
-                  className="h-44 w-full rounded-xl object-contain bg-slate-950"
+                  className="h-44 w-full rounded-xl bg-slate-950 object-contain"
                 />
               </div>
             )}
@@ -932,11 +1034,9 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-teal-500/30 bg-teal-500/10 p-4">
-              <div className="text-xs font-bold text-teal-700 dark:text-teal-300">
-                صافي أرباح العيادة
-              </div>
-              <div className="mt-2 font-mono text-xl font-extrabold text-teal-600">
+            <div className="logos-badge-soft rounded-2xl border border-current/25 p-4">
+              <div className="text-xs font-bold">صافي أرباح العيادة</div>
+              <div className="mt-2 font-mono text-xl font-extrabold">
                 {financeSummary.net.toLocaleString()} د.ع
               </div>
             </div>
@@ -975,7 +1075,7 @@ export default function HomePage() {
             />
             <button
               type="submit"
-              className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-teal-500 sm:col-span-2"
+              className="logos-btn-primary rounded-xl px-4 py-2 text-xs font-extrabold sm:col-span-2"
             >
               إضافة قيد مالي
             </button>
@@ -1036,14 +1136,14 @@ export default function HomePage() {
             <button
               type="button"
               onClick={handleExportBackupJson}
-              className="flex items-center justify-center gap-2 rounded-2xl bg-teal-600 py-3.5 text-xs font-extrabold text-white shadow-md hover:bg-teal-500"
+              className="logos-btn-primary flex items-center justify-center gap-2 rounded-2xl py-3.5 text-xs font-extrabold shadow-md"
             >
               <Download className="h-4 w-4" />
               <span>تصدير نسخة احتياطية كاملة (JSON)</span>
             </button>
 
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-clinic-border bg-clinic-subtle py-3.5 text-xs font-extrabold text-clinic-ink hover:border-teal-600">
-              <Upload className="h-4 w-4 text-teal-600" />
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-clinic-border bg-clinic-subtle py-3.5 text-xs font-extrabold text-clinic-ink hover:opacity-85">
+              <Upload className="logos-accent-text h-4 w-4" />
               <span>استيراد ملف بيانات سابق</span>
               <input
                 type="file"
@@ -1055,7 +1155,7 @@ export default function HomePage() {
           </div>
 
           {importStatus && (
-            <div className="rounded-xl border border-teal-500/35 bg-teal-500/10 p-3 text-xs font-bold text-teal-700 dark:text-teal-300">
+            <div className="logos-badge-soft rounded-xl border border-current/25 p-3 text-xs font-bold">
               {importStatus}
             </div>
           )}
@@ -1063,10 +1163,10 @@ export default function HomePage() {
       )}
 
       {/* =====================================================================
-          7. قسم إعدادات العيادة والهوية البصرية
+          7. قسم إعدادات العيادة ولوحة الألوان الـ 24 الكاملة
          ===================================================================== */}
       {section === 'settings' && (
-        <div className="mx-auto max-w-3xl space-y-5 rounded-3xl border border-clinic-border bg-clinic-card p-6 shadow-clinical">
+        <div className="mx-auto max-w-4xl space-y-6 rounded-3xl border border-clinic-border bg-clinic-card p-6 shadow-clinical">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-clinic-border pb-4">
             <div className="flex items-center gap-3">
               <LogosVisualIdentity size={52} />
@@ -1074,10 +1174,44 @@ export default function HomePage() {
                 <h2 className="text-base font-extrabold text-clinic-ink">
                   إعدادات العيادة وترويسة الوصفات الطبية
                 </h2>
-                <p className="font-latin text-xs text-clinic-secondary" dir="ltr">
+                <p className="text-xs text-clinic-secondary" dir="ltr">
                   logos clinic — From logos software services
                 </p>
               </div>
+            </div>
+          </div>
+
+          {/* شبكة اختيار الألوان الـ 24 */}
+          <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-4">
+            <div className="mb-3 flex items-center gap-2 text-xs font-extrabold text-clinic-ink">
+              <Palette className="logos-accent-text h-4 w-4" />
+              <span>اختر لون الهوية البصرية للعيادة (24 لوناً متاحاً):</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6">
+              {MEDICAL_THEME_PALETTE.map((color) => {
+                const isSelected = settings.themeColorId === color.id;
+                return (
+                  <button
+                    key={color.id}
+                    type="button"
+                    onClick={() => handleSelectThemeColor(color.id)}
+                    className={`flex items-center gap-2 rounded-xl border p-2 text-start text-[11px] font-bold transition ${
+                      isSelected
+                        ? 'border-clinic-ink bg-clinic-card shadow-sm scale-[1.02]'
+                        : 'border-clinic-border bg-clinic-card/60 hover:bg-clinic-card'
+                    }`}
+                  >
+                    <span
+                      style={{ backgroundColor: color.hex }}
+                      className="h-5 w-5 shrink-0 rounded-full shadow-xs"
+                    />
+                    <span className="truncate text-clinic-ink">
+                      {isArabic ? color.nameAr : color.nameEn}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1089,9 +1223,10 @@ export default function HomePage() {
               <input
                 type="text"
                 value={settings.clinicNameAr}
-                onChange={(e) =>
-                  setSettings({ ...settings, clinicNameAr: e.target.value })
-                }
+                onChange={(e) => {
+                  setSettings({ ...settings, clinicNameAr: e.target.value });
+                  window.dispatchEvent(new Event('logos:theme-changed'));
+                }}
                 className="logos-input w-full text-xs"
               />
             </div>
@@ -1104,9 +1239,10 @@ export default function HomePage() {
                 type="text"
                 dir="ltr"
                 value={settings.clinicNameEn}
-                onChange={(e) =>
-                  setSettings({ ...settings, clinicNameEn: e.target.value })
-                }
+                onChange={(e) => {
+                  setSettings({ ...settings, clinicNameEn: e.target.value });
+                  window.dispatchEvent(new Event('logos:theme-changed'));
+                }}
                 className="logos-input w-full text-xs"
               />
             </div>
@@ -1223,8 +1359,11 @@ export default function HomePage() {
           <div className="flex justify-end pt-2">
             <button
               type="button"
-              onClick={() => showToast('تم حفظ إعدادات العيادة بنجاح')}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-teal-500"
+              onClick={() => {
+                window.dispatchEvent(new Event('logos:theme-changed'));
+                showToast('تم حفظ إعدادات العيادة وتحديث الهوية البصرية');
+              }}
+              className="logos-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold shadow-md"
             >
               <Save className="h-4 w-4" />
               <span>حفظ الإعدادات</span>
@@ -1234,15 +1373,14 @@ export default function HomePage() {
       )}
 
       {/* =====================================================================
-          8. القسم الافتراضي: غرفة الفحص السريري والوصفة الطبية (Consultation & Rx)
+          8. القسم الافتراضي: غرفة الفحص السريري والوصفة الطبية
          ===================================================================== */}
       {section === 'consultation' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* العمود الأيمن: بيانات المريض والفحص السريري والعلامات الحيوية */}
           <div className="space-y-4 rounded-3xl border border-clinic-border bg-clinic-card p-5 shadow-clinical lg:col-span-6">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinic-border pb-3">
               <div className="flex items-center gap-2">
-                <Stethoscope className="h-5 w-5 text-teal-600" />
+                <Stethoscope className="logos-accent-text h-5 w-5" />
                 <h2 className="text-sm font-extrabold text-clinic-ink">
                   غرفة الفحص السريري والتشخيص
                 </h2>
@@ -1251,13 +1389,12 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleNewBlankConsultation}
-                className="rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-1.5 text-[11px] font-bold text-clinic-ink hover:border-teal-600/40"
+                className="rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-1.5 text-[11px] font-bold text-clinic-ink hover:opacity-85"
               >
                 + زيارة جديدة
               </button>
             </div>
 
-            {/* اختيار مريض مسجل مسبقاً إن وجد */}
             {patients.length > 0 && (
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-clinic-secondary">
@@ -1327,7 +1464,7 @@ export default function HomePage() {
 
               <div className="sm:col-span-6">
                 <label className="mb-1 flex items-center gap-1 text-xs font-bold text-clinic-ink">
-                  <Phone className="h-3 w-3 text-teal-600" />
+                  <Phone className="logos-accent-text h-3 w-3" />
                   <span>رقم الهاتف (واتساب)</span>
                 </label>
                 <input
@@ -1353,10 +1490,10 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* العلامات الحيوية Vitals */}
+            {/* العلامات الحيوية */}
             <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3">
               <div className="mb-2 flex items-center gap-1.5 text-[11px] font-extrabold text-clinic-ink">
-                <Activity className="h-3.5 w-3.5 text-teal-600" />
+                <Activity className="logos-accent-text h-3.5 w-3.5" />
                 <span>العلامات الحيوية (Vital Signs)</span>
               </div>
               <div className="grid grid-cols-5 gap-2 text-center">
@@ -1450,37 +1587,51 @@ export default function HomePage() {
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-bold text-clinic-ink">
-                ملاحظات الفحص والتحاليل المطلوبة
-              </label>
-              <textarea
-                rows={2}
-                value={clinicalNotes}
-                onChange={(e) => setClinicalNotes(e.target.value)}
-                placeholder="ملاحظات الطبيب أو الفحوصات المختبرية والشعاعية..."
-                className="logos-input w-full text-xs"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-8">
+                <label className="mb-1 block text-xs font-bold text-clinic-ink">
+                  الملاحظات السريرية وتوصيات المراجع (تطبع في الوصفة)
+                </label>
+                <textarea
+                  rows={2}
+                  value={clinicalNotes}
+                  onChange={(e) => setClinicalNotes(e.target.value)}
+                  placeholder="ملاحظات الطبيب، الحمية، أو التحاليل المطلوبة..."
+                  className="logos-input w-full text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <label className="mb-1 flex items-center gap-1 text-xs font-bold text-clinic-ink">
+                  <Calendar className="logos-accent-text h-3 w-3" />
+                  <span>موعد المراجعة</span>
+                </label>
+                <input
+                  type="date"
+                  value={followUpDate}
+                  onChange={(e) => setFollowUpDate(e.target.value)}
+                  className="logos-input w-full font-mono text-xs"
+                />
+              </div>
             </div>
           </div>
 
-          {/* العمود الأيسر: كتابة الوصفة الطبية (Rx) والحفظ والطباعة */}
+          {/* العمود الأيسر: كتابة الوصفة الطبية */}
           <div className="flex flex-col justify-between space-y-4 rounded-3xl border border-clinic-border bg-clinic-card p-5 shadow-clinical lg:col-span-6">
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-clinic-border pb-3">
                 <div className="flex items-center gap-2">
-                  <Pill className="h-5 w-5 text-teal-600" />
+                  <Pill className="logos-accent-text h-5 w-5" />
                   <h2 className="text-sm font-extrabold text-clinic-ink">
                     الوصفة الطبية الإلكترونية (Rx)
                   </h2>
                 </div>
 
-                <span className="rounded-full bg-teal-600/10 px-2.5 py-0.5 font-mono text-xs font-bold text-teal-700 dark:text-teal-300">
+                <span className="logos-badge-soft rounded-full px-2.5 py-0.5 font-mono text-xs font-bold">
                   {rxItems.length} أدوية
                 </span>
               </div>
 
-              {/* نموذج إضافة دواء */}
               <form
                 onSubmit={handleAddDrugToRx}
                 className="space-y-2.5 rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-3.5"
@@ -1535,14 +1686,13 @@ export default function HomePage() {
 
                 <button
                   type="submit"
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-2.5 text-xs font-extrabold text-white transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+                  className="logos-btn-primary flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold"
                 >
                   <Plus className="h-4 w-4" />
                   <span>إضافة الدواء إلى الوصفة</span>
                 </button>
               </form>
 
-              {/* قائمة الأدوية المضافة للوصفة */}
               <div className="max-h-64 space-y-2 overflow-y-auto">
                 {rxItems.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-clinic-border p-8 text-center text-xs text-clinic-muted">
@@ -1555,7 +1705,10 @@ export default function HomePage() {
                       className="flex items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-subtle/40 px-3.5 py-2.5 text-xs"
                     >
                       <div>
-                        <div className="font-mono font-extrabold text-clinic-ink" dir="ltr">
+                        <div
+                          className="font-mono font-extrabold text-clinic-ink"
+                          dir="ltr"
+                        >
                           {idx + 1}. {item.drugName}
                         </div>
                         <div className="mt-0.5 text-[11px] text-clinic-secondary">
@@ -1580,12 +1733,11 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* أزرار الحفظ والانتقال للطباعة */}
             <div className="grid grid-cols-1 gap-2.5 border-t border-clinic-border pt-4 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={handleSaveConsultation}
-                className="flex items-center justify-center gap-2 rounded-xl bg-teal-600 py-3 text-xs font-extrabold text-white shadow-md transition hover:bg-teal-500"
+                className="logos-btn-primary flex items-center justify-center gap-2 rounded-xl py-3 text-xs font-extrabold shadow-md"
               >
                 <Save className="h-4 w-4" />
                 <span>حفظ الزيارة والسجل</span>
@@ -1593,11 +1745,8 @@ export default function HomePage() {
 
               <button
                 type="button"
-                onClick={() => {
-                  handleSaveConsultation();
-                  setSection('print_studio');
-                }}
-                className="flex items-center justify-center gap-2 rounded-xl border border-teal-600 bg-teal-600/10 py-3 text-xs font-extrabold text-teal-700 transition hover:bg-teal-600/20 dark:text-teal-300"
+                onClick={handleSaveAndOpenPrint}
+                className="logos-badge-soft flex items-center justify-center gap-2 rounded-xl border border-current/30 py-3 text-xs font-extrabold hover:opacity-85"
               >
                 <FileText className="h-4 w-4" />
                 <span>حفظ ومعاينة الطباعة</span>
