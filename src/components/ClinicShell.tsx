@@ -98,10 +98,10 @@ export default function ClinicShell({
   const [activeColorId, setActiveColorId] =
     useState<MedicalThemeColorId>('teal');
   const [clinicTitleAr, setClinicTitleAr] = useState(
-    DEFAULT_CLINIC_SETTINGS.clinicNameAr
+    DEFAULT_CLINIC_SETTINGS.clinicNameAr || DEFAULT_CLINIC_SETTINGS.clinicName
   );
   const [clinicTitleEn, setClinicTitleEn] = useState(
-    DEFAULT_CLINIC_SETTINGS.clinicNameEn
+    DEFAULT_CLINIC_SETTINGS.clinicNameEn || 'LOGOS Clinic'
   );
 
   useEffect(() => {
@@ -120,8 +120,12 @@ export default function ClinicShell({
         const rawSettings = localStorage.getItem('logos_clinic_settings_v2');
         if (rawSettings) {
           const parsed = JSON.parse(rawSettings);
-          if (parsed?.clinicNameAr) setClinicTitleAr(parsed.clinicNameAr);
-          if (parsed?.clinicNameEn) setClinicTitleEn(parsed.clinicNameEn);
+          if (parsed?.clinicNameAr || parsed?.clinicName) {
+            setClinicTitleAr(parsed.clinicNameAr || parsed.clinicName);
+          }
+          if (parsed?.clinicNameEn || parsed?.clinicName) {
+            setClinicTitleEn(parsed.clinicNameEn || parsed.clinicName);
+          }
           if (parsed?.themeColorId) setActiveColorId(parsed.themeColorId);
         }
       } catch {
@@ -319,7 +323,6 @@ export default function ClinicShell({
           </div>
 
           <div className="relative flex items-center gap-2">
-            {/* منتقي الألوان الـ 24 السريع */}
             <button
               type="button"
               onClick={() => setColorPickerOpen((v) => !v)}
