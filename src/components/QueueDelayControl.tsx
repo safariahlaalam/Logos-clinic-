@@ -10,6 +10,8 @@ import {
   ArrowUpDown,
   AlertCircle,
   Calendar,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   DelayInitiator,
@@ -27,7 +29,7 @@ import { UiLanguage } from '@/types/logos';
 interface QueueDelayControlProps<T extends QueueAppointmentItem> {
   appointments: T[];
   onApplyAppointments: (updated: T[], record: QueueDelayRecord) => void;
-  initiatedBy: DelayInitiator; // 'doctor' | 'secretary'
+  initiatedBy: DelayInitiator;
   clinicName?: string;
   language?: UiLanguage;
 }
@@ -65,7 +67,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
   const [open, setOpen] = useState(false);
   const [direction, setDirection] = useState<'delay' | 'advance'>('delay');
 
-  // حقول اختيارية للأيام والساعات والدقائق
   const [daysInput, setDaysInput] = useState<string>('0');
   const [hoursInput, setHoursInput] = useState<string>('0');
   const [minutesInput, setMinutesInput] = useState<string>('20');
@@ -73,6 +74,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
   const [targetDateFilter, setTargetDateFilter] = useState<string>('all');
   const [reason, setReason] = useState<string>('');
   const [lastRecord, setLastRecord] = useState<QueueDelayRecord | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   const parsedDays = useMemo(() => {
     const v = parseInt(daysInput, 10);
@@ -92,7 +94,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
   const totalMagnitudeMinutes =
     parsedDays * 1440 + parsedHours * 60 + parsedMinutes;
 
-  // استخراج التواريخ المتاحة في القائمة إن وجدت أكثر من يوم
   const availableDates = useMemo(() => {
     const set = new Set<string>();
     appointments.forEach((a) => {
@@ -102,7 +103,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
     return Array.from(set).sort();
   }, [appointments]);
 
-  // المواعيد المنتظرة التي ستتأثر بالتعديل
   const eligiblePatients = useMemo(() => {
     return appointments.filter((a) => {
       const st = (a.status || 'waiting').toLowerCase();
@@ -123,7 +123,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
     });
   }, [appointments, targetDateFilter]);
 
-  // معاينة حية لأول موعد منتظر ليرى الطبيب/السكرتير التاريخ والوقت الجديدين قبل التأكيد
   const livePreview = useMemo(() => {
     if (eligiblePatients.length === 0 || totalMagnitudeMinutes <= 0) {
       return null;
@@ -178,11 +177,25 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
 
     onApplyAppointments(updatedAppointments, record);
     setLastRecord(record);
+    setCopiedSummary(false);
+  };
+
+  const handleCopyAllSchedules = () => {
+    if (!lastRecord) return;
+    const summaryLines = [
+      `تحديث مواعيد ${clinicName || 'العيادة'} (${lastRecord.humanLabelAr}):`,
+      ...eligiblePatients.map(
+        (p, idx) =>
+          `${idx + 1}. ${p.patientName} — ${p.updatedDateLabel || p.appointmentDate || ''} (${p.estimatedTime || p.scheduledTime || ''}) ${p.phone ? `- ${p.phone}` : ''}`
+      ),
+    ];
+    navigator.clipboard?.writeText(summaryLines.join('\n'));
+    setCopiedSummary(true);
+    setTimeout(() => setCopiedSummary(false), 2500);
   };
 
   return (
     <>
-      {/* زر الفتح في شريط الطابور للطبيب أو السكرتير */}
       <button
         type="button"
         onClick={() => {
@@ -204,14 +217,12 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
         )}
       </button>
 
-      {/* نافذة التحكم المرنة */}
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <div
             dir={isArabic ? 'rtl' : 'ltr'}
             className="w-full max-w-xl overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl"
           >
-            {/* الرأس */}
             <div className="flex items-center justify-between border-b border-clinic-border bg-clinic-subtle/60 px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -258,12 +269,28 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     </div>
                   </div>
 
-                  {/* إشعار المراجعين عبر واتساب بالتاريخ واليوم الجديدين */}
                   {eligiblePatients.length > 0 && (
                     <div className="space-y-2">
-                      <div className="text-xs font-extrabold text-clinic-ink">
-                        إبلاغ المراجعين بالمواعيد الجديدة عبر واتساب:
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-clinic-ink">
+                          إبلاغ المراجعين بالمواعيد الجديدة عبر واتساب:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyAllSchedules}
+                          className="inline-flex items-center gap-1 rounded-lg border border-clinic-border bg-clinic-subtle px-2.5 py-1 text-[11px] font-bold text-clinic-ink hover:opacity-85"
+                        >
+                          {copiedSummary ? (
+                            <Check className="h-3 w-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>
+                            {copiedSummary ? 'تم النسخ' : 'نسخ القائمة كاملة'}
+                          </span>
+                        </button>
                       </div>
+
                       <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-clinic-border bg-clinic-subtle/40 p-2.5">
                         {eligiblePatients.map((patient) => {
                           const waPhone = formatIraqiWhatsAppPhone(
@@ -292,7 +319,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                                 </div>
                                 <div className="text-[11px] text-clinic-secondary">
                                   {patient.updatedDateLabel && (
-                                    <span className="font-semibold text-teal-600 dark:text-teal-400">
+                                    <span className="logos-accent-text font-semibold">
                                       {patient.updatedDateLabel}
                                     </span>
                                   )}
@@ -340,7 +367,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     <button
                       type="button"
                       onClick={() => setOpen(false)}
-                      className="rounded-xl bg-teal-600 px-5 py-2 text-xs font-extrabold text-white hover:bg-teal-500"
+                      className="logos-btn-primary rounded-xl px-5 py-2 text-xs font-extrabold"
                     >
                       إغلاق
                     </button>
@@ -348,7 +375,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                 </div>
               ) : (
                 <form onSubmit={handleConfirmShift} className="space-y-4">
-                  {/* اختيار الاتجاه: تأجيل أو تقديم */}
                   <div className="grid grid-cols-2 gap-2 rounded-2xl border border-clinic-border bg-clinic-subtle p-1">
                     <button
                       type="button"
@@ -367,7 +393,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                       onClick={() => setDirection('advance')}
                       className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
                         direction === 'advance'
-                          ? 'bg-teal-600 text-white shadow-xs'
+                          ? 'logos-btn-primary shadow-xs'
                           : 'text-clinic-secondary hover:text-clinic-ink'
                       }`}
                     >
@@ -376,7 +402,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     </button>
                   </div>
 
-                  {/* اختصارات سريعة تشمل الدقائق والساعات والأيام */}
                   <div>
                     <label className="mb-1.5 block text-xs font-extrabold text-clinic-ink">
                       اختصارات سريعة:
@@ -400,8 +425,8 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                             }
                             className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                               isSelected
-                                ? 'border-teal-600 bg-teal-600 text-white'
-                                : 'border-clinic-border bg-clinic-subtle text-clinic-ink hover:border-teal-600/50'
+                                ? 'logos-btn-primary border-transparent'
+                                : 'border-clinic-border bg-clinic-subtle text-clinic-ink'
                             }`}
                           >
                             {preset.labelAr}
@@ -411,7 +436,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     </div>
                   </div>
 
-                  {/* إدخال مخصص: أيام + ساعات + دقائق */}
                   <div>
                     <label className="mb-1.5 block text-xs font-extrabold text-clinic-ink">
                       أو أدخل المدة يدوياً (أيام / ساعات / دقائق):
@@ -461,11 +485,10 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     </div>
                   </div>
 
-                  {/* تصفية حسب يوم محدد إذا كان هناك أكثر من تاريخ */}
                   {availableDates.length > 1 && (
                     <div>
                       <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-clinic-ink">
-                        <Calendar className="h-3.5 w-3.5 text-teal-600" />
+                        <Calendar className="logos-accent-text h-3.5 w-3.5" />
                         <span>نطاق التطبيق:</span>
                       </label>
                       <select
@@ -485,7 +508,6 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     </div>
                   )}
 
-                  {/* سبب التعديل (اختياري) */}
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
                       سبب التعديل (اختياري — يظهر في إشعار المراجع):
@@ -496,7 +518,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                           key={r}
                           type="button"
                           onClick={() => setReason(r)}
-                          className="rounded-lg border border-clinic-border bg-clinic-subtle/70 px-2.5 py-1 text-[11px] font-semibold text-clinic-secondary hover:border-teal-600/40 hover:text-clinic-ink"
+                          className="rounded-lg border border-clinic-border bg-clinic-subtle/70 px-2.5 py-1 text-[11px] font-semibold text-clinic-secondary hover:text-clinic-ink"
                         >
                           {r}
                         </button>
@@ -511,10 +533,9 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                     />
                   </div>
 
-                  {/* معاينة حية للتاريخ والوقت الجديد قبل التأكيد */}
                   {livePreview && (
-                    <div className="rounded-2xl border border-teal-600/30 bg-teal-600/10 p-3 text-xs">
-                      <div className="font-extrabold text-teal-800 dark:text-teal-300">
+                    <div className="logos-badge-soft rounded-2xl border border-current/20 p-3 text-xs">
+                      <div className="font-extrabold">
                         معاينة التغيير (مثال: {livePreview.patientName}):
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
@@ -522,14 +543,13 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                           {livePreview.beforeText}
                         </span>
                         <span className="font-bold text-clinic-ink">←</span>
-                        <span className="font-extrabold text-teal-700 dark:text-teal-300">
+                        <span className="font-extrabold">
                           {livePreview.afterText}
                         </span>
                       </div>
                     </div>
                   )}
 
-                  {/* ملخص التأكيد */}
                   <div className="flex items-center gap-2 rounded-xl border border-clinic-border bg-clinic-subtle/60 px-3.5 py-2.5 text-xs text-clinic-secondary">
                     <AlertCircle className="h-4 w-4 shrink-0 text-amber-500" />
                     <span>
@@ -567,7 +587,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                         totalMagnitudeMinutes <= 0 ||
                         eligiblePatients.length === 0
                       }
-                      className="rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:bg-teal-500 disabled:opacity-50"
+                      className="logos-btn-primary rounded-xl px-5 py-2.5 text-xs font-extrabold shadow-md disabled:opacity-50"
                     >
                       تأكيد وتحديث جميع المواعيد
                     </button>
