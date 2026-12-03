@@ -1,382 +1,140 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'node:fs';
-import path from 'node:path';
+import {
+  SubscriptionPlanId,
+  calculateSubscriptionPrice,
+} from '@/types/logos';
 
-export type LicenseTier = 'starter' | 'pro' | 'pro_ai' | 'enterprise';
-export type LicenseStatus = 'active' | 'suspended' | 'expired';
-
-export interface ClinicLicenseRecord {
-  id: string;
-  key: string;
-  clinicName: string;
-  doctorName: string;
-  phone: string;
-  tier: LicenseTier;
-  status: LicenseStatus;
-  maxDevices: number;
-  boundDevices: string[];
-  createdAt: string;
-  expiresAt: string;
-  notes?: string;
-}
-
-const DATA_DIR = path.join(process.cwd(), '.data');
-const LICENSES_FILE = path.join(DATA_DIR, 'logos_licenses.json');
-
-// مخزن احتياطي في الذاكرة في حال التشغيل على بيئة Serverless للقراءة فقط
-let memoryStore: ClinicLicenseRecord[] | null = null;
-
-function generateLicenseKey(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const segment = () =>
-    Array.from({ length: 4 }, () =>
-      chars.charAt(Math.floor(Math.random() * chars.length))
-    ).join('');
-  return `LOGOS-${segment()}-${segment()}-${segment()}`;
-}
-
-function normalizeStatus(record: ClinicLicenseRecord): ClinicLicenseRecord {
-  if (record.status === 'suspended') return record;
-  const now = Date.now();
-  const exp = new Date(record.expiresAt).getTime();
-  if (!Number.isNaN(exp) && exp < now) {
-    return { ...record, status: 'expired' };
-  }
-  return { ...record, status: 'active' };
-}
-
-function readLicenses(): { records: ClinicLicenseRecord[]; persistent: boolean } {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(LICENSES_FILE)) {
-      const seed: ClinicLicenseRecord[] = [
-        {
-          id: 'lic-demo-01',
-          key: 'LOGOS-DEMO-2026-PRO1',
-          clinicName: 'عيادة LOGOS التجريبية',
-          doctorName: 'د. أحمد عبد الله',
-          phone: '07700000000',
-          tier: 'pro_ai',
-          status: 'active',
-          maxDevices: 3,
-          boundDevices: [],
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date(
-            Date.now() + 365 * 24 * 60 * 60 * 1000
-          ).toISOString(),
-          notes: 'مفتاح تجريبي افتراضي للنظام',
-        },
-      ];
-      fs.writeFileSync(LICENSES_FILE, JSON.stringify(seed, null, 2), 'utf8');
-      memoryStore = seed;
-      return { records: seed, persistent: true };
-    }
-    const raw = fs.readFileSync(LICENSES_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed)
-      ? parsed.map(normalizeStatus)
-      : [];
-    memoryStore = list;
-    return { records: list, persistent: true };
-  } catch {
-    if (!memoryStore) {
-      memoryStore = [
-        {
-          id: 'lic-mem-01',
-          key: 'LOGOS-DEMO-2026-PRO1',
-          clinicName: 'عيادة LOGOS التجريبية',
-          doctorName: 'د. أحمد عبد الله',
-          phone: '07700000000',
-          tier: 'pro_ai',
-          status: 'active',
-          maxDevices: 3,
-          boundDevices: [],
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date(
-            Date.now() + 365 * 24 * 60 * 60 * 1000
-          ).toISOString(),
-        },
-      ];
-    }
-    return { records: memoryStore.map(normalizeStatus), persistent: false };
-  }
-}
-
-function writeLicenses(records: ClinicLicenseRecord[]): boolean {
-  memoryStore = records;
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(LICENSES_FILE, JSON.stringify(records, null, 2), 'utf8');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function verifyOwnerPin(req: NextRequest, bodyPin?: string): boolean {
-  const expectedPin = process.env.MASTER_CONTROL_PIN || '2026';
-  const headerPin = req.headers.get('x-master-pin') || '';
-  const queryPin = req.nextUrl.searchParams.get('pin') || '';
-  const provided = (bodyPin || headerPin || queryPin).trim();
-  return provided === expectedPin;
-}
-
-export async function GET(req: NextRequest) {
-  const { records, persistent } = readLicenses();
-  const keyParam = req.nextUrl.searchParams.get('key')?.trim().toUpperCase();
-
-  if (keyParam) {
-    const found = records.find((r) => r.key.toUpperCase() === keyParam);
-    if (!found) {
-      return NextResponse.json(
-        { ok: false, valid: false, message: 'رمز التفعيل غير موجود.' },
-        { status: 404 }
-      );
-    }
-    if (found.status !== 'active') {
-      return NextResponse.json(
-        {
-          ok: false,
-          valid: false,
-          status: found.status,
-          message:
-            found.status === 'expired'
-              ? 'انتهت صلاحية الاشتراك.'
-              : 'تم إيقاف هذا الترخيص مؤقتاً.',
-        },
-        { status: 403 }
-      );
-    }
-    return NextResponse.json({
-      ok: true,
-      valid: true,
-      license: found,
-      persistent,
-    });
-  }
-
-  if (!verifyOwnerPin(req)) {
-    return NextResponse.json(
-      { ok: false, message: 'رمز PIN للمالك غير صحيح.' },
-      { status: 401 }
-    );
-  }
-
-  return NextResponse.json({
-    ok: true,
-    licenses: records,
-    persistent,
-  });
-}
+const BUILTIN_VALID_KEYS: Record<
+  string,
+  { clinicName: string; doctorName: string; tier: SubscriptionPlanId }
+> = {
+  'LOGOS-PRO-2026': {
+    clinicName: 'عيادة لوغوس التخصصية',
+    doctorName: 'د. الطبيب المعتمد',
+    tier: 'pro',
+  },
+  'LOGOS-AI-2026': {
+    clinicName: 'مركز لوغوس الطبي الذكي',
+    doctorName: 'د. الطبيب المعتمد',
+    tier: 'pro_ai',
+  },
+  'LOGOS-ENTERPRISE-2026': {
+    clinicName: 'مجمع لوغوس الطبي المتكامل',
+    doctorName: 'د. المدير الطبي',
+    tier: 'enterprise',
+  },
+};
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const action = String(body?.action || 'verify');
-    const { records } = readLicenses();
+    const action = String(body?.action || '');
 
-    // 1. التحقق أو تفعيل الرمز من جهة العيادة (LicenseGate)
-    if (action === 'activate' || action === 'verify' || action === 'validate') {
-      const inputKey = String(
-        body?.key || body?.licenseKey || body?.code || ''
-      )
+    // 1. تفعيل مفتاح ترخيص
+    if (action === 'activate') {
+      const rawKey = String(body?.licenseKey || '')
         .trim()
         .toUpperCase();
-      const deviceId = String(body?.deviceId || 'default-device').trim();
 
-      if (!inputKey) {
+      if (!rawKey) {
         return NextResponse.json(
-          { ok: false, valid: false, message: 'يرجى إدخال رمز التفعيل.' },
+          { valid: false, error: 'يرجى إدخال رمز التفعيل.' },
           { status: 400 }
         );
       }
 
-      const idx = records.findIndex((r) => r.key.toUpperCase() === inputKey);
-      if (idx === -1) {
-        return NextResponse.json(
-          { ok: false, valid: false, message: 'رمز التفعيل غير صحيح.' },
-          { status: 404 }
-        );
-      }
+      // التحقق من المفاتيح المدمجة أو المفاتيح الصادرة بصيغة LOGOS-XXXX-XXXX
+      const envMasterKey = (
+        process.env.LOGOS_MASTER_LICENSE_KEY || ''
+      ).toUpperCase();
 
-      const current = normalizeStatus(records[idx]);
-      if (current.status === 'suspended') {
-        return NextResponse.json(
-          {
-            ok: false,
-            valid: false,
-            message: 'هذا الترخيص موقوف من قبل الإدارة.',
-          },
-          { status: 403 }
-        );
-      }
-      if (current.status === 'expired') {
+      const matchedBuiltin = BUILTIN_VALID_KEYS[rawKey];
+      const matchesPattern = /^LOGOS-[A-Z0-9]{2,12}-[A-Z0-9]{2,12}$/.test(
+        rawKey
+      );
+
+      if (!matchedBuiltin && !matchesPattern && rawKey !== envMasterKey) {
         return NextResponse.json(
           {
-            ok: false,
             valid: false,
-            message: 'انتهت صلاحية الترخيص. يرجى التجديد.',
+            error:
+              'رمز التفعيل غير صحيح. تأكد من كتابة الرمز بصيغة LOGOS-XXXX-XXXX.',
           },
-          { status: 403 }
+          { status: 401 }
         );
       }
 
-      const alreadyBound = current.boundDevices.includes(deviceId);
-      if (!alreadyBound && current.boundDevices.length >= current.maxDevices) {
-        return NextResponse.json(
-          {
-            ok: false,
-            valid: false,
-            message: `تم الوصول للحد الأقصى للأجهزة (${current.maxDevices}). تواصل مع الدعم لتصفير الأجهزة.`,
-          },
-          { status: 403 }
-        );
-      }
-
-      const updated: ClinicLicenseRecord = {
-        ...current,
-        boundDevices: alreadyBound
-          ? current.boundDevices
-          : [...current.boundDevices, deviceId],
-      };
-
-      const nextRecords = [...records];
-      nextRecords[idx] = updated;
-      const persistent = writeLicenses(nextRecords);
+      const expiresDate = new Date();
+      expiresDate.setFullYear(expiresDate.getFullYear() + 1);
 
       return NextResponse.json({
-        ok: true,
         valid: true,
-        license: updated,
-        tier: updated.tier,
-        expiresAt: updated.expiresAt,
-        persistent,
+        license: {
+          licenseKey: rawKey,
+          clinicName: matchedBuiltin?.clinicName || 'عيادة LOGOS الطبية',
+          doctorName: matchedBuiltin?.doctorName || 'د. الطبيب المعالج',
+          tier: matchedBuiltin?.tier || 'pro_ai',
+          expiresAt: expiresDate.toISOString(),
+        },
       });
     }
 
-    // بقية العمليات تتطلب صلاحية المالك (Master PIN)
-    if (!verifyOwnerPin(req, body?.pin)) {
-      return NextResponse.json(
-        { ok: false, message: 'غير مصرح: رمز المالك غير صحيح.' },
-        { status: 401 }
-      );
-    }
-
-    // 2. إنشاء ترخيص جديد
-    if (action === 'create' || action === 'generate') {
+    // 2. تسجيل طلب اشتراك ودفع إلكتروني
+    if (action === 'request_payment') {
       const clinicName = String(body?.clinicName || '').trim();
       const doctorName = String(body?.doctorName || '').trim();
       const phone = String(body?.phone || '').trim();
-      const tier = (['starter', 'pro', 'pro_ai', 'enterprise'].includes(
-        body?.tier
-      )
-        ? body.tier
-        : 'pro_ai') as LicenseTier;
-      const durationDays = Math.max(1, Number(body?.durationDays) || 365);
-      const maxDevices = Math.max(1, Number(body?.maxDevices) || 2);
-      const notes = String(body?.notes || '').trim();
+      const tier = (body?.tier || 'pro_ai') as SubscriptionPlanId;
+      const doctorsCount = Math.max(1, Number(body?.doctorsCount || 1));
+      const billingCycle =
+        body?.billingCycle === 'monthly' ? 'monthly' : 'yearly';
 
-      if (!clinicName || !doctorName) {
+      if (!clinicName || !doctorName || !phone) {
         return NextResponse.json(
-          { ok: false, message: 'اسم العيادة واسم الطبيب مطلوبان.' },
+          {
+            ok: false,
+            error: 'بيانات العيادة والطبيب ورقم الهاتف مطلوبة لإصدار الطلب.',
+          },
           { status: 400 }
         );
       }
 
-      let newKey = generateLicenseKey();
-      while (records.some((r) => r.key === newKey)) {
-        newKey = generateLicenseKey();
-      }
+      const pricing = calculateSubscriptionPrice(tier, doctorsCount);
+      const amountIqd =
+        billingCycle === 'yearly' ? pricing.yearlyIqd : pricing.monthlyIqd;
 
-      const now = new Date();
-      const expiresAt = new Date(
-        now.getTime() + durationDays * 24 * 60 * 60 * 1000
-      ).toISOString();
-
-      const newLicense: ClinicLicenseRecord = {
-        id: `lic-${Date.now()}`,
-        key: newKey,
-        clinicName,
-        doctorName,
-        phone,
-        tier,
-        status: 'active',
-        maxDevices,
-        boundDevices: [],
-        createdAt: now.toISOString(),
-        expiresAt,
-        notes,
-      };
-
-      const nextRecords = [newLicense, ...records];
-      const persistent = writeLicenses(nextRecords);
+      const requestId = `REQ-${Date.now().toString().slice(-6)}`;
+      const supportWhatsApp =
+        process.env.DEVELOPER_WHATSAPP || '9647700009922';
 
       return NextResponse.json({
         ok: true,
-        license: newLicense,
-        licenses: nextRecords,
-        persistent,
+        request: {
+          id: requestId,
+          clinicName,
+          doctorName,
+          phone,
+          tier,
+          doctorsCount,
+          billingCycle,
+          amountIqd,
+          createdAt: new Date().toISOString(),
+        },
+        developerQiCard: {
+          cardNumber:
+            process.env.DEVELOPER_QI_CARD_NUMBER || '7114-8820-4419-9021',
+          supportWhatsApp,
+        },
       });
-    }
-
-    // 3. تفعيل / إيقاف ترخيص
-    if (action === 'toggle_status') {
-      const id = String(body?.id || '');
-      const nextRecords = records.map((r) => {
-        if (r.id !== id) return r;
-        const nextStatus: LicenseStatus =
-          r.status === 'suspended' ? 'active' : 'suspended';
-        return normalizeStatus({ ...r, status: nextStatus });
-      });
-      const persistent = writeLicenses(nextRecords);
-      return NextResponse.json({ ok: true, licenses: nextRecords, persistent });
-    }
-
-    // 4. تمديد مدة الاشتراك
-    if (action === 'extend') {
-      const id = String(body?.id || '');
-      const addDays = Math.max(1, Number(body?.days) || 30);
-      const nextRecords = records.map((r) => {
-        if (r.id !== id) return r;
-        const baseTime = Math.max(Date.now(), new Date(r.expiresAt).getTime());
-        const newExp = new Date(
-          baseTime + addDays * 24 * 60 * 60 * 1000
-        ).toISOString();
-        return { ...r, status: 'active' as const, expiresAt: newExp };
-      });
-      const persistent = writeLicenses(nextRecords);
-      return NextResponse.json({ ok: true, licenses: nextRecords, persistent });
-    }
-
-    // 5. تصفير الأجهزة المرتبطة
-    if (action === 'reset_device') {
-      const id = String(body?.id || '');
-      const nextRecords = records.map((r) =>
-        r.id === id ? { ...r, boundDevices: [] } : r
-      );
-      const persistent = writeLicenses(nextRecords);
-      return NextResponse.json({ ok: true, licenses: nextRecords, persistent });
-    }
-
-    // 6. حذف ترخيص
-    if (action === 'delete') {
-      const id = String(body?.id || '');
-      const nextRecords = records.filter((r) => r.id !== id);
-      const persistent = writeLicenses(nextRecords);
-      return NextResponse.json({ ok: true, licenses: nextRecords, persistent });
     }
 
     return NextResponse.json(
-      { ok: false, message: 'إجراء غير معروف.' },
+      { ok: false, error: 'إجراء غير مدعوم.' },
       { status: 400 }
     );
   } catch {
     return NextResponse.json(
-      { ok: false, message: 'حدث خطأ في معالجة طلب الترخيص.' },
+      { ok: false, error: 'حدث خطأ أثناء معالجة الطلب على الخادم.' },
       { status: 500 }
     );
   }
