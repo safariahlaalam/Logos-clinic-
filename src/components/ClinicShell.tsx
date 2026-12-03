@@ -17,13 +17,13 @@ PanelRightOpen,
 Sun,
 Moon,
 Languages,
-Activity,
 ChevronLeft,
 ChevronRight,
 Menu,
 X,
 } from 'lucide-react';
 import { UiLanguage, WorkspaceSectionId } from '@/types/logos';
+import { LogosVisualIdentity } from '@/components/ui/LogosVisualIdentity';
 interface SidebarNavItem {
 id: WorkspaceSectionId | 'master_control';
 labelAr: string;
@@ -254,9 +254,10 @@ onClick={() => setMobileDrawerOpen(false)}
 <aside className={asideClasses}>
 <div className="flex h-15 items-center justify-between border-b border-clinic-border px-3.5">
 <div className="flex items-center gap-2.5 overflow-hidden">
-<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
-<Activity className="h-5 w-5" />
-</div>
+<LogosVisualIdentity
+  size={38}
+  className="rounded-full shadow-xs ring-1 ring-slate-300 dark:ring-white/25"
+/>
 {!sidebarCollapsed && (
 <div className="min-w-0">
 <div className="truncate text-sm font-extrabold tracking-tight text-clinic-ink">
