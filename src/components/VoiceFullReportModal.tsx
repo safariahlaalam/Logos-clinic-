@@ -1,229 +1,108 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  CheckCircle2,
-  Mic,
-  MicOff,
-  Sparkles,
-  Wand2,
-  X,
-} from 'lucide-react';
-import { SpecialtyId, UiLanguage } from '@/types/logos';
+import React, { useState } from 'react';
+import { Mic, Square, Sparkles, X, CheckSquare } from 'lucide-react';
+import { SpecialtyId } from '@/types/logos';
 
-export interface VoiceFullReportResult {
-  chiefComplaint?: string;
-  historyOfPresentIllness?: string;
-  examinationFindings?: string;
-  diagnosis?: string;
-  clinicalAdvice?: string;
-  vitalSigns?: {
-    bp?: string;
-    hr?: string;
-    temp?: string;
-    spo2?: string;
-    rr?: string;
-    rbs?: string;
-    weight?: string;
-    height?: string;
-  };
-  prescriptions?: Array<{
-    drugName: string;
-    genericName?: string;
-    dosage: string;
-    frequency: string;
-    duration: string;
-    instructions?: string;
-  }>;
-  diagnostics?: Array<{
-    type: 'lab' | 'imaging' | 'radiology' | 'procedure' | string;
-    name: string;
-    urgency?: 'routine' | 'urgent' | string;
-  }>;
+export interface AiScribeTargetSections {
+  history: boolean;
+  examination: boolean;
+  specialClinicalExams: boolean;
+  specialProcedures: boolean;
+  diagnostics: boolean;
+  medications: boolean;
+  diagnosis: boolean;
+  referralLetter: boolean;
 }
+
+const DEFAULT_SECTIONS: AiScribeTargetSections = {
+  history: true,
+  examination: true,
+  specialClinicalExams: true,
+  specialProcedures: true,
+  diagnostics: true,
+  medications: true,
+  diagnosis: true,
+  referralLetter: true,
+};
 
 interface VoiceFullReportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  lang: UiLanguage;
   specialtyId: SpecialtyId;
-  specialtyNameAr: string;
-  specialtyNameEn: string;
-  clinicName: string;
-  doctorName: string;
-  patient: {
-    id: string;
-    fullName: string;
-    age: number;
-    ageUnit?: string;
-    gender: string;
-    allergies?: string[];
-    chronicDiseases?: string[];
-    currentMedications?: string[];
-  };
-  currentVitals: {
-    bp: string;
-    hr: string;
-    temp: string;
-    spo2: string;
-    rr: string;
-    rbs: string;
-    weight: string;
-    height: string;
-  };
-  onApplyFullReport: (report: VoiceFullReportResult) => void;
+  patientName: string;
+  onApplyStructuredData: (
+    data: Record<string, unknown>,
+    selectedSections: AiScribeTargetSections
+  ) => void;
 }
 
-function parseTranscriptLocally(rawText: string): VoiceFullReportResult {
-  const text = rawText.trim();
-  const result: VoiceFullReportResult = {
-    vitalSigns: {},
-    prescriptions: [],
-    diagnostics: [],
-  };
-
-  const bpMatch = text.match(/\b(\d{2,3}\s*\/\s*\d{2,3})\b/);
-  if (bpMatch && result.vitalSigns) {
-    result.vitalSigns.bp = bpMatch[1].replace(/\s+/g, '');
-  }
-
-  const hrMatch = text.match(/(?:نبض|pulse|hr)\s*[:\-]?\s*(\d{2,3})/i);
-  if (hrMatch && result.vitalSigns) {
-    result.vitalSigns.hr = hrMatch[1];
-  }
-
-  const spo2Match = text.match(/(?:أكسجين|اوكسجين|spo2|o2)\s*[:\-]?\s*(\d{2,3})/i);
-  if (spo2Match && result.vitalSigns) {
-    result.vitalSigns.spo2 = spo2Match[1];
-  }
-
-  const tempMatch = text.match(/(?:حرارة|temp)\s*[:\-]?\s*(\d{2}(?:\.\d)?)/i);
-  if (tempMatch && result.vitalSigns) {
-    result.vitalSigns.temp = tempMatch[1];
-  }
-
-  const sentences = text
-    .split(/[.،\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (sentences.length > 0) {
-    result.chiefComplaint = sentences[0];
-  }
-  if (sentences.length > 1) {
-    result.historyOfPresentIllness = sentences.slice(0, 3).join('. ');
-  }
-
-  const examSentence = sentences.find((s) =>
-    /(?:فحص|examination|exam|طبيعي|سليم|normal|clear)/i.test(s)
-  );
-  if (examSentence) {
-    result.examinationFindings = examSentence;
-  }
-
-  const diagSentence = sentences.find((s) =>
-    /(?:تشخيص|diagnosis|يعاني من|التهاب|شقيقة|migraine|hypertension|diabetes)/i.test(
-      s
-    )
-  );
-  if (diagSentence) {
-    result.diagnosis = diagSentence.replace(
-      /^(?:التشخيص|diagnosis)\s*[:\-]?\s*/i,
-      ''
-    );
-  }
-
-  return result;
-}
-
-export default function VoiceFullReportModal({
+export function VoiceFullReportModal({
   isOpen,
   onClose,
-  lang,
   specialtyId,
-  patient,
-  currentVitals,
-  onApplyFullReport,
+  patientName,
+  onApplyStructuredData,
 }: VoiceFullReportModalProps) {
-  const [isRecording, setIsRecording] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(true);
+  const [sections, setSections] =
+    useState<AiScribeTargetSections>(DEFAULT_SECTIONS);
   const [transcript, setTranscript] = useState('');
-  const [analyzing, setAnalyzing] = useState(false);
-  const [parsedPreview, setParsedPreview] =
-    useState<VoiceFullReportResult | null>(null);
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const recognitionRef = useRef<any>(null);
-  const isAr = lang === 'ar';
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const win = window as any;
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setSpeechSupported(false);
-      return;
-    }
-
-    const recognition = new SpeechRec();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = isAr ? 'ar-IQ' : 'en-US';
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onresult = (event: any) => {
-      let finalChunk = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) {
-          finalChunk += `${event.results[i][0].transcript} `;
-        }
-      }
-      if (finalChunk) {
-        setTranscript((prev) => `${prev} ${finalChunk}`.trim());
-      }
-    };
-
-    recognition.onerror = () => {
-      setIsRecording(false);
-    };
-
-    recognition.onend = () => {
-      setIsRecording(false);
-    };
-
-    recognitionRef.current = recognition;
-
-    return () => {
-      try {
-        recognition.stop();
-      } catch {
-        // ignore
-      }
-    };
-  }, [isAr]);
+  const [recording, setRecording] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const toggleRecording = () => {
-    if (!recognitionRef.current) return;
-    if (isRecording) {
-      recognitionRef.current.stop();
-      setIsRecording(false);
-    } else {
-      try {
-        recognitionRef.current.start();
-        setIsRecording(true);
-      } catch {
-        setIsRecording(false);
-      }
-    }
+  const toggleSection = (key: keyof AiScribeTargetSections) => {
+    setSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleAnalyzeTranscript = async () => {
+  const selectOnlyReferral = () => {
+    setSections({
+      history: false,
+      examination: false,
+      specialClinicalExams: false,
+      specialProcedures: false,
+      diagnostics: false,
+      medications: false,
+      diagnosis: false,
+      referralLetter: true,
+    });
+  };
+
+  const selectAllSections = () => setSections(DEFAULT_SECTIONS);
+
+  const handleStartVoiceRecognition = () => {
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      alert('المتصفح لا يدعم الإملاء الصوتي المباشر، يمكنك الكتابة في المربع أدناه.');
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const recognition = new (SpeechRec as any)();
+    recognition.lang = 'ar-IQ';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onstart = () => setRecording(true);
+    recognition.onend = () => setRecording(false);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    recognition.onresult = (event: any) => {
+      let text = '';
+      for (let i = 0; i < event.results.length; i++) {
+        text += event.results[i][0].transcript + ' ';
+      }
+      setTranscript(text.trim());
+    };
+    recognition.start();
+  };
+
+  const handleGenerate = async () => {
     if (!transcript.trim()) return;
-    setAnalyzing(true);
+    setLoading(true);
     try {
       const res = await fetch('/api/ai-scribe', {
         method: 'POST',
@@ -231,209 +110,134 @@ export default function VoiceFullReportModal({
         body: JSON.stringify({
           transcript,
           specialtyId,
-          patient,
-          currentVitals,
-          lang,
+          patient: { fullName: patientName },
+          requestedSections: sections,
         }),
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        const structured =
-          data?.report || data?.data || data?.structuredReport;
-        if (structured) {
-          setParsedPreview(structured);
-          setAnalyzing(false);
-          return;
-        }
+      const json = await res.json();
+      if (json?.ok && json?.report) {
+        onApplyStructuredData(json.report, sections);
+        onClose();
       }
-    } catch {
-      // الانتقال التلقائي للمحلل السريري المحلي عند انقطاع الشبكة
+    } finally {
+      setLoading(false);
     }
-
-    const fallbackReport = parseTranscriptLocally(transcript);
-    setParsedPreview(fallbackReport);
-    setAnalyzing(false);
   };
 
-  const handleConfirmApply = () => {
-    if (!parsedPreview) return;
-    onApplyFullReport(parsedPreview);
-    setTranscript('');
-    setParsedPreview(null);
-    onClose();
-  };
+  const SECTION_ITEMS: Array<{ key: keyof AiScribeTargetSections; label: string }> = [
+    { key: 'history', label: 'التاريخ المرضي (History)' },
+    { key: 'examination', label: 'الفحص السريري العام (Examination)' },
+    { key: 'specialClinicalExams', label: 'الفحوصات السريرية الخاصة' },
+    { key: 'specialProcedures', label: 'البروسيجرات الخاصة' },
+    { key: 'diagnosis', label: 'التشخيص (Diagnosis)' },
+    { key: 'diagnostics', label: 'التحاليل والأشعة (Labs & Imaging)' },
+    { key: 'medications', label: 'الأدوية والوصفة (Medications)' },
+    { key: 'referralLetter', label: 'رسالة التحويل الطبية (Referral)' },
+  ];
 
   return (
-    <div
-      dir={isAr ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm"
-    >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl">
-        {/* الرأس */}
-        <div className="flex items-center justify-between border-b border-clinic-border bg-clinic-subtle/70 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-600 text-white">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold text-clinic-ink">
-                {isAr
-                  ? 'المدوّن الصوتي السريري الذكي (AI Voice Scribe)'
-                  : 'Clinical AI Voice Scribe'}
-              </h3>
-              <p className="text-[11px] text-clinic-secondary">
-                {isAr
-                  ? `المراجع: ${patient.fullName} — تحدث أو اكتب ملخص الزيارة لتوزيعه تلقائياً`
-                  : `Patient: ${patient.fullName} — Dictate or paste clinical notes`}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-2xl rounded-3xl border border-clinic-border bg-clinic-card p-6 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-clinic-border pb-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-teal-600" />
+            <h3 className="text-base font-extrabold text-clinic-ink">
+              الإدخال الصوتي والذكي المتكامل (AI Scribe)
+            </h3>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-clinic-border bg-clinic-card p-2 text-clinic-secondary hover:text-rose-600"
-          >
-            <X className="h-4 w-4" />
+          <button type="button" onClick={onClose} className="p-1 text-clinic-secondary">
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* المحتوى */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {speechSupported ? (
+        {/* تحديد الأقسام المطلوب تعبئتها */}
+        <div className="mt-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-clinic-ink">
+              الأقسام المراد توليدها (الافتراضي: الكل متكامل):
+            </span>
+            <div className="flex gap-2">
               <button
                 type="button"
-                onClick={toggleRecording}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition ${
-                  isRecording
-                    ? 'animate-pulse bg-rose-600 hover:bg-rose-700'
-                    : 'bg-teal-600 hover:bg-teal-700'
-                }`}
+                onClick={selectAllSections}
+                className="rounded-lg bg-teal-600/15 px-2.5 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300"
               >
-                {isRecording ? (
-                  <>
-                    <MicOff className="h-4 w-4" />
-                    <span>
-                      {isAr ? 'إيقاف التسجيل الصوتي' : 'Stop Recording'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="h-4 w-4" />
-                    <span>
-                      {isAr ? 'بدء الإملاء الصوتي المباشر' : 'Start Live Dictation'}
-                    </span>
-                  </>
-                )}
+                تحديد الكل (متكامل)
               </button>
-            ) : (
-              <span className="rounded-xl bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                {isAr
-                  ? 'المتصفح الحالي لا يدعم الميكروفون المباشر — يمكنك الكتابة أو اللصق أدناه'
-                  : 'Browser Speech API unavailable — type or paste notes below'}
-              </span>
-            )}
+              <button
+                type="button"
+                onClick={selectOnlyReferral}
+                className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300"
+              >
+                رسالة التحويل فقط
+              </button>
+            </div>
+          </div>
 
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {SECTION_ITEMS.map((item) => {
+              const checked = sections[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => toggleSection(item.key)}
+                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-start text-[11px] font-bold transition ${
+                    checked
+                      ? 'border-teal-600 bg-teal-600/10 text-clinic-ink'
+                      : 'border-clinic-border bg-clinic-subtle/50 text-clinic-muted line-through'
+                  }`}
+                >
+                  <CheckSquare className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* التسجيل الصوتي أو النص */}
+        <div className="mt-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-clinic-secondary">
+              تحدث أو اكتب ملاحظات الحالة (بالعربية أو الإنكليزية):
+            </span>
             <button
               type="button"
-              disabled={!transcript.trim() || analyzing}
-              onClick={handleAnalyzeTranscript}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600/40 bg-teal-600/10 px-4 py-2 text-xs font-extrabold text-teal-700 hover:bg-teal-600/20 disabled:opacity-50 dark:text-teal-300"
+              onClick={handleStartVoiceRecognition}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white ${
+                recording ? 'bg-rose-600 animate-pulse' : 'bg-teal-600 hover:bg-teal-700'
+              }`}
             >
-              <Wand2 className="h-3.5 w-3.5" />
-              <span>
-                {analyzing
-                  ? isAr
-                    ? 'جاري استخراج الحقول...'
-                    : 'Extracting...'
-                  : isAr
-                  ? 'تحليل وتنظيم التقرير'
-                  : 'Structure Clinical Note'}
-              </span>
+              {recording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+              <span>{recording ? 'جاري الاستماع...' : 'بدء الإدخال الصوتي'}</span>
             </button>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
-              {isAr
-                ? 'النص الصوتي المفرّغ (يمكنك تعديله يدوياً قبل التحليل):'
-                : 'Dictated / Entered Clinical Narrative:'}
-            </label>
-            <textarea
-              rows={4}
-              value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
-              placeholder={
-                isAr
-                  ? 'مثال: المراجع يعاني من صداع نصفي منذ ثلاثة أيام، الضغط 130/85، النبض 78، الفحص العصبي سليم، التشخيص شقيقة بدون أورة...'
-                  : 'e.g. Patient presents with 3-day throbbing headache, BP 130/85, HR 78, neurological exam intact...'
-              }
-              className="logos-input w-full text-xs leading-relaxed"
-            />
-          </div>
-
-          {parsedPreview && (
-            <div className="space-y-2.5 rounded-2xl border border-teal-600/30 bg-teal-600/5 p-4 text-xs">
-              <div className="flex items-center gap-1.5 font-extrabold text-teal-700 dark:text-teal-300">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>
-                  {isAr
-                    ? 'معاينة الحقول المستخرجة الجاهزة للإدراج:'
-                    : 'Extracted Fields Ready to Apply:'}
-                </span>
-              </div>
-
-              {parsedPreview.chiefComplaint && (
-                <div>
-                  <strong>{isAr ? 'الشكوى الرئيسية:' : 'CC:'}</strong>{' '}
-                  {parsedPreview.chiefComplaint}
-                </div>
-              )}
-              {parsedPreview.examinationFindings && (
-                <div>
-                  <strong>{isAr ? 'الفحص السريري:' : 'Exam:'}</strong>{' '}
-                  {parsedPreview.examinationFindings}
-                </div>
-              )}
-              {parsedPreview.diagnosis && (
-                <div>
-                  <strong>{isAr ? 'التشخيص:' : 'Diagnosis:'}</strong>{' '}
-                  {parsedPreview.diagnosis}
-                </div>
-              )}
-              {parsedPreview.vitalSigns &&
-                Object.values(parsedPreview.vitalSigns).some(Boolean) && (
-                  <div className="font-mono text-[11px] text-clinic-secondary">
-                    Vitals: {JSON.stringify(parsedPreview.vitalSigns)}
-                  </div>
-                )}
-            </div>
-          )}
+          <textarea
+            rows={5}
+            value={transcript}
+            onChange={(e) => setTranscript(e.target.value)}
+            placeholder="مثال: مريض عمره 45 سنة يشكو من ألم في الربع العلوي الأيمن للبطن، الفحص أظهر علامة مورفي إيجابية، نحتاج سونار بطن وتحليل وظائف كبد، وإعداد رسالة تحويل إلى استشاري الجراحة العامة..."
+            className="logos-input w-full text-xs leading-relaxed"
+          />
         </div>
 
-        {/* التذييل */}
-        <div className="flex items-center justify-end gap-2 border-t border-clinic-border bg-clinic-subtle/50 px-5 py-3">
+        <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-clinic-border bg-clinic-card px-4 py-2 text-xs font-bold text-clinic-secondary hover:text-clinic-ink"
+            className="rounded-xl border border-clinic-border px-4 py-2 text-xs font-bold text-clinic-secondary"
           >
-            {isAr ? 'إلغاء' : 'Cancel'}
+            إلغاء
           </button>
           <button
             type="button"
-            disabled={!parsedPreview}
-            onClick={handleConfirmApply}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50"
+            disabled={loading || !transcript.trim()}
+            onClick={handleGenerate}
+            className="logos-btn-primary rounded-xl px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
           >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>
-              {isAr
-                ? 'إدراج التقرير في سجل الزيارة'
-                : 'Insert into Visit Record'}
-            </span>
+            {loading ? 'جاري التحليل والتوزيع...' : 'توزيع البيانات على الأقسام المحددة'}
           </button>
         </div>
       </div>
