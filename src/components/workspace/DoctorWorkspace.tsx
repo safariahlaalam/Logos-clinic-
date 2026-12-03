@@ -122,8 +122,8 @@ function SmartInputBox({
   const [focused, setFocused] = useState(false);
 
   const activeToken = useMemo(() => {
-    const parts = (value || '').split(/[
-،,;]+/);
+    const parts = (value || '').split(/[\n،,;]+/);
+
     return (parts[parts.length - 1] || '').trim().toLowerCase();
   }, [value]);
 
