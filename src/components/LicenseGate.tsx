@@ -28,6 +28,7 @@ const LICENSE_SESSION_KEY = 'logos_license_session_v2';
 type PaymentMethodId = 'qicard' | 'zaincash' | 'direct';
 
 interface StoredLicenseState {
+  clinicId: string;
   licenseKey: string;
   clinicName: string;
   doctorName: string;
@@ -204,6 +205,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
       }
 
       const sessionObj: StoredLicenseState = {
+        clinicId: data.license.clinicId || 'CLN-MAIN-01',
         licenseKey: data.license.licenseKey,
         clinicName: data.license.clinicName,
         doctorName: data.license.doctorName,
