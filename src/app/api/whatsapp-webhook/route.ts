@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get('hub.verify_token');
   const challenge = req.nextUrl.searchParams.get('hub.challenge');
 
-  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || 'logos_clinic_verify_2026';
+  const verifyToken =
+    process.env.WHATSAPP_VERIFY_TOKEN || 'logos_clinic_verify_2026';
   if (mode === 'subscribe' && token === verifyToken) {
     return new NextResponse(challenge, { status: 200 });
   }
@@ -36,7 +37,9 @@ export async function POST(req: NextRequest) {
       const changes = entry?.changes || [];
       for (const change of changes) {
         const value = change?.value;
-        const phoneNumberId = value?.metadata?.phone_number_id as string | undefined;
+        const phoneNumberId = value?.metadata?.phone_number_id as
+          | string
+          | undefined;
         const bucket = resolveClinicByPhoneNumberId(phoneNumberId);
 
         const messages = value?.messages || [];
@@ -48,9 +51,14 @@ export async function POST(req: NextRequest) {
           const rawFrom = String(msg.from || '');
           const phone = normalizeIraqWhatsAppPhone(rawFrom);
           const textBody = String(msg.text.body || '').trim();
-          const profileName = contacts?.[0]?.profile?.name as string | undefined;
+          const profileName = contacts?.[0]?.profile?.name as
+            | string
+            | undefined;
 
-          const existingSession = getPatientBookingSession(bucket.settings.clinicId, phone);
+          const existingSession = getPatientBookingSession(
+            bucket.settings.clinicId,
+            phone
+          );
 
           // أولاً: تمرير الرسالة إلى آلة حالات الحجز والتأكيد وقائمة الانتظار
           const bookingResult = processIncomingWhatsAppBookingMessage({
@@ -64,7 +72,10 @@ export async function POST(req: NextRequest) {
 
           if (bookingResult.handled) {
             bucket.queue = bookingResult.updatedQueue;
-            savePatientBookingSession(bucket.settings.clinicId, bookingResult.updatedSession);
+            savePatientBookingSession(
+              bucket.settings.clinicId,
+              bookingResult.updatedSession
+            );
             await dispatchBookingOutboundActions(
               bookingResult.outboundActions,
               bucket.settings.phoneNumberId
@@ -72,7 +83,7 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          // ثانياً: مسار المتابعة العلاجية وتقييم جوجل (RECOVERY_FOLLOWUP) يعمل بالتوازي دون تعارض
+          // ثانياً: مسار المتابعة العلاجية وتقييم جوجل (RECOVERY_FOLLOWUP)
           const recoveryRecord = findRecoveryByPhone(phone);
           if (recoveryRecord) {
             const parsedStatus = parsePatientRecoveryReply(textBody);
@@ -82,9 +93,13 @@ export async function POST(req: NextRequest) {
                 recoveryStatus: parsedStatus,
                 lastPatientReply: textBody,
                 googleReviewSent:
-                  parsedStatus === 'improved' ? true : recoveryRecord.googleReviewSent,
+                  parsedStatus === 'improved'
+                    ? true
+                    : recoveryRecord.googleReviewSent,
                 urgentDoctorAlert:
-                  parsedStatus === 'same' ? true : recoveryRecord.urgentDoctorAlert,
+                  parsedStatus === 'same'
+                    ? true
+                    : recoveryRecord.urgentDoctorAlert,
               });
 
               if (parsedStatus === 'improved') {
@@ -92,21 +107,26 @@ export async function POST(req: NextRequest) {
                   clinicName: bucket.settings.clinicName,
                   patientName: updatedRecord.patientName,
                   googleMapsUrl:
-                    updatedRecord.googleMapsUrl || bucket.settings.googleReviewUrl,
+                    updatedRecord.googleMapsUrl ||
+                    bucket.settings.googleReviewUrl,
                 });
-                await dispatchWhatsAppCloudText(phone, reviewMsg, bucket.settings.phoneNumberId);
+                await dispatchWhatsAppCloudText({
+                  toPhone: phone,
+                  bodyText: reviewMsg,
+                  phoneNumberId: bucket.settings.phoneNumberId,
+                });
               } else if (parsedStatus === 'slight') {
-                await dispatchWhatsAppCloudText(
-                  phone,
-                  `شكراً لتواصلك ${updatedRecord.patientName}. يرجى الاستمرار على العلاج الموصوف، وسيقوم فريق ${bucket.settings.clinicName} بمتابعتك للاطمئنان الكامل.`,
-                  bucket.settings.phoneNumberId
-                );
+                await dispatchWhatsAppCloudText({
+                  toPhone: phone,
+                  bodyText: `شكراً لتواصلك ${updatedRecord.patientName}. يرجى الاستمرار على العلاج الموصوف، وسيقوم فريق ${bucket.settings.clinicName} بمتابعتك للاطمئنان الكامل.`,
+                  phoneNumberId: bucket.settings.phoneNumberId,
+                });
               } else if (parsedStatus === 'same') {
-                await dispatchWhatsAppCloudText(
-                  phone,
-                  `سلامتك ${updatedRecord.patientName}. تم رفع تنبيه عاجل لـ ${bucket.settings.doctorName} لمراجعة حالتك والتواصل معك في أقرب وقت.`,
-                  bucket.settings.phoneNumberId
-                );
+                await dispatchWhatsAppCloudText({
+                  toPhone: phone,
+                  bodyText: `سلامتك ${updatedRecord.patientName}. تم رفع تنبيه عاجل لـ ${bucket.settings.doctorName} لمراجعة حالتك والتواصل معك في أقرب وقت.`,
+                  phoneNumberId: bucket.settings.phoneNumberId,
+                });
               }
               continue;
             }
@@ -127,7 +147,10 @@ export async function POST(req: NextRequest) {
             },
           });
           bucket.queue = fallbackBooking.updatedQueue;
-          savePatientBookingSession(bucket.settings.clinicId, fallbackBooking.updatedSession);
+          savePatientBookingSession(
+            bucket.settings.clinicId,
+            fallbackBooking.updatedSession
+          );
           await dispatchBookingOutboundActions(
             fallbackBooking.outboundActions,
             bucket.settings.phoneNumberId
