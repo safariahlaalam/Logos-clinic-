@@ -24,12 +24,15 @@ export function PrescriptionPreviewModal({
   visit,
   initialMode = 'full_report_with_rx',
 }: PrescriptionPreviewModalProps) {
+  // Tracks which paper format is currently selected in the modal
   const [mode, setMode] = useState<PrintDocumentMode>(initialMode);
 
+  // Syncs the selected print mode whenever the modal opens
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode, isOpen]);
 
+  // Do not render anything while the modal is closed
   if (!isOpen) return null;
 
   const isArabic = (clinicSettings.language || 'ar') === 'ar';
@@ -37,6 +40,7 @@ export function PrescriptionPreviewModal({
   const showHeader = clinicSettings.showHeaderOnPrint !== false;
   const isFullReport = mode === 'full_report_with_rx';
 
+  // Triggers the browser print dialog
   const handlePrint = () => {
     if (typeof window !== 'undefined') {
       window.print();
@@ -49,7 +53,7 @@ export function PrescriptionPreviewModal({
       dir={isArabic ? 'rtl' : 'ltr'}
     >
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl">
-        {/* Top Modal Controls (Hidden on Print) */}
+        {/* Top Toolbar (Hidden automatically when printing) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-clinic-border bg-clinic-subtle px-5 py-3.5">
           <div className="flex items-center gap-2">
             <button
@@ -100,7 +104,7 @@ export function PrescriptionPreviewModal({
           </div>
         </div>
 
-        {/* Printable Document Sheet */}
+        {/* Printable Paper Area */}
         <div className="flex-1 overflow-y-auto bg-slate-200/70 p-4 sm:p-6 dark:bg-slate-900/70">
           <div
             className={`mx-auto rounded-2xl border border-slate-300 bg-white p-6 text-slate-900 shadow-lg sm:p-8 ${
@@ -142,7 +146,7 @@ export function PrescriptionPreviewModal({
               </div>
             )}
 
-            {/* Patient Metadata Bar */}
+            {/* Patient Information Bar */}
             <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:grid-cols-4">
               <div>
                 <span className="text-slate-500">
@@ -184,7 +188,7 @@ export function PrescriptionPreviewModal({
               </div>
             </div>
 
-            {/* Full Clinical Report Sections (A4 Mode) */}
+            {/* Clinical Examination Details (Shown in A4 Full Report Mode Only) */}
             {isFullReport && (
               <div className="mt-4 space-y-3 border-b border-slate-200 pb-4 text-xs">
                 {visit.vitalSigns &&
@@ -235,7 +239,7 @@ export function PrescriptionPreviewModal({
               </div>
             )}
 
-            {/* Prescription (Rx) List */}
+            {/* Prescribed Medications (Rx) */}
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-serif text-2xl font-black italic text-teal-700">
@@ -282,7 +286,7 @@ export function PrescriptionPreviewModal({
               )}
             </div>
 
-            {/* Diagnostics & Lab Orders */}
+            {/* Lab & Diagnostic Orders */}
             {(visit.diagnostics || []).length > 0 && (
               <div className="mt-4 border-t border-slate-200 pt-3 text-xs">
                 <strong className="text-teal-800">
@@ -296,7 +300,7 @@ export function PrescriptionPreviewModal({
               </div>
             )}
 
-            {/* Clinical Advice & Follow-up */}
+            {/* Clinical Advice & Next Follow-Up */}
             {(visit.clinicalAdvice || visit.nextFollowUpDate) && (
               <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
                 {visit.clinicalAdvice && (
