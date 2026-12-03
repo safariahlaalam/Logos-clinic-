@@ -1,6 +1,10 @@
 // src/app/api/license/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { SubscriptionPlanId, calculatePlanQuotas } from '@/types/logos';
+import {
+  SubscriptionPlanId,
+  calculatePlanQuotas,
+  calculateSubscriptionPrice,
+} from '@/types/logos';
 import { SubscriptionTier } from '@/lib/license-guard';
 
 export const runtime = 'nodejs';
@@ -54,7 +58,7 @@ const globalStore = globalThis as unknown as {
   __logosPaymentRequests?: Map<string, PaymentRequestRecord>;
 };
 
-function normalizeTier(raw: unknown): SubscriptionTier {
+function normalizeTier(raw: unknown): SubscriptionPlanId {
   const val = String(raw || '').trim().toLowerCase();
   if (val === 'starter') return 'starter';
   if (val === 'pro') return 'pro';
@@ -62,28 +66,12 @@ function normalizeTier(raw: unknown): SubscriptionTier {
   return 'pro_ai';
 }
 
-function calculateSubscriptionPrice(tier: SubscriptionPlanId, doctorsCount = 1) {
-  const plan = calculatePlanQuotas(tier);
-  const effectiveDoctors = Math.max(1, doctorsCount);
-  const extraDoctors = Math.max(0, effectiveDoctors - plan.maxDoctors);
-  const monthlyUsd = plan.monthlyPriceUsd + extraDoctors * 20;
-  // 1 USD ≈ 1,320 IQD (rounded to nearest 1,000 IQD)
-  const monthlyIqd = Math.round((monthlyUsd * 1320) / 1000) * 1000;
-  // 2 months free on annual subscription
-  const yearlyIqd = monthlyIqd * 10;
-
-  return {
-    effectiveDoctors,
-    monthlyUsd,
-    monthlyIqd,
-    yearlyIqd,
-  };
-}
-
 function getMemoryLicenses(): Map<string, ServerLicenseRecord> {
   if (!globalStore.__logosLicenses) {
     const map = new Map<string, ServerLicenseRecord>();
-    const oneYearFromNow = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    const oneYearFromNow = new Date(
+      Date.now() + 365 * 24 * 60 * 60 * 1000
+    ).toISOString();
 
     map.set('LOGOS-PRO-2026', {
       licenseKey: 'LOGOS-PRO-2026',
@@ -110,6 +98,22 @@ function getMemoryLicenses(): Map<string, ServerLicenseRecord> {
       specialtyId: 'dentistry',
       tier: 'starter',
       doctorsCount: 1,
+      status: 'active',
+      expiresAt: oneYearFromNow,
+      createdAt: new Date().toISOString(),
+      voiceMinutesUsed: 0,
+      whatsappSentUsed: 0,
+      boundDevices: [],
+    });
+
+    map.set('LOGOS-CENTER-2026', {
+      licenseKey: 'LOGOS-CENTER-2026',
+      clinicName: 'مركز LOGOS الطبي التخصصي',
+      doctorName: 'د. سيف الدين الكاظمي',
+      phone: '07711112222',
+      specialtyId: 'cardiology',
+      tier: 'enterprise',
+      doctorsCount: 5,
       status: 'active',
       expiresAt: oneYearFromNow,
       createdAt: new Date().toISOString(),
@@ -169,7 +173,10 @@ async function supabaseFetch<T>(
   }
 }
 
-function mapDbLicenseRow(r: Record<string, unknown>, fallbackKey = ''): ServerLicenseRecord {
+function mapDbLicenseRow(
+  r: Record<string, unknown>,
+  fallbackKey = ''
+): ServerLicenseRecord {
   return {
     licenseKey: String(r.license_key || fallbackKey).toUpperCase(),
     clinicName: String(r.clinic_name || 'عيادة طبية'),
@@ -179,12 +186,16 @@ function mapDbLicenseRow(r: Record<string, unknown>, fallbackKey = ''): ServerLi
     tier: normalizeTier(r.tier),
     doctorsCount: Number(r.doctors_count) || 1,
     status: (r.status as LicenseStatus) || 'active',
-    expiresAt: String(r.expires_at || new Date(Date.now() + 30 * 86400000).toISOString()),
+    expiresAt: String(
+      r.expires_at || new Date(Date.now() + 30 * 86400000).toISOString()
+    ),
     createdAt: String(r.created_at || new Date().toISOString()),
     googleMapsUrl: r.google_maps_url ? String(r.google_maps_url) : undefined,
     voiceMinutesUsed: Number(r.voice_minutes_used) || 0,
     whatsappSentUsed: Number(r.whatsapp_sent_used) || 0,
-    boundDevices: Array.isArray(r.bound_devices) ? (r.bound_devices as BoundDevice[]) : [],
+    boundDevices: Array.isArray(r.bound_devices)
+      ? (r.bound_devices as BoundDevice[])
+      : [],
   };
 }
 
@@ -208,7 +219,9 @@ function mapDbRequestRow(r: Record<string, unknown>): PaymentRequestRecord {
   };
 }
 
-async function findLicenseByKey(rawKey: string): Promise<ServerLicenseRecord | null> {
+async function findLicenseByKey(
+  rawKey: string
+): Promise<ServerLicenseRecord | null> {
   const key = rawKey.trim().toUpperCase();
   if (!key) return null;
 
@@ -225,7 +238,9 @@ async function findLicenseByKey(rawKey: string): Promise<ServerLicenseRecord | n
   return getMemoryLicenses().get(key) || null;
 }
 
-async function findPaymentRequestById(rawId: string): Promise<PaymentRequestRecord | null> {
+async function findPaymentRequestById(
+  rawId: string
+): Promise<PaymentRequestRecord | null> {
   const id = rawId.trim();
   if (!id) return null;
 
@@ -268,7 +283,9 @@ async function persistLicense(record: ServerLicenseRecord): Promise<void> {
   });
 }
 
-async function persistPaymentRequest(reqItem: PaymentRequestRecord): Promise<void> {
+async function persistPaymentRequest(
+  reqItem: PaymentRequestRecord
+): Promise<void> {
   getMemoryRequests().set(reqItem.id, reqItem);
 
   await supabaseFetch('logos_payment_requests?on_conflict=id', {
@@ -295,21 +312,28 @@ async function persistPaymentRequest(reqItem: PaymentRequestRecord): Promise<voi
 function generateLicenseKey(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const block = () =>
-    Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    Array.from(
+      { length: 4 },
+      () => chars[Math.floor(Math.random() * chars.length)]
+    ).join('');
   return `LOGOS-${block()}-${block()}`;
 }
 
 function verifyAdminSecret(secret: unknown): boolean {
   const envSecret = process.env.MASTER_CONTROL_SECRET?.trim();
   const configured =
-    envSecret || (process.env.NODE_ENV !== 'production' ? 'LOGOS-MASTER-7788' : '');
+    envSecret ||
+    (process.env.NODE_ENV !== 'production' ? 'LOGOS-MASTER-7788' : '');
   if (!configured) return false;
   return typeof secret === 'string' && secret.trim() === configured;
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const body = (await req.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
     if (!body || typeof body.action !== 'string') {
       return NextResponse.json(
         { valid: false, error: 'طلب غير صالح.' },
@@ -320,7 +344,10 @@ export async function POST(req: NextRequest) {
     const action = body.action;
 
     if (action === 'activate' || action === 'verify') {
-      const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+      const rawKey =
+        typeof body.licenseKey === 'string'
+          ? body.licenseKey.trim().toUpperCase()
+          : '';
       if (!rawKey) {
         return NextResponse.json(
           { valid: false, error: 'يرجى إدخال رمز التفعيل.' },
@@ -345,7 +372,11 @@ export async function POST(req: NextRequest) {
       }
 
       const expiryMs = Date.parse(license.expiresAt);
-      if (!Number.isNaN(expiryMs) && Date.now() > expiryMs && license.status === 'active') {
+      if (
+        !Number.isNaN(expiryMs) &&
+        Date.now() > expiryMs &&
+        license.status === 'active'
+      ) {
         license.status = 'expired';
         await persistLicense(license);
       }
@@ -371,12 +402,17 @@ export async function POST(req: NextRequest) {
           ? deviceObj.deviceId
           : 'UNKNOWN-DEVICE';
       const fingerprint =
-        typeof deviceObj.fingerprint === 'string' ? deviceObj.fingerprint : '00000000';
+        typeof deviceObj.fingerprint === 'string'
+          ? deviceObj.fingerprint
+          : '00000000';
       const platform =
         typeof deviceObj.platform === 'string' ? deviceObj.platform : 'web';
 
-      const quotas = calculatePlanQuotas(license.tier);
-      const maxAllowedDevices = Math.max(quotas.maxDevices, license.doctorsCount * 2);
+      const quotas = calculatePlanQuotas(license.tier, license.doctorsCount);
+      const maxAllowedDevices = Math.max(
+        quotas.maxDevices,
+        license.doctorsCount * 2
+      );
       const nowIso = new Date().toISOString();
 
       const existingIdx = license.boundDevices.findIndex(
@@ -440,10 +476,16 @@ export async function POST(req: NextRequest) {
       const clinicName = String(body.clinicName || '').trim();
       const doctorName = String(body.doctorName || '').trim();
       const phone = String(body.phone || '').trim();
-      const specialtyId = String(body.specialtyId || 'internal_medicine').trim();
+      const specialtyId = String(
+        body.specialtyId || 'internal_medicine'
+      ).trim();
       const tier = normalizeTier(body.tier);
-      const doctorsCount = Math.max(1, Math.min(50, Number(body.doctorsCount) || 1));
-      const billingCycle = body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+      const doctorsCount = Math.max(
+        1,
+        Math.min(50, Number(body.doctorsCount) || 1)
+      );
+      const billingCycle =
+        body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
       const receiptNote = String(body.receiptNote || '').trim();
 
       if (!clinicName || !doctorName || !phone) {
@@ -479,15 +521,20 @@ export async function POST(req: NextRequest) {
         ok: true,
         request: record,
         developerQiCard: {
-          cardNumber: process.env.DEVELOPER_QI_CARD_NUMBER || '7114-XXXX-XXXX-9021',
-          holderName: process.env.DEVELOPER_QI_CARD_HOLDER || 'LOGOS Clinic Iraq',
+          cardNumber:
+            process.env.DEVELOPER_QI_CARD_NUMBER || '7114-XXXX-XXXX-9021',
+          holderName:
+            process.env.DEVELOPER_QI_CARD_HOLDER || 'LOGOS Clinic Iraq',
           supportWhatsApp: process.env.DEVELOPER_WHATSAPP || '9647700000000',
         },
       });
     }
 
     if (action === 'increment_quota') {
-      const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+      const rawKey =
+        typeof body.licenseKey === 'string'
+          ? body.licenseKey.trim().toUpperCase()
+          : '';
       const license = await findLicenseByKey(rawKey);
       if (!license) {
         return NextResponse.json({ ok: false }, { status: 404 });
@@ -515,7 +562,8 @@ export async function POST(req: NextRequest) {
         if (Array.isArray(dbLicenses)) {
           for (const r of dbLicenses) {
             const mapped = mapDbLicenseRow(r);
-            if (mapped.licenseKey) getMemoryLicenses().set(mapped.licenseKey, mapped);
+            if (mapped.licenseKey)
+              getMemoryLicenses().set(mapped.licenseKey, mapped);
           }
         }
 
@@ -540,14 +588,19 @@ export async function POST(req: NextRequest) {
         const clinicName = String(body.clinicName || 'عيادة جديدة').trim();
         const doctorName = String(body.doctorName || 'الطبيب').trim();
         const phone = String(body.phone || '').trim();
-        const specialtyId = String(body.specialtyId || 'internal_medicine').trim();
+        const specialtyId = String(
+          body.specialtyId || 'internal_medicine'
+        ).trim();
         const tier = normalizeTier(body.tier);
         const doctorsCount = Math.max(1, Number(body.doctorsCount) || 1);
         const days = Math.max(1, Number(body.durationDays) || 30);
-        const googleMapsUrl = String(body.googleMapsUrl || '').trim() || undefined;
+        const googleMapsUrl =
+          String(body.googleMapsUrl || '').trim() || undefined;
 
         const newKey = generateLicenseKey();
-        const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+        const expiresAt = new Date(
+          Date.now() + days * 24 * 60 * 60 * 1000
+        ).toISOString();
 
         const created: ServerLicenseRecord = {
           licenseKey: newKey,
@@ -582,7 +635,9 @@ export async function POST(req: NextRequest) {
 
         const newKey = generateLicenseKey();
         const days = reqRecord.billingCycle === 'yearly' ? 365 : 30;
-        const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+        const expiresAt = new Date(
+          Date.now() + days * 24 * 60 * 60 * 1000
+        ).toISOString();
 
         const created: ServerLicenseRecord = {
           licenseKey: newKey,
@@ -614,7 +669,9 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === 'admin_update_status') {
-        const rawKey = String(body.licenseKey || '').trim().toUpperCase();
+        const rawKey = String(body.licenseKey || '')
+          .trim()
+          .toUpperCase();
         const newStatus = body.status as LicenseStatus;
         if (!['active', 'read_only', 'expired', 'wiped'].includes(newStatus)) {
           return NextResponse.json(
@@ -633,7 +690,10 @@ export async function POST(req: NextRequest) {
 
         license.status = newStatus;
         if (newStatus === 'active' && Number(body.extendDays) > 0) {
-          const baseTime = Math.max(Date.now(), Date.parse(license.expiresAt) || Date.now());
+          const baseTime = Math.max(
+            Date.now(),
+            Date.parse(license.expiresAt) || Date.now()
+          );
           license.expiresAt = new Date(
             baseTime + Number(body.extendDays) * 24 * 60 * 60 * 1000
           ).toISOString();
@@ -644,7 +704,9 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === 'admin_unbind_devices') {
-        const rawKey = String(body.licenseKey || '').trim().toUpperCase();
+        const rawKey = String(body.licenseKey || '')
+          .trim()
+          .toUpperCase();
         const license = await findLicenseByKey(rawKey);
         if (!license) {
           return NextResponse.json(
