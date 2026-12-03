@@ -1,5 +1,5 @@
 // ============================================================================
-// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.2)
+// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.3)
 // ============================================================================
 
 export type UiLanguage = 'ar' | 'en';
@@ -331,6 +331,8 @@ export interface AutocompleteItem {
   diagnosticType?: 'lab' | 'radiology' | 'pathology';
   procedureCategory?: AestheticProcedureCategory;
   defaultFee?: number;
+  priority?: number;
+  source?: 'template' | 'catalog' | 'ai';
   isAiSuggested?: boolean;
 }
 
@@ -348,12 +350,21 @@ export interface SpecialtyMedicationPreset {
   frequency: string;
   duration: string;
   instructions?: string;
+  route?: string;
 }
 
 export interface SpecialtyDiagnosticPreset {
   type: 'lab' | 'radiology' | 'procedure' | 'other';
   name: string;
   urgency?: 'routine' | 'urgent';
+}
+
+export interface SpecialtyRedFlagRule {
+  keywords: string[];
+  alertAr: string;
+  alertEn: string;
+  actionAr: string;
+  actionEn: string;
 }
 
 export interface SpecialtyConfig {
@@ -370,6 +381,7 @@ export interface SpecialtyConfig {
   diagnosesTemplates?: string[];
   commonMedications?: SpecialtyMedicationPreset[];
   commonDiagnostics?: SpecialtyDiagnosticPreset[];
+  redFlags?: SpecialtyRedFlagRule[];
   quickTemplates?: {
     chiefComplaints?: string[];
     examinations?: string[];
@@ -571,15 +583,43 @@ export interface CopilotClinicalAlert {
   safeAlternativeEn?: string;
 }
 
+export interface ClinicalSignal {
+  id: string;
+  domain:
+    | 'drug_interaction'
+    | 'medication_dose'
+    | 'allergy_conflict'
+    | 'pregnancy_lactation'
+    | 'renal_hepatic'
+    | 'vital_red_flag'
+    | 'diagnostic_gap'
+    | 'general';
+  severity: 'info' | 'caution' | 'high' | 'critical';
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+  involvedItems?: string[];
+  safeAlternative?: string;
+  suggestedOrders?: Array<{
+    name: string;
+    category: 'lab' | 'radiology' | 'histopathology';
+  }>;
+}
+
 export interface PrescriptionItem {
   id: string;
   drugName: string;
   genericName?: string;
+  brandName?: string;
   form?: string;
   dosage: string;
+  dosageValue?: number;
+  dosageUnit?: string;
   frequency: string;
   duration: string;
   instructions?: string;
+  route?: string;
 }
 
 export interface DiagnosticOrderItem {
@@ -628,6 +668,8 @@ export interface PatientRecord {
   isPregnant?: boolean;
   isBreastfeeding?: boolean;
   latestWeightKg?: number;
+  latestEgfr?: number;
+  hasHepaticImpairment?: boolean;
   allergies: string[];
   chronicDiseases: string[];
   pastSurgeries: string[];
@@ -729,55 +771,110 @@ export interface SuperAdminAuditLog {
   details: string;
 }
 
+// ============================================================================
+// Dynamic Smart Queue & WhatsApp Booking Contracts (Unified with booking-engine)
+// ============================================================================
+
+export type QueueVisitType = 'new' | 'follow-up' | 'lab-return' | 'waitlist';
+
+export type QueueItemStatus =
+  | 'waiting'
+  | 'awaiting-confirmation'
+  | 'confirmed'
+  | 'in-progress'
+  | 'awaiting-labs'
+  | 'completed'
+  | 'cancelled'
+  | 'waitlist'
+  | 'latecomer';
+
 export interface ClinicBookingSettings {
   clinicId: string;
   clinicName: string;
   doctorName: string;
-  phoneNumberId?: string;
-  whatsappEnabled: boolean;
-  autoReminderHoursBefore: number;
-  autoReplaceNoShowMinutes: number;
-  slotDurationMinutes: number;
-  shiftStart: string;
-  shiftEnd: string;
-  delayOffsetMinutes?: number;
+  whatsappNumber: string;
+  phoneNumberId: string;
+  googleReviewUrl?: string;
+  workStartTime: string;
+  avgConsultMinutes: number;
+  reminderLeadMinutes: number;
+  confirmationGraceMinutes: number;
+  delayOffsetMinutes: number;
+  autoReplacementEnabled: boolean;
+  newVisitFee: number;
+  followUpFee: number;
+  whatsappEnabled?: boolean;
+  autoReminderHoursBefore?: number;
+  autoReplaceNoShowMinutes?: number;
+  slotDurationMinutes?: number;
+  shiftStart?: string;
+  shiftEnd?: string;
   locationMapUrl?: string;
 }
 
 export interface QueueItem {
   id: string;
-  queueNumber: number;
+  clinicId: string;
+  ticketNumber: number;
+  queueNumber?: number;
+  patientId?: string;
   patientName: string;
   patientPhone: string;
+  age?: string;
   patientAge?: number;
   patientGender?: 'male' | 'female';
+  visitType: QueueVisitType;
   visitKind?: VisitKind;
-  scheduledTime: string;
-  estimatedCallTime?: string;
-  status:
-    | 'waiting'
-    | 'confirmed'
-    | 'in_consultation'
-    | 'completed'
-    | 'no_show'
-    | 'cancelled'
-    | 'waitlist';
-  reminderSent?: boolean;
+  status: QueueItemStatus;
+  feeAmount: number;
+  isFreeReentry?: boolean;
+  bookedAt: string;
+  scheduledTime?: string;
+  expectedStartTime: string;
+  expectedTimeFormatted: string;
+  estimatedWaitMinutes: number;
+  source:
+    | 'reception'
+    | 'whatsapp-bot'
+    | 'waitlist-promoted'
+    | 'doctor-lab-return';
+  confirmedAt?: string;
   reminderSentAt?: string;
-  confirmedByPatient?: boolean;
+  confirmationDeadline?: string;
+  labOrderSummary?: string;
   notes?: string;
 }
 
-export interface PatientBookingSession {
+export interface OutboundWhatsAppAction {
+  toPhone: string;
+  patientName: string;
+  text: string;
+  waMeUrl: string;
+  reason:
+    | 'booking-prompt'
+    | 'booking-confirmed'
+    | 'status-check'
+    | 'arrival-reminder'
+    | 'waitlist-offer'
+    | 'moved-to-latecomers'
+    | 'delay-shift'
+    | 'bulk-postponement';
+}
+
+export interface WhatsAppConversationSession {
   phone: string;
   clinicId: string;
   state:
     | 'IDLE'
-    | 'AWAITING_NAME'
+    | 'BOOKING_AWAITING_NAME'
+    | 'BOOKING_AWAITING_TYPE'
     | 'AWAITING_ARRIVAL_CONFIRM'
     | 'WAITLIST_OFFER_SENT'
     | 'CONFIRMED';
   activeQueueItemId?: string;
   tempPatientName?: string;
+  offeredTicketNumber?: number;
   updatedAt: string;
 }
+
+export type PatientBookingSession = WhatsAppConversationSession;
