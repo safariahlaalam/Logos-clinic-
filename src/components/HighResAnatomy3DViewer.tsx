@@ -894,7 +894,7 @@ point: [number, number, number];
 const part = blueprint.parts.find((p) => p.id === custom.detail.partId);
 if (!part) return;
 const newPin: AnatomicalPinMark = {
-id: ⁠pin-${Date.now()}⁠,
+id: 'pin-' + Date.now(),
 modelType: resolvedModelKey,
 structureId: part.id,
 structureNameAr: part.nameAr,
@@ -948,7 +948,7 @@ if (!rendererRef.current || !sceneRef.current || !cameraRef.current) return;
 rendererRef.current.render(sceneRef.current, cameraRef.current);
 const dataUrl = rendererRef.current.domElement.toDataURL('image/png', 1.0);
 const snapshot: AnatomySnapshot = {
-id: ⁠snap-${Date.now()}⁠,
+id: 'snap-' + Date.now(),
 modelType: resolvedModelKey,
 imageDataUrl: dataUrl,
 pins: localPins,
@@ -963,6 +963,12 @@ const selectedPart = useMemo(
 () => blueprint.parts.find((p) => p.id === selectedPartId) || null,
 [blueprint, selectedPartId]
 );
+const pinButtonClasses = [
+'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md transition',
+pinMode
+? 'bg-amber-500 text-slate-950 shadow-sm'
+: 'border border-white/15 bg-slate-900/80 text-slate-200 hover:border-amber-400/50',
+].join(' ');
 return (
 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
 <div className="relative overflow-hidden rounded-2xl border border-clinic-border bg-[#090d16] shadow-clinical lg:col-span-8">
@@ -978,7 +984,7 @@ HD PBR
 <button
 type="button"
 onClick={() => setPinMode((prev) => !prev)}
-className={⁠inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md transition ${ pinMode ? 'bg-amber-500 text-slate-950 shadow-sm' : 'border border-white/15 bg-slate-900/80 text-slate-200 hover:border-amber-400/50' }⁠}
+className={pinButtonClasses}
 >
 <MapPin className="h-3.5 w-3.5" />
 <span>
@@ -1071,11 +1077,17 @@ className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold t
 {blueprint.parts.map((part) => {
 const isHidden = !!hiddenParts[part.id];
 const isSelected = selectedPartId === part.id;
+const rowClasses = [
+'flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs transition',
+isSelected
+? 'border-teal-600 bg-teal-600/10 font-bold text-clinic-ink'
+: 'border-clinic-border bg-clinic-subtle/50 text-clinic-secondary hover:border-teal-600/40',
+].join(' ');
 return (
 <div
 key={part.id}
 onClick={() => setSelectedPartId(part.id)}
-className={⁠flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs transition ${ isSelected ? 'border-teal-600 bg-teal-600/10 font-bold text-clinic-ink' : 'border-clinic-border bg-clinic-subtle/50 text-clinic-secondary hover:border-teal-600/40' }⁠}
+className={rowClasses}
 >
 <div className="flex min-w-0 items-center gap-2">
 <span
