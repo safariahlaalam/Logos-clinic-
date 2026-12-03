@@ -645,7 +645,15 @@ export default function HighResAnatomy3DViewer({
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rootGroupRef = useRef<THREE.Group | null>(null);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const rootGroupRef = useRef<THREE.Group | null>(null);
   const meshMapRef = useRef>(new Map());
+  const pinGroupRef = useRef<THREE.Group | null>(null);
+  const snapshotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const pinGroupRef = useRef<THREE.Group | null>(null);
   const snapshotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
