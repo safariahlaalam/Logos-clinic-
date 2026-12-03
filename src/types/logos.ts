@@ -1,5 +1,5 @@
 // ============================================================================
-// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.3)
+// LOGOS Clinic — Canonical Domain Types & Clinical Contracts (Unified v2.4)
 // ============================================================================
 
 export type UiLanguage = 'ar' | 'en';
@@ -586,13 +586,15 @@ export interface CopilotClinicalAlert {
 export interface ClinicalSignal {
   id: string;
   domain:
+    | 'allergy'
+    | 'allergy_conflict'
+    | 'ddx_workup'
+    | 'diagnostic_gap'
     | 'drug_interaction'
     | 'medication_dose'
-    | 'allergy_conflict'
     | 'pregnancy_lactation'
     | 'renal_hepatic'
     | 'vital_red_flag'
-    | 'diagnostic_gap'
     | 'general';
   severity: 'info' | 'caution' | 'high' | 'critical';
   titleAr: string;
@@ -782,6 +784,7 @@ export type QueueItemStatus =
   | 'awaiting-confirmation'
   | 'confirmed'
   | 'in-progress'
+  | 'in_consultation'
   | 'awaiting-labs'
   | 'completed'
   | 'cancelled'
@@ -849,6 +852,7 @@ export interface OutboundWhatsAppAction {
   toPhone: string;
   patientName: string;
   text: string;
+  messageText?: string;
   waMeUrl: string;
   reason:
     | 'booking-prompt'
