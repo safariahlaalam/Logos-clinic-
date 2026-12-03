@@ -1,16 +1,14 @@
 {
-  "name": "Logos Clinic — نظام إدارة العيادات الذكي",
-  "short_name": "Logos Clinic",
-  "description": "مساعد الطبيب الذكي، السجل الطبي المحلي أوفلاين، الحاسبات السريرية، ومحرك المتابعة العلاجية.",
+  "name": "LOGOS Clinic — نظام إدارة العيادات التخصصية",
+  "short_name": "LOGOS Clinic",
+  "description": "منصة إدارة العيادات التخصصية والتوثيق السريري الذكي والتشريح ثلاثي الأبعاد",
   "start_url": "/",
-  "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "dir": "rtl",
   "lang": "ar",
-  "background_color": "#F4F7F5",
-  "theme_color": "#236B58",
-  "categories": ["medical", "health", "productivity"],
+  "background_color": "#F7F9F8",
+  "theme_color": "#0d9488",
   "icons": [
     {
       "src": "/icon.svg",
