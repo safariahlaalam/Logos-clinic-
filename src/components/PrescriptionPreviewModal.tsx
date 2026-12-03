@@ -11,6 +11,7 @@ import {
 import {
   ClinicSettings,
   ClinicalVisit,
+  PrintDocumentDesignConfig,
   PrintDocumentMode,
 } from '@/types/logos';
 
@@ -29,13 +30,17 @@ export default function PrescriptionPreviewModal({
   visit,
   initialMode = 'prescription_only',
 }: PrescriptionPreviewModalProps) {
+  const design = (clinicSettings.printDesign ||
+    {}) as Partial<PrintDocumentDesignConfig> & { footerNote?: string };
+
   const [mode, setMode] = useState<PrintDocumentMode>(initialMode);
   const [includeHeader, setIncludeHeader] = useState<boolean>(
     clinicSettings.showHeaderOnPrint !== false
   );
   const [includeVitals, setIncludeVitals] = useState<boolean>(true);
-  const [includeAnatomySnapshot, setIncludeAnatomySnapshot] =
-    useState<boolean>(true);
+  const [includeAnatomySnapshot, setIncludeAnatomySnapshot] = useState<boolean>(
+    design.includeAnatomySnapshotOnReport !== false
+  );
 
   useEffect(() => {
     setMode(initialMode);
@@ -47,15 +52,13 @@ export default function PrescriptionPreviewModal({
 
   if (!isOpen) return null;
 
-  // قراءة إعدادات التصميم المخصصة بأمان مع قيم افتراضية
-  const design = (clinicSettings.printDesign || {}) as {
-    primaryColor?: string;
-    footerNote?: string;
-    showQrCode?: boolean;
-  };
   const accentColor = design.primaryColor || '#0d9488';
   const isFullReport = mode === 'full_report_with_rx';
   const latestSnapshot = visit.anatomySnapshots?.[0];
+  const resolvedFooterNote =
+    design.footerDisclaimerAr ||
+    design.footerNote ||
+    'نتمنى لكم دوام الصحة والعافية — يُرجى الالتزام بالجرعات المحددة.';
 
   const handlePrint = () => {
     window.print();
@@ -84,7 +87,6 @@ export default function PrescriptionPreviewModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* التبديل بين الوصفة A5 والتقرير الشامل A4 */}
             <div className="flex rounded-xl border border-clinic-border bg-clinic-card p-1 text-xs font-bold">
               <button
                 type="button"
@@ -130,7 +132,7 @@ export default function PrescriptionPreviewModal({
           </div>
         </div>
 
-        {/* شريط خيارات التخصيص السريع (يُخفى أثناء الطباعة) */}
+        {/* شريط خيارات التخصيص السريع */}
         <div className="flex flex-wrap items-center gap-4 border-b border-clinic-border bg-clinic-card px-5 py-2.5 text-xs print:hidden">
           <span className="inline-flex items-center gap-1 font-bold text-clinic-secondary">
             <SlidersHorizontal className="h-3.5 w-3.5 text-teal-600" />
@@ -173,6 +175,7 @@ export default function PrescriptionPreviewModal({
         {/* منطقة الورقة القابلة للطباعة */}
         <div className="flex-1 overflow-y-auto bg-slate-200/70 p-4 dark:bg-slate-900/70 print:overflow-visible print:bg-white print:p-0">
           <div
+            id="printable-rx-sheet"
             className={`mx-auto bg-white text-slate-900 shadow-lg print:shadow-none ${
               isFullReport
                 ? 'min-h-[275mm] w-full max-w-[210mm] p-8'
@@ -227,7 +230,6 @@ export default function PrescriptionPreviewModal({
                 </div>
               </header>
             ) : (
-              /* ترك مسافة فارغة للطباعة على ورق العيادة المطبوع مسبقاً */
               <div className="h-24" />
             )}
 
@@ -289,7 +291,7 @@ export default function PrescriptionPreviewModal({
               </section>
             )}
 
-            {/* 4. تفاصيل التقرير الشامل (تظهر في وضع A4 فقط) */}
+            {/* 4. تفاصيل التقرير الشامل */}
             {isFullReport && (
               <section className="mb-5 space-y-3 text-xs leading-relaxed">
                 {visit.chiefComplaint && (
@@ -370,7 +372,10 @@ export default function PrescriptionPreviewModal({
 
             {/* 5. التشخيص */}
             {visit.diagnosis && (
-              <section className="mb-4 rounded-lg border-r-4 bg-slate-50 px-3 py-2 text-xs" style={{ borderColor: accentColor }}>
+              <section
+                className="mb-4 rounded-lg border-r-4 bg-slate-50 px-3 py-2 text-xs"
+                style={{ borderColor: accentColor }}
+              >
                 <span className="font-extrabold text-slate-800">
                   التشخيص (Diagnosis):{' '}
                 </span>
@@ -432,10 +437,7 @@ export default function PrescriptionPreviewModal({
             )}
 
             <footer className="mt-10 flex items-end justify-between border-t border-slate-200 pt-4 text-[11px] text-slate-500">
-              <div>
-                {design.footerNote ||
-                  'نتمنى لكم دوام الصحة والعافية — يُرجى الالتزام بالجرعات المحددة.'}
-              </div>
+              <div>{resolvedFooterNote}</div>
               <div className="text-center font-bold text-slate-800">
                 <div>توقيع وختم الطبيب</div>
                 <div className="mt-6 border-t border-slate-400 px-8 pt-1">
