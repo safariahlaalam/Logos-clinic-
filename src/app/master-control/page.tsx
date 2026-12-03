@@ -29,7 +29,8 @@ const AUDIT_STORAGE_KEY = 'logos_master_audit_v2';
 function createKey(tier: LicenseTier): string {
 const code = tier.toUpperCase().slice(0, 3);
 const rand = () => Math.random().toString(36).substring(2, 6).toUpperCase();
-return ⁠LOGOS-${code}-${rand()}-${rand()}⁠;
+return `LOGOS-${code}-${rand()}-${rand()}`;
+
 }
 export default function MasterControlPage() {
 const [mounted, setMounted] = useState(false);
