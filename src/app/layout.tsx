@@ -36,7 +36,17 @@ export const metadata: Metadata = {
 title: 'LOGOS Clinic | Precision Clinical Workspace & EMR',
 description:
 'Modern specialty clinic management and clinical documentation platform with interactive LOGOS AI Copilot, medication safety engine, high-resolution 3D anatomical studio, pediatric suite, and clinical print studio.',
-manifest: '/manifest.json',
+manifest: '/manifest.json',export const metadata: Metadata = {
+  title: 'LOGOS Clinic | Precision Clinical Workspace & EMR',
+  description:
+    'Modern specialty clinic management and clinical documentation platform with interactive LOGOS AI Copilot, medication safety engine, high-resolution 3D anatomical studio, pediatric suite, and clinical print studio.',
+  manifest: '/manifest.json',
+  icons: {
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
+    shortcut: '/icon.svg',
+    apple: '/icon.svg',
+  },
+};
 };
 export const viewport: Viewport = {
 width: 'device-width',
