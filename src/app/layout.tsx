@@ -57,7 +57,7 @@ return (
 lang="ar"
 dir="rtl"
 suppressHydrationWarning
-className={⁠${ibmPlexArabic.variable} ${cairo.variable} ${tajawal.variable} ${inter.variable}⁠}
+className={`${ibmPlexArabic.variable} ${cairo.variable} ${tajawal.variable} ${inter.variable}`}
 >
 <head>
 <script
