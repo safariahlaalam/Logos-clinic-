@@ -1,391 +1,540 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  ShieldAlert,
-  KeyRound,
-  Plus,
-  RefreshCw,
-  Ban,
+  ArrowLeft,
+  ArrowRight,
+  Building2,
   CheckCircle2,
-  CalendarPlus,
-  Smartphone,
-  Flame,
-  X,
+  Globe,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  XCircle,
 } from 'lucide-react';
-import {
-  LicenseTier,
-  ManagedLicenseRecord,
-  SuperAdminAuditLog,
-} from '@/types/logos';
 
-interface SuperAdminOwnerModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+// ============================================================================
+// Adjustable Configuration Constants
+// ============================================================================
+const STORAGE_KEY = 'logos_super_admin_state_v1';
+const DEFAULT_LANGUAGE: 'ar' | 'en' = 'ar';
+
+// ============================================================================
+// TypeScript Data Models
+// ============================================================================
+export type SubscriptionPlan = 'Basic' | 'Pro' | 'Enterprise';
+
+export interface ClinicTenant {
+  id: string;
+  clinicName: string;
+  doctorName: string;
+  specialty: string;
+  plan: SubscriptionPlan;
+  isActive: boolean;
+  createdAt: string;
 }
 
-export default function SuperAdminOwnerModal({
-  isOpen,
-  onClose,
-}: SuperAdminOwnerModalProps) {
-  const [ownerKey, setOwnerKey] = useState('LOGOS-OWNER-2026');
-  const [authenticated, setAuthenticated] = useState(false);
-  const [authError, setAuthError] = useState('');
-  const [loading, setLoading] = useState(false);
+export interface SystemFeatureFlags {
+  enableAiScribe: boolean;
+  enableAnatomy3D: boolean;
+  enablePrintEngine: boolean;
+}
 
-  const [licenses, setLicenses] = useState<ManagedLicenseRecord[]>([]);
-  const [auditLogs, setAuditLogs] = useState<SuperAdminAuditLog[]>([]);
+interface SuperAdminState {
+  tenants: ClinicTenant[];
+  features: SystemFeatureFlags;
+}
 
-  // Issue new license form
+// ============================================================================
+// Initial Seed Data (Used on First Load)
+// ============================================================================
+const INITIAL_STATE: SuperAdminState = {
+  tenants: [
+    {
+      id: 'clinic-001',
+      clinicName: 'عيادة الشفاء التخصصية',
+      doctorName: 'د. أحمد المنصور',
+      specialty: 'طب عام وباطنية',
+      plan: 'Enterprise',
+      isActive: true,
+      createdAt: '2026-01-15',
+    },
+    {
+      id: 'clinic-002',
+      clinicName: 'مركز النور لطب الأسنان',
+      doctorName: 'د. سارة العلي',
+      specialty: 'طب وجراحة الفم والأسنان',
+      plan: 'Pro',
+      isActive: true,
+      createdAt: '2026-02-10',
+    },
+  ],
+  features: {
+    enableAiScribe: true,
+    enableAnatomy3D: true,
+    enablePrintEngine: true,
+  },
+};
+
+// ============================================================================
+// Main Next.js App Router Page Component (No Custom Props Allowed on page.tsx)
+// ============================================================================
+export default function SuperAdminPage() {
+  const router = useRouter();
+  const [language, setLanguage] = useState<'ar' | 'en'>(DEFAULT_LANGUAGE);
+  const [state, setState] = useState<SuperAdminState>(INITIAL_STATE);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isLoaded, setIsLoaded] = useState(false);
+
+  // New clinic form state
   const [clinicName, setClinicName] = useState('');
   const [doctorName, setDoctorName] = useState('');
-  const [doctorPhone, setDoctorPhone] = useState('');
-  const [governorate, setGovernorate] = useState('بغداد');
-  const [tier, setTier] = useState<LicenseTier>('pro_ai');
-  const [durationDays, setDurationDays] = useState(365);
+  const [specialty, setSpecialty] = useState('');
+  const [plan, setPlan] = useState<SubscriptionPlan>('Pro');
 
-  if (!isOpen) return null;
+  const isArabic = language === 'ar';
 
-  const fetchDashboard = async (keyToUse: string) => {
-    setLoading(true);
-    setAuthError('');
+  // 1. Load saved Super Admin state from localStorage on mount
+  useEffect(() => {
     try {
-      const res = await fetch(
-        `/api/super-admin?ownerKey=${encodeURIComponent(keyToUse)}`
-      );
-      if (!res.ok) {
-        setAuthError('مفتاح المالك غير صحيح (الافتراضي للتجربة: LOGOS-OWNER-2026)');
-        setAuthenticated(false);
-        return;
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as SuperAdminState;
+        if (parsed && Array.isArray(parsed.tenants) && parsed.features) {
+          setState(parsed);
+        }
       }
-      const data = await res.json();
-      setLicenses(data.licenses || []);
-      setAuditLogs(data.auditLogs || []);
-      setAuthenticated(true);
-    } catch {
-      setAuthError('تعذر الاتصال بخادم الإدارة المركزي.');
+    } catch (error) {
+      console.error('Failed to read Super Admin state from localStorage:', error);
     } finally {
-      setLoading(false);
+      setIsLoaded(true);
     }
-  };
+  }, []);
 
-  const handleIssueLicense = async (e: React.FormEvent) => {
+  // 2. Persist state changes back to localStorage
+  useEffect(() => {
+    if (!isLoaded) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (error) {
+      console.error('Failed to save Super Admin state to localStorage:', error);
+    }
+  }, [state, isLoaded]);
+
+  // Add a new clinic tenant
+  const handleAddClinic = (e: React.FormEvent) => {
     e.preventDefault();
     if (!clinicName.trim() || !doctorName.trim()) return;
-    setLoading(true);
-    try {
-      const res = await fetch('/api/super-admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-owner-key': ownerKey,
-        },
-        body: JSON.stringify({
-          action: 'issue',
-          clinicName,
-          doctorName,
-          doctorPhone,
-          governorate,
-          tier,
-          durationDays,
-        }),
-      });
-      if (res.ok) {
-        setClinicName('');
-        setDoctorName('');
-        setDoctorPhone('');
-        await fetchDashboard(ownerKey);
-      }
-    } finally {
-      setLoading(false);
-    }
+
+    const newTenant: ClinicTenant = {
+      id: `clinic-${Date.now()}`,
+      clinicName: clinicName.trim(),
+      doctorName: doctorName.trim(),
+      specialty: specialty.trim() || (isArabic ? 'عيادة تخصصية' : 'General Clinic'),
+      plan,
+      isActive: true,
+      createdAt: new Date().toISOString().split('T')[0],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      tenants: [newTenant, ...prev.tenants],
+    }));
+
+    setClinicName('');
+    setDoctorName('');
+    setSpecialty('');
+    setPlan('Pro');
   };
 
-  const sendAdminCommand = async (
-    licenseKey: string,
-    command:
-      | 'suspend'
-      | 'activate'
-      | 'extend'
-      | 'reset-quota'
-      | 'remote-wipe'
-      | 'unbind-devices',
-    extraDays?: number
-  ) => {
-    setLoading(true);
-    try {
-      await fetch('/api/super-admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-owner-key': ownerKey,
-        },
-        body: JSON.stringify({
-          action: 'command',
-          licenseKey,
-          command,
-          extraDays,
-        }),
-      });
-      await fetchDashboard(ownerKey);
-    } finally {
-      setLoading(false);
-    }
+  // Toggle clinic active/suspended status
+  const toggleTenantStatus = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      tenants: prev.tenants.map((tenant) =>
+        tenant.id === id ? { ...tenant, isActive: !tenant.isActive } : tenant
+      ),
+    }));
   };
+
+  // Update clinic subscription plan
+  const updateTenantPlan = (id: string, nextPlan: SubscriptionPlan) => {
+    setState((prev) => ({
+      ...prev,
+      tenants: prev.tenants.map((tenant) =>
+        tenant.id === id ? { ...tenant, plan: nextPlan } : tenant
+      ),
+    }));
+  };
+
+  // Remove a clinic tenant
+  const deleteTenant = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      tenants: prev.tenants.filter((tenant) => tenant.id !== id),
+    }));
+  };
+
+  // Toggle global platform feature flags
+  const toggleFeatureFlag = (key: keyof SystemFeatureFlags) => {
+    setState((prev) => ({
+      ...prev,
+      features: {
+        ...prev.features,
+        [key]: !prev.features[key],
+      },
+    }));
+  };
+
+  // Filter clinics by search term
+  const filteredTenants = state.tenants.filter((tenant) => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      tenant.clinicName.toLowerCase().includes(q) ||
+      tenant.doctorName.toLowerCase().includes(q) ||
+      tenant.specialty.toLowerCase().includes(q)
+    );
+  });
+
+  const activeCount = state.tenants.filter((t) => t.isActive).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-6 py-4">
+    <div
+      dir={isArabic ? 'rtl' : 'ltr'}
+      className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+    >
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 px-4 py-3.5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
-              <ShieldAlert className="h-5 w-5" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm">
+              <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold">
-                غرفة التحكم المركزية للمالك — LOGOS Super Admin
-              </h3>
-              <p className="text-xs text-slate-400">
-                إصدار مفاتيح التفعيل، مراقبة استهلاك العيادات، تمديد الاشتراكات، والمسح الأمني عن بُعد
+              <h1 className="text-base font-extrabold sm:text-lg">
+                {isArabic
+                  ? 'لوحة تحكم المالك (Super Admin)'
+                  : 'Super Admin Control Panel'}
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isArabic
+                  ? 'إدارة العيادات، الاشتراكات، وميزات النظام'
+                  : 'Manage clinics, subscriptions, and global system modules'}
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
-          {!authenticated ? (
-            <div className="mx-auto max-w-md space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-6">
-              <div className="flex items-center gap-2 text-amber-400">
-                <KeyRound className="h-5 w-5" />
-                <h4 className="text-sm font-bold">تسجيل دخول المالك</h4>
-              </div>
-              <input
-                type="password"
-                value={ownerKey}
-                onChange={(e) => setOwnerKey(e.target.value)}
-                placeholder="أدخل مفتاح المالك السري..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-amber-500"
-              />
-              {authError && (
-                <p className="text-xs font-semibold text-rose-400">{authError}</p>
+          <div className="flex items-center gap-2">
+            {/* Language Toggle */}
+            <button
+              type="button"
+              onClick={() => setLanguage((prev) => (prev === 'ar' ? 'en' : 'ar'))}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Globe className="h-3.5 w-3.5 text-teal-600" />
+              <span>{isArabic ? 'English' : 'العربية'}</span>
+            </button>
+
+            {/* Return to Main Clinic Workspace */}
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700"
+            >
+              {isArabic ? (
+                <>
+                  <span>العودة للعيادة</span>
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                  <span>Back to Clinic</span>
+                </>
               )}
-              <button
-                onClick={() => fetchDashboard(ownerKey)}
-                disabled={loading}
-                className="w-full rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:bg-amber-400"
-              >
-                {loading ? 'جارٍ التحقق...' : 'دخول إلى غرفة التحكم'}
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* Issue New License */}
-              <form
-                onSubmit={handleIssueLicense}
-                className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4 sm:grid-cols-6"
-              >
-                <input
-                  type="text"
-                  required
-                  value={clinicName}
-                  onChange={(e) => setClinicName(e.target.value)}
-                  placeholder="اسم العيادة..."
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  required
-                  value={doctorName}
-                  onChange={(e) => setDoctorName(e.target.value)}
-                  placeholder="اسم الطبيب..."
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={doctorPhone}
-                  onChange={(e) => setDoctorPhone(e.target.value)}
-                  placeholder="هاتف واتساب (077...)"
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                />
-                <select
-                  value={tier}
-                  onChange={(e) => setTier(e.target.value as LicenseTier)}
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                >
-                  <option value="starter">Starter ($39/mo)</option>
-                  <option value="pro">Pro Clinic ($79/mo)</option>
-                  <option value="pro_ai">Pro AI Clinical ($119/mo)</option>
-                  <option value="enterprise">Enterprise ($199/mo)</option>
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  max={1825}
-                  value={durationDays}
-                  onChange={(e) => setDurationDays(Number(e.target.value))}
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content Container */}
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8">
+        {/* KPI Summary Cards */}
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs font-semibold text-slate-500">
+              {isArabic ? 'إجمالي العيادات المسجلة' : 'Total Registered Clinics'}
+            </span>
+            <p className="mt-1 text-2xl font-extrabold text-teal-600">
+              {state.tenants.length}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs font-semibold text-slate-500">
+              {isArabic ? 'العيادات النشطة' : 'Active Clinics'}
+            </span>
+            <p className="mt-1 text-2xl font-extrabold text-emerald-600">
+              {activeCount}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs font-semibold text-slate-500">
+              {isArabic ? 'العيادات الموقوفة' : 'Suspended Clinics'}
+            </span>
+            <p className="mt-1 text-2xl font-extrabold text-amber-600">
+              {state.tenants.length - activeCount}
+            </p>
+          </div>
+        </section>
+
+        {/* Global Feature Flags */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center gap-2">
+            <Sliders className="h-4 w-4 text-teal-600" />
+            <h2 className="text-sm font-extrabold">
+              {isArabic
+                ? 'إعدادات وحدات النظام العامة'
+                : 'Global System Module Controls'}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {(
+              [
+                {
+                  key: 'enableAiScribe',
+                  labelAr: 'المساعد الطبي الذكي (AI Scribe)',
+                  labelEn: 'AI Clinical Scribe',
+                },
+                {
+                  key: 'enableAnatomy3D',
+                  labelAr: 'استوديو التشريح ثلاثي الأبعاد',
+                  labelEn: '3D Anatomy Studio',
+                },
+                {
+                  key: 'enablePrintEngine',
+                  labelAr: 'محرك طباعة الوصفات A5 / A4',
+                  labelEn: 'A5 / A4 Prescription Print Engine',
+                },
+              ] as const
+            ).map((item) => {
+              const enabled = state.features[item.key];
+              return (
                 <button
-                  type="submit"
-                  disabled={loading}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                  key={item.key}
+                  type="button"
+                  onClick={() => toggleFeatureFlag(item.key)}
+                  className={`flex items-center justify-between rounded-xl border px-4 py-3 text-start text-xs font-bold transition ${
+                    enabled
+                      ? 'border-teal-600/40 bg-teal-50/70 text-teal-900 dark:bg-teal-950/40 dark:text-teal-200'
+                      : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950'
+                  }`}
                 >
-                  <Plus className="h-4 w-4" />
-                  <span>إصدار مفتاح</span>
+                  <span>{isArabic ? item.labelAr : item.labelEn}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] ${
+                      enabled
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {enabled
+                      ? isArabic
+                        ? 'مفعّل'
+                        : 'ON'
+                      : isArabic
+                      ? 'معطّل'
+                      : 'OFF'}
+                  </span>
                 </button>
-              </form>
+              );
+            })}
+          </div>
+        </section>
 
-              {/* Licenses Table */}
-              <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
-                <table className="w-full text-start text-xs">
-                  <thead className="border-b border-slate-800 bg-slate-900/80 text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3 text-start">مفتاح الترخيص</th>
-                      <th className="px-4 py-3 text-start">العيادة والطبيب</th>
-                      <th className="px-4 py-3 text-start">الباقة والحالة</th>
-                      <th className="px-4 py-3 text-start">الاستهلاك والأجهزة</th>
-                      <th className="px-4 py-3 text-start">الإجراءات</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {licenses.map((lic) => (
-                      <tr key={lic.id} className="hover:bg-slate-900/50">
-                        <td className="px-4 py-3 font-mono font-bold text-teal-400">
-                          {lic.licenseKey}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-bold text-white">{lic.clinicName}</div>
-                          <div className="text-slate-400">
-                            {lic.doctorName} • {lic.governorate}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] uppercase text-amber-300">
-                            {lic.tier}
-                          </span>
-                          <span
-                            className={`ms-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              lic.status === 'active'
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : lic.status === 'wiped'
-                                ? 'bg-rose-600/30 text-rose-200'
-                                : 'bg-amber-500/20 text-amber-300'
-                            }`}
-                          >
-                            {lic.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-300">
-                          <div>
-                            AI: {lic.usage.aiScribesUsed}/{lic.quotas.monthlyAiScribes} |
-                            WA: {lic.usage.whatsappMessagesUsed}/
-                            {lic.quotas.monthlyWhatsAppMessages}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            الأجهزة: {lic.boundDeviceIds.length}/{lic.maxDevices} • ينتهي:{' '}
-                            {lic.expiresAt.split('T')[0]}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap gap-1.5">
-                            {lic.status === 'active' ? (
-                              <button
-                                onClick={() =>
-                                  sendAdminCommand(lic.licenseKey, 'suspend')
-                                }
-                                title="إيقاف مؤقت"
-                                className="rounded-lg bg-amber-500/20 p-1.5 text-amber-300 hover:bg-amber-500/30"
-                              >
-                                <Ban className="h-3.5 w-3.5" />
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() =>
-                                  sendAdminCommand(lic.licenseKey, 'activate')
-                                }
-                                title="تفعيل"
-                                className="rounded-lg bg-emerald-500/20 p-1.5 text-emerald-300 hover:bg-emerald-500/30"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                            <button
-                              onClick={() =>
-                                sendAdminCommand(lic.licenseKey, 'extend', 30)
-                              }
-                              title="تمديد 30 يوم"
-                              className="rounded-lg bg-sky-500/20 p-1.5 text-sky-300 hover:bg-sky-500/30"
-                            >
-                              <CalendarPlus className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() =>
-                                sendAdminCommand(lic.licenseKey, 'reset-quota')
-                              }
-                              title="تصفير الحصة"
-                              className="rounded-lg bg-teal-500/20 p-1.5 text-teal-300 hover:bg-teal-500/30"
-                            >
-                              <RefreshCw className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() =>
-                                sendAdminCommand(lic.licenseKey, 'unbind-devices')
-                              }
-                              title="فك ارتباط الأجهزة"
-                              className="rounded-lg bg-purple-500/20 p-1.5 text-purple-300 hover:bg-purple-500/30"
-                            >
-                              <Smartphone className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() =>
-                                sendAdminCommand(lic.licenseKey, 'remote-wipe')
-                              }
-                              title="مسح أمني عن بُعد"
-                              className="rounded-lg bg-rose-600/25 p-1.5 text-rose-300 hover:bg-rose-600/40"
-                            >
-                              <Flame className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+        {/* Add New Clinic Form */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-teal-600" />
+            <h2 className="text-sm font-extrabold">
+              {isArabic ? 'إضافة عيادة جديدة' : 'Register New Clinic'}
+            </h2>
+          </div>
 
-              {/* Recent Audit Logs */}
-              {auditLogs.length > 0 && (
-                <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
-                  <h4 className="mb-2 text-xs font-bold text-slate-300">
-                    سجل عمليات الإدارة المركزية
-                  </h4>
-                  <div className="space-y-1.5 text-[11px] text-slate-400">
-                    {auditLogs.slice(0, 8).map((log) => (
-                      <div key={log.id} className="flex justify-between">
-                        <span>
-                          <strong className="text-amber-400">[{log.action}]</strong>{' '}
-                          {log.clinicName} ({log.licenseKey}) — {log.details}
-                        </span>
-                        <span className="font-mono">
-                          {new Date(log.timestamp).toLocaleTimeString()}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+          <form
+            onSubmit={handleAddClinic}
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5"
+          >
+            <input
+              type="text"
+              required
+              value={clinicName}
+              onChange={(e) => setClinicName(e.target.value)}
+              placeholder={isArabic ? 'اسم العيادة' : 'Clinic Name'}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <input
+              type="text"
+              required
+              value={doctorName}
+              onChange={(e) => setDoctorName(e.target.value)}
+              placeholder={isArabic ? 'اسم الطبيب المسؤول' : 'Lead Doctor Name'}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <input
+              type="text"
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
+              placeholder={isArabic ? 'التخصص الطبي' : 'Medical Specialty'}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800"
+            />
+            <select
+              value={plan}
+              onChange={(e) => setPlan(e.target.value as SubscriptionPlan)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="Basic">Basic Plan</option>
+              <option value="Pro">Pro Plan</option>
+              <option value="Enterprise">Enterprise Plan</option>
+            </select>
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isArabic ? 'إضافة العيادة' : 'Add Clinic'}</span>
+            </button>
+          </form>
+        </section>
+
+        {/* Clinics Directory Table */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-extrabold">
+              {isArabic ? 'قائمة العيادات المشتركة' : 'Subscribed Clinics'}
+            </h2>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-2.5 start-3 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isArabic ? 'بحث بالاسم أو التخصص...' : 'Search clinics...'}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pe-3 ps-8 text-xs outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800"
+              />
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-start text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
+                  <th className="py-2.5 pe-3 font-bold">
+                    {isArabic ? 'العيادة' : 'Clinic'}
+                  </th>
+                  <th className="px-3 py-2.5 font-bold">
+                    {isArabic ? 'الطبيب' : 'Doctor'}
+                  </th>
+                  <th className="px-3 py-2.5 font-bold">
+                    {isArabic ? 'التخصص' : 'Specialty'}
+                  </th>
+                  <th className="px-3 py-2.5 font-bold">
+                    {isArabic ? 'الباقة' : 'Plan'}
+                  </th>
+                  <th className="px-3 py-2.5 font-bold">
+                    {isArabic ? 'الحالة' : 'Status'}
+                  </th>
+                  <th className="py-2.5 ps-3 text-end font-bold">
+                    {isArabic ? 'إجراءات' : 'Actions'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredTenants.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-8 text-center text-slate-400"
+                    >
+                      {isArabic
+                        ? 'لا توجد عيادات مطابقة لبحثك.'
+                        : 'No matching clinics found.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTenants.map((tenant) => (
+                    <tr key={tenant.id}>
+                      <td className="py-3 pe-3 font-bold text-slate-900 dark:text-slate-100">
+                        {tenant.clinicName}
+                      </td>
+                      <td className="px-3 py-3">{tenant.doctorName}</td>
+                      <td className="px-3 py-3 text-slate-500">
+                        {tenant.specialty}
+                      </td>
+                      <td className="px-3 py-3">
+                        <select
+                          value={tenant.plan}
+                          onChange={(e) =>
+                            updateTenantPlan(
+                              tenant.id,
+                              e.target.value as SubscriptionPlan
+                            )
+                          }
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-800"
+                        >
+                          <option value="Basic">Basic</option>
+                          <option value="Pro">Pro</option>
+                          <option value="Enterprise">Enterprise</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleTenantStatus(tenant.id)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                            tenant.isActive
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          }`}
+                        >
+                          {tenant.isActive ? (
+                            <>
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>{isArabic ? 'نشط' : 'Active'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="h-3 w-3" />
+                              <span>{isArabic ? 'موقوف' : 'Suspended'}</span>
+                            </>
+                          )}
+                        </button>
+                      </td>
+                      <td className="py-3 ps-3 text-end">
+                        <button
+                          type="button"
+                          onClick={() => deleteTenant(tenant.id)}
+                          className="rounded-lg p-1.5 text-rose-600 transition hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                          title={isArabic ? 'حذف العيادة' : 'Delete Clinic'}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
     </div>
   );
 }
