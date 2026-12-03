@@ -1,9 +1,12 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 :root {
   --clinic-bg: #f8fafc;
   --clinic-card: #ffffff;
   --clinic-subtle: #f1f5f9;
+  --clinic-elevated: #ffffff;
   --clinic-border: #e2e8f0;
   --clinic-ink: #0f172a;
   --clinic-secondary: #475569;
@@ -11,35 +14,56 @@
   --clinic-accent: #0d9488;
   --clinic-accent-hover: #0f766e;
   --clinic-accent-soft: rgba(13, 148, 136, 0.14);
+
+  /* Aliases consumed by tailwind.config.ts */
+  --surface-canvas: var(--clinic-bg);
+  --surface-card: var(--clinic-card);
+  --surface-subtle: var(--clinic-subtle);
+  --surface-elevated: var(--clinic-elevated);
+  --border-hairline: var(--clinic-border);
+  --specialty-accent: var(--clinic-accent);
+  --clinic-mint: rgba(13, 148, 136, 0.12);
+  --clinic-sage: #5eead4;
+  --ink-primary: var(--clinic-ink);
+  --ink-secondary: var(--clinic-secondary);
+  --ink-muted: var(--clinic-muted);
+  --alert-info: #0284c7;
+  --alert-info-soft: rgba(2, 132, 199, 0.12);
+  --alert-warning: #d97706;
+  --alert-warning-soft: rgba(217, 119, 6, 0.12);
+  --alert-high: #ea580c;
+  --alert-high-soft: rgba(234, 88, 12, 0.12);
+  --alert-critical: #dc2626;
+  --alert-danger-soft: rgba(220, 38, 38, 0.12);
+  --alert-success: #059669;
+  --alert-success-soft: rgba(5, 150, 105, 0.12);
 }
 
 .dark {
   --clinic-bg: #05080f;
   --clinic-card: #0b1120;
   --clinic-subtle: #131c31;
+  --clinic-elevated: #162038;
   --clinic-border: #1e293b;
   --clinic-ink: #f8fafc;
   --clinic-secondary: #94a3b8;
   --clinic-muted: #64748b;
-}
 
-@theme inline {
-  --color-clinic-bg: var(--clinic-bg);
-  --color-clinic-card: var(--clinic-card);
-  --color-clinic-subtle: var(--clinic-subtle);
-  --color-clinic-border: var(--clinic-border);
-  --color-clinic-ink: var(--clinic-ink);
-  --color-clinic-secondary: var(--clinic-secondary);
-  --color-clinic-muted: var(--clinic-muted);
-  --color-clinic-accent: var(--clinic-accent);
-  --shadow-clinical: 0 4px 20px -4px rgba(15, 23, 42, 0.06);
+  --surface-canvas: var(--clinic-bg);
+  --surface-card: var(--clinic-card);
+  --surface-subtle: var(--clinic-subtle);
+  --surface-elevated: var(--clinic-elevated);
+  --border-hairline: var(--clinic-border);
+  --ink-primary: var(--clinic-ink);
+  --ink-secondary: var(--clinic-secondary);
+  --ink-muted: var(--clinic-muted);
 }
 
 html,
 body {
   background-color: var(--clinic-bg);
   color: var(--clinic-ink);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* أزرار وعناصر الثيم الطبي الديناميكي */
