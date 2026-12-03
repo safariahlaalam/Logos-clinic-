@@ -2,11 +2,74 @@ export type UiLanguage = 'ar' | 'en';
 
 export type MedicalThemeColorId =
   | 'teal'
-  | 'blue'
   | 'emerald'
+  | 'green'
+  | 'mint'
+  | 'cyan'
+  | 'sky'
+  | 'blue'
+  | 'navy'
   | 'indigo'
+  | 'violet'
+  | 'purple'
+  | 'fuchsia'
+  | 'pink'
   | 'rose'
-  | 'amber';
+  | 'crimson'
+  | 'burgundy'
+  | 'coral'
+  | 'amber'
+  | 'gold'
+  | 'olive'
+  | 'turquoise'
+  | 'slate'
+  | 'charcoal'
+  | 'bronze';
+
+export interface MedicalThemeOption {
+  id: MedicalThemeColorId;
+  nameAr: string;
+  nameEn: string;
+  hex: string;
+  hoverHex: string;
+  softBg: string;
+}
+
+export const MEDICAL_THEME_PALETTE: MedicalThemeOption[] = [
+  { id: 'teal', nameAr: 'أخضر زمردي طبي', nameEn: 'Medical Teal', hex: '#0d9488', hoverHex: '#0f766e', softBg: 'rgba(13, 148, 136, 0.14)' },
+  { id: 'emerald', nameAr: 'زمردي سريري', nameEn: 'Clinical Emerald', hex: '#059669', hoverHex: '#047857', softBg: 'rgba(5, 150, 105, 0.14)' },
+  { id: 'green', nameAr: 'أخضر حيوي', nameEn: 'Vital Green', hex: '#16a34a', hoverHex: '#15803d', softBg: 'rgba(22, 163, 74, 0.14)' },
+  { id: 'mint', nameAr: 'نعناعي هادئ', nameEn: 'Soft Mint', hex: '#10b981', hoverHex: '#059669', softBg: 'rgba(16, 185, 129, 0.14)' },
+  { id: 'turquoise', nameAr: 'فيروزي نقي', nameEn: 'Pure Turquoise', hex: '#06b6d4', hoverHex: '#0891b2', softBg: 'rgba(6, 182, 212, 0.14)' },
+  { id: 'cyan', nameAr: 'سماوي تشخيصي', nameEn: 'Diagnostic Cyan', hex: '#0891b2', hoverHex: '#0e7490', softBg: 'rgba(8, 145, 178, 0.14)' },
+  { id: 'sky', nameAr: 'أزرق سماوي', nameEn: 'Sky Care', hex: '#0284c7', hoverHex: '#0369a1', softBg: 'rgba(2, 132, 199, 0.14)' },
+  { id: 'blue', nameAr: 'أزرق ملكي طبي', nameEn: 'Royal Medical Blue', hex: '#2563eb', hoverHex: '#1d4ed8', softBg: 'rgba(37, 99, 235, 0.14)' },
+  { id: 'navy', nameAr: 'كحلي استشاري', nameEn: 'Consultant Navy', hex: '#1e40af', hoverHex: '#1e3a8a', softBg: 'rgba(30, 64, 175, 0.15)' },
+  { id: 'indigo', nameAr: 'نيلي عصبي', nameEn: 'Neuro Indigo', hex: '#4f46e5', hoverHex: '#4338ca', softBg: 'rgba(79, 70, 229, 0.14)' },
+  { id: 'violet', nameAr: 'بنفسجي تخصصي', nameEn: 'Specialist Violet', hex: '#7c3aed', hoverHex: '#6d28d9', softBg: 'rgba(124, 58, 237, 0.14)' },
+  { id: 'purple', nameAr: 'أرجواني متقدم', nameEn: 'Advanced Purple', hex: '#9333ea', hoverHex: '#7e22ce', softBg: 'rgba(147, 51, 234, 0.14)' },
+  { id: 'fuchsia', nameAr: 'فوشي حديث', nameEn: 'Modern Fuchsia', hex: '#c026d3', hoverHex: '#a21caf', softBg: 'rgba(192, 38, 211, 0.14)' },
+  { id: 'pink', nameAr: 'وردي نسائية وأطفال', nameEn: 'OB/GYN & Peds Pink', hex: '#db2777', hoverHex: '#be185d', softBg: 'rgba(219, 39, 119, 0.14)' },
+  { id: 'rose', nameAr: 'وردي قلبي', nameEn: 'Cardiac Rose', hex: '#e11d48', hoverHex: '#be123c', softBg: 'rgba(225, 29, 72, 0.14)' },
+  { id: 'crimson', nameAr: 'قرمزي طوارئ', nameEn: 'Emergency Crimson', hex: '#dc2626', hoverHex: '#b91c1c', softBg: 'rgba(220, 38, 38, 0.14)' },
+  { id: 'burgundy', nameAr: 'عنابي جراحي', nameEn: 'Surgical Burgundy', hex: '#9f1239', hoverHex: '#881337', softBg: 'rgba(159, 18, 57, 0.15)' },
+  { id: 'coral', nameAr: 'مرجاني دافئ', nameEn: 'Warm Coral', hex: '#ea580c', hoverHex: '#c2410c', softBg: 'rgba(234, 88, 12, 0.14)' },
+  { id: 'amber', nameAr: 'كهرماني ذهبي', nameEn: 'Golden Amber', hex: '#d97706', hoverHex: '#b45309', softBg: 'rgba(217, 119, 6, 0.14)' },
+  { id: 'gold', nameAr: 'ذهبي فاخر', nameEn: 'Prestige Gold', hex: '#b45309', hoverHex: '#92400e', softBg: 'rgba(180, 83, 9, 0.15)' },
+  { id: 'olive', nameAr: 'زيتوني هادئ', nameEn: 'Calm Olive', hex: '#4d7c0f', hoverHex: '#3f6212', softBg: 'rgba(77, 124, 15, 0.14)' },
+  { id: 'bronze', nameAr: 'برونزي دافئ', nameEn: 'Warm Bronze', hex: '#78350f', hoverHex: '#5c280b', softBg: 'rgba(120, 53, 15, 0.15)' },
+  { id: 'slate', nameAr: 'رمادي فولاذي', nameEn: 'Surgical Slate', hex: '#334155', hoverHex: '#1e293b', softBg: 'rgba(51, 65, 85, 0.15)' },
+  { id: 'charcoal', nameAr: 'فحمي تنفيذي', nameEn: 'Executive Charcoal', hex: '#18181b', hoverHex: '#09090b', softBg: 'rgba(24, 24, 27, 0.15)' },
+];
+
+export function getMedicalThemeOption(
+  id?: MedicalThemeColorId
+): MedicalThemeOption {
+  return (
+    MEDICAL_THEME_PALETTE.find((item) => item.id === id) ||
+    MEDICAL_THEME_PALETTE[0]
+  );
+}
 
 export type WorkspaceSectionId =
   | 'consultation'
@@ -36,9 +99,6 @@ const PLAN_BASE_PRICES_IQD: Record<
   enterprise: { monthly: 140000, extraDoctorMonthly: 30000 },
 };
 
-/**
- * حساب تكلفة الاشتراك الشهري والسنوي بالدينار العراقي حسب الباقة وعدد الأطباء
- */
 export function calculateSubscriptionPrice(
   tier: SubscriptionPlanId,
   doctorsCount = 1
@@ -49,7 +109,6 @@ export function calculateSubscriptionPrice(
   const extraDoctors = Math.max(0, safeDoctors - 1);
   const monthlyIqd = plan.monthly + extraDoctors * plan.extraDoctorMonthly;
 
-  // خصم 20% للاشتراك السنوي مقرباً لأقرب 1000 دينار
   const rawYearly = monthlyIqd * 12 * 0.8;
   const yearlyIqd = Math.round(rawYearly / 1000) * 1000;
 
@@ -138,6 +197,7 @@ export interface ConsultationRecord {
   chiefComplaint: string;
   diagnosis: string;
   clinicalNotes: string;
+  followUpDate?: string;
   vitals: VitalSigns;
   prescriptions: PrescriptionItem[];
   feeIqd: number;
@@ -201,9 +261,6 @@ export interface PediatricDoseResult {
   singleDoseMl?: number;
 }
 
-/**
- * حاسبة جرعات الأطفال الدقيقة حسب الوزن (mg/kg/day)
- */
 export function calculatePediatricDose(params: {
   weightKg: number;
   mgPerKgPerDay: number;
