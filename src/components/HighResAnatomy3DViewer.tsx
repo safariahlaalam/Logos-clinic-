@@ -1213,7 +1213,7 @@ export default function HighResAnatomy3DViewer({
     return () => {
       organicTexture.dispose();
     };
-  }, [blueprint]);
+  }, [blueprint, xrayOpacity]);
 
   useEffect(() => {
     meshMapRef.current.forEach((mesh) => {
@@ -1344,12 +1344,6 @@ export default function HighResAnatomy3DViewer({
     setSnapshotNotice(true);
     if (snapshotTimerRef.current) clearTimeout(snapshotTimerRef.current);
     snapshotTimerRef.current = setTimeout(() => setSnapshotNotice(false), 2500);
-  };
-
-  const handleRemovePin = (pinId: string) => {
-    const next = localPins.filter((p) => p.id !== pinId);
-    setLocalPins(next);
-    onPinsChange?.(next);
   };
 
   const selectedPart = useMemo(
@@ -1631,9 +1625,12 @@ export default function HighResAnatomy3DViewer({
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleRemovePin(pin.id)}
-                      className="rounded p-1 text-rose-500 hover:bg-rose-500/10"
-                      title={isArabic ? 'حذف العلامة' : 'Remove Pin'}
+                      onClick={() => {
+                        const updated = localPins.filter((p) => p.id !== pin.id);
+                        setLocalPins(updated);
+                        onPinsChange?.(updated);
+                      }}
+                      className="text-rose-500 hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
