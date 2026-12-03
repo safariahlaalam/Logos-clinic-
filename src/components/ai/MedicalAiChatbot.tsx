@@ -227,6 +227,32 @@ function buildReplacementPrescription(
   };
 }
 
+export type LogosOrbMood = CopilotMood | 'idle' | 'critical' | 'safe' | 'warning' | 'insight';
+
+/** Compact animated companion orb (used in workspace toolbars). */
+export function LogosCompanionOrb({
+  mood = 'happy',
+  size = 'md',
+}: {
+  mood?: LogosOrbMood;
+  size?: 'sm' | 'md' | 'lg';
+  reducedMotion?: boolean;
+  accentHex?: string;
+}) {
+  const mapped: CopilotMood =
+    mood === 'critical' ? 'alert'
+    : mood === 'warning' ? 'caution'
+    : mood === 'insight' ? 'thinking'
+    : mood === 'idle' || mood === 'safe' ? 'happy'
+    : (mood as CopilotMood);
+  const scale = size === 'sm' ? 'scale-[0.6]' : size === 'lg' ? 'scale-125' : '';
+  return (
+    <span className={`inline-flex origin-center ${scale}`} aria-hidden="true">
+      <CuteBotAvatar mood={mapped} />
+    </span>
+  );
+}
+
 export default function DynamicClinicalCopilot({
   specialtyId,
   patient,
