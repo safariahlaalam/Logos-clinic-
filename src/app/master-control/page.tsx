@@ -98,7 +98,7 @@ localStorage.setItem(LICENSES_STORAGE_KEY, JSON.stringify(next));
 if (auditEntry) {
 const entry: SuperAdminAuditLog = {
 ...auditEntry,
-id: ⁠aud-${Date.now()}⁠,
+id: `aud-${Date.now()}`,
 timestamp: new Date().toISOString(),
 };
 const nextAudit = [entry, ...auditLogs].slice(0, 50);
