@@ -1,4 +1,5 @@
 'use client';
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   Bot,
   Loader2,
   Check,
+  Languages,
 } from 'lucide-react';
 import {
   AutocompleteItem,
@@ -38,6 +40,8 @@ export interface SmartAutocompleteInputProps {
   value: string;
   onChange: (nextValue: string) => void;
   onSelectItem?: (item: AutocompleteItem) => void;
+  /** إشعار المساعد الذكي عند تركيز الطبيب على هذا الحقل للتفاعل اللحظي */
+  onFieldFocus?: (field: ClinicalFieldKey) => void;
   specialtyId: SpecialtyId;
   field: ClinicalFieldKey;
   clinicalContext?: ClinicalContextSnapshot;
@@ -56,6 +60,167 @@ export interface SmartAutocompleteInputProps {
   language?: 'ar' | 'en';
 }
 
+/**
+ * قاموس ذكي لترجمة المصطلحات العامية إلى مصطلحات طبية رسمية (English + ICD-10)
+ * يساعد الطبيب على البحث السريع باللغة الدارجة وتحويلها فوراً لصياغة طبية معتمدة
+ */
+interface ColloquialMappingEntry {
+  keywords: string[];
+  clinicalEn: string;
+  clinicalAr: string;
+  icdCode?: string;
+  targetFields: ClinicalFieldKey[];
+  suggestedLabOrMed?: string;
+}
+
+const COLLOQUIAL_CLINICAL_MAP: ColloquialMappingEntry[] = [
+  {
+    keywords: ['وجع راس', 'الم راس', 'صداع', 'شقيقة', 'راسي يوجعني'],
+    clinicalEn: 'Migraine / Tension-Type Headache',
+    clinicalAr: 'صداع نصفي / صداع توتري',
+    icdCode: 'G43.9',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Sumatriptan 50 mg / Paracetamol 1000 mg',
+  },
+  {
+    keywords: ['دوخة', 'دوار', 'دايخ', 'عدم توازن'],
+    clinicalEn: 'Vertigo / Dizziness and Giddiness',
+    clinicalAr: 'دوار دهليزي / عدم اتزان',
+    icdCode: 'R42',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Betahistine 16 mg BID',
+  },
+  {
+    keywords: ['ضيق نفس', 'اختناق', 'كتمة', 'نفس مقطوع', 'صفير'],
+    clinicalEn: 'Dyspnea / Acute Bronchial Asthma Exacerbation',
+    clinicalAr: 'ضيق تنفس / نوبة ربو قصبي',
+    icdCode: 'R06.0',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Chest X-Ray PA + SpO2 Monitoring',
+  },
+  {
+    keywords: ['خفقان', 'دقات قلب', 'رفرفة', 'قلبي يدك سريع'],
+    clinicalEn: 'Palpitations / Sinus Tachycardia',
+    clinicalAr: 'خفقان القلب / تسرع نبض',
+    icdCode: 'R00.2',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: '12-Lead ECG + TSH + Electrolytes',
+  },
+  {
+    keywords: ['حركه بالبول', 'حرقة بول', 'تبول متكرر', 'التهاب مجاري'],
+    clinicalEn: 'Dysuria / Acute Urinary Tract Infection (UTI)',
+    clinicalAr: 'عسر تبول / التهاب المسالك البولية',
+    icdCode: 'N39.0',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'General Urine Exam & Culture',
+  },
+  {
+    keywords: ['حارج', 'حموضة', 'ارتجاع', 'معدتي تحركني', 'وجع معدة'],
+    clinicalEn: 'Gastroesophageal Reflux Disease (GERD) / Gastritis',
+    clinicalAr: 'ارتجاع مريئي / التهاب المعدة',
+    icdCode: 'K21.9',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'H. Pylori Stool Antigen + Esomeprazole 40 mg',
+  },
+  {
+    keywords: ['وجع بطن', 'مغص', 'الام بطن', 'نفخة', 'قولون'],
+    clinicalEn: 'Abdominal Colic / Irritable Bowel Syndrome (IBS)',
+    clinicalAr: 'مغص بطني / متلازمة القولون العصبي',
+    icdCode: 'K58.9',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Abdominal Ultrasound + CBC',
+  },
+  {
+    keywords: ['كحة', 'قحة', 'سعال', 'بلغم', 'نشلة', 'فلاونزا'],
+    clinicalEn: 'Acute Upper Respiratory Tract Infection / Bronchitis',
+    clinicalAr: 'التهاب المجاري التنفسية العليا / التهاب قصبات حاد',
+    icdCode: 'J06.9',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+  },
+  {
+    keywords: ['سخونة', 'صخونة', 'حرارة', 'حمى', 'رجفة'],
+    clinicalEn: 'Pyrexia / Acute Febrile Illness',
+    clinicalAr: 'ارتفاع درجة الحرارة / حمى حادة',
+    icdCode: 'R50.9',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'CBC with Differential + CRP',
+  },
+  {
+    keywords: ['وجع ضرس', 'الم سن', 'ضرس', 'خراج', 'لثة'],
+    clinicalEn: 'Acute Pulpitis / Periapical Abscess',
+    clinicalAr: 'التهاب لب السن الحاد / خراج ذروي',
+    icdCode: 'K04.0',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Periapical X-Ray / OPG',
+  },
+  {
+    keywords: ['وجع ظهر', 'انزلاق', 'عرق النسا', 'فقرات', 'رقبة'],
+    clinicalEn: 'Lumbar Disc Herniation with Radiculopathy',
+    clinicalAr: 'انزلاق غضروفي قطني مع اعتلال جذور الأعصاب',
+    icdCode: 'M51.16',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Lumbosacral Spine MRI',
+  },
+  {
+    keywords: ['وجع ركبة', 'مفاصل', 'خشونة', 'روماتيزم', 'تورم مفصل'],
+    clinicalEn: 'Primary Knee Osteoarthritis / Arthralgia',
+    clinicalAr: 'خشونة مفصل الركبة / ألم مفصلي',
+    icdCode: 'M17.1',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Knee X-Ray AP/Lateral + Uric Acid + Vitamin D3',
+  },
+  {
+    keywords: ['حب شباب', 'بثور', 'بقع', 'كلف', 'تصبغات'],
+    clinicalEn: 'Acne Vulgaris / Melasma Hyperpigmentation',
+    clinicalAr: 'حب الشباب الشائع / كلف وتصبغات البشرة',
+    icdCode: 'L70.0',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+  },
+  {
+    keywords: ['تساقط شعر', 'شعري يوكع', 'صلع', 'فراغات'],
+    clinicalEn: 'Telogen Effluvium / Androgenetic Alopecia',
+    clinicalAr: 'تساقط الشعر الكربي / الصلع الوراثي',
+    icdCode: 'L65.9',
+    targetFields: ['complaint', 'preliminary_diagnosis', 'diagnosis'],
+    suggestedLabOrMed: 'Serum Ferritin + Vitamin D3 + Zinc + TSH',
+  },
+];
+
+function translateColloquialQuery(
+  query: string,
+  field: ClinicalFieldKey
+): AutocompleteItem[] {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+
+  const matches: AutocompleteItem[] = [];
+  COLLOQUIAL_CLINICAL_MAP.forEach((entry, idx) => {
+    const matched = entry.keywords.some(
+      (kw) => q.includes(kw.toLowerCase()) || kw.toLowerCase().includes(q)
+    );
+    if (!matched) return;
+
+    const formattedValue = entry.icdCode
+      ? `${entry.clinicalEn} (${entry.icdCode})`
+      : entry.clinicalEn;
+
+    matches.push({
+      id: `colloquial-ai-${idx}-${field}`,
+      value: field === 'complaint' ? `${entry.clinicalAr} — ${entry.clinicalEn}` : formattedValue,
+      labelAr: entry.clinicalAr,
+      labelEn: entry.clinicalEn,
+      icdCode: entry.icdCode,
+      defaultDoseOrDetail: entry.suggestedLabOrMed
+        ? `ترجمة AI طبية • مقترح: ${entry.suggestedLabOrMed}`
+        : `ترجمة ذكية من العامية (${entry.clinicalAr})`,
+      category: 'AI Translator',
+      isAiSuggested: true,
+    });
+  });
+
+  return matches;
+}
+
 function generateContextualAiSuggestions(
   specialtyId: SpecialtyId,
   field: ClinicalFieldKey,
@@ -63,11 +228,17 @@ function generateContextualAiSuggestions(
   currentText?: string
 ): AutocompleteItem[] {
   const sp = getSpecialtyById(specialtyId);
-  const cc = (ctx?.chiefComplaint || currentText || '').toLowerCase();
+  const rawQuery = `${ctx?.chiefComplaint || ''} ${currentText || ''}`.trim();
+  const cc = rawQuery.toLowerCase();
   const dx = (ctx?.diagnosis || '').toLowerCase();
   const isChild = typeof ctx?.patientAge === 'number' && ctx.patientAge < 14;
   const aiItems: AutocompleteItem[] = [];
 
+  // 1. ترجمة أي مصطلح عامي مكتوب إلى صياغة طبية معتمدة أولاً
+  const colloquialTranslations = translateColloquialQuery(rawQuery, field);
+  aiItems.push(...colloquialTranslations);
+
+  // 2. اقتراحات سياقية حسب نوع الحقل والاختصاص
   if (field === 'examination') {
     if (cc.includes('صدر') || cc.includes('chest') || specialtyId === 'cardiology') {
       aiItems.push({
@@ -126,7 +297,7 @@ function generateContextualAiSuggestions(
       aiItems.push({
         ...m,
         id: `ai-diag-${idx}-${m.id}`,
-        defaultDoseOrDetail: `AI فحص تشخيصي موصى به للحالة`,
+        defaultDoseOrDetail: 'AI فحص تشخيصي موصى به للحالة',
         category: m.diagnosticType === 'radiology' ? 'AI Radiology' : 'AI Lab',
         isAiSuggested: true,
       })
@@ -137,7 +308,7 @@ function generateContextualAiSuggestions(
       aiItems.push({
         ...m,
         id: `ai-proc-${idx}-${m.id}`,
-        defaultDoseOrDetail: `AI إجراء تخصصي مقترح`,
+        defaultDoseOrDetail: 'AI إجراء تخصصي مقترح',
         category: 'AI Procedure',
         isAiSuggested: true,
       })
@@ -166,7 +337,7 @@ function generateContextualAiSuggestions(
       aiItems.push({
         ...m,
         id: `ai-cc-${idx}-${m.id}`,
-        defaultDoseOrDetail: `AI صياغة سريرية قياسية`,
+        defaultDoseOrDetail: 'AI صياغة سريرية قياسية',
         category: 'AI Intake',
         isAiSuggested: true,
       })
@@ -180,6 +351,7 @@ export default function SmartAutocompleteInput({
   value,
   onChange,
   onSelectItem,
+  onFieldFocus,
   specialtyId,
   field,
   clinicalContext,
@@ -214,6 +386,11 @@ export default function SmartAutocompleteInput({
     return lastLine.length <= 45 ? lastLine.replace(/^[•-\s]+/, '') : '';
   }, [value, multiline, searchFilter]);
 
+  // ترجمة فورية للمصطلحات العامية أثناء الكتابة في الحقل أو في مربع البحث
+  const liveColloquialMatches = useMemo(() => {
+    return translateColloquialQuery(effectiveQuery, field);
+  }, [effectiveQuery, field]);
+
   const baseSuggestions = useMemo(() => {
     const base = customItems?.length
       ? customItems.filter((item) => {
@@ -228,13 +405,24 @@ export default function SmartAutocompleteInput({
   }, [specialtyId, field, effectiveQuery, customItems]);
 
   const combinedSuggestions = useMemo(() => {
-    if (aiSuggestions.length === 0) return baseSuggestions;
-    const seen = new Set(aiSuggestions.map((a) => a.value.toLowerCase()));
+    const mergedTop = [...aiSuggestions, ...liveColloquialMatches];
+    if (mergedTop.length === 0) return baseSuggestions;
+
+    const seen = new Set<string>();
+    const uniqueTop: AutocompleteItem[] = [];
+    mergedTop.forEach((item) => {
+      const k = item.value.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        uniqueTop.push(item);
+      }
+    });
+
     const filteredBase = baseSuggestions.filter(
       (b) => !seen.has(b.value.toLowerCase())
     );
-    return [...aiSuggestions, ...filteredBase].slice(0, 32);
-  }, [aiSuggestions, baseSuggestions]);
+    return [...uniqueTop, ...filteredBase].slice(0, 32);
+  }, [aiSuggestions, liveColloquialMatches, baseSuggestions]);
 
   const quickChips = useMemo(() => {
     if (!showQuickChips) return [];
@@ -266,20 +454,26 @@ export default function SmartAutocompleteInput({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const handleFocusField = () => {
+    setIsOpen(true);
+    onFieldFocus?.(field);
+  };
+
   const triggerAiAssist = () => {
     if (disabled) return;
     setAiLoading(true);
     setIsOpen(true);
+    onFieldFocus?.(field);
     setTimeout(() => {
       const generated = generateContextualAiSuggestions(
         specialtyId,
         field,
         clinicalContext,
-        value
+        searchFilter || value
       );
       setAiSuggestions(generated);
       setAiLoading(false);
-    }, 180);
+    }, 160);
   };
 
   const applySelection = (item: AutocompleteItem) => {
@@ -307,7 +501,7 @@ export default function SmartAutocompleteInput({
   ) => {
     if (!isOpen && (e.key === 'ArrowDown' || (e.ctrlKey && e.key === ' '))) {
       e.preventDefault();
-      setIsOpen(true);
+      handleFocusField();
       return;
     }
     if (!isOpen || combinedSuggestions.length === 0) return;
@@ -353,6 +547,11 @@ export default function SmartAutocompleteInput({
                 type="button"
                 onClick={triggerAiAssist}
                 className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-700 transition hover:bg-indigo-500/20 dark:text-indigo-300"
+                title={
+                  isArabic
+                    ? 'تحليل ذكي وترجمة المصطلحات العامية إلى طبية'
+                    : 'AI Clinical Translation & Suggestions'
+                }
               >
                 {aiLoading ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -364,7 +563,11 @@ export default function SmartAutocompleteInput({
 
               <button
                 type="button"
-                onClick={() => setIsOpen((prev) => !prev)}
+                onClick={() => {
+                  const next = !isOpen;
+                  setIsOpen(next);
+                  if (next) onFieldFocus?.(field);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg bg-teal-600/10 px-2 py-0.5 text-[10px] font-bold text-teal-700 transition hover:bg-teal-600/20 dark:text-teal-300"
               >
                 <Sparkles className="h-3 w-3" />
@@ -423,7 +626,7 @@ export default function SmartAutocompleteInput({
               onChange(e.target.value);
               if (!isOpen) setIsOpen(true);
             }}
-            onFocus={() => setIsOpen(true)}
+            onFocus={handleFocusField}
             onKeyDown={handleKeyDown}
             rows={rows}
             dir={dir}
@@ -439,7 +642,7 @@ export default function SmartAutocompleteInput({
               onChange(e.target.value);
               setIsOpen(true);
             }}
-            onFocus={() => setIsOpen(true)}
+            onFocus={handleFocusField}
             onKeyDown={handleKeyDown}
             dir={dir}
             disabled={disabled}
@@ -458,8 +661,8 @@ export default function SmartAutocompleteInput({
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder={
                   isArabic
-                    ? 'بحث ذكي في القاموس الطبي (عربي / English / ICD-10)...'
-                    : 'Smart search (Arabic / English / ICD-10)...'
+                    ? 'اكتب بالعامية أو الطبية (مثل: وجع راس، حركه بالبول، ICD-10)...'
+                    : 'Search colloquial, Arabic, English, or ICD-10...'
                 }
                 className="w-full bg-transparent text-xs text-clinic-ink placeholder:text-clinic-muted outline-none"
               />
@@ -469,9 +672,10 @@ export default function SmartAutocompleteInput({
                   e.preventDefault();
                   triggerAiAssist();
                 }}
-                className="shrink-0 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-500/25 dark:text-indigo-300"
+                className="inline-flex shrink-0 items-center gap-1 rounded bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-500/25 dark:text-indigo-300"
               >
-                AI +
+                <Languages className="h-3 w-3" />
+                <span>AI</span>
               </button>
             </div>
 
@@ -479,8 +683,8 @@ export default function SmartAutocompleteInput({
               {combinedSuggestions.length === 0 ? (
                 <div className="px-3 py-3 text-center text-xs text-clinic-muted">
                   {isArabic
-                    ? 'لا توجد نتائج مطابقة — يمكنك الاستمرار بالإدخال اليدوي الحر.'
-                    : 'No matching templates — continue free-text manual entry.'}
+                    ? 'لا توجد نتائج مطابقة — يمكنك الاستمرار بالإدخال اليدوي الحر أو الضغط على زر AI.'
+                    : 'No matching templates — continue free-text manual entry or tap AI.'}
                 </div>
               ) : (
                 combinedSuggestions.map((item, idx) => {
