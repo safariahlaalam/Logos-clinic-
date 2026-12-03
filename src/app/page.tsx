@@ -1,13 +1,16 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   Calculator,
-  CheckCircle2,
   ClipboardList,
+  DatabaseBackup,
+  Download,
   FileText,
   FlaskConical,
+  ImagePlus,
   Mic,
   Microscope,
   Pill,
@@ -15,12 +18,15 @@ import {
   Printer,
   Radio,
   Save,
-  Search,
   Sparkles,
   Stethoscope,
   Syringe,
   Trash2,
+  TrendingDown,
+  TrendingUp,
+  Upload,
   UserCheck,
+  Wallet,
 } from 'lucide-react';
 import {
   ClinicSettings,
@@ -47,7 +53,7 @@ import { DynamicClinicalCopilot } from '@/components/ai/DynamicClinicalCopilot';
 import HighResAnatomy3DViewer from '@/components/HighResAnatomy3DViewer';
 import PediatricsClinicalSuite from '@/components/PediatricsClinicalSuite';
 import { ClinicBookingDesk } from '@/components/ClinicBookingDesk';
-import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorsModal';
+import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorCard';
 import PrescriptionPreviewModal from '@/components/PrescriptionPreviewModal';
 import PrintDocumentStudio from '@/components/PrintDocumentStudio';
 import VoiceFullReportModal, {
@@ -97,7 +103,6 @@ function rankBySpellingSimilarity<T>(
       if (label.startsWith(q)) return { item, score: 0 };
       if (label.includes(q)) return { item, score: 1 };
 
-      // مقارنة كل كلمة من القالب مع الكلمة التي يكتبها الطبيب
       const words = label.split(/[\s\-/(),]+/).filter(Boolean);
       const bestWordDist = words.reduce((minDist, w) => {
         const prefix = w.slice(0, Math.max(q.length, 3));
@@ -117,7 +122,7 @@ function rankBySpellingSimilarity<T>(
 }
 
 // ============================================================================
-// 2. قاعدة قوالب الفحوصات المقسمة (مختبر / أشعة / هيستوباثولوجي) والإجراءات الخاصة
+// 2. قوالب الفحوصات المقسمة (مختبر / أشعة / هيستوباثولوجي) والإجراءات الخاصة
 // ============================================================================
 const LAB_TEMPLATES = [
   'Complete Blood Count (CBC)',
@@ -289,7 +294,7 @@ const SPECIAL_PROCEDURES_BY_SPECIALTY: Record<
 };
 
 // ============================================================================
-// 3. المكون التفاعلي للإكمال التلقائي حسب القرب الإملائي (Spelling Autocomplete)
+// 3. المكون التفاعلي للإكمال التلقائي حسب القرب الإملائي
 // ============================================================================
 function SpellingSmartField({
   label,
@@ -313,7 +318,6 @@ function SpellingSmartField({
 
   const matches = useMemo(() => {
     if (!focused || value.trim().length < 2) return [];
-    // استخراج آخر عبارة يكتبها الطبيب للمطابقة الإملائية
     const lastSegment = value.split(/[\n،,]+/).pop()?.trim() || value.trim();
     if (lastSegment.length < 2) return [];
     return rankBySpellingSimilarity(templates, lastSegment, (t) => t, 5);
@@ -402,11 +406,20 @@ function SpellingSmartField({
 }
 
 // ============================================================================
-// 4. المكون الرئيسي لواجهة الطبيب
+// 4. أنواع وبيانات المحاسبة والاستيراد
 // ============================================================================
+interface ClinicExpenseRecord {
+  id: string;
+  title: string;
+  category: 'rent' | 'staff' | 'supplies' | 'equipment' | 'other';
+  amount: number;
+  date: string;
+}
+
 const SETTINGS_KEY = 'logos_clinic_settings_v2';
 const PATIENTS_KEY = 'logos_clinic_patients_v2';
 const VISITS_KEY = 'logos_clinic_visits_v2';
+const EXPENSES_KEY = 'logos_clinic_expenses_v2';
 
 type ConsultationStage = 1 | 2 | 3 | 4 | 5;
 
@@ -437,6 +450,7 @@ export default function HomePage() {
 
   const [patients, setPatients] = useState<PatientRecord[]>([]);
   const [visits, setVisits] = useState<ClinicalVisit[]>([]);
+  const [expenses, setExpenses] = useState<ClinicExpenseRecord[]>([]);
   const [activeVisitId, setActiveVisitId] = useState<string>('');
 
   // حالات النوافذ المنبثقة
@@ -463,7 +477,18 @@ export default function HomePage() {
   const [drugDuration, setDrugDuration] = useState('7 أيام');
   const [drugInstructions, setDrugInstructions] = useState('بعد الطعام');
 
+  // حقول القسم المالي
+  const [financePreset, setFinancePreset] = useState<'30d' | '90d' | '6m' | '1y'>('30d');
+  const [expenseTitle, setExpenseTitle] = useState('');
+  const [expenseCategory, setExpenseCategory] =
+    useState<ClinicExpenseRecord['category']>('supplies');
+  const [expenseAmount, setExpenseAmount] = useState('');
+
+  // حالة استيراد البيانات
+  const [importStatus, setImportStatus] = useState<string>('');
+
   const isAr = lang === 'ar';
+  const currencyLabel = clinicSettings.currency === 'USD' ? '$' : 'د.ع';
   const specialty = useMemo(
     () => getSpecialtyConfig(clinicSettings.specialtyId),
     [clinicSettings.specialtyId]
@@ -479,6 +504,11 @@ export default function HomePage() {
       const rawSettings = localStorage.getItem(SETTINGS_KEY);
       if (rawSettings) {
         setClinicSettings((prev) => ({ ...prev, ...JSON.parse(rawSettings) }));
+      }
+
+      const rawExpenses = localStorage.getItem(EXPENSES_KEY);
+      if (rawExpenses) {
+        setExpenses(JSON.parse(rawExpenses));
       }
 
       const today = new Date().toISOString().slice(0, 10);
@@ -596,7 +626,6 @@ export default function HomePage() {
     [patients, activeVisit]
   );
 
-  // مزامنة اسم المريض والعيادة مع الشريط العلوي في ClinicShell
   useEffect(() => {
     if (!mounted) return;
     window.dispatchEvent(
@@ -636,7 +665,6 @@ export default function HomePage() {
     }
   };
 
-  // قائمة الإجراءات الخاصة للاختصاص الحالي
   const specialtyProcedures = useMemo(() => {
     return (
       SPECIAL_PROCEDURES_BY_SPECIALTY[clinicSettings.specialtyId] ||
@@ -644,7 +672,6 @@ export default function HomePage() {
     );
   }, [clinicSettings.specialtyId]);
 
-  // اقتراحات الإكمال التلقائي الإملائي للفحوصات والإجراءات والأدوية
   const labSuggestions = useMemo(
     () =>
       labSearch.trim().length >= 2
@@ -799,6 +826,152 @@ export default function HomePage() {
     }));
   };
 
+  // حسابات التحليل المالي المطابقة لمنطق clinic_finance_engine.py
+  const financeMetrics = useMemo(() => {
+    const daysMap = { '30d': 30, '90d': 90, '6m': 180, '1y': 365 };
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - daysMap[financePreset]);
+    const cutoffStr = cutoff.toISOString().slice(0, 10);
+
+    let totalRevenue = 0;
+    let totalConsultations = 0;
+    let totalProcedures = 0;
+
+    for (const v of visits) {
+      if (v.status === 'cancelled' || v.status === 'no_show') continue;
+      if (v.visitDate < cutoffStr) continue;
+
+      const procRev = (v.procedures || []).reduce(
+        (sum, p) => sum + (Number(p.fee) || 0),
+        0
+      );
+      totalProcedures += (v.procedures || []).length;
+
+      if (v.visitKind === 'lab_radiology_only') {
+        totalRevenue += procRev;
+      } else {
+        const consultFee =
+          v.feeCharged !== undefined
+            ? Number(v.feeCharged)
+            : v.visitKind === 'consultation'
+            ? Number(clinicSettings.consultationFee || 0)
+            : 0;
+        totalRevenue += consultFee + procRev;
+        totalConsultations += 1;
+      }
+    }
+
+    const periodExpenses = expenses.filter((e) => e.date >= cutoffStr);
+    const totalExpenses = periodExpenses.reduce(
+      (sum, e) => sum + (Number(e.amount) || 0),
+      0
+    );
+    const netProfit = totalRevenue - totalExpenses;
+    const profitMargin =
+      totalRevenue > 0 ? Number(((netProfit / totalRevenue) * 100).toFixed(1)) : 0;
+
+    return {
+      totalRevenue,
+      totalExpenses,
+      netProfit,
+      profitMargin,
+      totalConsultations,
+      totalProcedures,
+      periodExpenses,
+    };
+  }, [visits, expenses, financePreset, clinicSettings.consultationFee]);
+
+  const handleAddExpense = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(expenseAmount);
+    if (!expenseTitle.trim() || amt <= 0) return;
+    const newExp: ClinicExpenseRecord = {
+      id: `exp-${Date.now()}`,
+      title: expenseTitle.trim(),
+      category: expenseCategory,
+      amount: amt,
+      date: new Date().toISOString().slice(0, 10),
+    };
+    const next = [newExp, ...expenses];
+    setExpenses(next);
+    try {
+      localStorage.setItem(EXPENSES_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    setExpenseTitle('');
+    setExpenseAmount('');
+  };
+
+  const handleExportBackup = () => {
+    const payload = {
+      app: 'LOGOS Clinic',
+      exportedAt: new Date().toISOString(),
+      clinicSettings,
+      patients,
+      visits,
+      expenses,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `logos-clinic-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (Array.isArray(parsed.patients)) {
+          setPatients(parsed.patients);
+          localStorage.setItem(PATIENTS_KEY, JSON.stringify(parsed.patients));
+        }
+        if (Array.isArray(parsed.visits)) {
+          setVisits(parsed.visits);
+          localStorage.setItem(VISITS_KEY, JSON.stringify(parsed.visits));
+          if (parsed.visits[0]) setActiveVisitId(parsed.visits[0].id);
+        }
+        if (Array.isArray(parsed.expenses)) {
+          setExpenses(parsed.expenses);
+          localStorage.setItem(EXPENSES_KEY, JSON.stringify(parsed.expenses));
+        }
+        if (parsed.clinicSettings) {
+          handleSaveSettings({ ...clinicSettings, ...parsed.clinicSettings });
+        }
+        setImportStatus(
+          isAr
+            ? 'تم استيراد السجلات الطبية والمالية بنجاح ✓'
+            : 'Medical & financial records imported successfully ✓'
+        );
+      } catch {
+        setImportStatus(
+          isAr
+            ? 'ملف النسخة الاحتياطية غير صالح.'
+            : 'Invalid JSON backup file.'
+        );
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleLogoUpload = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        handleSaveSettings({ ...clinicSettings, logoDataUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   if (!mounted) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center text-sm text-clinic-secondary">
@@ -845,7 +1018,6 @@ export default function HomePage() {
     },
   ];
 
-  // تصنيف الفحوصات المسجلة حالياً في الزيارة إلى 3 أقسام واضحة
   const labOrders = (activeVisit?.diagnostics || []).filter(
     (d) =>
       d.type === 'lab' &&
@@ -874,7 +1046,6 @@ export default function HomePage() {
            ================================================================ */}
         {activeSection === 'consultation' && activeVisit && (
           <>
-            {/* بطاقة المريض النظيفة: الاسم + العمر + السجل الشخصي فقط (بدون 3D أو أزرار طباعة) */}
             <CleanPatientHeader
               patient={activePatient}
               visit={activeVisit}
@@ -884,7 +1055,6 @@ export default function HomePage() {
               lang={lang}
             />
 
-            {/* شريط المراحل الخمسة للطبيب (5-Stage Clinical Workflow) */}
             <div className="grid grid-cols-2 gap-2 rounded-2xl border border-clinic-border bg-clinic-card p-2.5 shadow-clinical sm:grid-cols-5">
               {stagesMeta.map((st) => {
                 const Icon = st.icon;
@@ -909,12 +1079,8 @@ export default function HomePage() {
               })}
             </div>
 
-            {/* --------------------------------------------------------------
-                المرحلة 1: القصة المرضية والشكوى + العلامات الحيوية + المدوّن الصوتي
-               -------------------------------------------------------------- */}
             {activeStage === 1 && (
               <div className="space-y-4">
-                {/* العلامات الحيوية */}
                 <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                   <div className="mb-3 flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs font-extrabold text-clinic-ink">
@@ -974,7 +1140,6 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* الشكوى الرئيسية والقصة المرضية */}
                 <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
                   <SpellingSmartField
                     label={
@@ -1032,9 +1197,6 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* --------------------------------------------------------------
-                المرحلة 2: الفحص السريري (Examination + Clinical Calculators)
-               -------------------------------------------------------------- */}
             {activeStage === 2 && (
               <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinic-border pb-3">
@@ -1088,12 +1250,9 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* --------------------------------------------------------------
-                المرحلة 3: الفحوصات مقسمة (مختبر / أشعة / هيستوباثولوجي)
-               -------------------------------------------------------------- */}
             {activeStage === 3 && (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                {/* 1. قسم المختبر والتحاليل (Laboratory) */}
+                {/* 1. قسم المختبر */}
                 <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                   <div className="flex items-center gap-2 border-b border-clinic-border pb-2.5 text-xs font-extrabold text-teal-700 dark:text-teal-300">
                     <FlaskConical className="h-4 w-4" />
@@ -1174,7 +1333,7 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* 2. قسم الأشعة والتصوير (Radiology & Imaging) */}
+                {/* 2. قسم الأشعة */}
                 <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                   <div className="flex items-center gap-2 border-b border-clinic-border pb-2.5 text-xs font-extrabold text-sky-700 dark:text-sky-300">
                     <Radio className="h-4 w-4" />
@@ -1255,7 +1414,7 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* 3. قسم النسيج المرضي (Histopathology) */}
+                {/* 3. قسم النسيج المرضي */}
                 <div className="space-y-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                   <div className="flex items-center gap-2 border-b border-clinic-border pb-2.5 text-xs font-extrabold text-amber-700 dark:text-amber-300">
                     <Microscope className="h-4 w-4" />
@@ -1340,9 +1499,6 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* --------------------------------------------------------------
-                المرحلة 4: الإجراءات الخاصة بالاختصاص (Special Procedures)
-               -------------------------------------------------------------- */}
             {activeStage === 4 && (
               <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinic-border pb-3">
@@ -1356,7 +1512,6 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* البحث الإملائي أو الإدخال اليدوي للإجراء */}
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                   <div className="space-y-2 md:col-span-6">
                     <label className="block text-xs font-bold text-clinic-ink">
@@ -1376,7 +1531,6 @@ export default function HomePage() {
                       className="logos-input w-full"
                     />
 
-                    {/* القوالب الأقرب إملائياً */}
                     <div className="space-y-1 rounded-xl border border-clinic-border bg-clinic-subtle/60 p-2">
                       <div className="text-[10px] font-bold text-teal-600">
                         {isAr
@@ -1434,7 +1588,6 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* قائمة الإجراءات الخاصة المسجلة في هذه الزيارة */}
                 {(activeVisit.procedures || []).length > 0 && (
                   <div className="space-y-2 border-t border-clinic-border pt-3">
                     <div className="text-xs font-extrabold text-clinic-ink">
@@ -1478,9 +1631,6 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* --------------------------------------------------------------
-                المرحلة 5: التشخيص والوصفة العلاجية والطباعة (Diagnosis, Rx & Print)
-               -------------------------------------------------------------- */}
             {activeStage === 5 && (
               <div className="space-y-4">
                 <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
@@ -1511,7 +1661,6 @@ export default function HomePage() {
                   />
                 </div>
 
-                {/* الوصفة العلاجية */}
                 <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
                   <div className="flex items-center gap-2 text-sm font-extrabold text-clinic-ink">
                     <Pill className="h-4 w-4 text-teal-600" />
@@ -1588,7 +1737,6 @@ export default function HomePage() {
                     </button>
                   </form>
 
-                  {/* الأدوية المضافة */}
                   {(activeVisit.prescriptions || []).length > 0 && (
                     <div className="divide-y divide-clinic-border rounded-xl border border-clinic-border">
                       {activeVisit.prescriptions.map((rx, idx) => (
@@ -1625,7 +1773,6 @@ export default function HomePage() {
                     </div>
                   )}
 
-                  {/* الإرشادات الطبية */}
                   <div>
                     <label className="mb-1 block text-xs font-bold text-clinic-ink">
                       {isAr
@@ -1646,7 +1793,6 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* شريط الطباعة والحفظ في نهاية المرحلة الخامسة (بدلاً من بطاقة المريض) */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -1750,7 +1896,7 @@ export default function HomePage() {
         )}
 
         {/* ================================================================
-            قسم 3: التشريح 3D فائق الدقة + طب الأطفال (مستقل عن بطاقة المريض)
+            قسم 3: التشريح 3D فائق الدقة + طب الأطفال
            ================================================================ */}
         {activeSection === 'anatomy_or_pediatrics' && (
           <div className="space-y-5">
@@ -1861,21 +2007,223 @@ export default function HomePage() {
         )}
 
         {/* ================================================================
-            قسم 6: إعدادات العيادة والاختصاص والشعار
+            قسم 6: التحليل المالي والأرباح (Financial Analytics)
            ================================================================ */}
-        {(activeSection === 'settings' ||
-          activeSection === 'finance' ||
-          activeSection === 'import_legacy') && (
+        {activeSection === 'finance' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+              <div className="flex items-center gap-2.5">
+                <BarChart3 className="h-5 w-5 text-teal-600" />
+                <div>
+                  <h2 className="text-sm font-extrabold text-clinic-ink">
+                    {isAr
+                      ? 'التحليل المالي والأرباح وصافي الدخل'
+                      : 'Clinic Financial Analytics & Net Profit'}
+                  </h2>
+                  <p className="text-xs text-clinic-secondary">
+                    {isAr
+                      ? 'يتم استثناء زيارات (تحليل/أشعة فقط) تلقائياً من احتساب كشفيات المراجعين الجدد'
+                      : 'Lab/Radiology-only visits are automatically excluded from consultation fees'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { id: '30d', label: isAr ? '30 يوم' : '30D' },
+                    { id: '90d', label: isAr ? '90 يوم' : '90D' },
+                    { id: '6m', label: isAr ? '6 أشهر' : '6M' },
+                    { id: '1y', label: isAr ? 'سنة' : '1Y' },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setFinancePreset(p.id)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      financePreset === p.id
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-clinic-subtle text-clinic-secondary hover:text-clinic-ink'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+                <div className="flex items-center justify-between text-xs text-clinic-secondary">
+                  <span>{isAr ? 'إجمالي الإيرادات' : 'Total Revenue'}</span>
+                  <TrendingUp className="h-4 w-4 text-emerald-500" />
+                </div>
+                <div className="mt-2 font-mono text-xl font-extrabold text-emerald-600">
+                  {financeMetrics.totalRevenue.toLocaleString()} {currencyLabel}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+                <div className="flex items-center justify-between text-xs text-clinic-secondary">
+                  <span>{isAr ? 'إجمالي المصروفات' : 'Total Expenses'}</span>
+                  <TrendingDown className="h-4 w-4 text-rose-500" />
+                </div>
+                <div className="mt-2 font-mono text-xl font-extrabold text-rose-600">
+                  {financeMetrics.totalExpenses.toLocaleString()} {currencyLabel}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+                <div className="flex items-center justify-between text-xs text-clinic-secondary">
+                  <span>{isAr ? 'صافي الربح' : 'Net Profit'}</span>
+                  <Wallet className="h-4 w-4 text-teal-600" />
+                </div>
+                <div className="mt-2 font-mono text-xl font-extrabold text-teal-600">
+                  {financeMetrics.netProfit.toLocaleString()} {currencyLabel}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+                <div className="text-xs text-clinic-secondary">
+                  {isAr ? 'الكشفيات المحتسبة / الهامش' : 'Consultations / Margin'}
+                </div>
+                <div className="mt-2 font-mono text-xl font-extrabold text-clinic-ink">
+                  {financeMetrics.totalConsultations}{' '}
+                  <span className="text-xs font-bold text-teal-600">
+                    ({financeMetrics.profitMargin}%)
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+              <h3 className="mb-3 text-xs font-extrabold text-clinic-ink">
+                {isAr ? 'تسجيل مصروف تشغيلي للعيادة' : 'Record Clinic Expense'}
+              </h3>
+              <form
+                onSubmit={handleAddExpense}
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+              >
+                <input
+                  type="text"
+                  required
+                  value={expenseTitle}
+                  onChange={(e) => setExpenseTitle(e.target.value)}
+                  placeholder={
+                    isAr ? 'بيان المصروف (مستلزمات، كهرباء، رواتب)...' : 'Expense title...'
+                  }
+                  className="logos-input sm:col-span-5"
+                />
+                <select
+                  value={expenseCategory}
+                  onChange={(e) =>
+                    setExpenseCategory(
+                      e.target.value as ClinicExpenseRecord['category']
+                    )
+                  }
+                  className="logos-input sm:col-span-3"
+                >
+                  <option value="supplies">{isAr ? 'مستلزمات طبية' : 'Supplies'}</option>
+                  <option value="staff">{isAr ? 'رواتب' : 'Staff'}</option>
+                  <option value="rent">{isAr ? 'إيجار وفواتير' : 'Rent & Bills'}</option>
+                  <option value="equipment">{isAr ? 'أجهزة وصيانة' : 'Equipment'}</option>
+                  <option value="other">{isAr ? 'أخرى' : 'Other'}</option>
+                </select>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={expenseAmount}
+                  onChange={(e) => setExpenseAmount(e.target.value)}
+                  placeholder={isAr ? 'المبلغ' : 'Amount'}
+                  className="logos-input font-mono sm:col-span-2"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-teal-600 py-2 text-xs font-extrabold text-white hover:bg-teal-700 sm:col-span-2"
+                >
+                  {isAr ? '+ إضافة' : '+ Add'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================
+            قسم 7: استيراد وتصدير البيانات (Backup & Legacy Import)
+           ================================================================ */}
+        {activeSection === 'import_legacy' && (
+          <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+            <div className="flex items-center gap-2.5">
+              <DatabaseBackup className="h-5 w-5 text-teal-600" />
+              <div>
+                <h2 className="text-sm font-extrabold text-clinic-ink">
+                  {isAr
+                    ? 'النسخ الاحتياطي واستيراد سجلات العيادة (JSON)'
+                    : 'Clinic Backup & Legacy Data Import (JSON)'}
+                </h2>
+                <p className="text-xs text-clinic-secondary">
+                  {isAr
+                    ? 'تصدير نسخة كاملة من المرضى والزيارات والحسابات أو استيرادها لجهاز آخر'
+                    : 'Export or restore complete local EMR patients, visits, and financial records'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-teal-700"
+              >
+                <Download className="h-4 w-4" />
+                <span>
+                  {isAr
+                    ? 'تنزيل نسخة احتياطية كاملة (JSON)'
+                    : 'Download Full Backup (JSON)'}
+                </span>
+              </button>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-clinic-border bg-clinic-subtle px-4 py-2.5 text-xs font-bold text-clinic-ink hover:border-teal-600">
+                <Upload className="h-4 w-4 text-teal-600" />
+                <span>
+                  {isAr
+                    ? 'استيراد ملف بيانات (JSON)'
+                    : 'Import Backup File (JSON)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => handleImportBackup(e.target.files?.[0])}
+                />
+              </label>
+            </div>
+
+            {importStatus && (
+              <div className="rounded-xl border border-teal-600/30 bg-teal-600/10 px-4 py-2.5 text-xs font-bold text-teal-700 dark:text-teal-300">
+                {importStatus}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================
+            قسم 8: إعدادات العيادة والاختصاص والشعار
+           ================================================================ */}
+        {activeSection === 'settings' && (
           <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
             <h2 className="text-sm font-extrabold text-clinic-ink">
               {isAr
-                ? 'إعدادات العيادة والاختصاص الطبي'
-                : 'Clinic & Medical Specialty Settings'}
+                ? 'إعدادات العيادة والاختصاص الطبي والهوية البصرية'
+                : 'Clinic, Medical Specialty & Visual Identity Settings'}
             </h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-clinic-ink">
-                  {isAr ? 'اسم العيادة' : 'Clinic Name'}
+                  {isAr ? 'اسم العيادة (عربي)' : 'Clinic Name (Arabic)'}
                 </label>
                 <input
                   type="text"
@@ -1892,7 +2240,25 @@ export default function HomePage() {
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-clinic-ink">
-                  {isAr ? 'اسم الطبيب' : 'Doctor Name'}
+                  {isAr ? 'اسم العيادة (إنكليزي)' : 'Clinic Name (English)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={clinicSettings.clinicNameEn || ''}
+                  onChange={(e) =>
+                    handleSaveSettings({
+                      ...clinicSettings,
+                      clinicNameEn: e.target.value,
+                    })
+                  }
+                  className="logos-input w-full"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-clinic-ink">
+                  {isAr ? 'اسم الطبيب (عربي)' : 'Doctor Name (Arabic)'}
                 </label>
                 <input
                   type="text"
@@ -1909,8 +2275,26 @@ export default function HomePage() {
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-clinic-ink">
+                  {isAr ? 'اسم الطبيب (إنكليزي)' : 'Doctor Name (English)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={clinicSettings.doctorNameEn || ''}
+                  onChange={(e) =>
+                    handleSaveSettings({
+                      ...clinicSettings,
+                      doctorNameEn: e.target.value,
+                    })
+                  }
+                  className="logos-input w-full"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-clinic-ink">
                   {isAr
-                    ? 'الاختصاص الطبي (يحدد القوالب والإجراءات الخاصة ونموذج 3D)'
+                    ? 'الاختصاص الطبي (يحدد القوالب والإجراءات ونموذج 3D)'
                     : 'Medical Specialty'}
                 </label>
                 <select
@@ -1931,21 +2315,120 @@ export default function HomePage() {
                 </select>
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-clinic-ink">
+                    {isAr ? 'سعر الكشفية الموحد' : 'Consultation Fee'}
+                  </label>
+                  <input
+                    type="number"
+                    value={clinicSettings.consultationFee}
+                    onChange={(e) =>
+                      handleSaveSettings({
+                        ...clinicSettings,
+                        consultationFee: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="logos-input w-full font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-clinic-ink">
+                    {isAr ? 'العملة' : 'Currency'}
+                  </label>
+                  <select
+                    value={clinicSettings.currency}
+                    onChange={(e) =>
+                      handleSaveSettings({
+                        ...clinicSettings,
+                        currency: e.target.value as 'IQD' | 'USD',
+                      })
+                    }
+                    className="logos-input w-full"
+                  >
+                    <option value="IQD">IQD (د.ع)</option>
+                    <option value="USD">USD ($)</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="mb-1 block text-xs font-bold text-clinic-ink">
-                  {isAr ? 'سعر الكشفية الموحد' : 'Consultation Fee'}
+                  {isAr ? 'عنوان العيادة' : 'Clinic Address'}
                 </label>
                 <input
-                  type="number"
-                  value={clinicSettings.consultationFee}
+                  type="text"
+                  value={clinicSettings.address}
                   onChange={(e) =>
                     handleSaveSettings({
                       ...clinicSettings,
-                      consultationFee: Number(e.target.value) || 0,
+                      address: e.target.value,
                     })
                   }
                   className="logos-input w-full"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-clinic-ink">
+                  {isAr
+                    ? 'رابط خرائط جوجل (لتقييمات المرضى بعد التعافي)'
+                    : 'Google Maps Review URL'}
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={clinicSettings.googleMapsUrl || ''}
+                  onChange={(e) =>
+                    handleSaveSettings({
+                      ...clinicSettings,
+                      googleMapsUrl: e.target.value,
+                    })
+                  }
+                  placeholder="https://g.page/r/..."
+                  className="logos-input w-full"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-xs font-bold text-clinic-ink">
+                  {isAr
+                    ? 'شعار العيادة الخاص (يظهر في ترويسة الوصفات والتقارير)'
+                    : 'Custom Clinic Logo (For Prescriptions & Reports)'}
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-clinic-border bg-clinic-subtle px-4 py-2 text-xs font-bold text-clinic-ink hover:border-teal-600">
+                    <ImagePlus className="h-4 w-4 text-teal-600" />
+                    <span>{isAr ? 'رفع صورة الشعار' : 'Upload Logo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleLogoUpload(e.target.files?.[0])}
+                    />
+                  </label>
+                  {clinicSettings.logoDataUrl && (
+                    <div className="flex items-center gap-2 rounded-xl border border-clinic-border bg-clinic-subtle/50 p-1.5">
+                      <img
+                        src={clinicSettings.logoDataUrl}
+                        alt="Clinic Logo"
+                        className="h-10 w-10 rounded-lg object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSaveSettings({
+                            ...clinicSettings,
+                            logoDataUrl: undefined,
+                          })
+                        }
+                        className="rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-500/10"
+                      >
+                        {isAr ? 'إزالة' : 'Remove'}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
