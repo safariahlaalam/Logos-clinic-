@@ -1,160 +1,118 @@
 'use client';
 
-import React from 'react';
-import {
-  User,
-  AlertOctagon,
-  HeartPulse,
-  History,
-  FileCheck2,
-} from 'lucide-react';
-import { PatientRecord, ClinicalVisit, UiLanguage } from '@/types/logos';
+import React, { useMemo } from 'react';
+import { AlertTriangle, History, User } from 'lucide-react';
+import { PatientRecord } from '@/types/logos';
 
-export interface CleanPatientHeaderProps {
-  patient: PatientRecord;
-  visit: ClinicalVisit;
-  previousVisits?: ClinicalVisit[];
-  lang: UiLanguage;
-  onEditPatientHistory?: () => void;
+interface CleanPatientHeaderProps {
+  patientName: string;
+  onPatientNameChange: (name: string) => void;
+  patientsDatabase: PatientRecord[];
+  onSelectMatchedPatient: (patient: PatientRecord) => void;
+  onOpenPreviousHistoryModal: (patient: PatientRecord) => void;
 }
 
 export function CleanPatientHeader({
-  patient,
-  visit,
-  previousVisits = [],
-  lang,
-  onEditPatientHistory,
+  patientName,
+  onPatientNameChange,
+  patientsDatabase,
+  onSelectMatchedPatient,
+  onOpenPreviousHistoryModal,
 }: CleanPatientHeaderProps) {
-  const isAr = lang === 'ar';
+  const safePatients = Array.isArray(patientsDatabase) ? patientsDatabase : [];
 
-  const hasAllergies = (patient.allergies || []).length > 0;
-  const hasChronic = (patient.chronicDiseases || []).length > 0;
-  const hasSurgeries = (patient.pastSurgeries || []).length > 0;
-  const completedPastVisits = previousVisits.filter(
-    (v) => v.id !== visit.id && (v.diagnosis || v.chiefComplaint)
-  );
-  const hasAnyPersonalRecord =
-    hasAllergies ||
-    hasChronic ||
-    hasSurgeries ||
-    completedPastVisits.length > 0;
+  const matchedPatient = useMemo(() => {
+    const normalized = patientName.trim().toLowerCase();
+    if (normalized.length < 2) return null;
+    return (
+      safePatients.find(
+        (p) => (p.fullName || '').trim().toLowerCase() === normalized
+      ) || null
+    );
+  }, [patientName, safePatients]);
+
+  const partialMatches = useMemo(() => {
+    const normalized = patientName.trim().toLowerCase();
+    if (normalized.length < 2 || matchedPatient) return [];
+    return safePatients
+      .filter((p) =>
+        (p.fullName || '').trim().toLowerCase().includes(normalized)
+      )
+      .slice(0, 5);
+  }, [patientName, safePatients, matchedPatient]);
+
+  const allergiesList = useMemo(() => {
+    if (!matchedPatient) return [];
+    const raw = matchedPatient.allergies;
+    if (Array.isArray(raw)) return raw.filter(Boolean);
+    if (typeof raw === 'string' && raw.trim() && raw.trim() !== 'لا يوجد') {
+      return [raw.trim()];
+    }
+    return [];
+  }, [matchedPatient]);
 
   return (
-    <section
-      dir={isAr ? 'rtl' : 'ltr'}
-      className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical transition-all"
-    >
-      {/* الصف العلوي: الاسم والعمر والجنس فقط */}
+    <div className="relative rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 shadow-clinical">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-600/15 text-teal-600 dark:text-teal-300">
-            <User className="h-5 w-5" />
+        {/* حقل اسم المريض فقط */}
+        <div className="flex min-w-[240px] flex-1 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-600/10 text-teal-600">
+            <User className="h-4 w-4" />
           </div>
-
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-extrabold text-clinic-ink sm:text-lg">
-                {patient.fullName}
-              </h1>
-              <span className="rounded-lg bg-clinic-subtle px-2.5 py-0.5 text-xs font-bold text-clinic-secondary">
-                {patient.age}{' '}
-                {patient.ageUnit === 'months'
-                  ? isAr
-                    ? 'شهر'
-                    : 'mo'
-                  : isAr
-                  ? 'سنة'
-                  : 'yrs'}{' '}
-                •{' '}
-                {patient.gender === 'male'
-                  ? isAr
-                    ? 'ذكر'
-                    : 'Male'
-                  : isAr
-                  ? 'أنثى'
-                  : 'Female'}
-              </span>
-            </div>
-
-            {patient.fileNumber && (
-              <p className="mt-0.5 font-mono text-[11px] text-clinic-muted">
-                {isAr ? 'رقم الملف:' : 'File #:'} {patient.fileNumber}
-              </p>
-            )}
-          </div>
+          <input
+            type="text"
+            value={patientName}
+            onChange={(e) => onPatientNameChange(e.target.value)}
+            placeholder="اسم المريض..."
+            className="w-full bg-transparent text-sm font-extrabold text-clinic-ink outline-none placeholder:font-normal placeholder:text-clinic-muted"
+          />
         </div>
 
-        {onEditPatientHistory && (
-          <button
-            type="button"
-            onClick={onEditPatientHistory}
-            className="rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-1.5 text-xs font-bold text-clinic-secondary transition hover:border-teal-600/40 hover:text-clinic-ink"
-          >
-            {isAr ? 'تحديث السجل الشخصي' : 'Update History'}
-          </button>
-        )}
-      </div>
+        {/* مؤشر الحساسية المحتملة + أيقونة السجل القديم عند المطابقة */}
+        <div className="flex items-center gap-2">
+          {allergiesList.length > 0 && (
+            <span
+              title={`حساسية مسجلة: ${allergiesList.join('، ')}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1 text-xs font-extrabold text-rose-600 dark:text-rose-300"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>حساسية: {allergiesList.join('، ')}</span>
+            </span>
+          )}
 
-      {/* ملخص السجل الشخصي السابق (يظهر فقط إذا كان للمريض سجل أو سوابق) */}
-      {hasAnyPersonalRecord && (
-        <div className="mt-3.5 space-y-2 border-t border-clinic-border pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* الحساسية الدوائية */}
-            {hasAllergies && (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-                <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {isAr ? 'حساسية:' : 'Allergy:'}{' '}
-                  {patient.allergies.join(' • ')}
-                </span>
-              </div>
-            )}
-
-            {/* الأمراض المزمنة */}
-            {hasChronic && (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300">
-                <HeartPulse className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {isAr ? 'أمراض مزمنة:' : 'Chronic:'}{' '}
-                  {patient.chronicDiseases.join(' • ')}
-                </span>
-              </div>
-            )}
-
-            {/* العمليات السابقة */}
-            {hasSurgeries && (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-bold text-sky-800 dark:text-sky-300">
-                <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {isAr ? 'عمليات سابقة:' : 'Past Surgeries:'}{' '}
-                  {patient.pastSurgeries.join(' • ')}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* ملخص آخر زيارة سابقة إن وجدت */}
-          {completedPastVisits.length > 0 && (
-            <div className="flex items-start gap-2 rounded-xl bg-clinic-subtle/70 px-3 py-2 text-xs text-clinic-secondary">
-              <History className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-600" />
-              <div>
-                <span className="font-bold text-clinic-ink">
-                  {isAr
-                    ? `ملخص السجل السابق (${completedPastVisits.length} زيارات): `
-                    : `Previous Record Summary (${completedPastVisits.length} visits): `}
-                </span>
-                <span>
-                  {completedPastVisits[0].visitDate} —{' '}
-                  {completedPastVisits[0].diagnosis ||
-                    completedPastVisits[0].chiefComplaint}
-                </span>
-              </div>
-            </div>
+          {matchedPatient && (
+            <button
+              type="button"
+              onClick={() => onOpenPreviousHistoryModal(matchedPatient)}
+              title="عرض السجل الطبي السابق للمريض"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-600/35 bg-teal-600/10 px-3 py-1.5 text-xs font-extrabold text-teal-700 transition hover:bg-teal-600 hover:text-white dark:text-teal-300"
+            >
+              <History className="h-4 w-4" />
+              <span>السجل السابق</span>
+            </button>
           )}
         </div>
+      </div>
+
+      {/* قائمة مطابقة سريعة عند كتابة الاسم */}
+      {partialMatches.length > 0 && (
+        <div className="absolute inset-x-4 top-full z-30 mt-1 rounded-xl border border-clinic-border bg-clinic-card p-1.5 shadow-xl">
+          {partialMatches.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onSelectMatchedPatient(p)}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-xs font-bold text-clinic-ink hover:bg-clinic-subtle"
+            >
+              <span>{p.fullName}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] text-teal-600">
+                <History className="h-3.5 w-3.5" />
+                <span>سجل محفوظ</span>
+              </span>
+            </button>
+          ))}
+        </div>
       )}
-    </section>
+    </div>
   );
 }
-
-export default CleanPatientHeader;
