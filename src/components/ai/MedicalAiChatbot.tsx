@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Sparkles,
   ShieldAlert,
   CheckCircle2,
   AlertTriangle,
@@ -16,13 +15,16 @@ import {
   Pill,
   Zap,
   HeartHandshake,
+  Sparkles,
 } from 'lucide-react';
 import {
+  ClinicalFieldKey,
   ClinicalSignal,
   DiagnosticOrderItem,
   PatientRecord,
   PrescriptionItem,
   SpecialtyId,
+  UiLanguage,
 } from '@/types/logos';
 import {
   evaluateClinicalSafety,
@@ -32,6 +34,8 @@ import { getSpecialtyConfig, getSpecialtySuggestions } from '@/data/specialties'
 
 export interface DynamicClinicalCopilotProps {
   specialtyId: SpecialtyId;
+  language?: UiLanguage;
+  focusedField?: ClinicalFieldKey | null;
   patient?: PatientRecord | null;
   chiefComplaint: string;
   historyOfPresentIllness: string;
@@ -62,10 +66,6 @@ export interface DynamicClinicalCopilotProps {
 
 type CopilotMood = 'happy' | 'thinking' | 'caution' | 'alert';
 
-/**
- * Cute Animated Robot Avatar whose facial expression, antenna glow, and motion
- * react dynamically to real-time clinical safety & diagnostic state.
- */
 function CuteBotAvatar({ mood }: { mood: CopilotMood }) {
   const [blink, setBlink] = useState(false);
 
@@ -83,32 +83,32 @@ function CuteBotAvatar({ mood }: { mood: CopilotMood }) {
           ring: 'from-rose-500 to-red-600',
           antenna: '#fecaca',
           eye: '#fda4af',
-          anim: 'animate-copilot-danger-pulse',
+          anim: 'animate-bounce',
         }
       : mood === 'caution'
       ? {
           ring: 'from-amber-500 to-orange-600',
           antenna: '#fde68a',
           eye: '#fcd34d',
-          anim: 'animate-copilot-breathe',
+          anim: 'animate-pulse',
         }
       : mood === 'thinking'
       ? {
           ring: 'from-indigo-500 to-teal-600',
           antenna: '#99f6e4',
           eye: '#5eead4',
-          anim: 'animate-copilot-wave',
+          anim: 'animate-pulse',
         }
       : {
           ring: 'from-teal-500 to-emerald-600',
           antenna: '#a7f3d0',
           eye: '#5eead4',
-          anim: 'animate-copilot-breathe',
+          anim: '',
         };
 
   return (
     <div
-      className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${palette.ring} p-1.5 text-white shadow-copilot-orb ${palette.anim}`}
+      className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${palette.ring} p-1.5 text-white shadow-md transition-all duration-300 ${palette.anim}`}
     >
       <svg
         viewBox="0 0 64 64"
@@ -116,7 +116,6 @@ function CuteBotAvatar({ mood }: { mood: CopilotMood }) {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Antenna */}
         <line
           x1="32"
           y1="6"
@@ -127,40 +126,15 @@ function CuteBotAvatar({ mood }: { mood: CopilotMood }) {
           strokeLinecap="round"
         />
         <circle cx="32" cy="5" r="3.5" fill={palette.antenna} />
-
-        {/* Ears */}
         <rect x="6" y="26" width="5" height="14" rx="2.5" fill="white" fillOpacity="0.85" />
         <rect x="53" y="26" width="5" height="14" rx="2.5" fill="white" fillOpacity="0.85" />
-
-        {/* Head Shell */}
-        <rect
-          x="11"
-          y="14"
-          width="42"
-          height="38"
-          rx="13"
-          fill="white"
-          fillOpacity="0.96"
-        />
-
-        {/* Visor Screen */}
+        <rect x="11" y="14" width="42" height="38" rx="13" fill="white" fillOpacity="0.96" />
         <rect x="16" y="20" width="32" height="24" rx="8" fill="#0f172a" />
 
-        {/* Eyes */}
         {mood === 'alert' ? (
           <>
-            <path
-              d="M21 27L27 31M27 27L21 31"
-              stroke={palette.eye}
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-            <path
-              d="M37 27L43 31M43 27L37 31"
-              stroke={palette.eye}
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
+            <path d="M21 27L27 31M27 27L21 31" stroke={palette.eye} strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M37 27L43 31M43 27L37 31" stroke={palette.eye} strokeWidth="2.6" strokeLinecap="round" />
           </>
         ) : blink ? (
           <>
@@ -176,52 +150,27 @@ function CuteBotAvatar({ mood }: { mood: CopilotMood }) {
           </>
         )}
 
-        {/* Cute Mouth Expression */}
         {mood === 'alert' ? (
-          <path
-            d="M26 38C28 35 36 35 38 38"
-            stroke="#fb7185"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
+          <path d="M26 38C28 35 36 35 38 38" stroke="#fb7185" strokeWidth="2.4" strokeLinecap="round" />
         ) : mood === 'caution' ? (
-          <line
-            x1="27"
-            y1="37"
-            x2="37"
-            y2="37"
-            stroke="#fbbf24"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
+          <line x1="27" y1="37" x2="37" y2="37" stroke="#fbbf24" strokeWidth="2.4" strokeLinecap="round" />
         ) : (
-          <path
-            d="M26 35.5C28.2 38.8 35.8 38.8 38 35.5"
-            stroke="#5eead4"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
+          <path d="M26 35.5C28.2 38.8 35.8 38.8 38 35.5" stroke="#5eead4" strokeWidth="2.4" strokeLinecap="round" />
         )}
       </svg>
     </div>
   );
 }
 
-/**
- * Parse a safe alternative string like "Paracetamol 500 mg" or "Azithromycin 500 mg"
- * into a structured PrescriptionItem draft so the doctor can fix Rx in one click.
- */
-function buildReplacementPrescription(
-  altText: string
-): Omit<PrescriptionItem, 'id'> {
+function buildReplacementPrescription(altText: string): Omit<PrescriptionItem, 'id'> {
   const doseMatch = altText.match(/(\d+(?:\.\d+)?\s*(?:mg|g|mcg|ml|IU))/i);
   const dosage = doseMatch ? doseMatch[1] : '500 mg';
   return {
     drugName: altText,
     genericName: altText.split(/\d/)[0]?.trim() || altText,
     dosage,
-    frequency: 'BID (q12h)',
-    duration: '5 days',
+    frequency: 'مرتين يومياً (كل 12 ساعة)',
+    duration: '5 أيام',
     instructions: 'بديل آمن مقترح تلقائياً بواسطة مساعد LOGOS الذكي',
     route: 'oral',
   };
@@ -229,7 +178,6 @@ function buildReplacementPrescription(
 
 export type LogosOrbMood = CopilotMood | 'idle' | 'critical' | 'safe' | 'warning' | 'insight';
 
-/** Compact animated companion orb (used in workspace toolbars). */
 export function LogosCompanionOrb({
   mood = 'happy',
   size = 'md',
@@ -240,11 +188,15 @@ export function LogosCompanionOrb({
   accentHex?: string;
 }) {
   const mapped: CopilotMood =
-    mood === 'critical' ? 'alert'
-    : mood === 'warning' ? 'caution'
-    : mood === 'insight' ? 'thinking'
-    : mood === 'idle' || mood === 'safe' ? 'happy'
-    : (mood as CopilotMood);
+    mood === 'critical'
+      ? 'alert'
+      : mood === 'warning'
+      ? 'caution'
+      : mood === 'insight'
+      ? 'thinking'
+      : mood === 'idle' || mood === 'safe'
+      ? 'happy'
+      : (mood as CopilotMood);
   const scale = size === 'sm' ? 'scale-[0.6]' : size === 'lg' ? 'scale-125' : '';
   return (
     <span className={`inline-flex origin-center ${scale}`} aria-hidden="true">
@@ -255,6 +207,8 @@ export function LogosCompanionOrb({
 
 export default function DynamicClinicalCopilot({
   specialtyId,
+  language = 'ar',
+  focusedField,
   patient,
   chiefComplaint,
   historyOfPresentIllness,
@@ -275,9 +229,9 @@ export default function DynamicClinicalCopilot({
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [isTypingPulse, setIsTypingPulse] = useState(false);
 
+  const isArabic = language === 'ar';
   const specialty = useMemo(() => getSpecialtyConfig(specialtyId), [specialtyId]);
 
-  // Brief lively "thinking" animation whenever clinical notes or Rx change
   useEffect(() => {
     const combinedLen =
       chiefComplaint.length +
@@ -285,10 +239,10 @@ export default function DynamicClinicalCopilot({
       examinationFindings.length +
       diagnosis.length +
       prescriptions.length;
-    if (combinedLen === 0) return;
+    if (combinedLen === 0 && !focusedField) return;
 
     setIsTypingPulse(true);
-    const t = setTimeout(() => setIsTypingPulse(false), 550);
+    const t = setTimeout(() => setIsTypingPulse(false), 650);
     return () => clearTimeout(t);
   }, [
     chiefComplaint,
@@ -296,9 +250,9 @@ export default function DynamicClinicalCopilot({
     examinationFindings,
     diagnosis,
     prescriptions.length,
+    focusedField,
   ]);
 
-  // 1. Real-Time Clinical Safety & Rx Evaluation
   const safetySignals = useMemo<ClinicalSignal[]>(() => {
     const medInputs: MedicationSafetyInput[] = prescriptions.map((p) => ({
       id: p.id,
@@ -345,7 +299,6 @@ export default function DynamicClinicalCopilot({
       vitalSigns,
     });
 
-    // Also evaluate specialty-specific red flag keywords
     const combinedText =
       `${chiefComplaint} ${historyOfPresentIllness} ${examinationFindings} ${diagnosis}`.toLowerCase();
     const redFlagSignals: ClinicalSignal[] = [];
@@ -366,7 +319,6 @@ export default function DynamicClinicalCopilot({
       });
     }
 
-    // Duplicate therapy detector in current prescription
     const seenGenerics = new Map<string, string>();
     prescriptions.forEach((item) => {
       const key = (item.genericName || item.drugName.split(/\d/)[0] || '')
@@ -405,7 +357,7 @@ export default function DynamicClinicalCopilot({
     dismissedIds,
   ]);
 
-  // Auto-switch to safety tab when a critical or high alert appears
+  // Automatic contextual tab switching based on safety severity or active focused field
   useEffect(() => {
     const hasHighAlert = safetySignals.some(
       (s) => s.severity === 'critical' || s.severity === 'high'
@@ -413,19 +365,39 @@ export default function DynamicClinicalCopilot({
     if (hasHighAlert) {
       setActiveTab('safety');
       setIsExpanded(true);
+      return;
     }
-  }, [safetySignals]);
 
-  // 2. Live Differential Diagnosis (DDx) Suggestions from clinical notes
+    if (
+      focusedField === 'lab' ||
+      focusedField === 'radiology' ||
+      focusedField === 'diagnostic' ||
+      focusedField === 'procedure'
+    ) {
+      setActiveTab('orders');
+      setIsExpanded(true);
+    } else if (
+      focusedField === 'complaint' ||
+      focusedField === 'preliminary_diagnosis' ||
+      focusedField === 'diagnosis'
+    ) {
+      setActiveTab('ddx');
+      setIsExpanded(true);
+    } else if (focusedField === 'medication') {
+      setActiveTab(safetySignals.length > 0 ? 'safety' : 'orders');
+      setIsExpanded(true);
+    }
+  }, [safetySignals, focusedField]);
+
   const suggestedDiagnoses = useMemo(() => {
     const query = `${chiefComplaint} ${examinationFindings}`.trim();
     const allDx = getSpecialtySuggestions(specialtyId, 'diagnosis', '');
-    if (!query) return allDx.slice(0, 4);
+    if (!query) return allDx.slice(0, 5);
 
     const tokens = query
       .toLowerCase()
       .split(/[\s,،.;/]+/)
-      .filter((t) => t.length >= 3);
+      .filter((t) => t.length >= 2);
 
     const scored = allDx.map((item) => {
       const hay = `${item.value} ${item.labelAr || ''} ${item.labelEn || ''}`.toLowerCase();
@@ -442,10 +414,9 @@ export default function DynamicClinicalCopilot({
       .map((s) => s.item);
   }, [specialtyId, chiefComplaint, examinationFindings]);
 
-  // 3. Smart Suggested Labs, Imaging & Medications
   const suggestedOrders = useMemo(() => {
     const signalOrders = safetySignals.flatMap((s) => s.suggestedOrders || []);
-    const specOrders = (specialty.commonDiagnostics || []).slice(0, 5);
+    const specOrders = (specialty.commonDiagnostics || []).slice(0, 6);
 
     const merged: Array<{
       name: string;
@@ -472,7 +443,7 @@ export default function DynamicClinicalCopilot({
         seen.add(key);
         merged.push({
           name: o.name,
-          type: o.type,
+          type: o.type === 'procedure' || o.type === 'other' ? 'lab' : o.type,
           urgency: o.urgency || 'routine',
         });
       }
@@ -485,7 +456,6 @@ export default function DynamicClinicalCopilot({
     return (specialty.commonMedications || []).slice(0, 4);
   }, [specialty]);
 
-  // Determine Cute Bot Mood & Contextual Speech Bubble
   const criticalCount = safetySignals.filter(
     (s) => s.severity === 'critical' || s.severity === 'high'
   ).length;
@@ -498,22 +468,54 @@ export default function DynamicClinicalCopilot({
       ? 'alert'
       : cautionCount > 0
       ? 'caution'
-      : isTypingPulse
+      : isTypingPulse || Boolean(focusedField)
       ? 'thinking'
       : 'happy';
 
   const statusBubbleText = useMemo(() => {
     if (criticalCount > 0) {
-      return `انتباه دكتور! رصدتُ ${criticalCount} تنبيه سريري/دوائي مهم يحتاج مراجعتك الفورية.`;
+      return isArabic
+        ? `انتباه دكتور! رصدتُ ${criticalCount} تنبيه سريري/دوائي حرج يحتاج مراجعتك الفورية.`
+        : `Doctor attention! Detected ${criticalCount} critical clinical/drug alert(s).`;
+    }
+    if (focusedField === 'lab' || focusedField === 'radiology' || focusedField === 'diagnostic') {
+      return isArabic
+        ? `اخترتُ لك أهم التحاليل والفحوصات الشعاعية المناسبة لحالة (${specialty.nameAr}) — اضغط للإضافة الفورية.`
+        : `Curated priority labs & imaging for ${specialty.nameEn} — tap to order immediately.`;
+    }
+    if (focusedField === 'procedure') {
+      return isArabic
+        ? `قوالب التداخلات والإجراءات السريرية الجاهزة لاختصاص (${specialty.nameAr}) متاحة أدناه.`
+        : `Ready clinical procedures for ${specialty.nameEn} are listed below.`;
+    }
+    if (focusedField === 'complaint' && chiefComplaint.trim()) {
+      return isArabic
+        ? `بناءً على الشكوى الرئيسية، حدّثتُ قائمة التشخيص التفريقي (DDx) المقترحة.`
+        : `Updated Differential Diagnosis (DDx) list based on the chief complaint.`;
     }
     if (cautionCount > 0) {
-      return `أتابع معك الحالة بدقة — لديّ ${cautionCount} ملاحظة إرشادية وفحوصات مقترحة.`;
+      return isArabic
+        ? `أتابع معك الحالة بدقة — لديّ ${cautionCount} ملاحظة إرشادية وفحوصات مقترحة.`
+        : `Monitoring closely — ${cautionCount} advisory note(s) available.`;
     }
     if (chiefComplaint.trim() || diagnosis.trim()) {
-      return `ممتاز! حلّلتُ معطيات (${specialty.nameAr}) وجهّزتُ لك التشخيصات التفريقية وخطة العلاج.`;
+      return isArabic
+        ? `ممتاز! حلّلتُ معطيات (${specialty.nameAr}) وجهّزتُ لك التشخيصات التفريقية وخطة العلاج.`
+        : `Analyzed ${specialty.nameEn} notes and prepared DDx & treatment options.`;
     }
-    return `أهلاً دكتور! أنا مساعدك الذكي LOGOS — ابدأ بكتابة الشكوى أو الوصفة وسأراقب التداخلات والجرعات لحظياً.`;
-  }, [criticalCount, cautionCount, chiefComplaint, diagnosis, specialty.nameAr]);
+    return isArabic
+      ? `أهلاً دكتور! أنا مساعدك الذكي LOGOS — ابدأ بكتابة الشكوى أو النقر على أي حقل وسأتفاعل معك لحظياً.`
+      : `Welcome Doctor! Start typing or focus any clinical field for real-time AI assistance.`;
+  }, [
+    criticalCount,
+    cautionCount,
+    focusedField,
+    chiefComplaint,
+    diagnosis,
+    specialty.nameAr,
+    specialty.nameEn,
+    isArabic,
+  ]);
 
   const findMatchingPrescribedDrug = (signal: ClinicalSignal): string | null => {
     if (!signal.involvedItems?.length || prescriptions.length === 0) return null;
@@ -533,35 +535,42 @@ export default function DynamicClinicalCopilot({
   return (
     <div
       data-copilot-bot
-      className={`overflow-hidden rounded-2xl border transition-all duration-200 shadow-clinical ${
+      className={`overflow-hidden rounded-2xl border transition-all duration-300 shadow-clinical ${
         mood === 'alert'
-          ? 'border-rose-500/50 bg-rose-500/[0.04]'
+          ? 'border-rose-500/60 bg-rose-500/[0.06] ring-2 ring-rose-500/20'
           : mood === 'caution'
-          ? 'border-amber-500/40 bg-amber-500/[0.03]'
+          ? 'border-amber-500/50 bg-amber-500/[0.04]'
+          : mood === 'thinking'
+          ? 'border-indigo-500/45 bg-indigo-500/[0.03]'
           : 'border-teal-600/30 bg-clinic-card'
       }`}
     >
-      {/* Cute Bot Header & Live Speech Bubble */}
+      {/* Header & Live Speech Bubble */}
       <div className="flex items-start justify-between gap-3 p-3.5">
         <div className="flex items-start gap-3">
           <CuteBotAvatar mood={mood} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-extrabold text-clinic-ink">
-                مساعد LOGOS السريري الذكي
+                {isArabic ? 'مساعد LOGOS السريري الذكي' : 'LOGOS Clinical AI Copilot'}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-teal-600/15 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
                 <Zap className="h-2.5 w-2.5" />
-                <span>تفاعل حيّ</span>
+                <span>{isArabic ? 'تفاعل حيّ' : 'Live Sync'}</span>
               </span>
               {criticalCount > 0 && (
-                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                  {criticalCount} تنبيه حرج
+                <span className="animate-pulse rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {isArabic ? `${criticalCount} تنبيه حرج` : `${criticalCount} Critical`}
+                </span>
+              )}
+              {focusedField && criticalCount === 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                  <Sparkles className="h-2.5 w-2.5" />
+                  <span>{isArabic ? 'اقتراح سياقي' : 'Contextual'}</span>
                 </span>
               )}
             </div>
 
-            {/* Speech Bubble */}
             <div className="mt-1.5 rounded-xl rounded-tr-sm border border-clinic-border bg-clinic-subtle/80 px-3 py-2 text-xs leading-relaxed text-clinic-ink">
               {statusBubbleText}
             </div>
@@ -574,18 +583,13 @@ export default function DynamicClinicalCopilot({
           className="rounded-lg border border-clinic-border bg-clinic-subtle p-1.5 text-clinic-secondary transition hover:text-clinic-ink"
           title={isExpanded ? 'تصغير المساعد' : 'توسيع المساعد'}
         >
-          {isExpanded ? (
-            <ChevronUp className="h-4 w-4" />
-          ) : (
-            <ChevronDown className="h-4 w-4" />
-          )}
+          {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </button>
       </div>
 
-      {/* Expandable Interactive Clinical Body */}
+      {/* Interactive Tabs & Body */}
       {isExpanded && (
-        <div className="border-t border-clinic-border bg-clinic-card/90 p-3.5 space-y-3">
-          {/* Navigation Pills */}
+        <div className="space-y-3 border-t border-clinic-border bg-clinic-card/90 p-3.5">
           <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-clinic-subtle p-1">
             <button
               type="button"
@@ -601,7 +605,11 @@ export default function DynamicClinicalCopilot({
                   criticalCount > 0 ? 'text-rose-600' : 'text-teal-600'
                 }`}
               />
-              <span>الأمان والوصفة ({safetySignals.length})</span>
+              <span>
+                {isArabic
+                  ? `الأمان (${safetySignals.length})`
+                  : `Safety (${safetySignals.length})`}
+              </span>
             </button>
 
             <button
@@ -614,7 +622,11 @@ export default function DynamicClinicalCopilot({
               }`}
             >
               <Stethoscope className="h-3.5 w-3.5 text-indigo-500" />
-              <span>التشخيص التفريقي ({suggestedDiagnoses.length})</span>
+              <span>
+                {isArabic
+                  ? `التشخيص DDx (${suggestedDiagnoses.length})`
+                  : `DDx (${suggestedDiagnoses.length})`}
+              </span>
             </button>
 
             <button
@@ -627,11 +639,10 @@ export default function DynamicClinicalCopilot({
               }`}
             >
               <FlaskConical className="h-3.5 w-3.5 text-amber-500" />
-              <span>فحوصات وعلاج</span>
+              <span>{isArabic ? 'فحوصات وعلاج' : 'Orders & Rx'}</span>
             </button>
           </div>
 
-          {/* TAB 1: Real-Time Rx & Safety Guardrails with One-Click Auto-Fix */}
           {activeTab === 'safety' && (
             <div className="space-y-2.5">
               {safetySignals.length === 0 ? (
@@ -639,10 +650,14 @@ export default function DynamicClinicalCopilot({
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
                   <div>
                     <div className="font-bold">
-                      الوصفة والعلامات الحيوية آمنة ومتوافقة
+                      {isArabic
+                        ? 'الوصفة والعلامات الحيوية آمنة ومتوافقة'
+                        : 'Prescription & Vitals Verified Safe'}
                     </div>
                     <div className="text-[11px] opacity-85">
-                      لا توجد تداخلات دوائية (DDI)، تعارضات تحسس، أو تجاوز للجرعات القصوى.
+                      {isArabic
+                        ? 'لا توجد تداخلات دوائية (DDI)، تعارضات تحسس، أو تجاوز للجرعات القصوى.'
+                        : 'No drug interactions, allergy conflicts, or dose excesses detected.'}
                     </div>
                   </div>
                 </div>
@@ -655,31 +670,28 @@ export default function DynamicClinicalCopilot({
                   return (
                     <div
                       key={signal.id}
-                      className={`rounded-xl border p-3 text-xs space-y-2 ${
+                      className={`space-y-2 rounded-xl border p-3 text-xs ${
                         isCrit
                           ? 'border-rose-500/40 bg-rose-500/10'
                           : 'border-amber-500/40 bg-amber-500/10'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2">
-                          <AlertTriangle
-                            className={`mt-0.5 h-4 w-4 shrink-0 ${
-                              isCrit ? 'text-rose-600' : 'text-amber-600'
-                            }`}
-                          />
-                          <div>
-                            <div className="font-extrabold text-clinic-ink">
-                              {signal.titleAr}
-                            </div>
-                            <p className="mt-0.5 text-[11px] leading-relaxed text-clinic-secondary">
-                              {signal.detailAr}
-                            </p>
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${
+                            isCrit ? 'text-rose-600' : 'text-amber-600'
+                          }`}
+                        />
+                        <div>
+                          <div className="font-extrabold text-clinic-ink">
+                            {isArabic ? signal.titleAr : signal.titleEn}
                           </div>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-clinic-secondary">
+                            {isArabic ? signal.detailAr : signal.detailEn}
+                          </p>
                         </div>
                       </div>
 
-                      {/* Direct Interactive Rx Correction Buttons */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         {signal.safeAlternative && matchedDrug && (
                           <button
@@ -694,7 +706,9 @@ export default function DynamicClinicalCopilot({
                           >
                             <RefreshCw className="h-3 w-3" />
                             <span>
-                              تصحيح تلقائي إلى: {signal.safeAlternative}
+                              {isArabic
+                                ? `تصحيح تلقائي إلى: ${signal.safeAlternative}`
+                                : `Auto-replace with: ${signal.safeAlternative}`}
                             </span>
                           </button>
                         )}
@@ -706,7 +720,9 @@ export default function DynamicClinicalCopilot({
                             className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-clinic-card px-2.5 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/10"
                           >
                             <Trash2 className="h-3 w-3" />
-                            <span>حذف {matchedDrug} من الوصفة</span>
+                            <span>
+                              {isArabic ? `حذف ${matchedDrug}` : `Remove ${matchedDrug}`}
+                            </span>
                           </button>
                         )}
 
@@ -721,7 +737,7 @@ export default function DynamicClinicalCopilot({
                           }}
                           className="rounded-lg border border-clinic-border bg-clinic-card px-2.5 py-1 text-[11px] font-semibold text-clinic-secondary transition hover:text-clinic-ink"
                         >
-                          تجاوز مع التوثيق
+                          {isArabic ? 'تجاوز مع التوثيق' : 'Acknowledge'}
                         </button>
                       </div>
                     </div>
@@ -731,16 +747,16 @@ export default function DynamicClinicalCopilot({
             </div>
           )}
 
-          {/* TAB 2: Live Differential Diagnosis (DDx) */}
           {activeTab === 'ddx' && (
             <div className="space-y-2">
               <div className="text-[11px] font-semibold text-clinic-secondary">
-                انقر لاعتماد التشخيص في السجل فوراً:
+                {isArabic
+                  ? 'انقر لاعتماد التشخيص في السجل فوراً:'
+                  : 'Click to apply diagnosis to encounter:'}
               </div>
               {suggestedDiagnoses.map((dxItem) => {
                 const isAlreadySelected =
-                  diagnosis.trim().toLowerCase() ===
-                  dxItem.value.trim().toLowerCase();
+                  diagnosis.trim().toLowerCase() === dxItem.value.trim().toLowerCase();
                 return (
                   <button
                     key={dxItem.id}
@@ -755,7 +771,7 @@ export default function DynamicClinicalCopilot({
                     <span className="truncate">{dxItem.value}</span>
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-teal-600/15 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
                       <Plus className="h-3 w-3" />
-                      <span>اعتماد</span>
+                      <span>{isArabic ? 'اعتماد' : 'Apply'}</span>
                     </span>
                   </button>
                 );
@@ -763,13 +779,16 @@ export default function DynamicClinicalCopilot({
             </div>
           )}
 
-          {/* TAB 3: One-Tap Recommended Diagnostics & Specialty Medications */}
           {activeTab === 'orders' && (
             <div className="space-y-3">
               <div>
                 <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-clinic-ink">
                   <FlaskConical className="h-3.5 w-3.5 text-amber-500" />
-                  <span>فحوصات مخبرية وشعاعية مقترحة</span>
+                  <span>
+                    {isArabic
+                      ? 'فحوصات مخبرية وشعاعية مقترحة'
+                      : 'Recommended Labs & Radiology'}
+                  </span>
                 </div>
                 <div className="space-y-1.5">
                   {suggestedOrders.map((ord, idx) => {
@@ -794,7 +813,13 @@ export default function DynamicClinicalCopilot({
                           {ord.name}
                         </span>
                         <span className="shrink-0 rounded bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
-                          {exists ? 'مُضاف ✓' : '+ طلب'}
+                          {exists
+                            ? isArabic
+                              ? 'مُضاف ✓'
+                              : 'Added ✓'
+                            : isArabic
+                            ? '+ طلب'
+                            : '+ Order'}
                         </span>
                       </button>
                     );
@@ -805,13 +830,16 @@ export default function DynamicClinicalCopilot({
               <div>
                 <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-clinic-ink">
                   <Pill className="h-3.5 w-3.5 text-teal-600" />
-                  <span>بروتوكول علاج {specialty.nameAr}</span>
+                  <span>
+                    {isArabic
+                      ? `بروتوكول علاج ${specialty.nameAr}`
+                      : `${specialty.nameEn} Rx Protocol`}
+                  </span>
                 </div>
                 <div className="space-y-1.5">
                   {suggestedMeds.map((med, idx) => {
                     const exists = prescriptions.some(
-                      (p) =>
-                        p.drugName.toLowerCase() === med.drugName.toLowerCase()
+                      (p) => p.drugName.toLowerCase() === med.drugName.toLowerCase()
                     );
                     return (
                       <button
@@ -840,7 +868,13 @@ export default function DynamicClinicalCopilot({
                           </div>
                         </div>
                         <span className="shrink-0 rounded bg-teal-600/15 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
-                          {exists ? 'بالوصفة ✓' : '+ وصفة'}
+                          {exists
+                            ? isArabic
+                              ? 'بالوصفة ✓'
+                              : 'In Rx ✓'
+                            : isArabic
+                            ? '+ وصفة'
+                            : '+ Add'}
                         </span>
                       </button>
                     );
@@ -850,19 +884,18 @@ export default function DynamicClinicalCopilot({
             </div>
           )}
 
-          {/* Patient Safety Context Strip */}
           {patient && (
             <div className="flex flex-wrap items-center gap-1.5 border-t border-clinic-border pt-2 text-[10px] text-clinic-secondary">
               <HeartHandshake className="h-3.5 w-3.5 text-teal-600" />
-              <span>ملف المراقبة النشط:</span>
+              <span>{isArabic ? 'ملف المراقبة النشط:' : 'Active Guard:'}</span>
               {patient.allergies?.length > 0 && (
                 <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-bold text-rose-600">
-                  تحسس: {patient.allergies.join('، ')}
+                  {isArabic ? 'تحسس:' : 'Allergy:'} {patient.allergies.join('، ')}
                 </span>
               )}
               {patient.isPregnant && (
                 <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-700 dark:text-amber-300">
-                  حامل (Pregnancy Guard)
+                  {isArabic ? 'حامل (Pregnancy Guard)' : 'Pregnant'}
                 </span>
               )}
               {patient.latestEgfr !== undefined && (
@@ -873,7 +906,11 @@ export default function DynamicClinicalCopilot({
               {!patient.allergies?.length &&
                 !patient.isPregnant &&
                 patient.latestEgfr === undefined && (
-                  <span>لا توجد موانع خاصة مسجلة</span>
+                  <span>
+                    {isArabic
+                      ? 'لا توجد موانع خاصة مسجلة'
+                      : 'No special contraindications recorded'}
+                  </span>
                 )}
             </div>
           )}
