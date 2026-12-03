@@ -1,4 +1,10 @@
 'use client';
+import CleanPatientHeader from '@/components/patient/CleanPatientHeader';
+import LiveClinicalCopilotWidget from '@/components/ai/LiveClinicalCopilotWidget';
+import {
+  MEDICAL_THEME_22_COLORS,
+  applyMedicalThemeColor,
+} from '@/data/medicalThemes';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
