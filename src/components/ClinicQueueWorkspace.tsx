@@ -19,6 +19,7 @@ import {
   QueueDelayRecord,
   buildDelayWhatsAppMessage,
   formatIraqiWhatsAppPhone,
+  formatSignedMinutesAr,
   getLocalTodayISO,
 } from '@/lib/queueDelay';
 import { QueueDelayControl } from '@/components/QueueDelayControl';
@@ -31,12 +32,14 @@ interface ClinicQueueWorkspaceProps {
   clinicName?: string;
   language?: UiLanguage;
   defaultRole?: DelayInitiator;
+  onStartConsultation?: (appointment: QueueAppointmentItem) => void;
 }
 
 export function ClinicQueueWorkspace({
   clinicName = 'عيادة LOGOS التخصصية',
   language = 'ar',
   defaultRole = 'doctor',
+  onStartConsultation,
 }: ClinicQueueWorkspaceProps) {
   const isArabic = language === 'ar';
   const [activeRole, setActiveRole] = useState<DelayInitiator>(defaultRole);
@@ -44,7 +47,6 @@ export function ClinicQueueWorkspace({
     QueueAppointmentItem[]
   >(QUEUE_STORAGE_KEY, []);
 
-  // حقول إضافة حجز جديد سريع (للسكرتير أو الطبيب)
   const [patientName, setPatientName] = useState('');
   const [phone, setPhone] = useState('');
   const [appointmentDate, setAppointmentDate] = useState(getLocalTodayISO());
@@ -52,7 +54,6 @@ export function ClinicQueueWorkspace({
   const [lastShiftBanner, setLastShiftBanner] =
     useState<QueueDelayRecord | null>(null);
 
-  // الاستماع للمزامنة الفورية بين تبويب الطبيب وتبويب السكرتير
   useEffect(() => {
     if (typeof window === 'undefined' || !('BroadcastChannel' in window)) {
       return;
@@ -107,6 +108,11 @@ export function ClinicQueueWorkspace({
     );
   };
 
+  const handleEnterRoomAndConsult = (apt: QueueAppointmentItem) => {
+    updateStatus(apt.id, 'in_consultation');
+    onStartConsultation?.(apt);
+  };
+
   const removeAppointment = (id: string) => {
     setAppointments((prev) => prev.filter((item) => item.id !== id));
   };
@@ -123,7 +129,7 @@ export function ClinicQueueWorkspace({
 
   return (
     <div dir={isArabic ? 'rtl' : 'ltr'} className="space-y-4">
-      {/* شريط التحكم العلوي: تبديل الدور (طبيب / سكرتير) + زر التأجيل المرن بالأيام والدقائق */}
+      {/* شريط التحكم العلوي */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex rounded-xl border border-clinic-border bg-clinic-subtle p-1 text-xs">
@@ -132,7 +138,7 @@ export function ClinicQueueWorkspace({
               onClick={() => setActiveRole('doctor')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-extrabold transition ${
                 activeRole === 'doctor'
-                  ? 'bg-teal-600 text-white shadow-xs'
+                  ? 'logos-btn-primary shadow-xs'
                   : 'text-clinic-secondary hover:text-clinic-ink'
               }`}
             >
@@ -145,7 +151,7 @@ export function ClinicQueueWorkspace({
               onClick={() => setActiveRole('secretary')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-extrabold transition ${
                 activeRole === 'secretary'
-                  ? 'bg-teal-600 text-white shadow-xs'
+                  ? 'logos-btn-primary shadow-xs'
                   : 'text-clinic-secondary hover:text-clinic-ink'
               }`}
             >
@@ -155,7 +161,7 @@ export function ClinicQueueWorkspace({
           </div>
 
           <div className="flex items-center gap-1.5 text-xs font-bold text-clinic-secondary">
-            <Users className="h-4 w-4 text-teal-600" />
+            <Users className="logos-accent-text h-4 w-4" />
             <span>
               {isArabic
                 ? `المراجعون المنتظرون: ${waitingCount}`
@@ -164,7 +170,6 @@ export function ClinicQueueWorkspace({
           </div>
         </div>
 
-        {/* زر تأجيل / تقديم المواعيد بالأيام والساعات والدقائق */}
         <QueueDelayControl
           appointments={appointments}
           initiatedBy={activeRole}
@@ -177,7 +182,6 @@ export function ClinicQueueWorkspace({
         />
       </div>
 
-      {/* إشعار حي عند تطبيق تأجيل أو تقديم */}
       {lastShiftBanner && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs">
           <div className="font-bold text-clinic-ink">
@@ -200,7 +204,7 @@ export function ClinicQueueWorkspace({
         </div>
       )}
 
-      {/* نموذج إضافة موعد جديد */}
+      {/* إضافة موعد جديد */}
       <form
         onSubmit={handleAddAppointment}
         className="grid grid-cols-1 gap-2.5 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical sm:grid-cols-12"
@@ -250,7 +254,7 @@ export function ClinicQueueWorkspace({
         <div className="sm:col-span-2">
           <button
             type="submit"
-            className="flex h-full w-full items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-teal-500"
+            className="logos-btn-primary flex h-full w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold"
           >
             <Plus className="h-4 w-4" />
             <span>{isArabic ? 'إضافة للحجز' : 'Add'}</span>
@@ -274,15 +278,14 @@ export function ClinicQueueWorkspace({
               const isInRoom = status === 'in_consultation';
               const waPhone = formatIraqiWhatsAppPhone(apt.phone);
               const shiftMins = Number(apt.delayMinutes) || 0;
+              const shiftReadable = formatSignedMinutesAr(shiftMins);
 
               const waMsg = buildDelayWhatsAppMessage({
                 patientName: apt.patientName,
                 clinicName,
                 totalMinutes: shiftMins,
                 humanLabelAr:
-                  shiftMins !== 0
-                    ? `${Math.abs(shiftMins)} دقيقة`
-                    : 'تحديث الموعد',
+                  shiftMins !== 0 ? shiftReadable : 'تحديث الموعد',
                 newDateLabel: apt.updatedDateLabel || apt.appointmentDate,
                 newTime: apt.estimatedTime || apt.scheduledTime,
                 reason: apt.delayReason,
@@ -293,7 +296,7 @@ export function ClinicQueueWorkspace({
                   key={apt.id}
                   className={`flex flex-wrap items-center justify-between gap-3 p-4 transition ${
                     isInRoom
-                      ? 'bg-teal-600/10'
+                      ? 'logos-badge-soft'
                       : isCompleted
                       ? 'opacity-60'
                       : 'hover:bg-clinic-subtle/40'
@@ -311,13 +314,15 @@ export function ClinicQueueWorkspace({
                         </span>
 
                         {shiftMins !== 0 && (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-700 dark:text-amber-300">
-                            {shiftMins > 0 ? 'مؤجل' : 'مقدّم'}
+                          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-700 dark:text-amber-300">
+                            {shiftMins > 0
+                              ? `مؤجل (${shiftReadable})`
+                              : `مقدّم (${shiftReadable})`}
                           </span>
                         )}
 
                         {isInRoom && (
-                          <span className="rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                          <span className="logos-btn-primary rounded-full px-2.5 py-0.5 text-[10px] font-extrabold">
                             داخل الفحص الآن
                           </span>
                         )}
@@ -325,7 +330,7 @@ export function ClinicQueueWorkspace({
 
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-clinic-secondary">
                         <span className="inline-flex items-center gap-1 font-semibold">
-                          <Calendar className="h-3 w-3 text-teal-600" />
+                          <Calendar className="logos-accent-text h-3 w-3" />
                           <span>
                             {apt.updatedDateLabel ||
                               apt.appointmentDate ||
@@ -334,7 +339,7 @@ export function ClinicQueueWorkspace({
                         </span>
 
                         <span className="inline-flex items-center gap-1 font-mono font-bold">
-                          <Clock className="h-3 w-3 text-teal-600" />
+                          <Clock className="logos-accent-text h-3 w-3" />
                           <span>
                             {apt.estimatedTime || apt.scheduledTime || '—'}
                           </span>
@@ -343,7 +348,6 @@ export function ClinicQueueWorkspace({
                     </div>
                   </div>
 
-                  {/* أزرار الإجراءات السريعة */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {waPhone && (
                       <a
@@ -359,14 +363,16 @@ export function ClinicQueueWorkspace({
                       </a>
                     )}
 
-                    {!isCompleted && !isInRoom && (
+                    {!isCompleted && (
                       <button
                         type="button"
-                        onClick={() => updateStatus(apt.id, 'in_consultation')}
-                        className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-500"
+                        onClick={() => handleEnterRoomAndConsult(apt)}
+                        className="logos-btn-primary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold"
                       >
                         <Play className="h-3 w-3" />
-                        <span>إدخال للفحص</span>
+                        <span>
+                          {isInRoom ? 'فتح ملف الفحص' : 'إدخال وفتح في الفحص'}
+                        </span>
                       </button>
                     )}
 
@@ -374,7 +380,7 @@ export function ClinicQueueWorkspace({
                       <button
                         type="button"
                         onClick={() => updateStatus(apt.id, 'completed')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-clinic-border bg-clinic-subtle px-2.5 py-1.5 text-[11px] font-bold text-clinic-ink hover:border-teal-600/40"
+                        className="inline-flex items-center gap-1 rounded-lg border border-clinic-border bg-clinic-subtle px-2.5 py-1.5 text-[11px] font-bold text-clinic-ink hover:opacity-85"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                         <span>إنهاء</span>
