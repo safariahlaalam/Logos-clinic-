@@ -1,880 +1,487 @@
-// src/app/master-control/page.tsx
-"use client";
-
-import React, { useState, useCallback, useMemo } from "react";
+'use client';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
-  SubscriptionTier,
-  SUBSCRIPTION_PLANS,
-  calculatePlanQuotas,
-} from "@/types/logos";
-import { SPECIALTIES_CONFIG } from "@/config/specialties";
-import { buildWhatsAppLink } from "@/lib/clinical-calculators";
-
-type LicenseStatus = "active" | "read_only" | "expired" | "wiped";
-
-interface BoundDevice {
-  deviceId: string;
-  fingerprint: string;
-  platform: string;
-  boundAt: string;
-  lastSeenAt: string;
+ShieldCheck,
+KeyRound,
+PlusCircle,
+PauseCircle,
+PlayCircle,
+RotateCcw,
+Trash2,
+ArrowRight,
+Search,
+CheckCircle2,
+AlertTriangle,
+MonitorSmartphone,
+Activity,
+} from 'lucide-react';
+import {
+LicenseTier,
+ManagedLicenseRecord,
+SUBSCRIPTION_PLANS,
+SuperAdminAuditLog,
+calculatePlanQuotas,
+} from '@/types/logos';
+import { SPECIALTIES } from '@/data/specialties';
+const LICENSES_STORAGE_KEY = 'logos_master_licenses_v2';
+const AUDIT_STORAGE_KEY = 'logos_master_audit_v2';
+function createKey(tier: LicenseTier): string {
+const code = tier.toUpperCase().slice(0, 3);
+const rand = () => Math.random().toString(36).substring(2, 6).toUpperCase();
+return ⁠LOGOS-${code}-${rand()}-${rand()}⁠;
 }
-
-interface ServerLicenseRecord {
-  licenseKey: string;
-  clinicName: string;
-  doctorName: string;
-  phone: string;
-  specialtyId: string;
-  tier: SubscriptionTier;
-  doctorsCount: number;
-  status: LicenseStatus;
-  expiresAt: string;
-  createdAt: string;
-  googleMapsUrl?: string;
-  voiceMinutesUsed: number;
-  whatsappSentUsed: number;
-  boundDevices: BoundDevice[];
-}
-
-interface PaymentRequestRecord {
-  id: string;
-  clinicName: string;
-  doctorName: string;
-  phone: string;
-  specialtyId: string;
-  tier: SubscriptionTier;
-  doctorsCount: number;
-  billingCycle: "monthly" | "yearly";
-  amountIqd: number;
-  receiptNote: string;
-  status: "pending" | "approved" | "rejected";
-  generatedLicenseKey?: string;
-  createdAt: string;
-}
-
-type AdminTab = "requests" | "licenses" | "create" | "supabase_sql";
-
-const SUPABASE_SETUP_SQL = `-- انسخ هذا الكود والصقه في Supabase SQL Editor لتفعيل التخزين السحابي الدائم
-create table if not exists public.logos_licenses (
-  license_key text primary key,
-  clinic_name text not null,
-  doctor_name text not null,
-  phone text default '',
-  specialty_id text default 'internal_general',
-  tier text not null default 'pro_ai',
-  doctors_count integer not null default 1,
-  status text not null default 'active',
-  expires_at timestamptz not null,
-  google_maps_url text,
-  voice_minutes_used integer not null default 0,
-  whatsapp_sent_used integer not null default 0,
-  bound_devices jsonb not null default '[]'::jsonb,
-  created_at timestamptz not null default now()
-);
-
-create table if not exists public.logos_payment_requests (
-  id text primary key,
-  clinic_name text not null,
-  doctor_name text not null,
-  phone text not null,
-  specialty_id text default 'internal_general',
-  tier text not null default 'pro_ai',
-  doctors_count integer not null default 1,
-  billing_cycle text not null default 'monthly',
-  amount_iqd bigint not null default 0,
-  receipt_note text default '',
-  status text not null default 'pending',
-  generated_license_key text,
-  created_at timestamptz not null default now()
-);`;
-
-function formatDateSafe(iso: string): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("ar-IQ");
-}
-
-function copyToClipboardSafe(text: string): void {
-  if (typeof navigator !== "undefined" && navigator.clipboard) {
-    navigator.clipboard.writeText(text).catch(() => {});
-  }
-}
-
 export default function MasterControlPage() {
-  const [adminSecret, setAdminSecret] = useState("");
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
-  const [activeTab, setActiveTab] = useState<AdminTab>("requests");
-  const [licenses, setLicenses] = useState<ServerLicenseRecord[]>([]);
-  const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>([]);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
-
-  // تأكيد مزدوج لزر الإيقاف والمسح الفوري (Remote Wipe) لمنع الضغط بالخطأ على الآيفون
-  const [wipeConfirmKey, setWipeConfirmKey] = useState<string | null>(null);
-
-  // نموذج توليد رمز مباشر
-  const [newClinicName, setNewClinicName] = useState("");
-  const [newDoctorName, setNewDoctorName] = useState("");
-  const [newPhone, setNewPhone] = useState("");
-  const [newSpecialtyId, setNewSpecialtyId] = useState("internal_general");
-  const [newTier, setNewTier] = useState<SubscriptionTier>("pro_ai");
-  const [newDoctorsCount, setNewDoctorsCount] = useState(1);
-  const [newDurationDays, setNewDurationDays] = useState(30);
-  const [newGoogleMapsUrl, setNewGoogleMapsUrl] = useState("");
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 3200);
-  }, []);
-
-  // جلب بيانات التراخيص وطلبات الدفع
-  const fetchDashboardData = useCallback(
-    async (secretToUse: string) => {
-      setIsLoading(true);
-      setAuthError(null);
-      try {
-        const res = await fetch("/api/license", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "admin_list",
-            adminSecret: secretToUse,
-          }),
-        });
-
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.ok) {
-          setAuthError(data?.error || "فشل التحقق من رمز الدخول السري.");
-          setIsAuthenticated(false);
-          return;
-        }
-
-        setLicenses(Array.isArray(data.licenses) ? data.licenses : []);
-        setPaymentRequests(
-          Array.isArray(data.paymentRequests) ? data.paymentRequests : []
-        );
-        setIsAuthenticated(true);
-      } catch {
-        setAuthError("تعذر الاتصال بالخادم حالياً.");
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    []
-  );
-
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminSecret.trim()) {
-      setAuthError("أدخل الرمز السري لغرفة التحكم.");
-      return;
-    }
-    void fetchDashboardData(adminSecret.trim());
-  };
-
-  // قبول طلب دفع Qi Card وتوليد الرمز تلقائياً
-  const handleApprovePaymentRequest = async (requestId: string) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/license", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "admin_approve_request",
-          adminSecret,
-          requestId,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        showToast(data?.error || "تعذر قبول الطلب.");
-        return;
-      }
-
-      copyToClipboardSafe(data.license?.licenseKey || "");
-      showToast(`✓ تم التفعيل وتوليد الرمز: ${data.license?.licenseKey} (نُسخ للحافظة)`);
-      await fetchDashboardData(adminSecret);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // توليد ترخيص جديد يدوياً
-  const handleCreateManualLicense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newClinicName.trim() || !newDoctorName.trim()) {
-      showToast("يرجى إدخال اسم العيادة واسم الطبيب.");
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/license", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "admin_create_license",
-          adminSecret,
-          clinicName: newClinicName.trim(),
-          doctorName: newDoctorName.trim(),
-          phone: newPhone.trim(),
-          specialtyId: newSpecialtyId,
-          tier: newTier,
-          doctorsCount: newTier === "polyclinic" ? Math.max(3, newDoctorsCount) : 1,
-          durationDays: newDurationDays,
-          googleMapsUrl: newGoogleMapsUrl.trim(),
-        }),
-      });
-
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        showToast(data?.error || "تعذر إنشاء الرمز.");
-        return;
-      }
-
-      const generatedKey = data.license?.licenseKey || "";
-      copyToClipboardSafe(generatedKey);
-      showToast(`✓ تم إنشاء الرمز ${generatedKey} ونسخه للحافظة`);
-
-      setNewClinicName("");
-      setNewDoctorName("");
-      setNewPhone("");
-      setNewGoogleMapsUrl("");
-      setActiveTab("licenses");
-      await fetchDashboardData(adminSecret);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // تحديث حالة الترخيص (تفعيل / تمديد / تجميد read_only / مسح عن بُعد wiped)
-  const handleUpdateLicenseStatus = async (
-    licenseKey: string,
-    status: LicenseStatus,
-    extendDays = 0
-  ) => {
-    setIsLoading(true);
-    setWipeConfirmKey(null);
-    try {
-      const res = await fetch("/api/license", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "admin_update_status",
-          adminSecret,
-          licenseKey,
-          status,
-          extendDays,
-        }),
-      });
-
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        showToast(data?.error || "تعذر تحديث حالة الترخيص.");
-        return;
-      }
-
-      const msg =
-        status === "wiped"
-          ? `🚨 تم إرسال أمر الإيقاف والمسح الفوري للرمز ${licenseKey}`
-          : status === "read_only"
-          ? `❄️ تم تجميد العيادة (وضع القراءة فقط)`
-          : extendDays > 0
-          ? `✓ تم تمديد الاشتراك لمدة ${extendDays} يوماً`
-          : `✓ تم تفعيل الترخيص بنجاح`;
-
-      showToast(msg);
-      await fetchDashboardData(adminSecret);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // تحرير الأجهزة المقيدة (عند تغيير الطبيب لهاتفه أو حاسبته)
-  const handleUnbindDevices = async (licenseKey: string) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/license", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "admin_unbind_devices",
-          adminSecret,
-          licenseKey,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        showToast(`✓ تم تصفير الأجهزة المرتبطة بالرمز ${licenseKey}`);
-        await fetchDashboardData(adminSecret);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const pendingRequestsCount = useMemo(
-    () => paymentRequests.filter((r) => r.status === "pending").length,
-    [paymentRequests]
-  );
-
-  const filteredLicenses = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return licenses;
-    return licenses.filter((l) =>
-      [l.clinicName, l.doctorName, l.licenseKey, l.phone]
-        .join(" ")
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [licenses, searchTerm]);
-
-  // شاشة تسجيل الدخول السرية للمطور
-  if (!isAuthenticated) {
-    return (
-      <div
-        dir="rtl"
-        className="min-h-screen bg-[#161B19] text-white flex items-center justify-center p-5"
-      >
-        <form
-          onSubmit={handleLogin}
-          className="max-w-sm w-full bg-[#1E2623] border border-[#2E3A35] rounded-3xl p-6 space-y-5 shadow-2xl"
-        >
-          <div className="text-center space-y-1.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#236B58] text-white font-extrabold text-xl mx-auto flex items-center justify-center">
-              🛡️
-            </div>
-            <h1 className="text-lg font-extrabold">Logos Master Control</h1>
-            <p className="text-xs text-slate-400">
-              غرفة التحكم المركزية — إدارة التراخيص والحماية
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-300">
-              رمز الدخول السري (Master Secret)
-            </label>
-            <input
-              type="password"
-              dir="ltr"
-              value={adminSecret}
-              onChange={(e) => setAdminSecret(e.target.value)}
-              placeholder="••••••••••••"
-              className="w-full rounded-2xl border border-[#35443E] bg-[#161B19] px-4 py-3 text-center font-mono text-base focus:outline-none focus:border-[#236B58]"
-            />
-          </div>
-
-          {authError && (
-            <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 p-2.5 text-xs text-rose-300 text-center font-bold">
-              {authError}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full py-3.5 rounded-2xl bg-[#236B58] hover:bg-[#1B5445] disabled:opacity-60 font-extrabold text-sm transition"
-          >
-            {isLoading ? "جاري الدخول..." : "فتح غرفة التحكم"}
-          </button>
-        </form>
-      </div>
-    );
-  }
-
-  return (
-    <div dir="rtl" className="min-h-screen bg-[#161B19] text-[#E8EFEA] pb-16">
-      {toast && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-[#236B58] text-white px-5 py-2.5 rounded-2xl shadow-xl text-xs font-extrabold">
-          {toast}
-        </div>
-      )}
-
-      {/* الشريط العلوي المتوافق مع الآيفون */}
-      <header className="bg-[#1E2623] border-b border-[#2E3A35] sticky top-0 z-30 px-4 py-3">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-          <div>
-            <h1 className="font-extrabold text-base text-white flex items-center gap-2">
-              <span>🛡️ غرفة تحكم Logos</span>
-              <span className="text-[10px] bg-[#236B58] px-2 py-0.5 rounded-full">
-                iPhone Ready
-              </span>
-            </h1>
-            <p className="text-[11px] text-slate-400">
-              العيادات النشطة:{" "}
-              {licenses.filter((l) => l.status === "active").length} /{" "}
-              {licenses.length}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void fetchDashboardData(adminSecret)}
-            disabled={isLoading}
-            className="px-3.5 py-2 rounded-xl bg-[#236B58] text-white text-xs font-extrabold active:scale-95 transition"
-          >
-            {isLoading ? "⏳" : "🔄 تحديث"}
-          </button>
-        </div>
-
-        {/* التبويبات السريعة */}
-        <div className="max-w-3xl mx-auto mt-3 grid grid-cols-4 gap-1.5">
-          {(
-            [
-              {
-                id: "requests",
-                label: `💳 كي كارد (${pendingRequestsCount})`,
-              },
-              {
-                id: "licenses",
-                label: `🔑 العيادات (${licenses.length})`,
-              },
-              {
-                id: "create",
-                label: "➕ رمز جديد",
-              },
-              {
-                id: "supabase_sql",
-                label: "🗄️ SQL",
-              },
-            ] as Array<{ id: AdminTab; label: string }>
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`py-2 px-2 rounded-xl text-xs font-extrabold transition ${
-                activeTab === t.id
-                  ? "bg-[#236B58] text-white"
-                  : "bg-[#161B19] text-slate-300 border border-[#2E3A35]"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <main className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
-        {/* ================================================================== */}
-        {/* 1. طلبات الدفع عبر كي كارد (Qi Card / SuperQi)                     */}
-        {/* ================================================================== */}
-        {activeTab === "requests" && (
-          <div className="space-y-3">
-            {paymentRequests.length === 0 ? (
-              <div className="bg-[#1E2623] border border-[#2E3A35] rounded-2xl p-8 text-center text-xs text-slate-400">
-                لا توجد طلبات دفع مسجلة حتى الآن.
-              </div>
-            ) : (
-              paymentRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="bg-[#1E2623] border border-[#2E3A35] rounded-2xl p-4 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-sm text-white">
-                          {req.clinicName}
-                        </span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                            req.status === "approved"
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "bg-amber-500/20 text-amber-300"
-                          }`}
-                        >
-                          {req.status === "approved" ? "مفعّل ✓" : "بانتظار الموافقة"}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-300 mt-0.5">
-                        {req.doctorName} •{" "}
-                        <span dir="ltr" className="font-mono">
-                          {req.phone}
-                        </span>
-                      </p>
-                      <p className="text-xs text-emerald-300 font-bold mt-1">
-                        {SUBSCRIPTION_PLANS[req.tier]?.codeName} ({req.doctorsCount}{" "}
-                        طبيب • {req.billingCycle === "yearly" ? "سنوي" : "شهري"}) —{" "}
-                        {req.amountIqd.toLocaleString("en-US")} د.ع
-                      </p>
-                      {req.receiptNote && (
-                        <p className="text-[11px] text-slate-400 mt-1">
-                          ملاحظة: {req.receiptNote}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {req.status === "pending" ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleApprovePaymentRequest(req.id)}
-                      className="w-full py-2.5 rounded-xl bg-[#236B58] hover:bg-[#1B5445] text-white font-extrabold text-xs transition"
-                    >
-                      ✅ تأكيد استلام مبلغ كي كارد وتوليد الرمز فوراً
-                    </button>
-                  ) : (
-                    req.generatedLicenseKey && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#161B19] p-2.5 rounded-xl border border-[#2E3A35]">
-                        <span
-                          dir="ltr"
-                          className="font-mono font-extrabold text-sm text-emerald-300"
-                        >
-                          {req.generatedLicenseKey}
-                        </span>
-                        <a
-                          href={buildWhatsAppLink(
-                            req.phone,
-                            `مرحباً د. ${req.doctorName} 🌿\nتم تفعيل اشتراك (${req.clinicName}) في نظام Logos Clinic بنجاح.\n\n🔑 رمز التفعيل الخاص بكم:\n${req.generatedLicenseKey}\n\nيرجى إدخال الرمز في شاشة البداية لبدء العمل فوراً.`
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3.5 py-1.5 rounded-lg bg-[#25D366] text-white font-extrabold text-xs"
-                        >
-                          📲 إرسال الرمز واتساب
-                        </a>
-                      </div>
-                    )
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* ================================================================== */}
-        {/* 2. إدارة العيادات المفعلة وزر الإيقاف والمسح الفوري Remote Wipe     */}
-        {/* ================================================================== */}
-        {activeTab === "licenses" && (
-          <div className="space-y-3">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="ابحث باسم العيادة، الطبيب، أو الرمز..."
-              className="w-full rounded-2xl border border-[#2E3A35] bg-[#1E2623] px-4 py-2.5 text-xs sm:text-sm focus:outline-none focus:border-[#236B58]"
-            />
-
-            {filteredLicenses.map((lic) => {
-              const quotas = calculatePlanQuotas(lic.tier, lic.doctorsCount);
-              const isWiped = lic.status === "wiped";
-              const isFrozen =
-                lic.status === "read_only" || lic.status === "expired";
-
-              return (
-                <div
-                  key={lic.licenseKey}
-                  className={`bg-[#1E2623] border rounded-2xl p-4 space-y-3 ${
-                    isWiped
-                      ? "border-rose-500/60 opacity-80"
-                      : isFrozen
-                      ? "border-amber-500/50"
-                      : "border-[#2E3A35]"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-sm text-white">
-                          {lic.clinicName}
-                        </span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                            isWiped
-                              ? "bg-rose-600 text-white"
-                              : isFrozen
-                              ? "bg-amber-500/20 text-amber-300"
-                              : "bg-emerald-500/20 text-emerald-300"
-                          }`}
-                        >
-                          {lic.status.toUpperCase()}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-300 mt-0.5">
-                        {lic.doctorName} •{" "}
-                        {SPECIALTIES_CONFIG[lic.specialtyId]?.nameAr ||
-                          lic.specialtyId}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        الباقة: {SUBSCRIPTION_PLANS[lic.tier]?.codeName} (
-                        {lic.doctorsCount} طبيب) • ينتهي:{" "}
-                        {formatDateSafe(lic.expiresAt)}
-                      </p>
-                      <p className="text-[11px] text-slate-400">
-                        الأجهزة المقيدة: {lic.boundDevices.length} /{" "}
-                        {quotas.maxDevices} • الصوت: {lic.voiceMinutesUsed}/
-                        {quotas.voiceMinutesLimit} د
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        copyToClipboardSafe(lic.licenseKey);
-                        showToast(`تم نسخ ${lic.licenseKey}`);
-                      }}
-                      dir="ltr"
-                      className="font-mono text-xs font-extrabold bg-[#161B19] border border-[#2E3A35] px-3 py-1.5 rounded-xl text-emerald-300"
-                    >
-                      {lic.licenseKey} 📋
-                    </button>
-                  </div>
-
-                  {/* أزرار التحكم السريع من الآيفون */}
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#2E3A35]">
-                    {lic.phone && (
-                      <a
-                        href={buildWhatsAppLink(
-                          lic.phone,
-                          `مرحباً د. ${lic.doctorName} 🌿\nرمز تفعيل عيادة (${lic.clinicName}) في Logos Clinic:\n${lic.licenseKey}`
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-xl bg-[#25D366] text-white text-[11px] font-extrabold"
-                      >
-                        📲 واتساب
-                      </a>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleUpdateLicenseStatus(lic.licenseKey, "active", 30)
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold"
-                    >
-                      +30 يوم
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleUpdateLicenseStatus(
-                          lic.licenseKey,
-                          isFrozen ? "active" : "read_only"
-                        )
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] font-bold"
-                    >
-                      {isFrozen ? "🔓 فك التجميد" : "❄️ تجميد مؤقت"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleUnbindDevices(lic.licenseKey)}
-                      className="px-3 py-1.5 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[11px] font-bold"
-                    >
-                      📱 تصفير الأجهزة
-                    </button>
-
-                    {!isWiped && (
-                      <>
-                        {wipeConfirmKey === lic.licenseKey ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleUpdateLicenseStatus(lic.licenseKey, "wiped")
-                            }
-                            className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-extrabold animate-pulse"
-                          >
-                            ⚠️ تأكيد المسح النهائي الآن!
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setWipeConfirmKey(lic.licenseKey)}
-                            className="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[11px] font-bold"
-                          >
-                            💣 إيقاف ومسح عن بُعد
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ================================================================== */}
-        {/* 3. توليد ترخيص مباشر جديد                                          */}
-        {/* ================================================================== */}
-        {activeTab === "create" && (
-          <form
-            onSubmit={handleCreateManualLicense}
-            className="bg-[#1E2623] border border-[#2E3A35] rounded-2xl p-4 space-y-3.5"
-          >
-            <h2 className="font-extrabold text-sm text-white">
-              ➕ إصدار رمز تفعيل مباشر لعيادة
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  اسم العيادة *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newClinicName}
-                  onChange={(e) => setNewClinicName(e.target.value)}
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  اسم الطبيب *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newDoctorName}
-                  onChange={(e) => setNewDoctorName(e.target.value)}
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  رقم واتساب الطبيب
-                </label>
-                <input
-                  type="tel"
-                  dir="ltr"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="0770XXXXXXX"
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm text-right"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  الاختصاص الطبي
-                </label>
-                <select
-                  value={newSpecialtyId}
-                  onChange={(e) => setNewSpecialtyId(e.target.value)}
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                >
-                  {Object.values(SPECIALTIES_CONFIG).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.nameAr}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">الباقة</label>
-                <select
-                  value={newTier}
-                  onChange={(e) =>
-                    setNewTier(e.target.value as SubscriptionTier)
-                  }
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                >
-                  <option value="starter">Logos Core (79,000 د.ع)</option>
-                  <option value="pro_ai">Logos Intelligence (199,000 د.ع)</option>
-                  <option value="polyclinic">Logos Enterprise (مجمعات)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">
-                  مدة الاشتراك (أيام)
-                </label>
-                <select
-                  value={newDurationDays}
-                  onChange={(e) => setNewDurationDays(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                >
-                  <option value={7}>7 أيام (تجريبي)</option>
-                  <option value={30}>30 يوماً (شهري)</option>
-                  <option value={365}>365 يوماً (سنوي)</option>
-                </select>
-              </div>
-
-              {newTier === "polyclinic" && (
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">
-                    عدد أطباء المجمع
-                  </label>
-                  <input
-                    type="number"
-                    min={3}
-                    max={30}
-                    value={newDoctorsCount}
-                    onChange={(e) => setNewDoctorsCount(Number(e.target.value) || 3)}
-                    className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                  />
-                </div>
-              )}
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs text-slate-300 mb-1">
-                  رابط خرائط جوجل للعيادة (اختياري)
-                </label>
-                <input
-                  type="url"
-                  dir="ltr"
-                  value={newGoogleMapsUrl}
-                  onChange={(e) => setNewGoogleMapsUrl(e.target.value)}
-                  placeholder="https://g.page/r/..."
-                  className="w-full rounded-xl border border-[#35443E] bg-[#161B19] px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-3 rounded-2xl bg-[#236B58] hover:bg-[#1B5445] font-extrabold text-sm text-white transition"
-            >
-              توليد الرمز ونسخه للحافظة
-            </button>
-          </form>
-        )}
-
-        {/* ================================================================== */}
-        {/* 4. كود إنشاء جداول Supabase Free Tier                             */}
-        {/* ================================================================== */}
-        {activeTab === "supabase_sql" && (
-          <div className="bg-[#1E2623] border border-[#2E3A35] rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-extrabold text-sm text-white">
-                🗄️ جداول قاعدة البيانات السحابية (Supabase)
-              </h2>
-              <button
-                type="button"
-                onClick={() => {
-                  copyToClipboardSafe(SUPABASE_SETUP_SQL);
-                  showToast("✓ تم نسخ كود SQL للحافظة");
-                }}
-                className="px-3 py-1.5 rounded-xl bg-[#236B58] text-white text-xs font-extrabold"
-              >
-                📋 نسخ SQL
-              </button>
-            </div>
-            <pre
-              dir="ltr"
-              className="bg-[#161B19] border border-[#2E3A35] rounded-xl p-3 text-[11px] font-mono text-emerald-200 overflow-x-auto leading-relaxed"
-            >
-              {SUPABASE_SETUP_SQL}
-            </pre>
-          </div>
-        )}
-      </main>
-    </div>
-  );
+const [mounted, setMounted] = useState(false);
+const [licenses, setLicenses] = useState<ManagedLicenseRecord[]>([]);
+const [auditLogs, setAuditLogs] = useState<SuperAdminAuditLog[]>([]);
+const [searchQuery, setSearchQuery] = useState('');
+// New license form state
+const [clinicName, setClinicName] = useState('');
+const [doctorName, setDoctorName] = useState('');
+const [doctorPhone, setDoctorPhone] = useState('');
+const [governorate, setGovernorate] = useState('بغداد');
+const [tier, setTier] = useState<LicenseTier>('pro_ai');
+const [months, setMonths] = useState(12);
+useEffect(() => {
+setMounted(true);
+try {
+const savedLic = localStorage.getItem(LICENSES_STORAGE_KEY);
+if (savedLic) {
+setLicenses(JSON.parse(savedLic));
+} else {
+const quotas = calculatePlanQuotas('pro_ai');
+const now = new Date();
+const nextYear = new Date(now);
+nextYear.setFullYear(nextYear.getFullYear() + 1);
+const seed: ManagedLicenseRecord[] = [
+{
+id: 'lic-demo-01',
+licenseKey: 'LOGOS-PRO-2026-DEMO',
+clinicName: 'عيادة LOGOS التخصصية الرئيسية',
+doctorName: 'د. سيف الدين الكاظمي',
+doctorPhone: '07701234567',
+governorate: 'ديالى',
+tier: 'pro_ai',
+status: 'active',
+quotas,
+usage: {
+aiScribesUsed: 42,
+whatsappMessagesUsed: 185,
+activeStaffSeats: 2,
+},
+maxDevices: quotas.maxDevices,
+boundDeviceIds: ['DEV-MAIN-01'],
+issuedAt: now.toISOString(),
+expiresAt: nextYear.toISOString(),
+},
+];
+setLicenses(seed);
+localStorage.setItem(LICENSES_STORAGE_KEY, JSON.stringify(seed));
+}
+const savedAudit = localStorage.getItem(AUDIT_STORAGE_KEY);
+if (savedAudit) {
+setAuditLogs(JSON.parse(savedAudit));
+}
+} catch {
+// ignore storage errors
+}
+}, []);
+const persistLicenses = (
+next: ManagedLicenseRecord[],
+auditEntry?: Omit<SuperAdminAuditLog, 'id' | 'timestamp'>
+) => {
+setLicenses(next);
+try {
+localStorage.setItem(LICENSES_STORAGE_KEY, JSON.stringify(next));
+if (auditEntry) {
+const entry: SuperAdminAuditLog = {
+...auditEntry,
+id: ⁠aud-${Date.now()}⁠,
+timestamp: new Date().toISOString(),
+};
+const nextAudit = [entry, ...auditLogs].slice(0, 50);
+setAuditLogs(nextAudit);
+localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(nextAudit));
+}
+} catch {
+// ignore
+}
+};
+const handleIssue = (e: React.FormEvent) => {
+e.preventDefault();
+const quotas = calculatePlanQuotas(tier);
+const now = new Date();
+const exp = new Date(now);
+exp.setMonth(exp.getMonth() + months);
+const record: ManagedLicenseRecord = {
+id: ⁠lic-${Date.now()}⁠,
+licenseKey: createKey(tier),
+clinicName: clinicName.trim() || 'عيادة جديدة',
+doctorName: doctorName.trim() || 'طبيب مشترك',
+doctorPhone: doctorPhone.trim() || '-',
+governorate,
+tier,
+status: 'active',
+quotas,
+usage: { aiScribesUsed: 0, whatsappMessagesUsed: 0, activeStaffSeats: 1 },
+maxDevices: quotas.maxDevices,
+boundDeviceIds: [],
+issuedAt: now.toISOString(),
+expiresAt: exp.toISOString(),
+};
+persistLicenses([record, ...licenses], {
+action: 'ISSUE_LICENSE',
+licenseKey: record.licenseKey,
+clinicName: record.clinicName,
+details: ⁠إصدار باقة ${quotas.planName} لمدة ${months} شهر⁠,
+});
+setClinicName('');
+setDoctorName('');
+setDoctorPhone('');
+};
+const toggleStatus = (record: ManagedLicenseRecord) => {
+const nextStatus = record.status === 'active' ? 'suspended' : 'active';
+const next = licenses.map((l) =>
+l.id === record.id ? { ...l, status: nextStatus as ManagedLicenseRecord['status'] } : l
+);
+persistLicenses(next, {
+action: nextStatus === 'suspended' ? 'SUSPEND_LICENSE' : 'ACTIVATE_LICENSE',
+licenseKey: record.licenseKey,
+clinicName: record.clinicName,
+details: nextStatus === 'suspended' ? 'تعليق الترخيص مؤقتاً' : 'إعادة تفعيل الترخيص',
+});
+};
+const resetQuota = (record: ManagedLicenseRecord) => {
+const next = licenses.map((l) =>
+l.id === record.id
+? {
+...l,
+usage: { ...l.usage, aiScribesUsed: 0, whatsappMessagesUsed: 0 },
+}
+: l
+);
+persistLicenses(next, {
+action: 'RESET_QUOTA',
+licenseKey: record.licenseKey,
+clinicName: record.clinicName,
+details: 'تصفير عدادات الذكاء السريري والواتساب',
+});
+};
+const unbindDevices = (record: ManagedLicenseRecord) => {
+const next = licenses.map((l) =>
+l.id === record.id ? { ...l, boundDeviceIds: [] } : l
+);
+persistLicenses(next, {
+action: 'UNBIND_DEVICES',
+licenseKey: record.licenseKey,
+clinicName: record.clinicName,
+details: 'فك ربط كافة الأجهزة الموثقة',
+});
+};
+const remoteWipe = (record: ManagedLicenseRecord) => {
+const next = licenses.map((l) =>
+l.id === record.id
+? {
+...l,
+status: 'wiped' as const,
+remoteWipeTriggeredAt: new Date().toISOString(),
+wipeReason: 'Remote wipe executed from Master Control',
+}
+: l
+);
+persistLicenses(next, {
+action: 'REMOTE_WIPE',
+licenseKey: record.licenseKey,
+clinicName: record.clinicName,
+details: 'إصدار أمر المسح الأمني عن بُعد',
+});
+};
+const filteredLicenses = useMemo(() => {
+const q = searchQuery.trim().toLowerCase();
+if (!q) return licenses;
+return licenses.filter((l) =>
+⁠${l.clinicName} ${l.doctorName} ${l.licenseKey} ${l.governorate || ''}⁠
+.toLowerCase()
+.includes(q)
+);
+}, [licenses, searchQuery]);
+if (!mounted) {
+return (
+<div className="flex min-h-screen items-center justify-center bg-clinic-canvas p-6 text-sm text-clinic-secondary">
+جاري تحميل غرفة تحكم المالك...
+</div>
+);
+}
+const activeCount = licenses.filter((l) => l.status === 'active').length;
+return (
+<div className="min-h-screen bg-clinic-canvas px-4 py-6 text-clinic-ink sm:px-6 lg:px-8">
+<div className="mx-auto max-w-6xl space-y-6">
+{/* Top Bar */}
+<div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+<div className="flex items-center gap-3">
+<div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm">
+<ShieldCheck className="h-6 w-6" />
+</div>
+<div>
+<h1 className="text-lg font-extrabold text-clinic-ink">
+لوحة التحكم المركزية للمالك — LOGOS Master Control
+</h1>
+<p className="text-xs text-clinic-secondary">
+إدارة التراخيص، الحصص الشهرية، الأجهزة المرتبطة، ودعم {SPECIALTIES.length} اختصاصاً طبياً
+</p>
+</div>
+</div>
+<Link
+href="/"
+className="inline-flex items-center gap-1.5 rounded-xl border border-clinic-border bg-clinic-subtle px-4 py-2 text-xs font-bold text-clinic-ink transition hover:border-teal-600/40"
+>
+<ArrowRight className="h-4 w-4 text-teal-600" />
+<span>العودة لواجهة العيادة</span>
+</Link>
+</div>
+{/* KPI Cards */}
+<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+<div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+<div className="text-xs font-semibold text-clinic-secondary">
+التراخيص النشطة
+</div>
+<div className="mt-1 flex items-baseline justify-between">
+<span className="text-2xl font-extrabold text-teal-600">
+{activeCount} / {licenses.length}
+</span>
+<CheckCircle2 className="h-5 w-5 text-teal-600" />
+</div>
+</div>
+<div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+<div className="text-xs font-semibold text-clinic-secondary">
+الاختصاصات السريرية المدمجة
+</div>
+<div className="mt-1 flex items-baseline justify-between">
+<span className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">
+{SPECIALTIES.length}
+</span>
+<Activity className="h-5 w-5 text-indigo-500" />
+</div>
+</div>
+<div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
+<div className="text-xs font-semibold text-clinic-secondary">
+الباقات المعتمدة
+</div>
+<div className="mt-1 flex items-baseline justify-between">
+<span className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">
+{SUBSCRIPTION_PLANS.length} باقات
+</span>
+<KeyRound className="h-5 w-5 text-amber-500" />
+</div>
+</div>
+</div>
+{/* Issue New License Form */}
+<form
+onSubmit={handleIssue}
+className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical"
+>
+<div className="mb-4 flex items-center gap-2 text-sm font-bold text-clinic-ink">
+<PlusCircle className="h-4 w-4 text-teal-600" />
+<span>إصدار مفتاح ترخيص جديد</span>
+</div>
+<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+<input
+type="text"
+required
+value={clinicName}
+onChange={(e) => setClinicName(e.target.value)}
+placeholder="اسم العيادة"
+className="logos-input"
+/>
+<input
+type="text"
+required
+value={doctorName}
+onChange={(e) => setDoctorName(e.target.value)}
+placeholder="اسم الطبيب"
+className="logos-input"
+/>
+<input
+type="text"
+value={doctorPhone}
+onChange={(e) => setDoctorPhone(e.target.value)}
+placeholder="رقم الهاتف"
+className="logos-input"
+/>
+<input
+type="text"
+value={governorate}
+onChange={(e) => setGovernorate(e.target.value)}
+placeholder="المحافظة"
+className="logos-input"
+/>
+<select
+value={tier}
+onChange={(e) => setTier(e.target.value as LicenseTier)}
+className="logos-input"
+>
+<option value="starter">Starter</option>
+<option value="pro">Pro Clinic</option>
+<option value="pro_ai">Pro AI</option>
+<option value="enterprise">Enterprise</option>
+</select>
+<div className="flex gap-2">
+<input
+type="number"
+min={1}
+max={60}
+value={months}
+onChange={(e) => setMonths(Number(e.target.value) || 12)}
+className="logos-input w-20"
+title="الأشهر"
+/>
+<button
+type="submit"
+className="flex-1 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-700"
+>
+إصدار
+</button>
+</div>
+</div>
+</form>
+{/* Licenses Table */}
+<div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+<h2 className="text-sm font-bold text-clinic-ink">
+سجل العيادات والتراخيص
+</h2>
+<div className="relative w-full sm:w-72">
+<Search className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-clinic-muted" />
+<input
+type="text"
+value={searchQuery}
+onChange={(e) => setSearchQuery(e.target.value)}
+placeholder="بحث بالعيادة، الطبيب، أو المفتاح..."
+className="logos-input w-full pr-9"
+/>
+</div>
+</div>
+<div className="overflow-x-auto">
+<table className="w-full text-right text-xs">
+<thead>
+<tr className="border-b border-clinic-border text-clinic-secondary">
+<th className="py-2.5 pr-2">العيادة والطبيب</th>
+<th className="py-2.5">مفتاح الترخيص</th>
+<th className="py-2.5">الباقة والحصص</th>
+<th className="py-2.5">الحالة</th>
+<th className="py-2.5 pl-2 text-left">إجراءات</th>
+</tr>
+</thead>
+<tbody className="divide-y divide-clinic-border">
+{filteredLicenses.map((lic) => (
+<tr key={lic.id} className="hover:bg-clinic-subtle/50">
+<td className="py-3 pr-2">
+<div className="font-bold text-clinic-ink">
+{lic.clinicName}
+</div>
+<div className="text-[11px] text-clinic-secondary">
+{lic.doctorName} • {lic.governorate || '-'}
+</div>
+</td>
+<td className="py-3 font-mono text-[11px] font-bold text-teal-700 dark:text-teal-300">
+{lic.licenseKey}
+</td>
+<td className="py-3">
+<div className="font-semibold">{lic.quotas.planName}</div>
+<div className="text-[11px] text-clinic-secondary">
+AI: {lic.usage.aiScribesUsed}/{lic.quotas.aiScribeMonthlyLimit} •
+أجهزة: {lic.boundDeviceIds.length}/{lic.maxDevices}
+</div>
+</td>
+<td className="py-3">
+<span
+className={⁠inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${ lic.status === 'active' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : lic.status === 'suspended' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-rose-500/15 text-rose-700 dark:text-rose-300' }⁠}
+>
+{lic.status === 'active'
+? 'نشط'
+: lic.status === 'suspended'
+? 'معلّق'
+: 'ممسوح / منتهي'}
+</span>
+</td>
+<td className="py-3 pl-2">
+<div className="flex items-center justify-end gap-1.5">
+<button
+type="button"
+onClick={() => toggleStatus(lic)}
+title={lic.status === 'active' ? 'تعليق' : 'تفعيل'}
+className="rounded-lg border border-clinic-border p-1.5 text-clinic-secondary transition hover:border-teal-600 hover:text-teal-600"
+>
+{lic.status === 'active' ? (
+<PauseCircle className="h-4 w-4" />
+) : (
+<PlayCircle className="h-4 w-4" />
+)}
+</button>
+<button
+type="button"
+onClick={() => resetQuota(lic)}
+title="تصفير الحصص"
+className="rounded-lg border border-clinic-border p-1.5 text-clinic-secondary transition hover:border-indigo-500 hover:text-indigo-500"
+>
+<RotateCcw className="h-4 w-4" />
+</button>
+<button
+type="button"
+onClick={() => unbindDevices(lic)}
+title="فك ربط الأجهزة"
+className="rounded-lg border border-clinic-border p-1.5 text-clinic-secondary transition hover:border-amber-500 hover:text-amber-500"
+>
+<MonitorSmartphone className="h-4 w-4" />
+</button>
+<button
+type="button"
+onClick={() => remoteWipe(lic)}
+title="مسح أمني عن بُعد"
+className="rounded-lg border border-clinic-border p-1.5 text-rose-600 transition hover:bg-rose-500/10"
+>
+<Trash2 className="h-4 w-4" />
+</button>
+</div>
+</td>
+</tr>
+))}
+</tbody>
+</table>
+</div>
+</div>
+{/* Audit Log */}
+{auditLogs.length > 0 && (
+<div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+<div className="mb-3 flex items-center gap-2 text-sm font-bold text-clinic-ink">
+<AlertTriangle className="h-4 w-4 text-amber-500" />
+<span>سجل تدقيق عمليات المالك</span>
+</div>
+<div className="space-y-2">
+{auditLogs.slice(0, 8).map((log) => (
+<div
+key={log.id}
+className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-clinic-subtle/70 px-3 py-2 text-xs"
+>
+<div>
+<span className="font-bold text-clinic-ink">
+{log.clinicName}
+</span>{' '}
+<span className="font-mono text-[11px] text-teal-700 dark:text-teal-300">
+({log.licenseKey})
+</span>{' '}
+— <span className="text-clinic-secondary">{log.details}</span>
+</div>
+<span className="text-[11px] text-clinic-muted">
+{new Date(log.timestamp).toLocaleString('ar-IQ')}
+</span>
+</div>
+))}
+</div>
+</div>
+)}
+</div>
+</div>
+);
 }
