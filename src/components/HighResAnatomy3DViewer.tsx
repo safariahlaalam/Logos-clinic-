@@ -48,10 +48,6 @@ interface ModelBlueprint {
   parts: AnatomicalPartSpec[];
 }
 
-/**
- * توليد خريطة نسيجية عضوية عالية الدقة (Procedural Tissue Bump/Roughness Texture)
- * لإعطاء مظهر الألياف العضلية وتلافيف الأنسجة الحيوية بدلاً من الأسطح البلاستيكية
- */
 function createOrganicTissueTexture(): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -83,9 +79,6 @@ function createOrganicTissueTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * تطبيق إزاحة عضوية دقيقة على رؤوس المجسم (High-Poly Organic Vertex Sculpting)
- */
 function applyOrganicSculpting(
   geometry: THREE.BufferGeometry,
   amplitude: number,
@@ -1222,7 +1215,6 @@ export default function HighResAnatomy3DViewer({
     };
   }, [blueprint]);
 
-  // تحديث شفافية الغلاف الخارجي للرؤية عبر الأعضاء (X-Ray Mode)
   useEffect(() => {
     meshMapRef.current.forEach((mesh) => {
       if (mesh.userData.isOuterShell) {
@@ -1354,6 +1346,12 @@ export default function HighResAnatomy3DViewer({
     snapshotTimerRef.current = setTimeout(() => setSnapshotNotice(false), 2500);
   };
 
+  const handleRemovePin = (pinId: string) => {
+    const next = localPins.filter((p) => p.id !== pinId);
+    setLocalPins(next);
+    onPinsChange?.(next);
+  };
+
   const selectedPart = useMemo(
     () => blueprint.parts.find((p) => p.id === selectedPartId) || null,
     [blueprint, selectedPartId]
@@ -1361,7 +1359,6 @@ export default function HighResAnatomy3DViewer({
 
   return (
     <div className="space-y-4">
-      {/* شريط اختيار العضو أو الجهاز التشريحي */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-3.5 shadow-clinical">
         <div className="flex items-center gap-2.5">
           <Sparkles className="h-5 w-5 text-teal-600" />
@@ -1503,10 +1500,8 @@ export default function HighResAnatomy3DViewer({
           </div>
         </div>
 
-        {/* لوحة التحكم بالطبقات والرؤية الداخلية عبر الأعضاء */}
         <div className="flex flex-col justify-between space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical lg:col-span-4">
           <div className="space-y-3">
-            {/* شريط التحكم بالشفافية للرؤية عبر الأعضاء (X-Ray Slider) */}
             <div className="rounded-xl border border-teal-600/30 bg-teal-600/5 p-3">
               <div className="mb-1.5 flex items-center justify-between text-xs font-extrabold text-clinic-ink">
                 <span className="inline-flex items-center gap-1.5 text-teal-700 dark:text-teal-300">
@@ -1636,14 +1631,9 @@ export default function HighResAnatomy3DViewer({
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        const next = localPins.filter(
-                          (item) => item.id !== pin.id
-                        );
-                        setLocalPins(next);
-                        onPinsChange?.(next);
-                      }}
-                      className="text-rose-500 hover:text-rose-600"
+                      onClick={() => handleRemovePin(pin.id)}
+                      className="rounded p-1 text-rose-500 hover:bg-rose-500/10"
+                      title={isArabic ? 'حذف العلامة' : 'Remove Pin'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
