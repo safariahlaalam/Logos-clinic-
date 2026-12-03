@@ -22,10 +22,17 @@ import {
   QrCode,
   FileText,
   BookOpenCheck,
+  Palette,
+  Eye,
 } from 'lucide-react';
 import HighResAnatomy3DViewer, {
   ANATOMY_MODEL_LABELS,
 } from '@/components/HighResAnatomy3DViewer';
+import {
+  LogosBrandLogo,
+  LogosSplashScreen,
+  MedicalThemeSync,
+} from '@/components/LogosSplashAndTheme';
 import { SPECIALTIES, getSpecialtyById } from '@/data/specialties';
 import {
   EXPANDED_CATALOG_STATS,
@@ -39,11 +46,14 @@ import {
   ClinicalVisit,
   CopilotClinicalAlert,
   DiagnosticOrderItem,
+  MEDICAL_THEME_PALETTES,
+  MedicalThemeColorId,
   PatientRecord,
   PrescriptionItem,
   ProcedureEntry,
   UiLanguage,
   WorkspaceSectionId,
+  getMedicalThemePalette,
 } from '@/types/logos';
 
 const STORAGE_KEYS = {
@@ -74,6 +84,10 @@ const DEFAULT_SETTINGS: ClinicSettings = {
   shiftEnd: '21:00',
   slotDurationMinutes: 15,
   language: 'ar',
+  themeColorId: 'clinical_teal',
+  clinicLogoDataUrl: '',
+  doctorStampDataUrl: '',
+  splashEnabled: true,
   copilotEnabled: true,
 };
 
@@ -110,6 +124,37 @@ const SEED_PATIENTS: PatientRecord[] = [
     updatedAt: new Date().toISOString(),
   },
 ];
+
+function compressImageToPngDataUrl(
+  file: File,
+  maxWidth = 360,
+  maxHeight = 360
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || ''));
+          return;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => reject(new Error('Image load error'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('File read error'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function createEmptyVisit(
   patient: PatientRecord,
@@ -171,7 +216,6 @@ export default function UnifiedDoctorWorkspacePage() {
     'lab'
   );
   const [diagName, setDiagName] = useState('');
-  // Focused input tracking for instant 3,500+ term catalog autocomplete
   const [focusedCatalogField, setFocusedCatalogField] = useState<
     'complaint' | 'diagnosis' | 'medication' | 'diagnostic' | null
   >(null);
@@ -187,6 +231,7 @@ export default function UnifiedDoctorWorkspacePage() {
   const [expAmount, setExpAmount] = useState('');
   const [importText, setImportText] = useState('');
   const [saveToast, setSaveToast] = useState(false);
+  const [previewSplash, setPreviewSplash] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -304,7 +349,11 @@ export default function UnifiedDoctorWorkspacePage() {
     [settings.specialtyId]
   );
 
-  // Live Autocomplete Matches from Expanded 3,500+ Medical Terms Catalog
+  const activeThemePalette = useMemo(
+    () => getMedicalThemePalette(settings.themeColorId),
+    [settings.themeColorId]
+  );
+
   const complaintSuggestions = useMemo(() => {
     if (focusedCatalogField !== 'complaint') return [];
     return searchClinicalCatalog({
@@ -544,6 +593,24 @@ export default function UnifiedDoctorWorkspacePage() {
     setTimeout(() => setSaveToast(false), 2500);
   };
 
+  const handleBrandImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    field: 'clinicLogoDataUrl' | 'doctorStampDataUrl'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressedDataUrl = await compressImageToPngDataUrl(file, 360, 360);
+      setSettings((prev) => ({
+        ...prev,
+        [field]: compressedDataUrl,
+      }));
+    } catch {
+      // ignore invalid image
+    }
+    e.target.value = '';
+  };
+
   const isArabic = lang === 'ar';
 
   if (!mounted) {
@@ -570,6 +637,16 @@ export default function UnifiedDoctorWorkspacePage() {
 
   return (
     <div className="space-y-4">
+      <MedicalThemeSync themeColorId={settings.themeColorId} />
+      {(settings.splashEnabled !== false || previewSplash) && (
+        <LogosSplashScreen
+          language={lang}
+          themeColorId={settings.themeColorId}
+          forceShow={previewSplash}
+          onFinished={() => setPreviewSplash(false)}
+        />
+      )}
+
       {activeSection === 'consultation' && activeVisit && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
@@ -732,7 +809,6 @@ export default function UnifiedDoctorWorkspacePage() {
                   </span>
                 </div>
 
-                {/* Chief Complaint with 3,500+ Catalog Live Search */}
                 <div className="relative">
                   <label className="mb-1 block text-[11px] font-semibold text-clinic-secondary">
                     {isArabic
@@ -839,7 +915,6 @@ export default function UnifiedDoctorWorkspacePage() {
                   />
                 </div>
 
-                {/* Diagnosis with ICD-10 Live Catalog Autocomplete */}
                 <div className="relative">
                   <label className="mb-1 block text-[11px] font-semibold text-clinic-secondary">
                     {isArabic
@@ -1725,9 +1800,15 @@ export default function UnifiedDoctorWorkspacePage() {
               printPaper === 'A5' ? 'max-w-xl' : 'max-w-3xl',
             ].join(' ')}
           >
-            <div className="flex items-start justify-between border-b-2 border-teal-700 pb-4">
+            <div
+              className="flex items-center justify-between gap-4 border-b-2 pb-4"
+              style={{ borderColor: activeThemePalette.primary }}
+            >
               <div>
-                <h2 className="text-lg font-extrabold text-teal-800">
+                <h2
+                  className="text-lg font-extrabold"
+                  style={{ color: activeThemePalette.primary }}
+                >
                   {settings.clinicName}
                 </h2>
                 <p className="text-xs font-bold text-slate-700">
@@ -1737,8 +1818,29 @@ export default function UnifiedDoctorWorkspacePage() {
                   {isArabic ? activeSpecialty.nameAr : activeSpecialty.nameEn}
                 </p>
               </div>
+
+              {/* Clinic Logo in Center */}
+              <div className="flex items-center justify-center">
+                {settings.clinicLogoDataUrl ? (
+                  <img
+                    src={settings.clinicLogoDataUrl}
+                    alt="Clinic Logo"
+                    className="h-14 w-14 object-contain"
+                  />
+                ) : (
+                  <LogosBrandLogo
+                    size={48}
+                    primaryColor={activeThemePalette.primary}
+                    accentColor={activeThemePalette.accent}
+                  />
+                )}
+              </div>
+
               <div className="text-left text-[11px] text-slate-600" dir="ltr">
-                <div className="font-bold text-teal-800">
+                <div
+                  className="font-bold"
+                  style={{ color: activeThemePalette.primary }}
+                >
                   {settings.clinicNameEn || 'LOGOS Medical Clinic'}
                 </div>
                 <div>Tel: {settings.phone}</div>
@@ -1773,19 +1875,25 @@ export default function UnifiedDoctorWorkspacePage() {
               <div className="mb-4 space-y-2 border-b border-slate-200 pb-4 text-xs">
                 {activeVisit.chiefComplaint && (
                   <div>
-                    <strong className="text-teal-800">Chief Complaint: </strong>
+                    <strong style={{ color: activeThemePalette.primary }}>
+                      Chief Complaint:{' '}
+                    </strong>
                     {activeVisit.chiefComplaint}
                   </div>
                 )}
                 {activeVisit.diagnosis && (
                   <div>
-                    <strong className="text-teal-800">Diagnosis: </strong>
+                    <strong style={{ color: activeThemePalette.primary }}>
+                      Diagnosis:{' '}
+                    </strong>
                     {activeVisit.diagnosis}
                   </div>
                 )}
                 {activeVisit.diagnostics.length > 0 && (
                   <div>
-                    <strong className="text-teal-800">Diagnostics: </strong>
+                    <strong style={{ color: activeThemePalette.primary }}>
+                      Diagnostics:{' '}
+                    </strong>
                     {activeVisit.diagnostics.map((d) => d.name).join(' • ')}
                   </div>
                 )}
@@ -1793,7 +1901,10 @@ export default function UnifiedDoctorWorkspacePage() {
             )}
 
             <div className="min-h-[240px] space-y-3">
-              <div className="font-serif text-2xl font-extrabold text-teal-700">
+              <div
+                className="font-serif text-2xl font-extrabold"
+                style={{ color: activeThemePalette.primary }}
+              >
                 ℞
               </div>
               {activeVisit.prescriptions.map((rx, i) => (
@@ -1836,7 +1947,14 @@ export default function UnifiedDoctorWorkspacePage() {
                 <QrCode className="h-7 w-7 text-slate-700" />
                 <span>LOGOS Verified Digital Rx</span>
               </div>
-              <div className="text-center">
+              <div className="flex flex-col items-center text-center">
+                {settings.doctorStampDataUrl && (
+                  <img
+                    src={settings.doctorStampDataUrl}
+                    alt="Doctor Stamp"
+                    className="mb-1 h-16 w-28 object-contain mix-blend-multiply"
+                  />
+                )}
                 <div className="font-bold text-slate-800">
                   {settings.doctorName}
                 </div>
@@ -2012,15 +2130,31 @@ export default function UnifiedDoctorWorkspacePage() {
       )}
 
       {activeSection === 'settings' && (
-        <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
-          <div className="flex items-center gap-2 text-sm font-extrabold text-clinic-ink">
-            <Stethoscope className="h-4 w-4 text-teal-600" />
-            <span>
-              {isArabic
-                ? 'إعدادات العيادة والاختصاص السريري'
-                : 'Clinic Identity & Specialty Settings'}
-            </span>
+        <div className="space-y-5 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-clinic-ink">
+              <Stethoscope className="h-4 w-4 text-teal-600" />
+              <span>
+                {isArabic
+                  ? 'إعدادات العيادة والهوية البصرية والاختصاص'
+                  : 'Clinic Identity, Visual Theme & Specialty Settings'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewSplash(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-clinic-border bg-clinic-subtle px-3 py-1.5 text-xs font-bold text-clinic-ink transition hover:border-teal-600"
+            >
+              <Eye className="h-3.5 w-3.5 text-teal-600" />
+              <span>
+                {isArabic
+                  ? 'معاينة شاشة البداية (3 ثوانٍ)'
+                  : 'Preview 3s Splash'}
+              </span>
+            </button>
           </div>
+
+          {/* Basic Clinic & Specialty Fields */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-clinic-secondary">
@@ -2112,6 +2246,163 @@ export default function UnifiedDoctorWorkspacePage() {
               />
             </div>
           </div>
+
+          {/* Eye-Comfort Medical Color Theme Dropdown (24 Palettes) */}
+          <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/50 p-4">
+            <div className="mb-2 flex items-center gap-2 text-xs font-extrabold text-clinic-ink">
+              <Palette className="h-4 w-4 text-teal-600" />
+              <span>
+                {isArabic
+                  ? 'اللون الطبي للواجهة (24 لوناً مريحاً للعين أثناء العمل الطويل)'
+                  : 'Eye-Comfort Medical Interface Color (24 Palettes)'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className="h-9 w-9 shrink-0 rounded-xl border border-white/40 shadow-sm"
+                style={{ backgroundColor: activeThemePalette.primary }}
+              />
+              <select
+                value={settings.themeColorId || 'clinical_teal'}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    themeColorId: e.target.value as MedicalThemeColorId,
+                  }))
+                }
+                className="logos-input min-w-[260px] flex-1 font-bold"
+              >
+                {MEDICAL_THEME_PALETTES.map((palette, index) => (
+                  <option key={palette.id} value={palette.id}>
+                    {index + 1}. {isArabic ? palette.nameAr : palette.nameEn} (
+                    {palette.primary})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Clinic Logo & Doctor Stamp Upload */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* Clinic Logo Upload Card */}
+            <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/40 p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-clinic-ink">
+                  {isArabic
+                    ? 'شعار العيادة (Clinic Logo)'
+                    : 'Clinic Logo'}
+                </span>
+                {settings.clinicLogoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, clinicLogoDataUrl: '' }))
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-500 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{isArabic ? 'حذف' : 'Remove'}</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-clinic-border bg-white p-1.5">
+                  {settings.clinicLogoDataUrl ? (
+                    <img
+                      src={settings.clinicLogoDataUrl}
+                      alt="Clinic Logo Preview"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <LogosBrandLogo
+                      size={40}
+                      primaryColor={activeThemePalette.primary}
+                      accentColor={activeThemePalette.accent}
+                    />
+                  )}
+                </div>
+                <div className="flex-1 space-y-1.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-700">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>
+                      {isArabic ? 'رفع شعار العيادة' : 'Upload Clinic Logo'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleBrandImageUpload(e, 'clinicLogoDataUrl')
+                      }
+                    />
+                  </label>
+                  <p className="text-[10px] text-clinic-muted">
+                    {isArabic
+                      ? 'يُحفظ تلقائياً ويظهر في ترويسة الوصفات والتقارير (يفضّل PNG شفاف).'
+                      : 'Saved automatically and printed on prescriptions & reports.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Doctor Stamp Upload Card */}
+            <div className="rounded-2xl border border-clinic-border bg-clinic-subtle/40 p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-clinic-ink">
+                  {isArabic
+                    ? 'ختم الطبيب الرسمي (Doctor Stamp)'
+                    : 'Doctor Official Stamp'}
+                </span>
+                {settings.doctorStampDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, doctorStampDataUrl: '' }))
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-500 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{isArabic ? 'حذف' : 'Remove'}</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-clinic-border bg-white p-1.5 text-[10px] text-slate-400">
+                  {settings.doctorStampDataUrl ? (
+                    <img
+                      src={settings.doctorStampDataUrl}
+                      alt="Doctor Stamp Preview"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <span>{isArabic ? 'بدون ختم' : 'No Stamp'}</span>
+                  )}
+                </div>
+                <div className="flex-1 space-y-1.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-700">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>
+                      {isArabic ? 'رفع صورة الختم' : 'Upload Doctor Stamp'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleBrandImageUpload(e, 'doctorStampDataUrl')
+                      }
+                    />
+                  </label>
+                  <p className="text-[10px] text-clinic-muted">
+                    {isArabic
+                      ? 'يُدمج تلقائياً فوق اسم الطبيب في أسفل الوصفة الطبية والتقرير.'
+                      : 'Automatically stamped above doctor name on printed documents.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div className="pt-2">
             <button
               type="button"
