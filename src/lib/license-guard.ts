@@ -3,24 +3,22 @@
 
 import {
   PlanQuotaConfig,
-  SubscriptionPlanId,
+  SubscriptionTier as CoreSubscriptionTier,
   calculatePlanQuotas as coreCalculatePlanQuotas,
+  calculateSubscriptionPrice as coreCalculateSubscriptionPrice,
 } from '@/types/logos';
 
-// ============================================================================
-// 1. Backwards-Compatible Plan & Quota Definitions
-// ============================================================================
-
-export type SubscriptionTier = SubscriptionPlanId;
+export type SubscriptionTier = CoreSubscriptionTier;
 export type PlanQuotas = PlanQuotaConfig;
 
-export function calculatePlanQuotas(tier: SubscriptionTier | string = 'pro_ai'): PlanQuotas {
-  return coreCalculatePlanQuotas(tier);
+export function calculatePlanQuotas(
+  tier: SubscriptionTier | string = 'pro_ai',
+  doctorsCount = 1
+): PlanQuotas {
+  return coreCalculatePlanQuotas(tier, doctorsCount);
 }
 
-// ============================================================================
-// 2. Role-Based Access Control (RBAC) & Clinic Staff Sessions
-// ============================================================================
+export const calculateSubscriptionPrice = coreCalculateSubscriptionPrice;
 
 export type UserRole = 'doctor' | 'receptionist';
 
@@ -111,7 +109,9 @@ export function generateCryptographicRandomHex(byteLength = 16): string {
   if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
     const bytes = new Uint8Array(byteLength);
     window.crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase();
   }
   return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.toUpperCase();
 }
@@ -120,13 +120,7 @@ export function generateActivationCredential(params: {
   clinicId: string;
   planId: SubscriptionTier;
   isMockSimulated?: boolean;
-}): {
-  credentialId: string;
-  activationCode: string;
-  issuedAt: string;
-  expiresAt: string;
-  isMockSimulated: boolean;
-} {
+}) {
   const randA = generateCryptographicRandomHex(4);
   const randB = generateCryptographicRandomHex(4);
   const randC = generateCryptographicRandomHex(4);
@@ -149,7 +143,9 @@ export function issueReceptionInviteToken(params: {
   validHours?: number;
 }): ClinicStaffInviteToken {
   const now = new Date();
-  const expires = new Date(now.getTime() + (params.validHours ?? 72) * 60 * 60 * 1000);
+  const expires = new Date(
+    now.getTime() + (params.validHours ?? 72) * 60 * 60 * 1000
+  );
   const invite: ClinicStaffInviteToken = {
     inviteCode: `RCP-${generateCryptographicRandomHex(3)}-${generateCryptographicRandomHex(3)}`,
     clinicId: params.clinicId,
@@ -165,7 +161,10 @@ export function issueReceptionInviteToken(params: {
       const raw = localStorage.getItem(CLINIC_INVITE_REGISTRY_KEY);
       const list: ClinicStaffInviteToken[] = raw ? JSON.parse(raw) : [];
       const active = list.filter((i) => Date.parse(i.expiresAt) > Date.now());
-      localStorage.setItem(CLINIC_INVITE_REGISTRY_KEY, JSON.stringify([invite, ...active]));
+      localStorage.setItem(
+        CLINIC_INVITE_REGISTRY_KEY,
+        JSON.stringify([invite, ...active])
+      );
     } catch {}
   }
 
@@ -181,7 +180,8 @@ export function verifyAndAcceptReceptionInvite(params: {
   if (!normalized || !normalized.startsWith('RCP-') || normalized.length < 10) {
     return {
       valid: false,
-      reason: 'رمز دعوة الاستقبال غير صالح. يجب أن يبدأ بـ RCP- ومُصدر من حساب الطبيب.',
+      reason:
+        'رمز دعوة الاستقبال غير صالح. يجب أن يبدأ بـ RCP- ومُصدر من حساب الطبيب.',
     };
   }
 
@@ -190,14 +190,17 @@ export function verifyAndAcceptReceptionInvite(params: {
     try {
       const raw = localStorage.getItem(CLINIC_INVITE_REGISTRY_KEY);
       const list: ClinicStaffInviteToken[] = raw ? JSON.parse(raw) : [];
-      matchedInvite = list.find((i) => i.inviteCode.toUpperCase() === normalized);
+      matchedInvite = list.find(
+        (i) => i.inviteCode.toUpperCase() === normalized
+      );
     } catch {}
   }
 
   if (matchedInvite && Date.parse(matchedInvite.expiresAt) < Date.now()) {
     return {
       valid: false,
-      reason: 'انتهت صلاحية رمز دعوة الاستقبال. اطلب من الطبيب إصدار رمز جديد.',
+      reason:
+        'انتهت صلاحية رمز دعوة الاستقبال. اطلب من الطبيب إصدار رمز جديد.',
     };
   }
 
@@ -206,7 +209,10 @@ export function verifyAndAcceptReceptionInvite(params: {
     staffName: params.receptionistName.trim() || 'موظف الاستقبال',
     role: 'receptionist',
     clinicId: matchedInvite?.clinicId || `CLINIC-${normalized.slice(4, 10)}`,
-    clinicName: matchedInvite?.clinicName || params.fallbackClinicName || 'العيادة التخصصية',
+    clinicName:
+      matchedInvite?.clinicName ||
+      params.fallbackClinicName ||
+      'العيادة التخصصية',
     sessionToken: `SES-${generateCryptographicRandomHex(12)}`,
     invitedByDoctor: matchedInvite?.issuedByDoctor,
     joinedAt: new Date().toISOString(),
@@ -244,10 +250,6 @@ export function clearActiveStaffSession(): void {
     localStorage.removeItem(STAFF_SESSION_KEY);
   } catch {}
 }
-
-// ============================================================================
-// 3. License Storage, Quotas & Server Heartbeat Verification
-// ============================================================================
 
 const LICENSE_SESSION_KEY = 'logos_clinic_license_session_v1';
 const DEVICE_ID_STORAGE_KEY = 'logos_clinic_device_fingerprint_v1';
@@ -299,7 +301,8 @@ function persistSessionInternal(session: StoredLicenseSession): void {
   try {
     const enriched: StoredLicenseSession = {
       ...session,
-      clinicId: session.clinicId || `CLN-${session.licenseKey.slice(-6).toUpperCase()}`,
+      clinicId:
+        session.clinicId || `CLN-${session.licenseKey.slice(-6).toUpperCase()}`,
       quotas: session.quotas || calculatePlanQuotas(session.tier),
       voiceMinutesUsed: session.voiceMinutesUsed ?? 0,
       aiScribesUsed: session.aiScribesUsed ?? 0,
@@ -350,7 +353,8 @@ export function getDeviceInfo(): DeviceInfo {
 export function executeRemoteWipe(reason?: string): void {
   if (typeof window === 'undefined') return;
   try {
-    const wipeNote = reason || 'تم إيقاف ومسح بيانات هذه النسخة عن بُعد من قبل الإدارة.';
+    const wipeNote =
+      reason || 'تم إيقاف ومسح بيانات هذه النسخة عن بُعد من قبل الإدارة.';
     const existingDeviceId = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
     localStorage.clear();
     sessionStorage.clear();
@@ -417,19 +421,28 @@ export function evaluateFeatureAccess(
     return { allowed: false, reason: 'يرجى تفعيل مفتاح ترخيص العيادة أولاً.' };
   }
   if (session.status === 'suspended') {
-    return { allowed: false, reason: 'تم إيقاف هذا الترخيص مؤقتاً. تواصل مع الدعم الفني.' };
+    return {
+      allowed: false,
+      reason: 'تم إيقاف هذا الترخيص مؤقتاً. تواصل مع الدعم الفني.',
+    };
   }
   if (session.status === 'wiped') {
     executeRemoteWipe();
     return { allowed: false, reason: 'تم إلغاء صلاحية هذه النسخة.' };
   }
   if (session.status === 'expired') {
-    return { allowed: false, reason: 'انتهت صلاحية الاشتراك. يرجى تجديد الترخيص.' };
+    return {
+      allowed: false,
+      reason: 'انتهت صلاحية الاشتراك. يرجى تجديد الترخيص.',
+    };
   }
   if (session.expiresAt) {
     const expTime = new Date(session.expiresAt).getTime();
     if (!Number.isNaN(expTime) && expTime < Date.now()) {
-      return { allowed: false, reason: 'انتهت صلاحية الاشتراك. يرجى تجديد الترخيص.' };
+      return {
+        allowed: false,
+        reason: 'انتهت صلاحية الاشتراك. يرجى تجديد الترخيص.',
+      };
     }
   }
 
@@ -437,7 +450,7 @@ export function evaluateFeatureAccess(
 
   if (feature === 'ai_scribe') {
     const used = session.aiScribesUsed ?? 0;
-    const limit = quotas.monthlyAiScribes ?? 300;
+    const limit = quotas.aiScribeMonthlyLimit ?? 400;
     if (used >= limit) {
       return {
         allowed: false,
@@ -450,7 +463,7 @@ export function evaluateFeatureAccess(
 
   if (feature === 'whatsapp_automation') {
     const used = session.whatsappMessagesUsed ?? 0;
-    const limit = quotas.monthlyWhatsAppMessages ?? 600;
+    const limit = quotas.monthlyWhatsAppMessages ?? 1000;
     if (used >= limit) {
       return {
         allowed: false,
@@ -466,18 +479,20 @@ export function evaluateFeatureAccess(
 
 export function incrementLocalQuotaUsage(
   featureOrDelta: string | number = 'ai_scribe',
-  amount: number = 1
+  amount = 1
 ): StoredLicenseSession | null {
   const session = getStoredLicenseSession();
   if (!session) return null;
 
   if (typeof featureOrDelta === 'number') {
     if (featureOrDelta > 0) {
-      session.voiceMinutesUsed = (session.voiceMinutesUsed ?? 0) + featureOrDelta;
+      session.voiceMinutesUsed =
+        (session.voiceMinutesUsed ?? 0) + featureOrDelta;
     }
   } else if (amount > 0) {
     if (featureOrDelta === 'whatsapp_automation') {
-      session.whatsappMessagesUsed = (session.whatsappMessagesUsed ?? 0) + amount;
+      session.whatsappMessagesUsed =
+        (session.whatsappMessagesUsed ?? 0) + amount;
     } else if (featureOrDelta === 'ai_scribe') {
       session.aiScribesUsed = (session.aiScribesUsed ?? 0) + amount;
     }
@@ -524,7 +539,9 @@ export async function syncLicenseHeartbeat(
     const data = await res.json();
 
     if (data.remoteWipe || data.status === 'wiped') {
-      executeRemoteWipe(data.wipeReason || 'تم إيقاف ومسح بيانات هذه النسخة عن بُعد.');
+      executeRemoteWipe(
+        data.wipeReason || 'تم إيقاف ومسح بيانات هذه النسخة عن بُعد.'
+      );
       return { valid: false, remoteWipe: true, reason: data.wipeReason };
     }
 
@@ -561,7 +578,10 @@ export async function syncLicenseHeartbeat(
 
     return { valid: true };
   } catch {
-    return { valid: !isDeviceRemotelyWiped(), remoteWipe: isDeviceRemotelyWiped() };
+    return {
+      valid: !isDeviceRemotelyWiped(),
+      remoteWipe: isDeviceRemotelyWiped(),
+    };
   }
 }
 
