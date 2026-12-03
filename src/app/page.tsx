@@ -557,12 +557,12 @@ className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-
 {activeVisit.visitDate}
 </span>
 <span className="inline-flex items-center gap-1 rounded-full bg-teal-600/10 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
-<BookOpenCheck className="h-3 w-3" />
-{isArabic
-? ⁠قاموس طبي نشط: ${EXPANDED_CATALOG_STATS.totalTerms.toLocaleString()}+ مصطلح⁠
-: ⁠Active Catalog: ${EXPANDED_CATALOG_STATS.totalTerms.toLocaleString()}+ terms⁠}
+  <BookOpenCheck className="h-3 w-3"/>
+  {isArabic
+    ? `قاموس طبي نشط: ${EXPANDED_CATALOG_STATS.totalTerms.toLocaleString()}+ مصطلح`
+    : `Active Catalog: ${EXPANDED_CATALOG_STATS.totalTerms.toLocaleString()}+ terms`}
 </span>
-</div>
+
 </div>
 </div>
 <div className="flex flex-wrap items-center gap-2">
