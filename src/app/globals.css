@@ -1,166 +1,210 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
 /* ==========================================================================
-   LOGOS Clinic — Precision Clinical Design System Tokens (Light, Dark & Print)
-   ========================================================================== */
+LOGOS Clinic — Precision Clinical Design System Tokens (Light, Dark & Print)
+========================================================================== /
 :root {
-  /* Core Brand & Specialty Accent */
-  --specialty-accent: #0f766e;
-  --specialty-accent-hover: #0d635c;
-  --specialty-accent-soft: rgba(15, 118, 110, 0.08);
-  --specialty-accent-ring: rgba(15, 118, 110, 0.16);
-  --clinic-mint: #e6f4f1;
-  --clinic-sage: #a7c4bc;
-
-  /* Surfaces */
-  --surface-canvas: #f7f9f8;
-  --surface-card: #ffffff;
-  --surface-subtle: #f1f5f4;
-  --surface-elevated: #ffffff;
-  --surface-input: #ffffff;
-  --surface-input-hover: #fbfdfd;
-
-  /* Borders */
-  --border-hairline: #e4eae8;
-  --border-input: #d5dfdc;
-  --border-input-hover: #b2c5bf;
-
-  /* Typography */
-  --ink-primary: #1f2933;
-  --ink-secondary: #667085;
-  --ink-muted: #8c96a6;
-
-  /* Clinical Severity & Status Tokens (4 Distinct Tiers + Success) */
-  --alert-info: #0f766e;
-  --alert-info-soft: #e6f4f1;
-  --alert-info-border: rgba(15, 118, 110, 0.24);
-  --alert-warning: #b45309;
-  --alert-warning-soft: #fef6ec;
-  --alert-warning-border: rgba(180, 83, 9, 0.28);
-  --alert-high: #c2410c;
-  --alert-high-soft: #fff2eb;
-  --alert-high-border: rgba(194, 65, 12, 0.32);
-  --alert-critical: #b42318;
-  --alert-danger-soft: #fef3f2;
-  --alert-danger-border: rgba(180, 35, 24, 0.34);
-  --alert-success: #067647;
-  --alert-success-soft: #ecfdf3;
-  --alert-success-border: rgba(6, 118, 71, 0.26);
+/ Core Brand & Specialty Accent */
+--specialty-accent: #0f766e;
+--specialty-accent-hover: #0d635c;
+--specialty-accent-soft: rgba(15, 118, 110, 0.08);
+--specialty-accent-ring: rgba(15, 118, 110, 0.16);
+--clinic-mint: #e6f4f1;
+--clinic-sage: #a7c4bc;
+/* Surfaces */
+--surface-canvas: #f7f9f8;
+--surface-card: #ffffff;
+--surface-subtle: #f1f5f4;
+--surface-elevated: #ffffff;
+--surface-input: #ffffff;
+--surface-input-hover: #fbfdfd;
+/* Borders */
+--border-hairline: #e4eae8;
+--border-input: #d5dfdc;
+--border-input-hover: #b2c5bf;
+/* Typography */
+--ink-primary: #1f2933;
+--ink-secondary: #667085;
+--ink-muted: #8c96a6;
+/* Clinical Severity & Status Tokens */
+--alert-info: #0f766e;
+--alert-info-soft: #e6f4f1;
+--alert-info-border: rgba(15, 118, 110, 0.24);
+--alert-warning: #b45309;
+--alert-warning-soft: #fef6ec;
+--alert-warning-border: rgba(180, 83, 9, 0.28);
+--alert-high: #c2410c;
+--alert-high-soft: #fff2eb;
+--alert-high-border: rgba(194, 65, 12, 0.32);
+--alert-critical: #b42318;
+--alert-danger-soft: #fef3f2;
+--alert-danger-border: rgba(180, 35, 24, 0.34);
+--alert-success: #067647;
+--alert-success-soft: #ecfdf3;
+--alert-success-border: rgba(6, 118, 71, 0.26);
 }
-
 .dark {
-  --specialty-accent: #14b8a6;
-  --specialty-accent-hover: #0d9488;
-  --specialty-accent-soft: rgba(20, 184, 166, 0.14);
-  --specialty-accent-ring: rgba(20, 184, 166, 0.25);
-  --clinic-mint: #0f2926;
-  --clinic-sage: #2d4a44;
-
-  --surface-canvas: #0b1220;
-  --surface-card: #111827;
-  --surface-subtle: #1e293b;
-  --surface-elevated: #162033;
-  --surface-input: #0f172a;
-  --surface-input-hover: #172136;
-
-  --border-hairline: #1f2937;
-  --border-input: #334155;
-  --border-input-hover: #475569;
-
-  --ink-primary: #f1f5f9;
-  --ink-secondary: #94a3b8;
-  --ink-muted: #64748b;
-
-  --alert-info: #2dd4bf;
-  --alert-info-soft: rgba(45, 212, 191, 0.12);
-  --alert-info-border: rgba(45, 212, 191, 0.28);
-  --alert-warning: #fbbf24;
-  --alert-warning-soft: rgba(251, 191, 36, 0.12);
-  --alert-warning-border: rgba(251, 191, 36, 0.3);
-  --alert-high: #fb923c;
-  --alert-high-soft: rgba(251, 146, 60, 0.14);
-  --alert-high-border: rgba(251, 146, 60, 0.32);
-  --alert-critical: #f87171;
-  --alert-danger-soft: rgba(248, 113, 113, 0.14);
-  --alert-danger-border: rgba(248, 113, 113, 0.34);
-  --alert-success: #34d399;
-  --alert-success-soft: rgba(52, 211, 153, 0.12);
-  --alert-success-border: rgba(52, 211, 153, 0.28);
+--specialty-accent: #14b8a6;
+--specialty-accent-hover: #0d9488;
+--specialty-accent-soft: rgba(20, 184, 166, 0.14);
+--specialty-accent-ring: rgba(20, 184, 166, 0.25);
+--clinic-mint: #0f2926;
+--clinic-sage: #2d4a44;
+--surface-canvas: #0b1220;
+--surface-card: #111827;
+--surface-subtle: #1e293b;
+--surface-elevated: #162033;
+--surface-input: #0f172a;
+--surface-input-hover: #172136;
+--border-hairline: #1f2937;
+--border-input: #334155;
+--border-input-hover: #475569;
+--ink-primary: #f1f5f9;
+--ink-secondary: #94a3b8;
+--ink-muted: #64748b;
+--alert-info: #2dd4bf;
+--alert-info-soft: rgba(45, 212, 191, 0.12);
+--alert-info-border: rgba(45, 212, 191, 0.28);
+--alert-warning: #fbbf24;
+--alert-warning-soft: rgba(251, 191, 36, 0.12);
+--alert-warning-border: rgba(251, 191, 36, 0.3);
+--alert-high: #fb923c;
+--alert-high-soft: rgba(251, 146, 60, 0.14);
+--alert-high-border: rgba(251, 146, 60, 0.32);
+--alert-critical: #f87171;
+--alert-danger-soft: rgba(248, 113, 113, 0.14);
+--alert-danger-border: rgba(248, 113, 113, 0.34);
+--alert-success: #34d399;
+--alert-success-soft: rgba(52, 211, 153, 0.12);
+--alert-success-border: rgba(52, 211, 153, 0.28);
 }
-
 @layer base {
-  html {
-    font-family: var(--font-ibm-arabic), var(--font-inter), system-ui, -apple-system, sans-serif;
-    background-color: var(--surface-canvas);
-    color: var(--ink-primary);
-  }
-
-  html[lang='en'] {
-    font-family: var(--font-inter), var(--font-ibm-arabic), system-ui, -apple-system, sans-serif;
-  }
-
-  body {
-    background-color: var(--surface-canvas);
-    color: var(--ink-primary);
-  }
+html {
+font-family: var(--font-ibm-arabic), var(--font-cairo), var(--font-tajawal),
+var(--font-inter), system-ui, -apple-system, sans-serif;
+background-color: var(--surface-canvas);
+color: var(--ink-primary);
 }
-
+html[lang='en'] {
+font-family: var(--font-inter), var(--font-ibm-arabic), system-ui,
+-apple-system, sans-serif;
+}
+body {
+background-color: var(--surface-canvas);
+color: var(--ink-primary);
+}
+}
+@layer components {
+.logos-input {
+@apply rounded-xl border border-clinic-border bg-clinic-subtle px-3.5 py-2.5 text-xs font-medium text-clinic-ink outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15;
+}
+}
 @layer utilities {
-  .bg-clinic-canvas {
-    background-color: var(--surface-canvas);
-  }
-  .bg-clinic-card {
-    background-color: var(--surface-card);
-  }
-  .bg-clinic-subtle {
-    background-color: var(--surface-subtle);
-  }
-  .text-clinic-ink {
-    color: var(--ink-primary);
-  }
-  .text-clinic-secondary {
-    color: var(--ink-secondary);
-  }
-  .text-clinic-muted {
-    color: var(--ink-muted);
-  }
-  .border-clinic-border {
-    border-color: var(--border-hairline);
-  }
+.bg-clinic-canvas {
+background-color: var(--surface-canvas);
 }
-
+.bg-clinic-card {
+background-color: var(--surface-card);
+}
+.bg-clinic-subtle {
+background-color: var(--surface-subtle);
+}
+.text-clinic-ink {
+color: var(--ink-primary);
+}
+.text-clinic-secondary {
+color: var(--ink-secondary);
+}
+.text-clinic-muted {
+color: var(--ink-muted);
+}
+.border-clinic-border {
+border-color: var(--border-hairline);
+}
+}
 /* Custom Scrollbar for Clinical Panels */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+width: 6px;
+height: 6px;
 }
-
 ::-webkit-scrollbar-track {
-  background: transparent;
+background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: rgba(140, 150, 166, 0.35);
-  border-radius: 9999px;
+background: rgba(140, 150, 166, 0.35);
+border-radius: 9999px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(140, 150, 166, 0.55);
+background: rgba(140, 150, 166, 0.55);
 }
-
-/* Clean Clinical Print Media Rules (A4 / A5 Prescriptions & Reports) */
+/* ==========================================================================
+Clinical Print Studio Rules (Crisp White A4 / A5 — Overrides Dark Mode)
+========================================================================== */
 @media print {
-  html,
-  body {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  .no-print {
-    display: none !important;
-  }
+@page {
+margin: 8mm;
+}
+@page a4-page {
+size: A4 portrait;
+margin: 10mm;
+}
+@page a5-page {
+size: A5 portrait;
+margin: 7mm;
+}
+:root,
+.dark,
+html,
+body {
+--surface-canvas: #ffffff !important;
+--surface-card: #ffffff !important;
+--surface-subtle: #f8fafc !important;
+--ink-primary: #0f172a !important;
+--ink-secondary: #334155 !important;
+--border-hairline: #cbd5e1 !important;
+background: #ffffff !important;
+background-color: #ffffff !important;
+color: #0f172a !important;
+-webkit-print-color-adjust: exact !important;
+print-color-adjust: exact !important;
+margin: 0 !important;
+padding: 0 !important;
+overflow: visible !important;
+}
+/* Hide all navigation, sidebars, interactive chrome, and AI Copilot */
+header,
+nav,
+aside,
+.no-print,
+[data-sidebar],
+[data-copilot-bot] {
+display: none !important;
+}
+main {
+margin: 0 !important;
+padding: 0 !important;
+max-width: 100% !important;
+width: 100% !important;
+}
+.print-sheet,
+.print-surface {
+background: #ffffff !important;
+color: #0f172a !important;
+box-shadow: none !important;
+border-color: #cbd5e1 !important;
+break-inside: avoid;
+}
+.print-a4 {
+page: a4-page;
+width: 210mm !important;
+min-height: 297mm !important;
+margin: 0 auto !important;
+}
+.print-a5 {
+page: a5-page;
+width: 148mm !important;
+min-height: 210mm !important;
+margin: 0 auto !important;
+}
 }
