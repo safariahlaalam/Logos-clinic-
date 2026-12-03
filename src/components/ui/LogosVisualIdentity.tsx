@@ -1,100 +1,100 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 
-export interface LogosVisualIdentityProps {
+interface LogosVisualIdentityProps {
   size?: number;
   className?: string;
-  customLogoUrl?: string;
-  primaryColor?: string;
-  accentColor?: string;
+  showText?: boolean;
+  align?: 'center' | 'start';
+  darkText?: boolean;
 }
 
-/**
- * الشعار الرسمي لمنظومة LOGOS Clinic — حرف لامدا (Λ) الهندسي الطبي
- * يدعم عرض الصورة المخصصة المرفوعة من الطبيب أو الشعار المتجهي عالي الدقة
- */
 export function LogosVisualIdentity({
-  size = 40,
+  size = 44,
   className = '',
-  customLogoUrl,
-  primaryColor = '#0d9488',
-  accentColor = '#0284c7',
+  showText = false,
+  align = 'center',
+  darkText = false,
 }: LogosVisualIdentityProps) {
-  if (customLogoUrl) {
-    return (
-      <img
-        src={customLogoUrl}
-        alt="LOGOS Clinic Logo"
-        width={size}
-        height={size}
-        style={{ width: size, height: size }}
-        className={`shrink-0 object-cover ${className}`}
-      />
-    );
-  }
+  const filterId = useId();
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 120 120"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-label="LOGOS Lambda Emblem"
-      className={`shrink-0 ${className}`}
+    <div
+      className={`inline-flex flex-col ${
+        align === 'center' ? 'items-center text-center' : 'items-start text-start'
+      } select-none`}
     >
-      <defs>
-        <linearGradient
-          id="logosLambdaBg"
-          x1="10"
-          y1="10"
-          x2="110"
-          y2="110"
-          gradientUnits="userSpaceOnUse"
+      {/* الدائرة السوداء مع الحلقة البيضاء المتوهجة ورمز Lambda */}
+      <div
+        style={{ width: size, height: size }}
+        className={`relative flex shrink-0 items-center justify-center rounded-full bg-[#050505] shadow-[0_0_24px_rgba(255,255,255,0.22)] ${className}`}
+      >
+        <svg
+          viewBox="0 0 200 200"
+          width={size}
+          height={size}
+          className="h-full w-full overflow-visible"
+          aria-label="logos clinic logo"
         >
-          <stop offset="0%" stopColor={primaryColor} />
-          <stop offset="100%" stopColor={accentColor} />
-        </linearGradient>
-        <linearGradient
-          id="logosLambdaStroke"
-          x1="30"
-          y1="24"
-          x2="90"
-          y2="96"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="100%" stopColor="#ccfbf1" />
-        </linearGradient>
-      </defs>
+          <defs>
+            <filter
+              id={filterId}
+              x="-30%"
+              y="-30%"
+              width="160%"
+              height="160%"
+            >
+              <feGaussianBlur stdDeviation="3.8" result="glow" />
+              <feMerge>
+                <feMergeNode in="glow" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
 
-      {/* الإطار الدائري الطبي */}
-      <circle cx="60" cy="60" r="56" fill="url(#logosLambdaBg)" />
-      <circle
-        cx="60"
-        cy="60"
-        r="50"
-        stroke="#ffffff"
-        strokeOpacity="0.22"
-        strokeWidth="1.5"
-      />
+          <circle cx="100" cy="100" r="96" fill="#050505" />
 
-      {/* حرف لامدا الكبير (Λ) بتصميم هندسي دقيق */}
-      <path
-        d="M32 90L56.5 29C57.8 25.8 62.2 25.8 63.5 29L88 90H74.5L60 52.5L45.5 90H32Z"
-        fill="url(#logosLambdaStroke)"
-      />
+          <circle
+            cx="100"
+            cy="100"
+            r="78"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="5.2"
+            filter={`url(#${filterId})`}
+          />
 
-      {/* نبضة سريرية دقيقة أسفل قوس اللامدا */}
-      <path
-        d="M46 77H54L57.5 69L62.5 83L66 75H74"
-        stroke="#5eead4"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+          <path
+            d="M100 54 L67 134 H58 V142 H84 V134 H76 L98 79 L121 134 H112 V142 H142 V134 H133 L100 54 Z"
+            fill="#FFFFFF"
+            filter={`url(#${filterId})`}
+          />
+        </svg>
+      </div>
+
+      {/* النص المطلوب أسفل الشعار */}
+      {showText && (
+        <div className="mt-2.5 flex flex-col leading-tight" dir="ltr">
+          <span
+            className={`font-latin text-base font-extrabold tracking-wider ${
+              darkText ? 'text-slate-900 dark:text-white' : 'text-white'
+            }`}
+          >
+            logos clinic
+          </span>
+          <span
+            className={`mt-0.5 font-latin text-[11px] font-medium tracking-wide ${
+              darkText
+                ? 'text-slate-500 dark:text-slate-400'
+                : 'text-slate-300/85'
+            }`}
+          >
+            From logos software services
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 
