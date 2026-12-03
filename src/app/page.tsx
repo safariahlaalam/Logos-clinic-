@@ -503,7 +503,7 @@ ticket.feeAmount !== undefined ? ticket.feeAmount : settings.consultationFee
 );
 setActiveSection('consultation');
 setDoctorTab('hx');
-showToast(⁠تم إدخال المريض (${ticket.patientName}) إلى غرفة الفحص⁠);
+showToast(`تم إدخال المريض (${ticket.patientName}) إلى غرفة الفحص`);
 };
 // Add New Patient & Ticket from Reception Queue
 const handleRegisterQueuePatient = (e: React.FormEvent) => {
