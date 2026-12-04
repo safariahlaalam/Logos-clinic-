@@ -1,0 +1,382 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export type AiTaskType =
+  | 'medical_copilot'
+  | 'voice_to_text'
+  | 'clinical_documentation'
+  | 'terminology_normalization'
+  | 'clinical_report'
+  | 'financial_consultant';
+
+export type AiProviderKind =
+  | 'gemini'
+  | 'openai'
+  | 'openai_compatible' // Groq, OpenRouter, DeepSeek, Together, vLLM, Ollama
+  | 'anthropic';
+
+export interface AiProviderConfig {
+  id: string;
+  name: string;
+  kind: AiProviderKind;
+  endpoint: string;
+  apiKeyEncrypted: string; // Never exposed to frontend
+  models: string[];
+  isFreeTier?: boolean;
+  enabled: boolean;
+}
+
+export interface TaskRoutingRule {
+  primaryProviderId: string;
+  primaryModel: string;
+  fallbackProviderId?: string;
+  fallbackModel?: string;
+  temperature: number;
+  maxTokens: number;
+}
+
+export interface UnifiedAiSettings {
+  providers: AiProviderConfig[];
+  routing: Record<AiTaskType, TaskRoutingRule>;
+  updatedAt: string;
+}
+
+export interface AiCompletionRequest {
+  task: AiTaskType;
+  systemPrompt: string;
+  userPrompt: string;
+  expectJson?: boolean;
+  temperatureOverride?: number;
+  maxTokensOverride?: number;
+}
+
+export interface AiCompletionResult {
+  text: string;
+  providerId: string;
+  providerName: string;
+  model: string;
+  usedFallback: boolean;
+}
+
+const DATA_DIR = path.join(process.cwd(), 'data');
+const CONFIG_FILE = path.join(DATA_DIR, 'ai-providers.json');
+
+/**
+ * Derives a 32-byte encryption key from AI_CONFIG_SECRET (or a machine-stable fallback).
+ * In production, always set AI_CONFIG_SECRET in .env.local!
+ */
+function getMasterKey(): Buffer {
+  const secret =
+    process.env.AI_CONFIG_SECRET ||
+    process.env.SUPER_ADMIN_MASTER_KEY ||
+    'logos-clinic-local-encryption-key-change-me';
+  return crypto.createHash('sha256').update(secret).digest();
+}
+
+export function encryptApiKey(plainKey: string): string {
+  if (!plainKey.trim()) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getMasterKey(), iv);
+  const encrypted = Buffer.concat([
+    cipher.update(plainKey.trim(), 'utf8'),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptApiKey(payload: string): string {
+  if (!payload || !payload.includes(':')) return '';
+  const [ivHex, tagHex, encHex] = payload.split(':');
+  if (!ivHex || !tagHex || !encHex) return '';
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    getMasterKey(),
+    Buffer.from(ivHex, 'hex')
+  );
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(encHex, 'hex')),
+    decipher.final(),
+  ]);
+  return decrypted.toString('utf8');
+}
+
+export function maskApiKey(encryptedPayload: string): string {
+  try {
+    const plain = decryptApiKey(encryptedPayload);
+    if (!plain) return '';
+    if (plain.length <= 8) return '••••••••';
+    return `${plain.slice(0, 4)}••••${plain.slice(-4)}`;
+  } catch {
+    return '••••(invalid)';
+  }
+}
+
+function buildDefaultSettings(): UnifiedAiSettings {
+  const envGemini = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  const envOpenAi = process.env.OPENAI_API_KEY || '';
+  const envGroq = process.env.GROQ_API_KEY || '';
+
+  const providers: AiProviderConfig[] = [
+    {
+      id: 'gemini-default',
+      name: 'Google Gemini',
+      kind: 'gemini',
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKeyEncrypted: envGemini ? encryptApiKey(envGemini) : '',
+      models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+      isFreeTier: true,
+      enabled: true,
+    },
+    {
+      id: 'openai-default',
+      name: 'OpenAI',
+      kind: 'openai',
+      endpoint: 'https://api.openai.com/v1',
+      apiKeyEncrypted: envOpenAi ? encryptApiKey(envOpenAi) : '',
+      models: ['gpt-4o-mini', 'gpt-4o'],
+      isFreeTier: false,
+      enabled: Boolean(envOpenAi),
+    },
+    {
+      id: 'groq-default',
+      name: 'Groq (Fast / Free Tier)',
+      kind: 'openai_compatible',
+      endpoint: 'https://api.groq.com/openai/v1',
+      apiKeyEncrypted: envGroq ? encryptApiKey(envGroq) : '',
+      models: ['llama-3.3-70b-versatile', 'qwen-qwq-32b'],
+      isFreeTier: true,
+      enabled: Boolean(envGroq),
+    },
+  ];
+
+  const defaultRule: TaskRoutingRule = {
+    primaryProviderId: 'gemini-default',
+    primaryModel: 'gemini-2.5-flash',
+    fallbackProviderId: 'openai-default',
+    fallbackModel: 'gpt-4o-mini',
+    temperature: 0.2,
+    maxTokens: 2048,
+  };
+
+  return {
+    providers,
+    routing: {
+      medical_copilot: { ...defaultRule, temperature: 0.2 },
+      voice_to_text: { ...defaultRule, temperature: 0.1 },
+      clinical_documentation: { ...defaultRule, temperature: 0.15 },
+      terminology_normalization: { ...defaultRule, temperature: 0.1 },
+      clinical_report: { ...defaultRule, temperature: 0.25 },
+      financial_consultant: { ...defaultRule, temperature: 0.3, maxTokens: 3000 },
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadAiSettings(): UnifiedAiSettings {
+  try {
+    if (!fs.existsSync(CONFIG_FILE)) {
+      const defaults = buildDefaultSettings();
+      saveAiSettings(defaults);
+      return defaults;
+    }
+    const raw = fs.readFileSync(CONFIG_FILE, 'utf8');
+    return JSON.parse(raw) as UnifiedAiSettings;
+  } catch {
+    return buildDefaultSettings();
+  }
+}
+
+export function saveAiSettings(settings: UnifiedAiSettings): UnifiedAiSettings {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const next: UnifiedAiSettings = {
+    ...settings,
+    updatedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+/** Returns a safe copy for the Settings UI without any raw API keys. */
+export function getSanitizedAiSettings() {
+  const settings = loadAiSettings();
+  return {
+    updatedAt: settings.updatedAt,
+    routing: settings.routing,
+    providers: settings.providers.map((p) => ({
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      endpoint: p.endpoint,
+      models: p.models,
+      isFreeTier: Boolean(p.isFreeTier),
+      enabled: p.enabled,
+      hasApiKey: Boolean(p.apiKeyEncrypted),
+      maskedApiKey: maskApiKey(p.apiKeyEncrypted),
+    })),
+  };
+}
+
+async function invokeSingleProvider(params: {
+  provider: AiProviderConfig;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  temperature: number;
+  maxTokens: number;
+  expectJson?: boolean;
+}): Promise<string> {
+  const { provider, model, systemPrompt, userPrompt, temperature, maxTokens, expectJson } = params;
+  const apiKey = decryptApiKey(provider.apiKeyEncrypted);
+
+  if (!apiKey && !provider.endpoint.includes('localhost') && !provider.endpoint.includes('127.0.0.1')) {
+    throw new Error(`Provider "${provider.name}" has no API key configured.`);
+  }
+
+  // 1. Google Gemini API
+  if (provider.kind === 'gemini') {
+    const base = provider.endpoint.replace(/\/$/, '');
+    const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature,
+          maxOutputTokens: maxTokens,
+          ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+        },
+      }),
+    });
+    if (!res.ok) throw new Error(`Gemini error (${res.status}): ${await res.text()}`);
+    const data = await res.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('Empty response from Gemini');
+    return text;
+  }
+
+  // 2. Anthropic Claude API
+  if (provider.kind === 'anthropic') {
+    const base = provider.endpoint.replace(/\/$/, '');
+    const res = await fetch(`${base}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        temperature,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
+      }),
+    });
+    if (!res.ok) throw new Error(`Anthropic error (${res.status}): ${await res.text()}`);
+    const data = await res.json();
+    const text = data?.content?.[0]?.text;
+    if (!text) throw new Error('Empty response from Anthropic');
+    return text;
+  }
+
+  // 3. OpenAI & OpenAI-Compatible APIs (Groq, OpenRouter, DeepSeek, Ollama)
+  const base = provider.endpoint.replace(/\/$/, '');
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model,
+      temperature,
+      max_tokens: maxTokens,
+      ...(expectJson ? { response_format: { type: 'json_object' } } : {}),
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`${provider.name} error (${res.status}): ${await res.text()}`);
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content;
+  if (!text) throw new Error(`Empty response from ${provider.name}`);
+  return text;
+}
+
+/**
+ * Executes an AI task using the configured primary provider,
+ * automatically failing over to the configured fallback provider on error.
+ */
+export async function executeAiTask(req: AiCompletionRequest): Promise<AiCompletionResult> {
+  const settings = loadAiSettings();
+  const rule = settings.routing[req.task];
+  if (!rule) throw new Error(`No routing rule found for task: ${req.task}`);
+
+  const temperature = req.temperatureOverride ?? rule.temperature;
+  const maxTokens = req.maxTokensOverride ?? rule.maxTokens;
+
+  const primary = settings.providers.find((p) => p.id === rule.primaryProviderId && p.enabled);
+  const fallback = rule.fallbackProviderId
+    ? settings.providers.find((p) => p.id === rule.fallbackProviderId && p.enabled)
+    : undefined;
+
+  let primaryError: unknown = null;
+
+  if (primary) {
+    try {
+      const text = await invokeSingleProvider({
+        provider: primary,
+        model: rule.primaryModel,
+        systemPrompt: req.systemPrompt,
+        userPrompt: req.userPrompt,
+        temperature,
+        maxTokens,
+        expectJson: req.expectJson,
+      });
+      return {
+        text,
+        providerId: primary.id,
+        providerName: primary.name,
+        model: rule.primaryModel,
+        usedFallback: false,
+      };
+    } catch (err) {
+      primaryError = err;
+      console.warn(`[AI Router] Primary "${primary.name}" failed for ${req.task}:`, err);
+    }
+  }
+
+  if (fallback && rule.fallbackModel) {
+    const text = await invokeSingleProvider({
+      provider: fallback,
+      model: rule.fallbackModel,
+      systemPrompt: req.systemPrompt,
+      userPrompt: req.userPrompt,
+      temperature,
+      maxTokens,
+      expectJson: req.expectJson,
+    });
+    return {
+      text,
+      providerId: fallback.id,
+      providerName: fallback.name,
+      model: rule.fallbackModel,
+      usedFallback: true,
+    };
+  }
+
+  throw new Error(
+    `All AI providers failed for task "${req.task}". Last error: ${
+      primaryError instanceof Error ? primaryError.message : 'No enabled provider configured'
+    }`
+  );
+}
