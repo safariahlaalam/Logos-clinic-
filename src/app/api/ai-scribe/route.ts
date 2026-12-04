@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
+import { executeAiTask } from '@/lib/ai-provider-router';
 import { SpecialtyId } from '@/types/logos';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 interface StructuredScribePayload {
   chiefComplaint: string;
@@ -8,6 +12,8 @@ interface StructuredScribePayload {
   examinationFindings: string;
   diagnosis: string;
   clinicalAdvice: string;
+  allergiesMentioned: string[];
+  uncertainTermsToReview: string[];
   vitalSigns?: {
     bp?: string;
     hr?: string;
@@ -26,7 +32,7 @@ interface StructuredScribePayload {
     instructions?: string;
   }>;
   diagnostics: Array<{
-    type: 'lab' | 'radiology' | 'procedure' | 'other';
+    type: 'lab' | 'radiology' | 'histopathology' | 'procedure' | 'other';
     name: string;
     urgency: 'routine' | 'urgent';
   }>;
@@ -41,208 +47,125 @@ function extractCleanJson<T>(rawText: string): T {
   return JSON.parse(cleaned) as T;
 }
 
-async function callAiModel(
-  systemPrompt: string,
-  userPrompt: string
-): Promise<string | null> {
-  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  const openaiKey = process.env.OPENAI_API_KEY;
-
-  if (geminiKey) {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini API Error (${res.status}): ${errText}`);
-    }
-
-    const json = await res.json();
-    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) throw new Error('Empty response from Gemini API');
-    return text;
-  }
-
-  if (openaiKey) {
-    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${openaiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`OpenAI API Error (${res.status}): ${errText}`);
-    }
-
-    const json = await res.json();
-    const text = json?.choices?.[0]?.message?.content;
-    if (!text) throw new Error('Empty response from OpenAI API');
-    return text;
-  }
-
-  return null;
-}
-
-function buildDeterministicFallbackReport(
-  transcript: string,
-  specialtyId: SpecialtyId
-): StructuredScribePayload {
-  const specialty = getSpecialtyConfig(specialtyId);
-  const firstSentence = transcript.split(/[.،\n]/)[0]?.trim() || transcript.slice(0, 120);
+/**
+ * Safe fallback: preserves the physician's raw dictation WITHOUT inventing
+ * medications, doses, or diagnoses that were not spoken.
+ */
+function buildSafeOfflineFallback(transcript: string): StructuredScribePayload {
+  const firstSentence =
+    transcript.split(/[.،\n]/)[0]?.trim() || transcript.slice(0, 120);
 
   return {
     chiefComplaint: firstSentence,
     historyOfPresentIllness: transcript,
-    examinationFindings:
-      specialty.examinationTemplates?.[0] ||
-      'Patient conscious, oriented, hemodynamically stable. Focused specialty exam documented.',
-    diagnosis:
-      specialty.diagnosesTemplates?.[0] ||
-      `Pending confirmation — ${specialty.nameEn}`,
-    clinicalAdvice:
-      'الالتزام التام بالعلاج الموصوف، مراجعة العيادة عند ظهور أي علامات خطر أو عدم التحسن خلال 48 ساعة.',
-    prescriptions: (specialty.commonMedications || []).slice(0, 2).map((m) => ({
-      drugName: m.drugName,
-      genericName: m.genericName,
-      dosage: m.dosage,
-      frequency: m.frequency,
-      duration: m.duration,
-      instructions: m.instructions,
-    })),
-    diagnostics: (specialty.commonDiagnostics || []).slice(0, 2).map((d) => ({
-      type: d.type,
-      name: d.name,
-      urgency: d.urgency || 'routine',
-    })),
+    examinationFindings: '',
+    diagnosis: '',
+    clinicalAdvice: '',
+    allergiesMentioned: [],
+    uncertainTermsToReview: [
+      'AI provider offline — raw dictation preserved for manual review.',
+    ],
+    prescriptions: [],
+    diagnostics: [],
   };
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const transcript: string = String(body?.transcript || '').trim();
-    const specialtyId: SpecialtyId = (body?.specialtyId ||
-      'internal_medicine') as SpecialtyId;
+    const transcript = String(body?.transcript || '').trim();
+    const outputLanguage: 'en' | 'ar' | 'mixed' = body?.outputLanguage || 'mixed';
+    const specialtyId = (body?.specialtyId || 'internal_medicine') as SpecialtyId;
     const specialty = getSpecialtyConfig(specialtyId);
     const patient = body?.patient || {};
     const currentVitals = body?.currentVitals || {};
 
     if (!transcript) {
       return NextResponse.json(
-        { ok: false, error: 'النص السريري فارغ.' },
+        { ok: false, error: 'النص الصوتي فارغ.' },
         { status: 400 }
       );
     }
 
-    const systemPrompt = `You are an expert clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}).
-Convert the doctor's spoken or written consultation notes (which may mix Iraqi/Arabic dialect and English medical terms) into a clean, accurate, structured clinical record.
-Keep medication names, dosages, and lab/imaging order names accurate in English, while preserving clear clinical descriptions.
-Return ONLY valid JSON matching this exact schema:
+    const systemPrompt = `You are a senior Iraqi clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}).
+You deeply understand natural Iraqi Arabic dialect mixed with English medical terminology.
+Examples of Iraqi dialect clinical normalization:
+- "لعبان نفس" -> Nausea
+- "دگة قلب / خفقان" -> Palpitations
+- "گحة / كحة ببلغم" -> Productive cough
+- "ضيق نفس / اختناق" -> Dyspnea / Shortness of breath
+- "مغص / ألم ببطنه" -> Abdominal pain / colic
+- "حرارة / سخونة" -> Fever
+- "حباية / كبسولة / شراب / إبرة" -> Tablet / Capsule / Syrup / Injection
+- "مرتين باليوم / 1x2 / قبل الأكل / بعد الأكل" -> BID / AC / PC
+
+STRICT SAFETY RULES:
+1. NEVER invent medications, doses, allergies, or exam findings that were NOT stated in the transcript.
+2. Preserve exact drug names, dosages, frequencies, and durations. Standardize drug names to standard English generic/brand spelling.
+3. If a drug dose or term sounds ambiguous, list it inside "uncertainTermsToReview" so the physician verifies it before printing.
+4. Target documentation style: ${
+      outputLanguage === 'en'
+        ? 'Standard English medical terminology'
+        : outputLanguage === 'ar'
+          ? 'Formal Modern Standard Arabic medical terminology (English drug/lab names)'
+          : 'Professional clinical English for diagnoses/meds/labs and clear Arabic/English notes'
+    }.
+
+Return ONLY valid JSON matching this schema:
 {
   "chiefComplaint": "string",
   "historyOfPresentIllness": "string",
   "examinationFindings": "string",
   "diagnosis": "string",
   "clinicalAdvice": "string",
-  "vitalSigns": {
-    "bp": "string",
-    "hr": "string",
-    "temp": "string",
-    "spo2": "string",
-    "rr": "string",
-    "rbs": "string",
-    "weight": "string"
-  },
-  "prescriptions": [
-    {
-      "drugName": "string",
-      "genericName": "string",
-      "dosage": "string",
-      "frequency": "string",
-      "duration": "string",
-      "instructions": "string"
-    }
-  ],
-  "diagnostics": [
-    {
-      "type": "lab",
-      "name": "string",
-      "urgency": "routine"
-    }
-  ]
+  "allergiesMentioned": ["string"],
+  "uncertainTermsToReview": ["string"],
+  "vitalSigns": { "bp": "", "hr": "", "temp": "", "spo2": "", "rr": "", "rbs": "", "weight": "" },
+  "prescriptions": [{ "drugName": "", "genericName": "", "dosage": "", "frequency": "", "duration": "", "instructions": "" }],
+  "diagnostics": [{ "type": "lab|radiology|histopathology|procedure|other", "name": "", "urgency": "routine|urgent" }]
 }`;
 
     const userPrompt = `Specialty: ${specialty.nameEn} (${specialty.nameAr})
-Patient Info: ${JSON.stringify(patient)}
+Patient Context: ${JSON.stringify(patient)}
 Current Vitals: ${JSON.stringify(currentVitals)}
-Consultation Transcript:
+Spoken Iraqi Arabic / Medical Transcript:
 ${transcript}`;
 
     let report: StructuredScribePayload;
-    let usedFallback = false;
+    let mode: 'ai_cloud' | 'offline_safe' = 'ai_cloud';
+    let providerUsed = '';
 
     try {
-      const raw = await callAiModel(systemPrompt, userPrompt);
-      if (raw) {
-        report = extractCleanJson<StructuredScribePayload>(raw);
-      } else {
-        report = buildDeterministicFallbackReport(transcript, specialtyId);
-        usedFallback = true;
-      }
+      const result = await executeAiTask({
+        task: 'clinical_documentation',
+        systemPrompt,
+        userPrompt,
+        expectJson: true,
+      });
+      report = extractCleanJson<StructuredScribePayload>(result.text);
+      providerUsed = `${result.providerName} (${result.model})${result.usedFallback ? ' [fallback]' : ''}`;
     } catch (aiErr) {
-      console.warn('[AI-Scribe Fallback Triggered]:', aiErr);
-      report = buildDeterministicFallbackReport(transcript, specialtyId);
-      usedFallback = true;
+      console.warn('[AI-Scribe Safe Fallback]:', aiErr);
+      report = buildSafeOfflineFallback(transcript);
+      mode = 'offline_safe';
     }
-
-    const normalized = {
-      ...report,
-      prescriptions: report.prescriptions || [],
-      suggestedMedications: report.prescriptions || [],
-      diagnostics: report.diagnostics || [],
-      suggestedDiagnostics: report.diagnostics || [],
-    };
 
     return NextResponse.json({
       ok: true,
-      mode: usedFallback ? 'offline_structured' : 'ai_cloud',
-      report: normalized,
-      data: normalized,
+      mode,
+      providerUsed,
+      report: {
+        ...report,
+        allergiesMentioned: report.allergiesMentioned || [],
+        uncertainTermsToReview: report.uncertainTermsToReview || [],
+        prescriptions: report.prescriptions || [],
+        diagnostics: report.diagnostics || [],
+      },
     });
-  } catch (error: unknown) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Unexpected error in /api/ai-scribe';
-    console.error('[AI-Scribe Error]:', message);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch (error) {
+    return NextResponse.json(
+      { ok: false, error: error instanceof Error ? error.message : 'Scribe error' },
+      { status: 500 }
+    );
   }
 }
