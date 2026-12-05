@@ -21,15 +21,21 @@ function formatModelName(fileName: string): string {
 }
 
 export async function GET() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '');
+  // Checks your new custom name first; change ANATOMY_SUPABASE_URL if you prefer another name
+  const supabaseUrl = (
+    process.env.ANATOMY_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL
+  )?.replace(/\/$/, '');
+
   const supabaseKey =
+    process.env.ANATOMY_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     return NextResponse.json(
       {
-        error: 'لم يتم العثور على مفاتيح Supabase في إعدادات Vercel',
+        error: 'Supabase environment variables are missing in Vercel',
         models: [],
       },
       { status: 500 }
@@ -59,7 +65,7 @@ export async function GET() {
     if (!response.ok) {
       const errorText = await response.text();
       return NextResponse.json(
-        { error: 'فشل جلب الملفات من Supabase', details: errorText, models: [] },
+        { error: 'Failed to fetch files from Supabase', details: errorText, models: [] },
         { status: response.status }
       );
     }
@@ -81,7 +87,7 @@ export async function GET() {
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'حدث خطأ أثناء الاتصال بـ Supabase',
+        error: 'Error connecting to Supabase',
         details: error instanceof Error ? error.message : String(error),
         models: [],
       },
