@@ -7,25 +7,34 @@ import {
   readLanState,
   writeLanState,
 } from '@/lib/lan-sync-store';
+import {
+  LAN_SESSION_COOKIE,
+  createLanSessionToken,
+  getAuthenticatedRole,
+} from '@/lib/lan-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function getRequestRole(req: NextRequest): ClinicUserRole {
-  return req.headers.get('x-clinic-role') === 'doctor' ? 'doctor' : 'secretary';
-}
-
 export async function GET(req: NextRequest) {
   const state = readLanState();
-  const role = getRequestRole(req);
-
-  // Strip clinical visit details if secretary lacks explicit doctor authorization
+  const role = getAuthenticatedRole(req);
   const canViewClinical = checkRolePermission(role, 'doctor', state.accessControl);
+  const query = (req.nextUrl.searchParams.get('q') || '').trim().toLowerCase();
 
-  const safePatients = state.patients.map((p) => ({
+  let patients = state.patients.map((p) => ({
     ...p,
     visits: canViewClinical ? p.visits : [],
   }));
+
+  if (query) {
+    patients = patients.filter(
+      (p) =>
+        p.fullName.toLowerCase().includes(query) ||
+        (p.patientCode || '').toLowerCase().includes(query) ||
+        (p.phone || '').toLowerCase().includes(query)
+    );
+  }
 
   return NextResponse.json({
     ok: true,
@@ -39,7 +48,7 @@ export async function GET(req: NextRequest) {
         state.accessControl.secretaryCanAccessDoctorWorkspace,
     },
     connectedDevices: Array.from(connectedLanClients.values()),
-    patients: safePatients,
+    patients,
     queue: state.queue,
   });
 }
@@ -47,12 +56,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const role = getRequestRole(req);
+    const role = getAuthenticatedRole(req);
     const state = readLanState();
 
-    // 1) Role Login via PIN
+    // 1) Authenticate via PIN and set signed HttpOnly cookie
     if (body.action === 'authenticate') {
-      const requestedRole = body.role as ClinicUserRole;
+      const requestedRole: ClinicUserRole =
+        body.role === 'doctor' ? 'doctor' : 'secretary';
       const pin = String(body.pin || '').trim();
       const validPin =
         requestedRole === 'doctor'
@@ -65,7 +75,9 @@ export async function POST(req: NextRequest) {
           { status: 401 }
         );
       }
-      return NextResponse.json({
+
+      const token = createLanSessionToken(requestedRole);
+      const res = NextResponse.json({
         ok: true,
         role: requestedRole,
         canAccessDoctorWorkspace: checkRolePermission(
@@ -74,9 +86,33 @@ export async function POST(req: NextRequest) {
           state.accessControl
         ),
       });
+      res.cookies.set(LAN_SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 60 * 60 * 12,
+      });
+      return res;
     }
 
-    // 2) Doctor-Only: Toggle Secretary Authorization for Doctor Workspace
+    // Optimistic concurrency check when client provides expectedVersion
+    if (
+      typeof body.expectedVersion === 'number' &&
+      body.expectedVersion !== state.version
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          conflict: true,
+          currentVersion: state.version,
+          error: 'تم تحديث البيانات من جهاز آخر. يرجى تحديث الحالة وإعادة المحاولة.',
+        },
+        { status: 409 }
+      );
+    }
+
+    // 2) Doctor-only: toggle secretary authorization
     if (body.action === 'set_secretary_permission') {
       if (role !== 'doctor') {
         return NextResponse.json(
@@ -94,7 +130,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, version: next.version });
     }
 
-    // 3) Upsert Patient (deduplicates by patientCode or fullName + phone)
+    // 3) Upsert Patient (preserves unique patientCode & reception drug allergies)
     if (body.action === 'upsert_patient') {
       const incoming = body.patient;
       if (!incoming?.fullName?.trim()) {
@@ -123,7 +159,9 @@ export async function POST(req: NextRequest) {
           ...incoming,
           id: existing.id,
           patientCode: existing.patientCode,
-          // Only allow doctor/authorized user to overwrite clinical visits
+          allergies: Array.isArray(incoming.allergies)
+            ? incoming.allergies
+            : existing.allergies,
           visits: checkRolePermission(role, 'doctor', state.accessControl)
             ? incoming.visits ?? existing.visits
             : existing.visits,
@@ -138,10 +176,13 @@ export async function POST(req: NextRequest) {
           patientCode: gen.code,
           fullName: incoming.fullName.trim(),
           phone: incoming.phone || '',
-          age: incoming.age,
-          gender: incoming.gender,
+          age: incoming.age ?? '',
+          gender: incoming.gender ?? '',
           allergies: Array.isArray(incoming.allergies) ? incoming.allergies : [],
-          visits: Array.isArray(incoming.visits) ? incoming.visits : [],
+          visits: checkRolePermission(role, 'doctor', state.accessControl) &&
+            Array.isArray(incoming.visits)
+            ? incoming.visits
+            : [],
           updatedAt: new Date().toISOString(),
         };
         patients = [savedPatient, ...patients];
@@ -155,10 +196,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4) Add / Update Queue Entry (optimistic conflict check)
+    // 4) Upsert Queue Entry (prevent duplicate active queue entry for same patientCode)
     if (body.action === 'upsert_queue_entry') {
       const entry = body.entry;
       const exists = state.queue.some((q) => q.id === entry.id);
+      if (
+        !exists &&
+        entry.patientCode &&
+        state.queue.some(
+          (q) => q.patientCode === entry.patientCode && q.status !== 'done'
+        )
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'هذا المريض موجود مسبقاً في الطابور النشط.' },
+          { status: 409 }
+        );
+      }
+
       const nextQueue = exists
         ? state.queue.map((q) =>
             q.id === entry.id
