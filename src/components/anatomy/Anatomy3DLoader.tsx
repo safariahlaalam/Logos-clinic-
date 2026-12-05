@@ -3,7 +3,10 @@
 import dynamic from 'next/dynamic';
 
 const HighResAnatomy3DViewer = dynamic(
-  () => import('@/components/HighResAnatomy3DViewer'),
+  () =>
+    import('@/components/HighResAnatomy3DViewer').then(
+      (mod) => mod.default || mod.HighResAnatomy3DViewer
+    ),
   {
     ssr: false,
     loading: () => (
@@ -17,4 +20,5 @@ const HighResAnatomy3DViewer = dynamic(
   }
 );
 
+export { HighResAnatomy3DViewer, HighResAnatomy3DViewer as Anatomy3DLoader };
 export default HighResAnatomy3DViewer;
