@@ -18,10 +18,12 @@ export function createLanSessionToken(role: ClinicUserRole): string {
     JSON.stringify({ role, exp: Date.now() + SESSION_TTL_MS }),
     'utf8'
   ).toString('base64url');
+
   const sig = crypto
     .createHmac('sha256', getSigningSecret())
     .update(payload)
     .digest('base64url');
+
   return `${payload}.${sig}`;
 }
 
@@ -47,6 +49,7 @@ export function verifyLanSessionToken(token?: string | null): ClinicUserRole | n
       role?: ClinicUserRole;
       exp?: number;
     };
+
     if (!parsed.exp || parsed.exp < Date.now()) return null;
     if (parsed.role === 'doctor' || parsed.role === 'secretary') {
       return parsed.role;
