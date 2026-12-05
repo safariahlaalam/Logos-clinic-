@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     const role = getAuthenticatedRole(req);
     const state = readLanState();
 
-    // 1) Authenticate via PIN and set signed HttpOnly cookie
+    // 1) Authenticate via PIN and issue signed HttpOnly session cookie
     if (body.action === 'authenticate') {
       const requestedRole: ClinicUserRole =
         body.role === 'doctor' ? 'doctor' : 'secretary';
@@ -86,6 +86,7 @@ export async function POST(req: NextRequest) {
           state.accessControl
         ),
       });
+
       res.cookies.set(LAN_SESSION_COOKIE, token, {
         httpOnly: true,
         sameSite: 'lax',
@@ -93,10 +94,24 @@ export async function POST(req: NextRequest) {
         path: '/',
         maxAge: 60 * 60 * 12,
       });
+
       return res;
     }
 
-    // Optimistic concurrency check when client provides expectedVersion
+    // 2) Clear session cookie
+    if (body.action === 'logout') {
+      const res = NextResponse.json({ ok: true });
+      res.cookies.set(LAN_SESSION_COOKIE, '', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 0,
+      });
+      return res;
+    }
+
+    // 3) Optimistic concurrency check when client provides expectedVersion
     if (
       typeof body.expectedVersion === 'number' &&
       body.expectedVersion !== state.version
@@ -112,7 +127,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2) Doctor-only: toggle secretary authorization
+    // 4) Doctor-only: toggle secretary authorization to enter Doctor workspace
     if (body.action === 'set_secretary_permission') {
       if (role !== 'doctor') {
         return NextResponse.json(
@@ -120,6 +135,7 @@ export async function POST(req: NextRequest) {
           { status: 403 }
         );
       }
+
       const next = writeLanState({
         ...state,
         accessControl: {
@@ -127,10 +143,11 @@ export async function POST(req: NextRequest) {
           secretaryCanAccessDoctorWorkspace: Boolean(body.allowDoctorAccess),
         },
       });
+
       return NextResponse.json({ ok: true, version: next.version });
     }
 
-    // 3) Upsert Patient (preserves unique patientCode & reception drug allergies)
+    // 5) Upsert Patient (preserves unique patientCode & reception drug allergies)
     if (body.action === 'upsert_patient') {
       const incoming = body.patient;
       if (!incoming?.fullName?.trim()) {
@@ -151,6 +168,7 @@ export async function POST(req: NextRequest) {
       let patients = [...state.patients];
       let lastPatientSequence = state.lastPatientSequence;
       let savedPatient;
+      const canModifyVisits = checkRolePermission(role, 'doctor', state.accessControl);
 
       if (existingIdx >= 0) {
         const existing = patients[existingIdx];
@@ -162,7 +180,7 @@ export async function POST(req: NextRequest) {
           allergies: Array.isArray(incoming.allergies)
             ? incoming.allergies
             : existing.allergies,
-          visits: checkRolePermission(role, 'doctor', state.accessControl)
+          visits: canModifyVisits
             ? incoming.visits ?? existing.visits
             : existing.visits,
           updatedAt: new Date().toISOString(),
@@ -179,10 +197,8 @@ export async function POST(req: NextRequest) {
           age: incoming.age ?? '',
           gender: incoming.gender ?? '',
           allergies: Array.isArray(incoming.allergies) ? incoming.allergies : [],
-          visits: checkRolePermission(role, 'doctor', state.accessControl) &&
-            Array.isArray(incoming.visits)
-            ? incoming.visits
-            : [],
+          visits:
+            canModifyVisits && Array.isArray(incoming.visits) ? incoming.visits : [],
           updatedAt: new Date().toISOString(),
         };
         patients = [savedPatient, ...patients];
@@ -196,10 +212,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4) Upsert Queue Entry (prevent duplicate active queue entry for same patientCode)
+    // 6) Upsert Queue Entry (prevents duplicate active queue entry for same patientCode)
     if (body.action === 'upsert_queue_entry') {
       const entry = body.entry;
       const exists = state.queue.some((q) => q.id === entry.id);
+
       if (
         !exists &&
         entry.patientCode &&
@@ -230,18 +247,30 @@ export async function POST(req: NextRequest) {
           ];
 
       const next = writeLanState({ ...state, queue: nextQueue });
-      return NextResponse.json({ ok: true, version: next.version, queue: next.queue });
+      return NextResponse.json({
+        ok: true,
+        version: next.version,
+        queue: next.queue,
+      });
     }
 
+    // 7) Remove Queue Entry
     if (body.action === 'remove_queue_entry' && body.id) {
       const next = writeLanState({
         ...state,
         queue: state.queue.filter((q) => q.id !== body.id),
       });
-      return NextResponse.json({ ok: true, version: next.version, queue: next.queue });
+      return NextResponse.json({
+        ok: true,
+        version: next.version,
+        queue: next.queue,
+      });
     }
 
-    return NextResponse.json({ ok: false, error: 'Unsupported action' }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: 'Unsupported action' },
+      { status: 400 }
+    );
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : 'LAN Sync Error' },
