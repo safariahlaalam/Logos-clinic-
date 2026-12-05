@@ -5,22 +5,136 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import {
-  AlertCircle,
-  Box,
-  FolderOpen,
-  Grid3X3,
-  Info,
-  Loader2,
-  Maximize2,
-  Minimize2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  X,
-} from 'lucide-react';
+
+type IconProps = { className?: string };
+
+const SvgIcon = ({
+  className = 'h-4 w-4',
+  children,
+}: IconProps & { children: React.ReactNode }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
+
+const AlertCircleIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="8" x2="12" y2="12" />
+    <line x1="12" y1="16" x2="12.01" y2="16" />
+  </SvgIcon>
+);
+
+const BoxIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+    <path d="m3.3 7 8.7 5 8.7-5" />
+    <path d="M12 22V12" />
+  </SvgIcon>
+);
+
+const FolderOpenIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+  </SvgIcon>
+);
+
+const GridIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M3 9h18" />
+    <path d="M3 15h18" />
+    <path d="M9 3v18" />
+    <path d="M15 3v18" />
+  </SvgIcon>
+);
+
+const InfoIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 16v-4" />
+    <path d="M12 8h.01" />
+  </SvgIcon>
+);
+
+const LoaderIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+  </SvgIcon>
+);
+
+const MaximizeIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <polyline points="15 3 21 3 21 9" />
+    <polyline points="9 21 3 21 3 15" />
+    <line x1="21" y1="3" x2="14" y2="10" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </SvgIcon>
+);
+
+const MinimizeIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <polyline points="4 14 10 14 10 20" />
+    <polyline points="20 10 14 10 14 4" />
+    <line x1="14" y1="10" x2="21" y2="3" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </SvgIcon>
+);
+
+const PanelCloseIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+    <path d="m16 15-3-3 3-3" />
+  </SvgIcon>
+);
+
+const PanelOpenIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+    <path d="m14 9 3 3-3 3" />
+  </SvgIcon>
+);
+
+const RefreshIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+    <path d="M8 16H3v5" />
+  </SvgIcon>
+);
+
+const RotateResetIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </SvgIcon>
+);
+
+const SearchIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.3-4.3" />
+  </SvgIcon>
+);
+
+const CloseIcon = ({ className }: IconProps) => (
+  <SvgIcon className={className}>
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </SvgIcon>
+);
 
 export interface AnatomyModel {
   id: string;
@@ -32,33 +146,40 @@ export interface AnatomyModel {
   url: string;
 }
 
-interface StorageListItem {
-  id: string | null;
-  name: string;
-  metadata?: {
-    size?: number;
-    mimetype?: string;
-  } | null;
+interface ApiModelItem {
+  id?: string;
+  name?: string;
+  fileName?: string;
+  path?: string;
+  category?: string;
+  size?: number | null;
+  sizeBytes?: number | null;
+  url: string;
 }
 
 interface HighResAnatomy3DViewerProps {
   /** Optional filename, path, or title to select initially (e.g. "heart" or "cardiology/heart.glb") */
   initialModel?: string;
-  /** Optional override for the Supabase Storage bucket name (defaults to NEXT_PUBLIC_ANATOMY_BUCKET or "anatomy") */
+  /** Optional bucket name override */
   bucketName?: string;
   className?: string;
 }
 
-const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
-const SUPABASE_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  '';
-const DEFAULT_BUCKET = process.env.NEXT_PUBLIC_ANATOMY_BUCKET || 'anatomy';
-
 const MODEL_EXTENSION_REGEX = /\.(glb|gltf)$/i;
-const ACRONYMS = new Set(['gi', 'cns', 'pns', 'ent', 'tmj', 'acl', 'mcl', 'pcl', 'lcl', '3d', 'ct', 'mri']);
+const ACRONYMS = new Set([
+  'gi',
+  'cns',
+  'pns',
+  'ent',
+  'tmj',
+  'acl',
+  'mcl',
+  'pcl',
+  'lcl',
+  '3d',
+  'ct',
+  'mri',
+]);
 
 function formatLabel(raw: string): string {
   const withoutExt = raw.replace(MODEL_EXTENSION_REGEX, '');
@@ -82,105 +203,54 @@ function formatFileSize(bytes: number | null): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function buildPublicModelUrl(bucket: string, path: string): string {
-  const encodedPath = path
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-  return `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(bucket)}/${encodedPath}`;
-}
+async function fetchModelsFromApi(signal?: AbortSignal): Promise<AnatomyModel[]> {
+  const response = await fetch('/api/anatomy-models', {
+    method: 'GET',
+    cache: 'no-store',
+    signal,
+  });
 
-async function fetchAllBucketModels(
-  bucket: string,
-  signal?: AbortSignal
-): Promise<AnatomyModel[]> {
-  if (!SUPABASE_URL) {
-    throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL environment variable.');
-  }
-  if (!SUPABASE_KEY) {
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
     throw new Error(
-      'Missing NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable.'
+      errorData?.error || `Failed to load anatomy models (${response.status})`
     );
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    apikey: SUPABASE_KEY,
-  };
+  const data = await response.json();
+  const rawModels: ApiModelItem[] = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.models)
+      ? data.models
+      : [];
 
-  // Legacy anon keys are JWTs (start with "eyJ"); new sb_publishable_ keys only use the apikey header.
-  if (SUPABASE_KEY.startsWith('eyJ')) {
-    headers.Authorization = `Bearer ${SUPABASE_KEY}`;
-  }
+  return rawModels
+    .filter((item) => Boolean(item?.url))
+    .map((item, idx) => {
+      const fileName = item.fileName || item.path || `model-${idx + 1}.glb`;
+      const fullPath = item.path || fileName;
+      const topFolder = fullPath.includes('/') ? fullPath.split('/')[0] : '';
+      const rawSize =
+        typeof item.sizeBytes === 'number'
+          ? item.sizeBytes
+          : typeof item.size === 'number'
+            ? item.size
+            : null;
 
-  const results: AnatomyModel[] = [];
-
-  async function scanPrefix(prefix: string): Promise<void> {
-    const limit = 100;
-    let offset = 0;
-
-    while (true) {
-      const response = await fetch(
-        `${SUPABASE_URL}/storage/v1/object/list/${encodeURIComponent(bucket)}`,
-        {
-          method: 'POST',
-          headers,
-          signal,
-          body: JSON.stringify({
-            prefix,
-            limit,
-            offset,
-            sortBy: { column: 'name', order: 'asc' },
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => '');
-        throw new Error(
-          `Supabase Storage list failed (${response.status}): ${errorText || response.statusText}`
-        );
-      }
-
-      const items: StorageListItem[] = await response.json();
-      if (!Array.isArray(items) || items.length === 0) break;
-
-      for (const item of items) {
-        if (!item?.name || item.name === '.emptyFolderPlaceholder') continue;
-
-        const fullPath = prefix ? `${prefix}/${item.name}` : item.name;
-
-        // Supabase Storage returns id === null for folders
-        if (item.id === null) {
-          await scanPrefix(fullPath);
-          continue;
-        }
-
-        if (MODEL_EXTENSION_REGEX.test(item.name)) {
-          const topFolder = fullPath.includes('/') ? fullPath.split('/')[0] : '';
-          results.push({
-            id: fullPath,
-            name: formatLabel(item.name),
-            fileName: item.name,
-            path: fullPath,
-            category: topFolder ? formatLabel(topFolder) : 'General',
-            sizeBytes: typeof item.metadata?.size === 'number' ? item.metadata.size : null,
-            url: buildPublicModelUrl(bucket, fullPath),
-          });
-        }
-      }
-
-      if (items.length < limit) break;
-      offset += limit;
-    }
-  }
-
-  await scanPrefix('');
-
-  return results.sort((a, b) => {
-    const catCompare = a.category.localeCompare(b.category);
-    return catCompare !== 0 ? catCompare : a.name.localeCompare(b.name);
-  });
+      return {
+        id: item.id || fullPath,
+        name: item.name || formatLabel(fileName),
+        fileName,
+        path: fullPath,
+        category: item.category || (topFolder ? formatLabel(topFolder) : 'General'),
+        sizeBytes: rawSize,
+        url: item.url,
+      };
+    })
+    .sort((a, b) => {
+      const catCompare = a.category.localeCompare(b.category);
+      return catCompare !== 0 ? catCompare : a.name.localeCompare(b.name);
+    });
 }
 
 function disposeObject(object: THREE.Object3D) {
@@ -202,9 +272,9 @@ function disposeObject(object: THREE.Object3D) {
   });
 }
 
-export default function HighResAnatomy3DViewer({
+export function HighResAnatomy3DViewer({
   initialModel,
-  bucketName = DEFAULT_BUCKET,
+  bucketName = 'anatomy',
   className = '',
 }: HighResAnatomy3DViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -244,14 +314,14 @@ export default function HighResAnatomy3DViewer({
     wireframeRef.current = wireframe;
   }, [wireframe]);
 
-  // Fetch all models dynamically from Supabase Storage
+  // Fetch all models dynamically from /api/anatomy-models
   const loadCatalog = useCallback(
     async (signal?: AbortSignal) => {
       setIsCatalogLoading(true);
       setCatalogError(null);
 
       try {
-        const fetchedModels = await fetchAllBucketModels(bucketName, signal);
+        const fetchedModels = await fetchModelsFromApi(signal);
         setModels(fetchedModels);
 
         if (fetchedModels.length === 0) {
@@ -282,9 +352,9 @@ export default function HighResAnatomy3DViewer({
         });
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
-        console.error('Failed to list Supabase anatomy models:', err);
+        console.error('Failed to load anatomy models:', err);
         setCatalogError(
-          err instanceof Error ? err.message : 'Unable to load 3D model list from Supabase.'
+          err instanceof Error ? err.message : 'Unable to load 3D model list.'
         );
       } finally {
         if (!signal?.aborted) {
@@ -292,7 +362,7 @@ export default function HighResAnatomy3DViewer({
         }
       }
     },
-    [bucketName, initialModel]
+    [initialModel]
   );
 
   useEffect(() => {
@@ -323,10 +393,14 @@ export default function HighResAnatomy3DViewer({
   const clearMeshHighlight = useCallback(() => {
     const prevMesh = highlightedMeshRef.current;
     if (prevMesh) {
-      const mats = Array.isArray(prevMesh.material) ? prevMesh.material : [prevMesh.material];
+      const mats = Array.isArray(prevMesh.material)
+        ? prevMesh.material
+        : [prevMesh.material];
       mats.forEach((mat) => {
         if (mat && 'emissive' in mat && mat.userData?.__origEmissiveHex !== undefined) {
-          (mat as THREE.MeshStandardMaterial).emissive.setHex(mat.userData.__origEmissiveHex);
+          (mat as THREE.MeshStandardMaterial).emissive.setHex(
+            mat.userData.__origEmissiveHex
+          );
         }
       });
       highlightedMeshRef.current = null;
@@ -345,7 +419,6 @@ export default function HighResAnatomy3DViewer({
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
 
-    // Center the model at the origin and normalize scale
     object.position.sub(center);
     const maxDim = Math.max(size.x, size.y, size.z);
     if (maxDim > 0) {
@@ -386,7 +459,6 @@ export default function HighResAnatomy3DViewer({
     host.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Studio medical lighting rig
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
     scene.add(ambientLight);
 
@@ -405,7 +477,6 @@ export default function HighResAnatomy3DViewer({
     rimLight.position.set(0, -4, -5);
     scene.add(rimLight);
 
-    // Controls
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
@@ -415,12 +486,10 @@ export default function HighResAnatomy3DViewer({
     controls.autoRotateSpeed = 1.0;
     controlsRef.current = controls;
 
-    // DRACO decoder for compressed medical GLB models
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
     dracoLoaderRef.current = dracoLoader;
 
-    // Click-to-inspect sub-mesh parts
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
 
@@ -434,7 +503,7 @@ export default function HighResAnatomy3DViewer({
       if (!start || !currentModelRef.current) return;
 
       const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-      if (moved > 5) return; // User dragged to orbit, not clicked
+      if (moved > 5) return;
 
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -468,7 +537,6 @@ export default function HighResAnatomy3DViewer({
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
-    // Resize handling
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width: newW, height: newH } = entry.contentRect;
@@ -480,7 +548,6 @@ export default function HighResAnatomy3DViewer({
     });
     resizeObserver.observe(host);
 
-    // Animation loop
     let animId = 0;
     const animate = () => {
       animId = requestAnimationFrame(animate);
@@ -511,7 +578,7 @@ export default function HighResAnatomy3DViewer({
     };
   }, [clearMeshHighlight]);
 
-  // Load selected GLB/GLTF model from Supabase Storage
+  // Load selected GLB/GLTF model
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene || !selectedModel) return;
@@ -544,7 +611,6 @@ export default function HighResAnatomy3DViewer({
         }
 
         const root = gltf.scene;
-        // Clone materials per mesh so click-highlighting one part never highlights sibling meshes
         root.traverse((child) => {
           if ((child as THREE.Mesh).isMesh) {
             const mesh = child as THREE.Mesh;
@@ -586,7 +652,6 @@ export default function HighResAnatomy3DViewer({
     );
   }, [selectedModel, bucketName, reloadNonce, fitCameraToObject, clearMeshHighlight]);
 
-  // Toggle wireframe on active model
   useEffect(() => {
     const model = currentModelRef.current;
     if (!model) return;
@@ -603,14 +668,12 @@ export default function HighResAnatomy3DViewer({
     });
   }, [wireframe]);
 
-  // Toggle auto-rotate
   useEffect(() => {
     if (controlsRef.current) {
       controlsRef.current.autoRotate = autoRotate;
     }
   }, [autoRotate]);
 
-  // Fullscreen sync
   useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -649,10 +712,9 @@ export default function HighResAnatomy3DViewer({
       {/* Left Sidebar: Dynamic Supabase Model Catalog */}
       {sidebarOpen && (
         <aside className="z-20 flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/95">
-          {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-3">
             <div className="flex items-center gap-2">
-              <Box className="h-4 w-4 text-sky-400" />
+              <BoxIcon className="h-4 w-4 text-sky-400" />
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 Anatomy Library
               </span>
@@ -666,10 +728,10 @@ export default function HighResAnatomy3DViewer({
               <button
                 type="button"
                 onClick={() => loadCatalog()}
-                title="Refresh models from Supabase"
+                title="Refresh models"
                 className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isCatalogLoading ? 'animate-spin' : ''}`} />
+                <RefreshIcon className={`h-3.5 w-3.5 ${isCatalogLoading ? 'animate-spin' : ''}`} />
               </button>
               <button
                 type="button"
@@ -677,15 +739,14 @@ export default function HighResAnatomy3DViewer({
                 title="Collapse sidebar"
                 className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
               >
-                <PanelLeftClose className="h-4 w-4" />
+                <PanelCloseIcon className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          {/* Search Bar */}
           <div className="border-b border-slate-800/80 p-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
                 value={searchQuery}
@@ -699,12 +760,11 @@ export default function HighResAnatomy3DViewer({
                   onClick={() => setSearchQuery('')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <CloseIcon className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
 
-            {/* Category / Folder Pills (shown automatically when bucket has subfolders) */}
             {categories.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
                 {categories.map((cat) => (
@@ -725,12 +785,11 @@ export default function HighResAnatomy3DViewer({
             )}
           </div>
 
-          {/* Scrollable Model List */}
           <div className="flex-1 space-y-1 overflow-y-auto p-2">
             {isCatalogLoading ? (
               <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-400">
-                <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
-                <span className="text-xs">Loading models from Supabase...</span>
+                <LoaderIcon className="h-5 w-5 animate-spin text-sky-400" />
+                <span className="text-xs">Loading models...</span>
               </div>
             ) : catalogError ? (
               <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs text-rose-200">
@@ -746,18 +805,12 @@ export default function HighResAnatomy3DViewer({
               </div>
             ) : filteredModels.length === 0 ? (
               <div className="flex flex-col items-center justify-center px-3 py-10 text-center text-slate-400">
-                <FolderOpen className="mb-2 h-6 w-6 text-slate-600" />
+                <FolderOpenIcon className="mb-2 h-6 w-6 text-slate-600" />
                 <p className="text-xs font-medium text-slate-300">
                   {models.length === 0
                     ? `No .glb models returned from "${bucketName}"`
                     : 'No matching models'}
                 </p>
-                {models.length === 0 && (
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    Upload .glb/.gltf files to your Supabase &quot;{bucketName}&quot; bucket and
-                    ensure a public SELECT policy is enabled under Storage → Policies.
-                  </p>
-                )}
               </div>
             ) : (
               filteredModels.map((model) => {
@@ -777,7 +830,9 @@ export default function HighResAnatomy3DViewer({
                     <div className="truncate text-sm font-medium">{model.name}</div>
                     <div className="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
                       <span className="truncate">{model.category}</span>
-                      {sizeLabel && <span className="ml-2 shrink-0 text-slate-500">{sizeLabel}</span>}
+                      {sizeLabel && (
+                        <span className="ml-2 shrink-0 text-slate-500">{sizeLabel}</span>
+                      )}
                     </div>
                   </button>
                 );
@@ -791,7 +846,6 @@ export default function HighResAnatomy3DViewer({
       <div className="relative flex-1">
         <div ref={canvasHostRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
-        {/* Top-Left Sidebar Toggle + Active Model Title */}
         <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
           {!sidebarOpen && (
             <button
@@ -800,7 +854,7 @@ export default function HighResAnatomy3DViewer({
               title="Open anatomy library"
               className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-200 backdrop-blur transition hover:bg-slate-800"
             >
-              <PanelLeftOpen className="h-4 w-4 text-sky-400" />
+              <PanelOpenIcon className="h-4 w-4 text-sky-400" />
               Models ({models.length})
             </button>
           )}
@@ -812,7 +866,6 @@ export default function HighResAnatomy3DViewer({
           )}
         </div>
 
-        {/* Top-Right Toolbar */}
         <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/85 p-1.5 backdrop-blur">
           <button
             type="button"
@@ -820,7 +873,7 @@ export default function HighResAnatomy3DViewer({
             title="Reset Camera"
             className="rounded-md p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateResetIcon className="h-4 w-4" />
           </button>
           <button
             type="button"
@@ -832,7 +885,7 @@ export default function HighResAnatomy3DViewer({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshIcon className="h-4 w-4" />
           </button>
           <button
             type="button"
@@ -844,7 +897,7 @@ export default function HighResAnatomy3DViewer({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            <Grid3X3 className="h-4 w-4" />
+            <GridIcon className="h-4 w-4" />
           </button>
           <button
             type="button"
@@ -852,14 +905,17 @@ export default function HighResAnatomy3DViewer({
             title="Toggle Fullscreen"
             className="rounded-md p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white"
           >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            {isFullscreen ? (
+              <MinimizeIcon className="h-4 w-4" />
+            ) : (
+              <MaximizeIcon className="h-4 w-4" />
+            )}
           </button>
         </div>
 
-        {/* Bottom-Left Clicked Structure Inspector */}
         {selectedPartName && (
           <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg border border-sky-500/40 bg-slate-900/90 px-3 py-1.5 text-xs text-sky-200 backdrop-blur">
-            <Info className="h-3.5 w-3.5 text-sky-400" />
+            <InfoIcon className="h-3.5 w-3.5 text-sky-400" />
             <span>
               Selected: <strong className="text-white">{selectedPartName}</strong>
             </span>
@@ -868,15 +924,14 @@ export default function HighResAnatomy3DViewer({
               onClick={clearMeshHighlight}
               className="ml-1 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
             >
-              <X className="h-3 w-3" />
+              <CloseIcon className="h-3 w-3" />
             </button>
           </div>
         )}
 
-        {/* Loading Overlay */}
         {isLoadingModel && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/75 backdrop-blur-sm">
-            <Loader2 className="h-8 w-8 animate-spin text-sky-400" />
+            <LoaderIcon className="h-8 w-8 animate-spin text-sky-400" />
             <div className="text-sm font-medium text-slate-200">
               Loading {selectedModel?.name}
               {loadProgress > 0 && loadProgress < 100 ? ` (${loadProgress}%)` : '...'}
@@ -884,10 +939,9 @@ export default function HighResAnatomy3DViewer({
           </div>
         )}
 
-        {/* Error Overlay */}
         {modelError && !isLoadingModel && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/85 p-6 text-center">
-            <AlertCircle className="h-10 w-10 text-rose-400" />
+            <AlertCircleIcon className="h-10 w-10 text-rose-400" />
             <p className="max-w-md text-sm text-slate-200">{modelError}</p>
             <button
               type="button"
@@ -899,7 +953,6 @@ export default function HighResAnatomy3DViewer({
           </div>
         )}
 
-        {/* Bottom-Right Controls Hint */}
         <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-md bg-slate-900/75 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur">
           Drag to rotate · Scroll to zoom · Click part to inspect
         </div>
@@ -907,3 +960,5 @@ export default function HighResAnatomy3DViewer({
     </div>
   );
 }
+
+export default HighResAnatomy3DViewer;
