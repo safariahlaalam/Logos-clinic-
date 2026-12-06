@@ -7,6 +7,8 @@ import {
   verifyClinicDeviceHeartbeat,
 } from '@/lib/super-admin-store';
 import { LicenseTier } from '@/types/logos';
+import { withStores } from '@/lib/persistence/with-stores';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 
 function isAuthorizedOwner(req: NextRequest): boolean {
   // The owner key must be configured; a hard-coded fallback is only tolerated in development.
@@ -21,7 +23,7 @@ function isAuthorizedOwner(req: NextRequest): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get('mode');
 
   // مسار عام للعيادات لفحص حالة الترخيص وأوامر المسح عن بُعد
@@ -40,7 +42,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ ok: true, ...data });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json();
 
@@ -106,4 +108,12 @@ export async function POST(req: NextRequest) {
     console.error('Super-Admin API Error:', error);
     return NextResponse.json({ ok: false, error: 'خطأ في الخادم' }, { status: 500 });
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function GET(req: NextRequest) {
+  return withStores([__adminStore], () => handleGET(req));
+}
+export async function POST(req: NextRequest) {
+  return withStores([__adminStore], () => handlePOST(req));
 }

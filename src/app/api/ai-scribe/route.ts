@@ -10,6 +10,8 @@ import { getServerLanSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
+import { withStores } from '@/lib/persistence/with-stores';
+import { aiSettingsStore as __aiStore } from '@/lib/ai-provider-router';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -121,10 +123,10 @@ function buildSafeOfflineFallback(transcript: string): StructuredScribePayload {
   };
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const session = await getServerLanSession();
-    const lanSnap = lanSyncStore.getSnapshot();
+    const lanSnap = (await lanSyncStore.refresh());
 
     if (
       !hasClinicPermission(
@@ -293,4 +295,9 @@ ${safeTranscript}`;
       { status: 500 }
     );
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function POST(req: NextRequest) {
+  return withStores([__aiStore], () => handlePOST(req));
 }

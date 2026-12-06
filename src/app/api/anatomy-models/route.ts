@@ -9,31 +9,26 @@ import {
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
+import { PersistentDocument } from '@/lib/persistence/document-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ANNOTATIONS_FILE = path.join(
-  process.cwd(),
-  '.logos-data',
-  'anatomy-annotations.json'
-);
+const globalForAnnotations = globalThis as unknown as {
+  __logosAnatomyAnnotationsDoc?: PersistentDocument<ClinicalAnatomyAnnotation[]>;
+};
 
-function readSavedAnnotations(): ClinicalAnatomyAnnotation[] {
-  try {
-    if (!fs.existsSync(ANNOTATIONS_FILE)) return [];
-    const raw = fs.readFileSync(ANNOTATIONS_FILE, 'utf-8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeSavedAnnotations(items: ClinicalAnatomyAnnotation[]): void {
-  fs.mkdirSync(path.dirname(ANNOTATIONS_FILE), { recursive: true });
-  fs.writeFileSync(ANNOTATIONS_FILE, JSON.stringify(items, null, 2), 'utf-8');
-}
+const annotationsDoc: PersistentDocument<ClinicalAnatomyAnnotation[]> =
+  globalForAnnotations.__logosAnatomyAnnotationsDoc ??
+  (globalForAnnotations.__logosAnatomyAnnotationsDoc = new PersistentDocument<
+    ClinicalAnatomyAnnotation[]
+  >({
+    id: 'anatomy-annotations',
+    fileName: 'anatomy-annotations.json',
+    initial: () => [],
+    normalize: (raw) => (Array.isArray(raw) ? (raw as ClinicalAnatomyAnnotation[]) : null),
+    keepHistory: 50,
+  }));
 
 export async function GET(req: NextRequest) {
   const session = await getServerLanSession();
@@ -44,7 +39,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const snap = lanSyncStore.getSnapshot();
+  const snap = (await lanSyncStore.refresh());
   if (!hasClinicPermission(session.role, 'read_clinical_records', snap.accessPolicy)) {
     return NextResponse.json(
       { ok: false, error: 'Forbidden: clinical access required for Anatomy platform.' },
@@ -65,7 +60,7 @@ export async function GET(req: NextRequest) {
   });
 
   const patientId = req.nextUrl.searchParams.get('patientId');
-  const allAnnotations = readSavedAnnotations();
+  const allAnnotations = await annotationsDoc.refresh();
   const annotations = patientId
     ? allAnnotations.filter((a) => a.patientId === patientId)
     : allAnnotations.slice(-50);
@@ -84,7 +79,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  const snap = lanSyncStore.getSnapshot();
+  const snap = (await lanSyncStore.refresh());
   if (!hasClinicPermission(session.role, 'write_clinical_records', snap.accessPolicy)) {
     return NextResponse.json(
       { ok: false, error: 'Forbidden: only authorized physicians can save clinical annotations.' },
@@ -98,8 +93,11 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === 'delete_annotation' && typeof body.annotationId === 'string') {
-    const next = readSavedAnnotations().filter((a) => a.id !== body.annotationId);
-    writeSavedAnnotations(next);
+    const annotationId = body.annotationId as string;
+    await annotationsDoc.mutate((all) => ({
+      next: all.filter((a) => a.id !== annotationId),
+      result: null,
+    }));
     return NextResponse.json({ ok: true, deletedId: body.annotationId });
   }
 
@@ -140,9 +138,7 @@ export async function POST(req: NextRequest) {
     isAutomaticDiagnosis: false,
   };
 
-  const existing = readSavedAnnotations();
-  existing.push(annotation);
-  writeSavedAnnotations(existing);
+  await annotationsDoc.mutate((all) => ({ next: [...all, annotation], result: null }));
 
   return NextResponse.json({ ok: true, annotation });
 }

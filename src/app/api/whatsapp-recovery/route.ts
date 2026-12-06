@@ -12,6 +12,8 @@ import {
   getAllServerRecoveries,
   dispatchWhatsAppCloudText,
 } from '@/lib/recovery-store';
+import { withStores } from '@/lib/persistence/with-stores';
+import { recoveryStore as __recoveryStore } from '@/lib/recovery-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,9 +31,9 @@ function sanitizeHttpsUrl(rawUrl: unknown): string {
   }
 }
 
-export async function GET() {
+async function handleGET() {
   const session = await getServerLanSession();
-  const lanSnap = lanSyncStore.getSnapshot();
+  const lanSnap = (await lanSyncStore.refresh());
 
   const canReadClinical = hasClinicPermission(
     session.role,
@@ -70,10 +72,10 @@ export async function GET() {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const session = await getServerLanSession();
-    const lanSnap = lanSyncStore.getSnapshot();
+    const lanSnap = (await lanSyncStore.refresh());
 
     const canDispatch =
       hasClinicPermission(
@@ -208,4 +210,12 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function GET() {
+  return withStores([__recoveryStore], () => handleGET());
+}
+export async function POST(req: NextRequest) {
+  return withStores([__recoveryStore], () => handlePOST(req));
 }

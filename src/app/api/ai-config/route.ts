@@ -11,6 +11,8 @@ import {
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
+import { withStores } from '@/lib/persistence/with-stores';
+import { aiSettingsStore as __aiStore } from '@/lib/ai-provider-router';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,7 +28,7 @@ async function checkAiConfigAuth(): Promise<NextResponse | null> {
     );
   }
 
-  const snapshot = lanSyncStore.getSnapshot();
+  const snapshot = (await lanSyncStore.refresh());
   if (
     !hasClinicPermission(
       session.role,
@@ -63,7 +65,7 @@ function isValidProviderEndpoint(endpoint: string): boolean {
   }
 }
 
-export async function GET() {
+async function handleGET() {
   const authError = await checkAiConfigAuth();
   if (authError) return authError;
 
@@ -73,7 +75,7 @@ export async function GET() {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const authError = await checkAiConfigAuth();
     if (authError) return authError;
@@ -177,4 +179,12 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function GET() {
+  return withStores([__aiStore], () => handleGET());
+}
+export async function POST(req: NextRequest) {
+  return withStores([__aiStore], () => handlePOST(req));
 }

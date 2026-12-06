@@ -1,5 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import {
+  PersistentDocument,
+  getStorageKind,
+} from '@/lib/persistence/document-store';
 
 export type ReminderUnit = 'minutes' | 'hours' | 'days';
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun ... 6 = Sat
@@ -173,8 +175,6 @@ interface PersistedWhatsAppState {
   scheduleLogs: WhatsAppScheduleRunLog[];
 }
 
-const DATA_DIR = path.join(process.cwd(), '.logos-data');
-const DATA_FILE = path.join(DATA_DIR, 'whatsapp-reminders.json');
 
 export function normalizeWhatsAppPhone(raw: string): string {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -431,55 +431,64 @@ function getDefaultState(): PersistedWhatsAppState {
   };
 }
 
-class WhatsAppReminderStore {
-  private state: PersistedWhatsAppState;
+function normalizeWhatsAppState(raw: unknown): PersistedWhatsAppState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as Partial<PersistedWhatsAppState>;
+  const defaults = getDefaultState();
+  const config = { ...defaults.config, ...(parsed.config || {}) };
+  for (const [key, placeholder] of Object.entries(LEGACY_PLACEHOLDER_PROFILE)) {
+    const k = key as keyof WhatsAppClinicConfig;
+    if (config[k] === placeholder) {
+      (config as unknown as Record<string, unknown>)[k] = '';
+    }
+  }
+  return {
+    config,
+    rules:
+      Array.isArray(parsed.rules) && parsed.rules.length > 0 ? parsed.rules : defaults.rules,
+    templates:
+      Array.isArray(parsed.templates) && parsed.templates.length > 0
+        ? parsed.templates
+        : defaults.templates,
+    preferences: parsed.preferences || {},
+    deliveries: Array.isArray(parsed.deliveries) ? parsed.deliveries : [],
+    scheduleLogs: Array.isArray(parsed.scheduleLogs) ? parsed.scheduleLogs : [],
+  };
+}
 
-  constructor() {
-    this.state = this.loadFromDisk();
+class WhatsAppReminderStore {
+  private doc = new PersistentDocument<PersistedWhatsAppState>({
+    id: 'whatsapp-reminders',
+    fileName: 'whatsapp-reminders.json',
+    initial: getDefaultState,
+    normalize: normalizeWhatsAppState,
+    keepHistory: 20,
+  });
+
+  private get state(): PersistedWhatsAppState {
+    return this.doc.get();
   }
 
-  private loadFromDisk(): PersistedWhatsAppState {
-    try {
-      if (fs.existsSync(DATA_FILE)) {
-        const raw = fs.readFileSync(DATA_FILE, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<PersistedWhatsAppState>;
-        const defaults = getDefaultState();
-        const config = { ...defaults.config, ...(parsed.config || {}) };
-        for (const [key, placeholder] of Object.entries(LEGACY_PLACEHOLDER_PROFILE)) {
-          const k = key as keyof WhatsAppClinicConfig;
-          if (config[k] === placeholder) {
-            (config as unknown as Record<string, unknown>)[k] = '';
-          }
-        }
-        return {
-          config,
-          rules:
-            Array.isArray(parsed.rules) && parsed.rules.length > 0
-              ? parsed.rules
-              : defaults.rules,
-          templates:
-            Array.isArray(parsed.templates) && parsed.templates.length > 0
-              ? parsed.templates
-              : defaults.templates,
-          preferences: parsed.preferences || {},
-          deliveries: Array.isArray(parsed.deliveries) ? parsed.deliveries : [],
-          scheduleLogs: Array.isArray(parsed.scheduleLogs)
-            ? parsed.scheduleLogs
-            : [],
-        };
-      }
-    } catch {
-      // Fallback to defaults if file cannot be read
-    }
-    return getDefaultState();
+  /** Loads the latest saved state. Call at the start of every request. */
+  public async refresh(): Promise<void> {
+    await this.doc.refresh();
+  }
+
+  /**
+   * Saves pending changes. If another server instance saved meanwhile, both
+   * sets of changes are merged by record id (deliveries, rules, templates...),
+   * so sends that already happened are never repeated or lost.
+   */
+  public async flush(): Promise<void> {
+    await this.doc.flush();
   }
 
   private persist(): void {
-    try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(DATA_FILE, JSON.stringify(this.state, null, 2), 'utf8');
-    } catch {
-      // Serverless / read-only FS safe fallback (remains in-memory)
+    this.doc.markDirty();
+    // On a single clinic PC, save right away as before. With shared storage the
+    // request handler awaits flush() before responding.
+    if (getStorageKind() === 'file') {
+      void this.doc.flush().catch(() => undefined);
     }
   }
 

@@ -29,6 +29,8 @@ import {
   OutboundWhatsAppAction,
   QueueItem,
 } from '@/types/logos';
+import { withStores } from '@/lib/persistence/with-stores';
+import { whatsappReminderStore as __waStore } from '@/lib/whatsapp-reminder-engine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -66,9 +68,9 @@ function recordOutboundIntoDeliveryHistory(
   }
 }
 
-export async function GET() {
+async function handleGET() {
   const session = await getServerLanSession();
-  const lanSnap = lanSyncStore.getSnapshot();
+  const lanSnap = (await lanSyncStore.refresh());
 
   if (
     !hasClinicPermission(
@@ -96,10 +98,10 @@ export async function GET() {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const session = await getServerLanSession();
-    const lanSnap = lanSyncStore.getSnapshot();
+    const lanSnap = (await lanSyncStore.refresh());
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
@@ -351,4 +353,12 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function GET() {
+  return withStores([__waStore], () => handleGET());
+}
+export async function POST(req: NextRequest) {
+  return withStores([__waStore], () => handlePOST(req));
 }

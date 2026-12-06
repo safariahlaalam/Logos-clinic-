@@ -6,23 +6,46 @@ import {
   calculatePlanQuotas,
 } from '@/types/logos';
 import { normalizeIraqWhatsAppPhone } from '@/lib/recovery-store';
+import { PersistentDocument } from '@/lib/persistence/document-store';
 
-interface SuperAdminMemoryState {
-  licenses: Map<string, ManagedLicenseRecord>;
+interface SuperAdminState {
+  /** Keyed by licence key. */
+  licenses: Record<string, ManagedLicenseRecord>;
   auditLogs: SuperAdminAuditLog[];
   seeded: boolean;
 }
 
 const globalAdmin = globalThis as unknown as {
-  __logosSuperAdminState?: SuperAdminMemoryState;
+  __logosSuperAdminDoc?: PersistentDocument<SuperAdminState>;
 };
 
-const adminState: SuperAdminMemoryState = globalAdmin.__logosSuperAdminState || {
-  licenses: new Map<string, ManagedLicenseRecord>(),
-  auditLogs: [],
-  seeded: false,
+const adminDoc: PersistentDocument<SuperAdminState> =
+  globalAdmin.__logosSuperAdminDoc ??
+  (globalAdmin.__logosSuperAdminDoc = new PersistentDocument<SuperAdminState>({
+    id: 'super-admin-licenses',
+    fileName: 'super-admin-licenses.json',
+    initial: () => ({ licenses: {}, auditLogs: [], seeded: false }),
+    normalize: (raw) => {
+      const r = raw as Partial<SuperAdminState> | null;
+      if (!r || typeof r !== 'object') return null;
+      return {
+        licenses: r.licenses && typeof r.licenses === 'object' ? r.licenses : {},
+        auditLogs: Array.isArray(r.auditLogs) ? r.auditLogs : [],
+        seeded: Boolean(r.seeded),
+      };
+    },
+    keepHistory: 50,
+  }));
+
+/** Licence store; load before and save after each request (see withStores). */
+export const superAdminStore = {
+  refresh: () => adminDoc.refresh(),
+  flush: () => adminDoc.flush(),
 };
-globalAdmin.__logosSuperAdminState = adminState;
+
+function state(): SuperAdminState {
+  return adminDoc.get();
+}
 
 /** توليد مفتاح ترخيص احترافي بصيغة LOGOS-TIER-XXXX-XXXX */
 export function generateFormattedLicenseKey(tier: LicenseTier): string {
@@ -43,7 +66,7 @@ function appendAudit(
   record: ManagedLicenseRecord,
   details: string
 ) {
-  adminState.auditLogs.unshift({
+  state().auditLogs.unshift({
     id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     timestamp: new Date().toISOString(),
     action,
@@ -51,14 +74,16 @@ function appendAudit(
     clinicName: record.clinicName,
     details,
   });
-  if (adminState.auditLogs.length > 200) {
-    adminState.auditLogs.length = 200;
+  if (state().auditLogs.length > 200) {
+    state().auditLogs.length = 200;
   }
+  adminDoc.markDirty();
 }
 
 function ensureSeeded() {
-  if (adminState.seeded) return;
-  adminState.seeded = true;
+  if (state().seeded) return;
+  state().seeded = true;
+  adminDoc.markDirty();
   // Sample clinics are development fixtures only: in production they would be
   // fake records and their keys would unlock real installations.
   if (process.env.NODE_ENV === 'production') return;
@@ -133,8 +158,9 @@ function ensureSeeded() {
   ];
 
   for (const item of sampleClinics) {
-    adminState.licenses.set(item.licenseKey, item);
+    state().licenses[item.licenseKey] = item;
   }
+  adminDoc.markDirty();
 }
 
 export function getAllManagedLicenses(): {
@@ -143,7 +169,7 @@ export function getAllManagedLicenses(): {
 } {
   ensureSeeded();
   const now = Date.now();
-  const list = Array.from(adminState.licenses.values()).map((rec) => {
+  const list = Object.values(state().licenses).map((rec) => {
     if (rec.status === 'active' && new Date(rec.expiresAt).getTime() < now) {
       rec.status = 'expired';
     }
@@ -151,7 +177,7 @@ export function getAllManagedLicenses(): {
   });
   return {
     licenses: list.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime()),
-    auditLogs: adminState.auditLogs,
+    auditLogs: state().auditLogs,
   };
 }
 
@@ -159,7 +185,7 @@ export function findManagedLicenseByKey(licenseKey: string): ManagedLicenseRecor
   ensureSeeded();
   const normalized = (licenseKey || '').trim().toUpperCase();
   if (!normalized) return null;
-  const rec = adminState.licenses.get(normalized);
+  const rec = (state().licenses[normalized] ?? undefined);
   if (!rec) return null;
   if (rec.status === 'active' && new Date(rec.expiresAt).getTime() < Date.now()) {
     rec.status = 'expired';
@@ -179,7 +205,7 @@ export function issueNewManagedLicense(input: {
 }): ManagedLicenseRecord {
   ensureSeeded();
   let key = generateFormattedLicenseKey(input.tier);
-  while (adminState.licenses.has(key)) {
+  while ((key in state().licenses)) {
     key = generateFormattedLicenseKey(input.tier);
   }
 
@@ -207,7 +233,7 @@ export function issueNewManagedLicense(input: {
     notes: input.notes?.trim(),
   };
 
-  adminState.licenses.set(key, record);
+  state().licenses[key] = record;
   appendAudit(
     'ISSUE_LICENSE',
     record,
@@ -231,7 +257,7 @@ export function performLicenseAdminAction(params: {
   wipeReason?: string;
 }): ManagedLicenseRecord | null {
   ensureSeeded();
-  const record = adminState.licenses.get(params.licenseKey.trim().toUpperCase());
+  const record = state().licenses[params.licenseKey.trim().toUpperCase()];
   if (!record) return null;
 
   const now = Date.now();
@@ -289,7 +315,8 @@ export function performLicenseAdminAction(params: {
       break;
   }
 
-  adminState.licenses.set(record.licenseKey, record);
+  state().licenses[record.licenseKey] = record;
+  adminDoc.markDirty();
   return record;
 }
 
@@ -310,13 +337,14 @@ export function verifyClinicDeviceHeartbeat(params: {
 } {
   ensureSeeded();
   const normalizedKey = (params.licenseKey || '').trim().toUpperCase();
-  const record = adminState.licenses.get(normalizedKey);
+  const record = state().licenses[normalizedKey];
 
   if (!record) {
     return { valid: false, status: 'not_found', remoteWipe: false };
   }
 
   record.lastHeartbeatAt = new Date().toISOString();
+  adminDoc.markDirty();
 
   if (params.deviceId && !record.boundDeviceIds.includes(params.deviceId)) {
     if (record.boundDeviceIds.length < record.maxDevices) {

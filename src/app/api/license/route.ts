@@ -6,6 +6,8 @@ import { getServerLanSession } from '@/lib/lan-auth';
 import { hasClinicPermission } from '@/lib/rbac';
 import { findManagedLicenseByKey } from '@/lib/super-admin-store';
 import { SubscriptionPlanId, calculateSubscriptionPrice } from '@/types/logos';
+import { withStores } from '@/lib/persistence/with-stores';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 
 export const runtime = 'nodejs';
 
@@ -209,7 +211,7 @@ function buildCookieValue(record: StoredLicenseRecord, secret: string): string {
   return signToken(payload, secret);
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const secret = getSigningSecret();
   if (!secret) {
     return NextResponse.json(
@@ -274,7 +276,7 @@ export async function GET(request: NextRequest) {
   return response;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const secret = getSigningSecret();
   if (!secret) {
     return NextResponse.json(
@@ -402,7 +404,7 @@ function handlePaymentRequest(body: Record<string, unknown>) {
   });
 }
 
-export async function DELETE() {
+async function handleDELETE() {
   // Deactivation locks the whole clinic out, so only clinic administrators may do it.
   const session = await getServerLanSession();
   if (!hasClinicPermission(session.role, 'manage_users_permissions')) {
@@ -426,4 +428,15 @@ export async function DELETE() {
     maxAge: 0,
   });
   return response;
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function GET(request: NextRequest) {
+  return withStores([__adminStore], () => handleGET(request));
+}
+export async function POST(request: NextRequest) {
+  return withStores([__adminStore], () => handlePOST(request));
+}
+export async function DELETE() {
+  return withStores([__adminStore], () => handleDELETE());
 }

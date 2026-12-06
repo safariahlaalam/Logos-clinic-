@@ -1,5 +1,6 @@
 // src/lib/recovery-store.ts
 import { RecoveryStatus } from '@/types/logos';
+import { PersistentDocument } from '@/lib/persistence/document-store';
 
 export interface ServerRecoveryEntry {
   visitId: string;
@@ -25,20 +26,34 @@ export interface WhatsAppDispatchResult {
   error?: string;
 }
 
+interface RecoveryState {
+  /** Keyed by visit id. */
+  byVisit: Record<string, ServerRecoveryEntry>;
+}
+
 const globalForRecovery = globalThis as unknown as {
-  __logosRecoveryByPhone?: Map<string, ServerRecoveryEntry>;
-  __logosRecoveryByVisit?: Map<string, ServerRecoveryEntry>;
+  __logosRecoveryDoc?: PersistentDocument<RecoveryState>;
 };
 
-const recoveryByPhone =
-  globalForRecovery.__logosRecoveryByPhone ??
-  new Map<string, ServerRecoveryEntry>();
-const recoveryByVisit =
-  globalForRecovery.__logosRecoveryByVisit ??
-  new Map<string, ServerRecoveryEntry>();
+const recoveryDoc: PersistentDocument<RecoveryState> =
+  globalForRecovery.__logosRecoveryDoc ??
+  (globalForRecovery.__logosRecoveryDoc = new PersistentDocument<RecoveryState>({
+    id: 'whatsapp-recovery',
+    fileName: 'whatsapp-recovery.json',
+    initial: () => ({ byVisit: {} }),
+    normalize: (raw) => {
+      const r = raw as Partial<RecoveryState> | null;
+      if (!r || typeof r !== 'object') return null;
+      return { byVisit: r.byVisit && typeof r.byVisit === 'object' ? r.byVisit : {} };
+    },
+    keepHistory: 20,
+  }));
 
-globalForRecovery.__logosRecoveryByPhone = recoveryByPhone;
-globalForRecovery.__logosRecoveryByVisit = recoveryByVisit;
+/** Recovery follow-up store; load before and save after each request (see withStores). */
+export const recoveryStore = {
+  refresh: () => recoveryDoc.refresh(),
+  flush: () => recoveryDoc.flush(),
+};
 
 export function normalizeIraqWhatsAppPhone(phone: string): string {
   const digits = (phone || '').replace(/\D/g, '');
@@ -78,10 +93,8 @@ export function upsertServerRecoveryEntry(
     updatedAt: new Date().toISOString(),
   };
 
-  if (normalizedPhone) {
-    recoveryByPhone.set(normalizedPhone, full);
-  }
-  recoveryByVisit.set(full.visitId, full);
+  recoveryDoc.get().byVisit[full.visitId] = full;
+  recoveryDoc.markDirty();
   return full;
 }
 
@@ -90,11 +103,14 @@ export function findRecoveryByPhone(
 ): ServerRecoveryEntry | undefined {
   const normalized = normalizeIraqWhatsAppPhone(phone);
   if (!normalized) return undefined;
-  return recoveryByPhone.get(normalized);
+  // Most recently updated follow-up for this phone number.
+  return Object.values(recoveryDoc.get().byVisit)
+    .filter((e) => e.normalizedPhone === normalized)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
 }
 
 export function getAllServerRecoveries(): ServerRecoveryEntry[] {
-  return Array.from(recoveryByVisit.values()).sort(
+  return Object.values(recoveryDoc.get().byVisit).sort(
     (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
   );
 }

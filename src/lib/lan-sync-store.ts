@@ -1,6 +1,5 @@
-import fs from 'fs';
-import path from 'path';
 import { EventEmitter } from 'events';
+import { PersistentDocument } from '@/lib/persistence/document-store';
 import {
   AppointmentQueueStatus,
   UnifiedAppointment,
@@ -207,9 +206,6 @@ export function sanitizeSnapshotForRole(
   };
 }
 
-const DATA_DIR = path.join(process.cwd(), '.logos-data');
-const STORE_FILE = path.join(DATA_DIR, 'clinic-sync-store.json');
-
 function todayIso(): string {
   const d = new Date();
   const y = d.getFullYear();
@@ -250,67 +246,52 @@ function createInitialSnapshot(clinicId = 'clinic-default'): ClinicSyncSnapshot 
   };
 }
 
+function normalizeStoredSnapshot(raw: unknown): ClinicSyncSnapshot | null {
+  const parsed = raw as Partial<ClinicSyncSnapshot> | null;
+  if (!parsed || !Array.isArray(parsed.patients) || !Array.isArray(parsed.appointments)) {
+    return null;
+  }
+  return {
+    ...createInitialSnapshot(parsed.clinicId),
+    ...(parsed as ClinicSyncSnapshot),
+    accessPolicy: {
+      ...DEFAULT_ACCESS_POLICY,
+      ...(parsed.accessPolicy || {}),
+    },
+    // Stores saved before finance moved server-side lack these lists.
+    expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+    staffPayroll: Array.isArray(parsed.staffPayroll) ? parsed.staffPayroll : [],
+  };
+}
+
 class LanSyncStoreManager {
-  private snapshot: ClinicSyncSnapshot;
   private emitter = new EventEmitter();
+  private doc = new PersistentDocument<ClinicSyncSnapshot>({
+    id: 'clinic-sync',
+    fileName: 'clinic-sync-store.json',
+    initial: () => createInitialSnapshot(),
+    normalize: normalizeStoredSnapshot,
+    keepHistory: 200,
+  });
+  /** The snapshot being changed inside transaction(); null outside one. */
+  private working: ClinicSyncSnapshot | null = null;
 
   constructor() {
     this.emitter.setMaxListeners(100);
-    this.snapshot = this.loadFromDisk();
   }
 
-  private loadFromDisk(): ClinicSyncSnapshot {
-    try {
-      if (fs.existsSync(STORE_FILE)) {
-        const raw = fs.readFileSync(STORE_FILE, 'utf8');
-        const parsed = JSON.parse(raw) as ClinicSyncSnapshot;
-        if (parsed && Array.isArray(parsed.patients) && Array.isArray(parsed.appointments)) {
-          return {
-            ...createInitialSnapshot(parsed.clinicId),
-            ...parsed,
-            accessPolicy: {
-              ...DEFAULT_ACCESS_POLICY,
-              ...(parsed.accessPolicy || {}),
-            },
-            // Data files written before finance moved server-side lack these lists.
-            expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-            staffPayroll: Array.isArray(parsed.staffPayroll) ? parsed.staffPayroll : [],
-          };
-        }
-        // The file exists but is not a valid store: keep it for recovery
-        // instead of overwriting the clinic's records below.
-        this.preserveUnreadableStore();
-      }
-    } catch {
-      this.preserveUnreadableStore();
-    }
-    const fresh = createInitialSnapshot();
-    this.saveToDisk(fresh);
-    return fresh;
+  private get snapshot(): ClinicSyncSnapshot {
+    return this.working ?? this.doc.get();
   }
 
-  private preserveUnreadableStore(): void {
-    try {
-      if (fs.existsSync(STORE_FILE)) {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        fs.renameSync(STORE_FILE, `${STORE_FILE}.unreadable-${stamp}`);
-      }
-    } catch {
-      // If it cannot be moved, saveToDisk may still fail safely; never delete it.
-    }
+  /** Loads the latest saved snapshot. Call at the start of every request. */
+  public async refresh(): Promise<ClinicSyncSnapshot> {
+    return this.doc.refresh();
   }
 
-  private saveToDisk(data: ClinicSyncSnapshot): void {
-    try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
-      const tempFile = `${STORE_FILE}.tmp`;
-      fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf8');
-      fs.renameSync(tempFile, STORE_FILE);
-    } catch {
-      // Keep running in memory if filesystem is read-only (e.g., serverless preview)
-    }
+  /** Latest stored version, without loading the snapshot (used by the live stream). */
+  public async remoteVersion(): Promise<number | null> {
+    return this.doc.remoteVersion();
   }
 
   public getSnapshot(): ClinicSyncSnapshot {
@@ -324,15 +305,39 @@ class LanSyncStoreManager {
     };
   }
 
+  /**
+   * Runs one or more store changes against the latest saved snapshot and saves
+   * the result atomically. If another server instance saved first, the change
+   * is re-applied to the newer snapshot (it must have no side effects).
+   */
+  public async transaction<R>(fn: () => R): Promise<R> {
+    const { next, result } = await this.doc.mutate((current) => {
+      this.working = current;
+      try {
+        const value = fn();
+        return { next: this.working ?? current, result: value };
+      } finally {
+        this.working = null;
+      }
+    });
+    if (next.version !== this.lastEmittedVersion) {
+      this.lastEmittedVersion = next.version;
+      this.emitter.emit('update', next);
+    }
+    return result;
+  }
+  private lastEmittedVersion = -1;
+
   private commit(next: ClinicSyncSnapshot): ClinicSyncSnapshot {
+    if (!this.working) {
+      throw new Error('Clinic store changes must run inside lanSyncStore.transaction().');
+    }
     const finalized: ClinicSyncSnapshot = {
       ...next,
-      version: this.snapshot.version + 1,
+      version: this.working.version + 1,
       updatedAt: new Date().toISOString(),
     };
-    this.snapshot = finalized;
-    this.saveToDisk(finalized);
-    this.emitter.emit('update', finalized);
+    this.working = finalized;
     return finalized;
   }
 

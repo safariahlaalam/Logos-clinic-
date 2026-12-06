@@ -1,9 +1,14 @@
 import { NextRequest } from 'next/server';
 import { getServerLanSession } from '@/lib/lan-auth';
 import { ClinicSyncSnapshot, lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
+import { getStorageKind } from '@/lib/persistence/document-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+// With shared storage (Supabase) other server instances may save changes this
+// instance never sees as events, so the stream also polls the stored version.
+const REMOTE_POLL_MS = 2000;
 
 export async function GET(req: NextRequest) {
   const session = await getServerLanSession();
@@ -12,9 +17,27 @@ export async function GET(req: NextRequest) {
   const sanitizeForRole = (snap: ClinicSyncSnapshot): ClinicSyncSnapshot =>
     sanitizeSnapshotForRole(session.role, snap);
 
+  let initial: ClinicSyncSnapshot;
+  try {
+    initial = await lanSyncStore.refresh();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Storage unavailable';
+    return new Response(message, { status: 503 });
+  }
 
   let unsubscribe: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
+  let poller: ReturnType<typeof setInterval> | null = null;
+  let lastSentVersion = initial.version;
+
+  const stop = () => {
+    if (unsubscribe) unsubscribe();
+    if (heartbeat) clearInterval(heartbeat);
+    if (poller) clearInterval(poller);
+    unsubscribe = null;
+    heartbeat = null;
+    poller = null;
+  };
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -28,13 +51,34 @@ export async function GET(req: NextRequest) {
         }
       };
 
-      // Send immediate initial snapshot
-      sendEvent('snapshot', sanitizeForRole(lanSyncStore.getSnapshot()));
+      const sendSnapshot = (snap: ClinicSyncSnapshot) => {
+        if (snap.version === lastSentVersion) return;
+        lastSentVersion = snap.version;
+        sendEvent('snapshot', sanitizeForRole(snap));
+      };
 
-      // Subscribe to live mutations
-      unsubscribe = lanSyncStore.subscribe((nextSnap) => {
-        sendEvent('snapshot', sanitizeForRole(nextSnap));
-      });
+      // Send immediate initial snapshot
+      sendEvent('snapshot', sanitizeForRole(initial));
+
+      // Changes saved by this server instance
+      unsubscribe = lanSyncStore.subscribe(sendSnapshot);
+
+      // Changes saved by other instances (shared storage only)
+      if (getStorageKind() === 'supabase') {
+        let polling = false;
+        poller = setInterval(async () => {
+          if (polling) return;
+          polling = true;
+          try {
+            const snap = await lanSyncStore.refresh();
+            sendSnapshot(snap);
+          } catch {
+            // Transient storage error: try again on the next tick
+          } finally {
+            polling = false;
+          }
+        }, REMOTE_POLL_MS);
+      }
 
       // Keep-alive ping every 20 seconds
       heartbeat = setInterval(() => {
@@ -42,8 +86,7 @@ export async function GET(req: NextRequest) {
       }, 20000);
 
       req.signal.addEventListener('abort', () => {
-        if (unsubscribe) unsubscribe();
-        if (heartbeat) clearInterval(heartbeat);
+        stop();
         try {
           controller.close();
         } catch {
@@ -52,8 +95,7 @@ export async function GET(req: NextRequest) {
       });
     },
     cancel() {
-      if (unsubscribe) unsubscribe();
-      if (heartbeat) clearInterval(heartbeat);
+      stop();
     },
   });
 

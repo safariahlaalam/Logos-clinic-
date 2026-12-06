@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import { PersistentDocument, getStorageKind } from '@/lib/persistence/document-store';
 
 export type AiTaskType =
   | 'medical_copilot'
@@ -25,6 +25,8 @@ export interface AiProviderConfig {
   models: string[];
   isFreeTier?: boolean;
   enabled: boolean;
+  /** Set when the key comes from an environment variable; such keys are never saved. */
+  keyFromEnvironment?: boolean;
 }
 
 export interface TaskRoutingRule {
@@ -59,8 +61,15 @@ export interface AiCompletionResult {
   usedFallback: boolean;
 }
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-const CONFIG_FILE = path.join(DATA_DIR, 'ai-providers.json');
+// Local file location kept from earlier versions (clinic PC mode).
+const CONFIG_FILE = path.join(process.cwd(), 'data', 'ai-providers.json');
+
+/** Environment variables that supply keys for the built-in providers. */
+const ENV_PROVIDER_KEYS: Record<string, () => string> = {
+  'gemini-default': () => (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim(),
+  'openai-default': () => (process.env.OPENAI_API_KEY || '').trim(),
+  'groq-default': () => (process.env.GROQ_API_KEY || '').trim(),
+};
 
 /**
  * Derives a 32-byte encryption key from AI_CONFIG_SECRET (or a machine-stable fallback).
@@ -117,10 +126,9 @@ export function maskApiKey(encryptedPayload: string): string {
   }
 }
 
+// Keys are not stored in the defaults: environment keys are applied when the
+// settings are read (withEnvironmentKeys), so changing them on the host works.
 function buildDefaultSettings(): UnifiedAiSettings {
-  const envGemini = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
-  const envOpenAi = process.env.OPENAI_API_KEY || '';
-  const envGroq = process.env.GROQ_API_KEY || '';
 
   const providers: AiProviderConfig[] = [
     {
@@ -128,7 +136,7 @@ function buildDefaultSettings(): UnifiedAiSettings {
       name: 'Google Gemini',
       kind: 'gemini',
       endpoint: 'https://generativelanguage.googleapis.com/v1beta',
-      apiKeyEncrypted: envGemini ? encryptApiKey(envGemini) : '',
+      apiKeyEncrypted: '',
       models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
       isFreeTier: true,
       enabled: true,
@@ -138,20 +146,20 @@ function buildDefaultSettings(): UnifiedAiSettings {
       name: 'OpenAI',
       kind: 'openai',
       endpoint: 'https://api.openai.com/v1',
-      apiKeyEncrypted: envOpenAi ? encryptApiKey(envOpenAi) : '',
+      apiKeyEncrypted: '',
       models: ['gpt-4o-mini', 'gpt-4o'],
       isFreeTier: false,
-      enabled: Boolean(envOpenAi),
+      enabled: false,
     },
     {
       id: 'groq-default',
       name: 'Groq (Fast / Free Tier)',
       kind: 'openai_compatible',
       endpoint: 'https://api.groq.com/openai/v1',
-      apiKeyEncrypted: envGroq ? encryptApiKey(envGroq) : '',
+      apiKeyEncrypted: '',
       models: ['llama-3.3-70b-versatile', 'qwen-qwq-32b'],
       isFreeTier: true,
-      enabled: Boolean(envGroq),
+      enabled: false,
     },
   ];
 
@@ -178,32 +186,67 @@ function buildDefaultSettings(): UnifiedAiSettings {
   };
 }
 
+const globalForAi = globalThis as unknown as {
+  __logosAiSettingsDoc?: PersistentDocument<UnifiedAiSettings>;
+};
+
+const aiSettingsDoc: PersistentDocument<UnifiedAiSettings> =
+  globalForAi.__logosAiSettingsDoc ??
+  (globalForAi.__logosAiSettingsDoc = new PersistentDocument<UnifiedAiSettings>({
+    id: 'ai-provider-settings',
+    fileName: CONFIG_FILE,
+    initial: buildDefaultSettings,
+    normalize: (raw) => {
+      const s = raw as Partial<UnifiedAiSettings> | null;
+      if (!s || !Array.isArray(s.providers) || !s.routing) return null;
+      return s as UnifiedAiSettings;
+    },
+    keepHistory: 20,
+  }));
+
+/** AI settings store; load before and save after each request (see withStores). */
+export const aiSettingsStore = {
+  refresh: () => aiSettingsDoc.refresh(),
+  flush: () => aiSettingsDoc.flush(),
+};
+
+/**
+ * Built-in providers without a saved key use the key from the environment
+ * (GEMINI_API_KEY / OPENAI_API_KEY / GROQ_API_KEY). A key saved from the
+ * Settings screen takes precedence.
+ */
+function withEnvironmentKeys(settings: UnifiedAiSettings): UnifiedAiSettings {
+  return {
+    ...settings,
+    providers: settings.providers.map((p) => {
+      if (p.apiKeyEncrypted) return { ...p, keyFromEnvironment: false };
+      const envKey = ENV_PROVIDER_KEYS[p.id]?.() || '';
+      if (!envKey) return p;
+      return { ...p, apiKeyEncrypted: encryptApiKey(envKey), enabled: true, keyFromEnvironment: true };
+    }),
+  };
+}
+
+/** Current AI settings. Route handlers must call aiSettingsStore.refresh() first. */
 export function loadAiSettings(): UnifiedAiSettings {
-  try {
-    if (!fs.existsSync(CONFIG_FILE)) {
-      const defaults = buildDefaultSettings();
-      saveAiSettings(defaults);
-      return defaults;
-    }
-    const raw = fs.readFileSync(CONFIG_FILE, 'utf8');
-    return JSON.parse(raw) as UnifiedAiSettings;
-  } catch {
-    return buildDefaultSettings();
-  }
+  return withEnvironmentKeys(aiSettingsDoc.get());
 }
 
 export function saveAiSettings(settings: UnifiedAiSettings): UnifiedAiSettings {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
   const next: UnifiedAiSettings = {
     ...settings,
+    // Environment keys stay in the environment; never copy them into storage.
+    providers: settings.providers.map(({ keyFromEnvironment, ...p }) =>
+      keyFromEnvironment ? { ...p, apiKeyEncrypted: '' } : p
+    ),
     updatedAt: new Date().toISOString(),
   };
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
-  return next;
+  aiSettingsDoc.set(next);
+  if (getStorageKind() === 'file') {
+    void aiSettingsDoc.flush().catch(() => undefined);
+  }
+  return withEnvironmentKeys(next);
 }
-
 /** Returns a safe copy for the Settings UI without any raw API keys. */
 export function getSanitizedAiSettings() {
   const settings = loadAiSettings();

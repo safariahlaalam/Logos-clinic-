@@ -1,7 +1,9 @@
 // src/app/api/anatomy-annotations/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'node:fs';
-import path from 'node:path';
+import {
+  PersistentDocument,
+  appendAuditEvent,
+} from '@/lib/persistence/document-store';
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
@@ -49,40 +51,26 @@ export interface SavedAnatomySceneRecord {
   createdAt: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.logos-data');
-const STORE_FILE = path.join(DATA_DIR, 'anatomy-scenes.json');
-const AUDIT_FILE = path.join(DATA_DIR, 'anatomy-audit.log.jsonl');
 const MAX_SNAPSHOT_BYTES = 1_500_000;
 
-function readAllScenes(): SavedAnatomySceneRecord[] {
-  try {
-    if (!fs.existsSync(STORE_FILE)) return [];
-    const raw = fs.readFileSync(STORE_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SavedAnatomySceneRecord[]) : [];
-  } catch {
-    return [];
-  }
-}
+const globalForScenes = globalThis as unknown as {
+  __logosAnatomyScenesDoc?: PersistentDocument<SavedAnatomySceneRecord[]>;
+};
 
-function writeAllScenes(records: SavedAnatomySceneRecord[]): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(STORE_FILE, JSON.stringify(records, null, 2), 'utf8');
-}
+// Saved scenes can include PNG snapshots, so keep only a few old versions.
+const scenesDoc: PersistentDocument<SavedAnatomySceneRecord[]> =
+  globalForScenes.__logosAnatomyScenesDoc ??
+  (globalForScenes.__logosAnatomyScenesDoc = new PersistentDocument<SavedAnatomySceneRecord[]>({
+    id: 'anatomy-scenes',
+    fileName: 'anatomy-scenes.json',
+    initial: () => [],
+    normalize: (raw) => (Array.isArray(raw) ? (raw as SavedAnatomySceneRecord[]) : null),
+    keepHistory: 5,
+  }));
 
-function appendAudit(entry: Record<string, unknown>): void {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.appendFileSync(
-      AUDIT_FILE,
-      `${JSON.stringify({ ...entry, timestamp: new Date().toISOString() })}\n`,
-      'utf8'
-    );
-  } catch {
-    // non-fatal audit fallback
-  }
+function appendAudit(entry: Record<string, unknown>): Promise<void> {
+  return appendAuditEvent('anatomy', 'anatomy-audit.log.jsonl', entry);
 }
-
 function resolveClinicId(session: Record<string, unknown>): string {
   const raw = session.clinicId ?? session.tenantId ?? 'default_clinic';
   return String(raw).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'default_clinic';
@@ -94,7 +82,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  const snap = lanSyncStore.getSnapshot();
+  const snap = (await lanSyncStore.refresh());
   if (!hasClinicPermission(session.role, 'read_clinical_records', snap.accessPolicy)) {
     return NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 });
   }
@@ -102,7 +90,7 @@ export async function GET(req: NextRequest) {
   const clinicId = resolveClinicId(session as unknown as Record<string, unknown>);
   const patientId = req.nextUrl.searchParams.get('patientId')?.trim() || '';
 
-  const scenes = readAllScenes().filter(
+  const scenes = (await scenesDoc.refresh()).filter(
     (s) => s.clinicId === clinicId && (!patientId || s.patientId === patientId)
   );
 
@@ -115,7 +103,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  const snap = lanSyncStore.getSnapshot();
+  const snap = (await lanSyncStore.refresh());
   if (!hasClinicPermission(session.role, 'read_clinical_records', snap.accessPolicy)) {
     return NextResponse.json(
       { ok: false, error: 'Forbidden: physician authorization required to attach clinical annotations.' },
@@ -170,11 +158,9 @@ export async function POST(req: NextRequest) {
     createdAt: new Date().toISOString(),
   };
 
-  const all = readAllScenes();
-  all.unshift(record);
-  writeAllScenes(all);
+  await scenesDoc.mutate((all) => ({ next: [record, ...all], result: null }));
 
-  appendAudit({
+  await appendAudit({
     action: 'ANATOMY_SCENE_SAVED',
     clinicId,
     sceneId: record.id,
@@ -192,7 +178,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  const snap = lanSyncStore.getSnapshot();
+  const snap = (await lanSyncStore.refresh());
   if (!hasClinicPermission(session.role, 'read_clinical_records', snap.accessPolicy)) {
     return NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 });
   }
@@ -203,14 +189,17 @@ export async function DELETE(req: NextRequest) {
   }
 
   const clinicId = resolveClinicId(session as unknown as Record<string, unknown>);
-  const all = readAllScenes();
-  const next = all.filter((s) => !(s.id === id && s.clinicId === clinicId));
-  if (next.length === all.length) {
+  const { result: found } = await scenesDoc.mutate((all) => {
+    const next = all.filter((s) => !(s.id === id && s.clinicId === clinicId));
+    return next.length === all.length
+      ? { next: all, result: false }
+      : { next, result: true };
+  });
+  if (!found) {
     return NextResponse.json({ ok: false, error: 'Scene not found.' }, { status: 404 });
   }
 
-  writeAllScenes(next);
-  appendAudit({
+  await appendAudit({
     action: 'ANATOMY_SCENE_DELETED',
     clinicId,
     sceneId: id,

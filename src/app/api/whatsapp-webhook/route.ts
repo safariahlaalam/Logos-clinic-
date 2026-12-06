@@ -16,6 +16,9 @@ import {
   upsertServerRecoveryEntry,
 } from '@/lib/recovery-store';
 import { whatsappReminderStore } from '@/lib/whatsapp-reminder-engine';
+import { withStores } from '@/lib/persistence/with-stores';
+import { recoveryStore as __recoveryStore } from '@/lib/recovery-store';
+import { whatsappReminderStore as __waStore } from '@/lib/whatsapp-reminder-engine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,7 +67,7 @@ function verifyMetaSignature(
   );
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get('hub.mode');
   const token = req.nextUrl.searchParams.get('hub.verify_token');
   const challenge = req.nextUrl.searchParams.get('hub.challenge');
@@ -83,7 +86,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ error: 'Verification failed' }, { status: 403 });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const rawBody = await req.text();
     if (!verifyMetaSignature(rawBody, req.headers.get('x-hub-signature-256'))) {
@@ -283,4 +286,12 @@ export async function POST(req: NextRequest) {
     console.error('WhatsApp Webhook Error:', error);
     return NextResponse.json({ status: 'error' }, { status: 200 });
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function GET(req: NextRequest) {
+  return withStores([__recoveryStore, __waStore], () => handleGET(req));
+}
+export async function POST(req: NextRequest) {
+  return withStores([__recoveryStore, __waStore], () => handlePOST(req));
 }

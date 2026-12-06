@@ -15,6 +15,10 @@ import {
   sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
+import {
+  DocumentConflictError,
+  StorageNotConfiguredError,
+} from '@/lib/persistence/document-store';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 
 export const runtime = 'nodejs';
@@ -131,7 +135,16 @@ const MAX_IMPORT_RECORDS = 5000;
 
 export async function GET() {
   const session = await getServerLanSession();
-  const snapshot = lanSyncStore.getSnapshot();
+  let snapshot;
+  try {
+    snapshot = await lanSyncStore.refresh();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Storage unavailable';
+    return NextResponse.json(
+      { ok: false, error: message },
+      { status: err instanceof StorageNotConfiguredError ? 503 : 500 }
+    );
+  }
 
   return NextResponse.json({
     ok: true,
@@ -151,7 +164,7 @@ export async function POST(req: NextRequest) {
     }
 
     const currentSession = await getServerLanSession();
-    const currentSnapshot = lanSyncStore.getSnapshot();
+    const currentSnapshot = await lanSyncStore.refresh();
 
     // 1. Role Authentication / Switch with Brute-Force Protection
     if (body.action === 'switch_role') {
@@ -266,7 +279,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const result = lanSyncStore.registerPatientAndBook(body.payload);
+      const payload = body.payload;
+      const result = await lanSyncStore.transaction(() =>
+        lanSyncStore.registerPatientAndBook(payload)
+      );
       return NextResponse.json({
         ok: true,
         session: currentSession,
@@ -302,7 +318,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const updated = lanSyncStore.updateAppointmentStatus(body.payload);
+      const payload = body.payload;
+      const updated = await lanSyncStore.transaction(() =>
+        lanSyncStore.updateAppointmentStatus(payload)
+      );
       return NextResponse.json({
         ok: true,
         session: currentSession,
@@ -324,7 +343,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const updated = lanSyncStore.saveEncounterDraft(body.payload);
+      const payload = body.payload;
+      const updated = await lanSyncStore.transaction(() =>
+        lanSyncStore.saveEncounterDraft(payload)
+      );
       return NextResponse.json({
         ok: true,
         session: currentSession,
@@ -346,7 +368,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const updated = lanSyncStore.updateClinicSettings(body.payload);
+      const payload = body.payload;
+      const updated = await lanSyncStore.transaction(() =>
+        lanSyncStore.updateClinicSettings(payload)
+      );
       return NextResponse.json({
         ok: true,
         session: currentSession,
@@ -380,7 +405,7 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
-        return respond(lanSyncStore.addExpense(entry));
+        return respond(await lanSyncStore.transaction(() => lanSyncStore.addExpense(entry)));
       }
 
       if (body.action === 'upsert_staff') {
@@ -391,7 +416,7 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
-        return respond(lanSyncStore.upsertStaff(record));
+        return respond(await lanSyncStore.transaction(() => lanSyncStore.upsertStaff(record)));
       }
 
       if (body.action === 'delete_expense' || body.action === 'delete_staff') {
@@ -399,10 +424,11 @@ export async function POST(req: NextRequest) {
         if (!id) {
           return NextResponse.json({ ok: false, error: 'id is required.' }, { status: 400 });
         }
+        const isExpense = body.action === 'delete_expense';
         return respond(
-          body.action === 'delete_expense'
-            ? lanSyncStore.deleteExpense(id)
-            : lanSyncStore.deleteStaff(id)
+          await lanSyncStore.transaction(() =>
+            isExpense ? lanSyncStore.deleteExpense(id) : lanSyncStore.deleteStaff(id)
+          )
         );
       }
 
@@ -419,7 +445,9 @@ export async function POST(req: NextRequest) {
         const staff = rawStaff
           .map((s) => normalizeStaffInput(s))
           .filter((s): s is ClinicStaffPayrollRecord => s !== null);
-        const result = lanSyncStore.importFinanceRecords({ expenses, staff });
+        const result = await lanSyncStore.transaction(() =>
+          lanSyncStore.importFinanceRecords({ expenses, staff })
+        );
         return respond(result.snapshot, {
           importedExpenses: result.importedExpenses,
           importedStaff: result.importedStaff,
@@ -430,6 +458,22 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: false, error: 'Unknown action.' }, { status: 400 });
   } catch (err) {
+    if (err instanceof DocumentConflictError) {
+      const session = await getServerLanSession();
+      const latest = await lanSyncStore.refresh().catch(() => null);
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'VERSION_CONFLICT',
+          error: 'Workspace was updated on another terminal. Reloading latest state.',
+          snapshot: latest ? sanitizeSnapshotForRole(session.role, latest) : undefined,
+        },
+        { status: 409 }
+      );
+    }
+    if (err instanceof StorageNotConfiguredError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 503 });
+    }
     const message = err instanceof Error ? err.message : 'Internal sync error';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

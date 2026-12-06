@@ -11,6 +11,8 @@ import { lanSyncStore } from '@/lib/lan-sync-store';
 import { TypeaheadField } from '@/lib/medical-typeahead-index';
 import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
+import { withStores } from '@/lib/persistence/with-stores';
+import { aiSettingsStore as __aiStore } from '@/lib/ai-provider-router';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,7 +65,7 @@ function parseJsonSafely<T>(raw: string): T | null {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json(
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const lanSnap = lanSyncStore.getSnapshot();
+  const lanSnap = (await lanSyncStore.refresh());
   if (
     !hasClinicPermission(
       session.role,
@@ -198,4 +200,9 @@ De-identified Context: ${JSON.stringify(safeContext)}`;
         err instanceof Error ? err.message : 'Server autocomplete fallback',
     });
   }
+}
+
+// Load stores before each request and save them before responding (Vercel-safe).
+export async function POST(req: NextRequest) {
+  return withStores([__aiStore], () => handlePOST(req));
 }
