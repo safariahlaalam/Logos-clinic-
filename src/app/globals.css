@@ -3,36 +3,51 @@
 @tailwind utilities;
 
 :root {
-  --clinic-bg: #f8fafc;
+  /* Light Mode — Faithful to LOGOS Clinic Reference UI */
+  --clinic-bg: #f3f7fa;
   --clinic-card: #ffffff;
   --clinic-subtle: #f1f5f9;
   --clinic-elevated: #ffffff;
+  --clinic-sidebar: #ffffff;
   --clinic-border: #e2e8f0;
+  --clinic-border-strong: #cbd5e1;
+
   --clinic-ink: #0f172a;
   --clinic-secondary: #475569;
-  --clinic-muted: #94a3b8;
+  --clinic-muted: #64748b;
+
   --clinic-accent: #0d9488;
   --clinic-accent-hover: #0f766e;
-  --clinic-accent-soft: rgba(13, 148, 136, 0.14);
+  --clinic-accent-soft: rgba(13, 148, 136, 0.12);
+  --clinic-accent-ring: rgba(13, 148, 136, 0.28);
 
-  /* Aliases consumed by tailwind.config.ts */
+  /* Copilot & Robot State Tokens */
+  --robot-ready: #06b6d4;
+  --robot-thinking: #6366f1;
+  --robot-caution: #f59e0b;
+  --robot-critical: #dc2626;
+  --robot-success: #10b981;
+
+  /* Tailwind Theme Aliases */
   --surface-canvas: var(--clinic-bg);
   --surface-card: var(--clinic-card);
   --surface-subtle: var(--clinic-subtle);
   --surface-elevated: var(--clinic-elevated);
   --border-hairline: var(--clinic-border);
   --specialty-accent: var(--clinic-accent);
-  --clinic-mint: rgba(13, 148, 136, 0.12);
+  --clinic-mint: rgba(13, 148, 136, 0.1);
   --clinic-sage: #5eead4;
   --ink-primary: var(--clinic-ink);
   --ink-secondary: var(--clinic-secondary);
   --ink-muted: var(--clinic-muted);
+
+  /* Clinical Status Tokens */
   --alert-info: #0284c7;
   --alert-info-soft: rgba(2, 132, 199, 0.12);
   --alert-warning: #d97706;
-  --alert-warning-soft: rgba(217, 119, 6, 0.12);
+  --alert-warning-soft: rgba(217, 119, 6, 0.13);
   --alert-high: #ea580c;
-  --alert-high-soft: rgba(234, 88, 12, 0.12);
+  --alert-high-soft: rgba(234, 88, 12, 0.13);
   --alert-critical: #dc2626;
   --alert-danger-soft: rgba(220, 38, 38, 0.12);
   --alert-success: #059669;
@@ -40,14 +55,23 @@
 }
 
 .dark {
-  --clinic-bg: #05080f;
-  --clinic-card: #0b1120;
-  --clinic-subtle: #131c31;
-  --clinic-elevated: #162038;
-  --clinic-border: #1e293b;
+  /* Dark Mode — Faithful to LOGOS Clinic Dark Reference UI */
+  --clinic-bg: #060b16;
+  --clinic-card: #0d1526;
+  --clinic-subtle: #131f35;
+  --clinic-elevated: #17243d;
+  --clinic-sidebar: #0a1120;
+  --clinic-border: #1e2d45;
+  --clinic-border-strong: #2c3f5e;
+
   --clinic-ink: #f8fafc;
   --clinic-secondary: #94a3b8;
   --clinic-muted: #64748b;
+
+  --clinic-accent: #14b8a6;
+  --clinic-accent-hover: #2dd4bf;
+  --clinic-accent-soft: rgba(20, 184, 166, 0.16);
+  --clinic-accent-ring: rgba(45, 212, 191, 0.32);
 
   --surface-canvas: var(--clinic-bg);
   --surface-card: var(--clinic-card);
@@ -63,18 +87,40 @@ html,
 body {
   background-color: var(--clinic-bg);
   color: var(--clinic-ink);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-ibm-arabic), var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* أزرار وعناصر الثيم الطبي الديناميكي */
+/* Reusable LOGOS Clinical Surfaces & Controls */
+.logos-card {
+  background-color: var(--clinic-card);
+  border: 1px solid var(--clinic-border);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+}
+
+.dark .logos-card {
+  box-shadow: 0 4px 20px -6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.logos-sidebar {
+  background-color: var(--clinic-sidebar);
+  border-color: var(--clinic-border);
+}
+
 .logos-btn-primary {
   background-color: var(--clinic-accent);
   color: #ffffff;
-  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+  transition: background-color 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
 }
 
 .logos-btn-primary:hover:not(:disabled) {
   background-color: var(--clinic-accent-hover);
+}
+
+.logos-btn-primary:active:not(:disabled) {
+  transform: scale(0.99);
 }
 
 .logos-badge-soft {
@@ -91,14 +137,60 @@ body {
   border: 1px solid var(--clinic-border);
   background-color: var(--clinic-subtle);
   color: var(--clinic-ink);
-  padding: 0.55rem 0.75rem;
+  padding: 0.55rem 0.8rem;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .logos-input:focus {
   border-color: var(--clinic-accent);
+  background-color: var(--clinic-card);
   box-shadow: 0 0 0 3px var(--clinic-accent-soft);
+}
+
+.logos-copilot-island {
+  background: radial-gradient(
+      circle at 50% 0%,
+      rgba(20, 184, 166, 0.16),
+      transparent 70%
+    ),
+    var(--clinic-card);
+  border: 1px solid var(--clinic-border);
+}
+
+.dark .logos-copilot-island {
+  background: radial-gradient(
+      circle at 50% 0%,
+      rgba(6, 182, 212, 0.22),
+      rgba(13, 21, 38, 0.96) 68%
+    );
+  border-color: rgba(45, 212, 191, 0.25);
+}
+
+/* Custom Subtle Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--clinic-border-strong);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {
@@ -124,7 +216,8 @@ body {
     max-width: 100% !important;
   }
 
-  #printable-rx-sheet {
+  #printable-rx-sheet,
+  .logos-printable-document {
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
