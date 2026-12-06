@@ -21,6 +21,8 @@ import { SpecialtyId } from '@/types/logos';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const MAX_MESSAGE_CHARS = 8000;
+
 export type ActiveClinicalSection =
   | 'hx'
   | 'examination'
@@ -71,6 +73,41 @@ export interface CopilotStructuredResponse {
   providerUsed: string;
 }
 
+function normalizeArabicForMatching(input: string): string {
+  return input
+    .normalize('NFKC')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .toLowerCase();
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function scrubPiiText(text: string, patientName?: string): string {
+  let cleaned = text
+    .replace(/(?:\+?964|00964|0)?[\s-]?7[3-9]\d[\s-]?\d{3}[\s-]?\d{4}/g, '[REDACTED_PHONE]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    .replace(/\b\d{10,15}\b/g, '[REDACTED_ID]');
+
+  if (patientName && patientName.trim().length >= 3) {
+    const trimmed = patientName.trim();
+    cleaned = cleaned.replace(new RegExp(escapeRegExp(trimmed), 'gi'), '[PATIENT]');
+    for (const part of trimmed.split(/\s+/)) {
+      if (part.length >= 4) {
+        cleaned = cleaned.replace(new RegExp(escapeRegExp(part), 'gi'), '[PATIENT]');
+      }
+    }
+  }
+
+  return cleaned;
+}
+
 function buildEnglishSearchQuery(
   message: string,
   snapshot: ClinicalInputSnapshot
@@ -79,14 +116,16 @@ function buildEnglishSearchQuery(
     .filter(Boolean)
     .join(' ');
 
+  const normalizedParts = normalizeArabicForMatching(parts);
   let translated = parts;
+
   for (const g of IRAQI_CLINICAL_GLOSSARY) {
-    if (translated.includes(g.colloquial)) {
+    const normalizedColloquial = normalizeArabicForMatching(g.colloquial);
+    if (normalizedColloquial && normalizedParts.includes(normalizedColloquial)) {
       translated += ` ${g.formalEn}`;
     }
   }
 
-  // Keep English medical terms for PubMed/ClinicalTrials query
   const englishWords = translated
     .match(/[A-Za-z][A-Za-z0-9-]{2,}/g)
     ?.slice(0, 8)
@@ -128,34 +167,75 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { ok: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
 
-    const message = String(body?.message || '').trim();
-    const language: 'ar' | 'en' = body?.language === 'en' ? 'en' : 'ar';
-    const specialtyId = (body?.specialtyId || 'internal_medicine') as SpecialtyId;
-    const activeSection = (body?.activeSection || 'general') as ActiveClinicalSection;
-    const activeField = String(body?.activeField || '');
-    const enableResearchRag = body?.enableResearchRag !== false;
-    const history = Array.isArray(body?.history)
-      ? body.history.slice(-8)
-      : [];
-
-    const rawSnapshot = (body?.clinicalSnapshot || {}) as ClinicalInputSnapshot;
-    const currentPrescriptions = Array.isArray(body?.currentPrescriptions)
-      ? (body.currentPrescriptions as CandidatePrescriptionItem[])
-      : [];
-
-    if (!message) {
+    const rawMessage = String(body.message || '').trim();
+    if (!rawMessage) {
       return NextResponse.json(
         { ok: false, error: 'Message is required.' },
         { status: 400 }
       );
     }
+    if (rawMessage.length > MAX_MESSAGE_CHARS) {
+      return NextResponse.json(
+        { ok: false, error: `Message exceeds max length (${MAX_MESSAGE_CHARS}).` },
+        { status: 400 }
+      );
+    }
 
-    // 1. Privacy Guard: De-identify patient payload before any external AI / RAG call
-    const deidentifiedSnapshot = deidentifyClinicalContext(
-      rawSnapshot as unknown as Record<string, unknown>
-    );
+    const language: 'ar' | 'en' = body.language === 'en' ? 'en' : 'ar';
+    const specialtyId = (body.specialtyId || 'internal_medicine') as SpecialtyId;
+    const activeSection = (body.activeSection || 'general') as ActiveClinicalSection;
+    const activeField = String(body.activeField || '').slice(0, 80);
+    const enableResearchRag = body.enableResearchRag !== false;
+
+    const rawSnapshot = (body.clinicalSnapshot || {}) as ClinicalInputSnapshot;
+    const rawSnapshotRecord = rawSnapshot as unknown as Record<string, unknown>;
+    const patientNameForScrub =
+      typeof rawSnapshotRecord.patientName === 'string'
+        ? rawSnapshotRecord.patientName
+        : typeof rawSnapshotRecord.fullName === 'string'
+          ? rawSnapshotRecord.fullName
+          : undefined;
+
+    const currentPrescriptions = Array.isArray(body.currentPrescriptions)
+      ? (body.currentPrescriptions as CandidatePrescriptionItem[])
+      : [];
+
+    // 1. Privacy Guard: De-identify snapshot, message, history, and prescriptions
+    const deidentifiedSnapshot = deidentifyClinicalContext(rawSnapshotRecord);
+    const safeMessage = scrubPiiText(rawMessage, patientNameForScrub);
+    const safeHistory = Array.isArray(body.history)
+      ? body.history
+          .slice(-8)
+          .filter(
+            (turn: unknown): turn is { role: string; content: string } =>
+              Boolean(turn) &&
+              typeof turn === 'object' &&
+              typeof (turn as { content?: unknown }).content === 'string'
+          )
+          .map((turn: { role: string; content: string }) => ({
+            role: turn.role === 'assistant' ? 'assistant' : 'user',
+            content: scrubPiiText(turn.content.slice(0, 2000), patientNameForScrub),
+          }))
+      : [];
+
+    const safePrescriptionsForAi = currentPrescriptions.map((rx) => ({
+      drugName: rx.drugName,
+      genericName: rx.genericName,
+      strength: rx.strength,
+      dose: rx.dose,
+      route: rx.route,
+      frequency: rx.frequency,
+      duration: rx.duration,
+    }));
+
     const specialty = getSpecialtyConfig(specialtyId);
 
     // 2. Run Deterministic Safety Gate on existing prescriptions immediately
@@ -164,29 +244,70 @@ export async function POST(req: NextRequest) {
       currentPrescriptions
     );
 
-    // 3. Modular Evidence Retrieval (PubMed + ClinicalTrials + OpenFDA)
-    const ragQuery = buildEnglishSearchQuery(message, rawSnapshot);
-    const firstDrugKeyword =
-      currentPrescriptions[0]?.genericName ||
-      currentPrescriptions[0]?.drugName ||
-      undefined;
+    // 3. Modular Evidence Retrieval (PubMed + ClinicalTrials + OpenFDA across up to 3 drugs)
+    const ragQuery = buildEnglishSearchQuery(safeMessage, rawSnapshot);
+    const drugKeywords = Array.from(
+      new Set(
+        currentPrescriptions
+          .map((rx) => (rx.genericName || rx.drugName || '').trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 3);
 
-    const ragResult = enableResearchRag
-      ? await runMedicalEvidenceRag({
-          searchQueryEn: ragQuery,
-          drugKeywordEn: firstDrugKeyword,
-          includeTrials:
-            activeSection === 'diagnosis' ||
-            activeSection === 'prescription' ||
-            /trial|study|research|دراسة|بحث/i.test(message),
-        })
-      : {
-          queryUsed: '',
-          citations: [],
-          evidenceSummaryNote: 'Live literature retrieval was disabled for this query.',
-          sourcesQueried: [],
-          degradedOffline: false,
-        };
+    const includeTrials =
+      activeSection === 'diagnosis' ||
+      activeSection === 'prescription' ||
+      /trial|study|research|دراسة|بحث/i.test(safeMessage);
+
+    let ragResult = {
+      queryUsed: '',
+      citations: [] as MedicalCitation[],
+      evidenceSummaryNote: 'Live literature retrieval was disabled for this query.',
+      sourcesQueried: [] as string[],
+      degradedOffline: false,
+    };
+
+    if (enableResearchRag) {
+      const primaryRag = await runMedicalEvidenceRag({
+        searchQueryEn: ragQuery,
+        drugKeywordEn: drugKeywords[0],
+        includeTrials,
+      });
+
+      const mergedCitations: MedicalCitation[] = [...primaryRag.citations];
+      const seenKeys = new Set(
+        mergedCitations.map((c) => c.pmid || c.nctId || c.url || c.title)
+      );
+
+      // Query OpenFDA for additional active prescription drugs (up to 2 more)
+      if (drugKeywords.length > 1) {
+        const extraResults = await Promise.allSettled(
+          drugKeywords.slice(1).map((drugKw) =>
+            runMedicalEvidenceRag({
+              searchQueryEn: drugKw,
+              drugKeywordEn: drugKw,
+              includeTrials: false,
+            })
+          )
+        );
+        for (const res of extraResults) {
+          if (res.status !== 'fulfilled') continue;
+          for (const citation of res.value.citations) {
+            const key =
+              citation.pmid || citation.nctId || citation.url || citation.title;
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              mergedCitations.push(citation);
+            }
+          }
+        }
+      }
+
+      ragResult = {
+        ...primaryRag,
+        citations: mergedCitations.slice(0, 12),
+      };
+    }
 
     // 4. Construct Context-Aware Clinical Reasoning Prompt
     const systemPrompt = `You are LOGOS AI Medical Copilot assisting a licensed physician in Iraq (${specialty.nameEn} / ${specialty.nameAr}).
@@ -238,7 +359,7 @@ STRICT CLINICAL & SAFETY RULES:
 ${JSON.stringify(deidentifiedSnapshot)}
 
 Current Draft Prescriptions:
-${JSON.stringify(currentPrescriptions)}
+${JSON.stringify(safePrescriptionsForAi)}
 
 Deterministic Safety Gate Baseline:
 ${JSON.stringify({
@@ -265,11 +386,11 @@ ${JSON.stringify(
   }))
 )}
 
-Recent Conversation Turns:
-${JSON.stringify(history)}
+Recent Conversation Turns (De-identified):
+${JSON.stringify(safeHistory)}
 
-Physician Question / Request:
-${message}`;
+Physician Question / Request (De-identified):
+${safeMessage}`;
 
     let parsedAi: Partial<CopilotStructuredResponse> | null = null;
     let providerUsed = 'Deterministic Local Clinical Engine';
@@ -311,7 +432,6 @@ ${message}`;
     }
 
     // 5. Enforce Deterministic Safety Gate on EACH AI-proposed alternative individually
-    //    against the doctor's current draft prescriptions (AI can NEVER override BLOCK).
     const rawAlternatives = Array.isArray(parsedAi.treatmentAlternatives)
       ? parsedAi.treatmentAlternatives.slice(0, 3)
       : [];
@@ -351,8 +471,6 @@ ${message}`;
       }
     );
 
-    // Evaluate overall status from the physician's actual draft Rx (baselineSafety)
-    // without falsely treating mutually exclusive alternatives as concurrent drugs.
     const allAlternativesBlocked =
       validatedAlternatives.length > 0 &&
       validatedAlternatives.every((a) => a.safetyStatus === 'BLOCK');
