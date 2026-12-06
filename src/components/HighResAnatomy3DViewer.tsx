@@ -3,961 +3,1204 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import {
+  Layers,
+  Search,
+  Eye,
+  EyeOff,
+  Crosshair,
+  Ruler,
+  Scissors,
+  RotateCcw,
+  Download,
+  MapPin,
+  GitBranch,
+  ShieldAlert,
+  Info,
+  Baby,
+  User,
+  Save,
+  Trash2,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  ANATOMICAL_LAYERS,
+  ANATOMICAL_PATHWAYS,
+  ANATOMICAL_STRUCTURES,
+  ANATOMY_ASSET_BUNDLES,
+  searchAnatomicalStructures,
+  type AnatomicalAudience,
+  type AnatomicalLayerId,
+  type AnatomicalPathway,
+  type AnatomyViewMode,
+  type ClinicalAnatomyAnnotation,
+} from '@/lib/anatomy/anatomyCatalog';
+import {
+  disposeObject3D,
+  loadAnatomyBundle,
+  type LoadedAnatomyScene,
+} from '@/lib/anatomy/gltfLoader';
+import {
+  applyAnatomyVisualState,
+  computeDistanceMm,
+  computeFocusCameraTarget,
+  type LayerStateMap,
+} from '@/lib/anatomy/layerController';
+import { ClinicalImagingMprViewer } from '@/components/anatomy/ClinicalImagingMprViewer';
 
-type IconProps = { className?: string };
-
-const SvgIcon = ({
-  className = 'h-4 w-4',
-  children,
-}: IconProps & { children: React.ReactNode }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    aria-hidden="true"
-  >
-    {children}
-  </svg>
-);
-
-const AlertCircleIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <circle cx="12" cy="12" r="10" />
-    <line x1="12" y1="8" x2="12" y2="12" />
-    <line x1="12" y1="16" x2="12.01" y2="16" />
-  </SvgIcon>
-);
-
-const BoxIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-    <path d="m3.3 7 8.7 5 8.7-5" />
-    <path d="M12 22V12" />
-  </SvgIcon>
-);
-
-const FolderOpenIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
-  </SvgIcon>
-);
-
-const GridIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <rect width="18" height="18" x="3" y="3" rx="2" />
-    <path d="M3 9h18" />
-    <path d="M3 15h18" />
-    <path d="M9 3v18" />
-    <path d="M15 3v18" />
-  </SvgIcon>
-);
-
-const InfoIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 16v-4" />
-    <path d="M12 8h.01" />
-  </SvgIcon>
-);
-
-const LoaderIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-  </SvgIcon>
-);
-
-const MaximizeIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <polyline points="15 3 21 3 21 9" />
-    <polyline points="9 21 3 21 3 15" />
-    <line x1="21" y1="3" x2="14" y2="10" />
-    <line x1="3" y1="21" x2="10" y2="14" />
-  </SvgIcon>
-);
-
-const MinimizeIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <polyline points="4 14 10 14 10 20" />
-    <polyline points="20 10 14 10 14 4" />
-    <line x1="14" y1="10" x2="21" y2="3" />
-    <line x1="3" y1="21" x2="10" y2="14" />
-  </SvgIcon>
-);
-
-const PanelCloseIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <rect width="18" height="18" x="3" y="3" rx="2" />
-    <path d="M9 3v18" />
-    <path d="m16 15-3-3 3-3" />
-  </SvgIcon>
-);
-
-const PanelOpenIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <rect width="18" height="18" x="3" y="3" rx="2" />
-    <path d="M9 3v18" />
-    <path d="m14 9 3 3-3 3" />
-  </SvgIcon>
-);
-
-const RefreshIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
-    <path d="M21 3v5h-5" />
-    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
-    <path d="M8 16H3v5" />
-  </SvgIcon>
-);
-
-const RotateResetIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-    <path d="M3 3v5h5" />
-  </SvgIcon>
-);
-
-const SearchIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <circle cx="11" cy="11" r="8" />
-    <path d="m21 21-4.3-4.3" />
-  </SvgIcon>
-);
-
-const CloseIcon = ({ className }: IconProps) => (
-  <SvgIcon className={className}>
-    <path d="M18 6 6 18" />
-    <path d="m6 6 12 12" />
-  </SvgIcon>
-);
-
-export interface AnatomyModel {
-  id: string;
-  name: string;
-  fileName: string;
-  path: string;
-  category: string;
-  sizeBytes: number | null;
-  url: string;
+export interface HighResAnatomy3DViewerProps {
+  language?: 'ar' | 'en';
+  specialtyId?: string;
+  activePatientId?: string;
+  activePatientName?: string;
+  activeConsultationId?: string;
+  onAttachSnapshotToCase?: (payload: {
+    imageDataUrl: string;
+    annotation?: ClinicalAnatomyAnnotation;
+  }) => void;
 }
 
-interface ApiModelItem {
-  id?: string;
-  name?: string;
-  fileName?: string;
-  path?: string;
-  category?: string;
-  size?: number | null;
-  sizeBytes?: number | null;
-  url: string;
-}
-
-interface HighResAnatomy3DViewerProps {
-  /** Optional filename, path, or title to select initially (e.g. "heart" or "cardiology/heart.glb") */
-  initialModel?: string;
-  /** Optional bucket name override */
-  bucketName?: string;
-  className?: string;
-}
-
-const MODEL_EXTENSION_REGEX = /\.(glb|gltf)$/i;
-const ACRONYMS = new Set([
-  'gi',
-  'cns',
-  'pns',
-  'ent',
-  'tmj',
-  'acl',
-  'mcl',
-  'pcl',
-  'lcl',
-  '3d',
-  'ct',
-  'mri',
-]);
-
-function formatLabel(raw: string): string {
-  const withoutExt = raw.replace(MODEL_EXTENSION_REGEX, '');
-  return withoutExt
-    .replace(/[-_]+/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => {
-      const lower = word.toLowerCase();
-      if (ACRONYMS.has(lower)) return word.toUpperCase();
-      return lower.charAt(0).toUpperCase() + lower.slice(1);
-    })
-    .join(' ');
-}
-
-function formatFileSize(bytes: number | null): string | null {
-  if (!bytes || bytes <= 0) return null;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-async function fetchModelsFromApi(signal?: AbortSignal): Promise<AnatomyModel[]> {
-  const response = await fetch('/api/anatomy-models', {
-    method: 'GET',
-    cache: 'no-store',
-    signal,
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => null);
-    throw new Error(
-      errorData?.error || `Failed to load anatomy models (${response.status})`
-    );
-  }
-
-  const data = await response.json();
-  const rawModels: ApiModelItem[] = Array.isArray(data)
-    ? data
-    : Array.isArray(data?.models)
-      ? data.models
-      : [];
-
-  return rawModels
-    .filter((item) => Boolean(item?.url))
-    .map((item, idx) => {
-      const fileName = item.fileName || item.path || `model-${idx + 1}.glb`;
-      const fullPath = item.path || fileName;
-      const topFolder = fullPath.includes('/') ? fullPath.split('/')[0] : '';
-      const rawSize =
-        typeof item.sizeBytes === 'number'
-          ? item.sizeBytes
-          : typeof item.size === 'number'
-            ? item.size
-            : null;
-
-      return {
-        id: item.id || fullPath,
-        name: item.name || formatLabel(fileName),
-        fileName,
-        path: fullPath,
-        category: item.category || (topFolder ? formatLabel(topFolder) : 'General'),
-        sizeBytes: rawSize,
-        url: item.url,
-      };
-    })
-    .sort((a, b) => {
-      const catCompare = a.category.localeCompare(b.category);
-      return catCompare !== 0 ? catCompare : a.name.localeCompare(b.name);
-    });
-}
-
-function disposeObject(object: THREE.Object3D) {
-  object.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      const mesh = child as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      materials.forEach((mat) => {
-        if (!mat) return;
-        Object.values(mat).forEach((val) => {
-          if (val && typeof val === 'object' && 'isTexture' in val) {
-            (val as THREE.Texture).dispose();
-          }
-        });
-        mat.dispose();
-      });
-    }
-  });
+function createInitialLayerState(): LayerStateMap {
+  return ANATOMICAL_LAYERS.reduce((acc, layer) => {
+    acc[layer.id] = { visible: layer.defaultVisible, opacity: 1 };
+    return acc;
+  }, {} as LayerStateMap);
 }
 
 export function HighResAnatomy3DViewer({
-  initialModel,
-  bucketName = 'anatomy',
-  className = '',
+  language = 'ar',
+  specialtyId,
+  activePatientId,
+  activePatientName,
+  activeConsultationId,
+  onAttachSnapshotToCase,
 }: HighResAnatomy3DViewerProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const isAr = language === 'ar';
 
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const currentModelRef = useRef<THREE.Object3D | null>(null);
-  const highlightedMeshRef = useRef<THREE.Mesh | null>(null);
-  const dracoLoaderRef = useRef<DRACOLoader | null>(null);
-  const loadRequestIdRef = useRef(0);
-  const wireframeRef = useRef(false);
-  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  // تفعيل نماذج الأطفال تلقائياً إذا كان التخصص المختار هو طب الأطفال
+  const [audience, setAudience] = useState<AnatomicalAudience>(
+    specialtyId === 'pediatrics' ? 'pediatric' : 'adult'
+  );
+  const [viewMode, setViewMode] = useState<AnatomyViewMode>('dissection');
+  const [activeTab, setActiveTab] = useState<'layers' | 'pathways' | 'annotations'>('layers');
 
-  const [models, setModels] = useState<AnatomyModel[]>([]);
-  const [isCatalogLoading, setIsCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-
-  const [selectedModel, setSelectedModel] = useState<AnatomyModel | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-
-  const [isLoadingModel, setIsLoadingModel] = useState(false);
-  const [loadProgress, setLoadProgress] = useState<number>(0);
-  const [modelError, setModelError] = useState<string | null>(null);
-  const [selectedPartName, setSelectedPartName] = useState<string | null>(null);
-
-  const [wireframe, setWireframe] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(true);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  useEffect(() => {
-    wireframeRef.current = wireframe;
-  }, [wireframe]);
-
-  // Fetch all models dynamically from /api/anatomy-models
-  const loadCatalog = useCallback(
-    async (signal?: AbortSignal) => {
-      setIsCatalogLoading(true);
-      setCatalogError(null);
-
-      try {
-        const fetchedModels = await fetchModelsFromApi(signal);
-        setModels(fetchedModels);
-
-        if (fetchedModels.length === 0) {
-          setSelectedModel(null);
-          return;
-        }
-
-        setSelectedModel((prev) => {
-          if (prev && fetchedModels.some((m) => m.id === prev.id)) {
-            return prev;
-          }
-
-          if (initialModel) {
-            const target = initialModel.trim().toLowerCase();
-            const matched = fetchedModels.find((m) => {
-              const baseFile = m.fileName.replace(MODEL_EXTENSION_REGEX, '').toLowerCase();
-              return (
-                m.id.toLowerCase() === target ||
-                m.fileName.toLowerCase() === target ||
-                baseFile === target ||
-                m.name.toLowerCase() === target
-              );
-            });
-            if (matched) return matched;
-          }
-
-          return fetchedModels[0];
-        });
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-        console.error('Failed to load anatomy models:', err);
-        setCatalogError(
-          err instanceof Error ? err.message : 'Unable to load 3D model list.'
-        );
-      } finally {
-        if (!signal?.aborted) {
-          setIsCatalogLoading(false);
-        }
-      }
-    },
-    [initialModel]
+  const availableBundles = useMemo(
+    () => ANATOMY_ASSET_BUNDLES.filter((b) => b.audience === audience),
+    [audience]
   );
 
+  const [selectedBundleId, setSelectedBundleId] = useState<string>(
+    availableBundles[0]?.id || ANATOMY_ASSET_BUNDLES[0].id
+  );
+
+  // ضمان تحديث الحزمة عند التبديل بين البالغين والأطفال
+  useEffect(() => {
+    if (!availableBundles.some((b) => b.id === selectedBundleId) && availableBundles[0]) {
+      setSelectedBundleId(availableBundles[0].id);
+    }
+  }, [availableBundles, selectedBundleId]);
+
+  const activeBundle = useMemo(
+    () => availableBundles.find((b) => b.id === selectedBundleId) || availableBundles[0],
+    [availableBundles, selectedBundleId]
+  );
+
+  // حالات التحكم بالمشهد
+  const [layerStates, setLayerStates] = useState<LayerStateMap>(createInitialLayerState);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStructureId, setSelectedStructureId] = useState<string | null>(null);
+  const [isolatedStructureId, setIsolatedStructureId] = useState<string | null>(null);
+  const [activePathwayId, setActivePathwayId] = useState<string | null>(null);
+  const [explodeFactor, setExplodeFactor] = useState(0);
+  const [clipEnabled, setClipEnabled] = useState(false);
+  const [clipAxial, setClipAxial] = useState(2.2);
+  const [clipSagittal, setClipSagittal] = useState(2.2);
+
+  // أداة القياس
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<THREE.Vector3[]>([]);
+  const [measuredMm, setMeasuredMm] = useState<number | null>(null);
+
+  // أداة الملاحظات السريرية
+  const [annotationMode, setAnnotationMode] = useState(false);
+  const [pendingPinPos, setPendingPinPos] = useState<[number, number, number] | null>(null);
+  const [annotationLabel, setAnnotationLabel] = useState('');
+  const [annotationNote, setAnnotationNote] = useState('');
+  const [annotationType, setAnnotationType] =
+    useState<ClinicalAnatomyAnnotation['annotationType']>('stenosis');
+  const [savedAnnotations, setSavedAnnotations] = useState<ClinicalAnatomyAnnotation[]>([]);
+  const [savingAnnotation, setSavingAnnotation] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // حالة التحميل والأداء
+  const [isLoadingModel, setIsLoadingModel] = useState(false);
+  const [isProxyModel, setIsProxyModel] = useState(false);
+  const [loadTimeMs, setLoadTimeMs] = useState<number | null>(null);
+
+  // مراجع Three.js
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const loadedSceneRef = useRef<LoadedAnatomyScene | null>(null);
+  const markersGroupRef = useRef<THREE.Group | null>(null);
+  const clipPlanesRef = useRef<THREE.Plane[]>([
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), 2.2),
+    new THREE.Plane(new THREE.Vector3(-1, 0, 0), 2.2),
+  ]);
+
+  const activePathway: AnatomicalPathway | null = useMemo(
+    () => ANATOMICAL_PATHWAYS.find((p) => p.id === activePathwayId) || null,
+    [activePathwayId]
+  );
+
+  const selectedStructure = useMemo(
+    () => ANATOMICAL_STRUCTURES.find((s) => s.id === selectedStructureId) || null,
+    [selectedStructureId]
+  );
+
+  const searchResults = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    return searchAnatomicalStructures(searchQuery, { audience }).slice(0, 8);
+  }, [searchQuery, audience]);
+
+  // جلب الملاحظات المحفوظة من الخادم
   useEffect(() => {
     const controller = new AbortController();
-    loadCatalog(controller.signal);
-    return () => controller.abort();
-  }, [loadCatalog]);
-
-  const categories = useMemo(() => {
-    const unique = Array.from(new Set(models.map((m) => m.category)));
-    return unique.length > 1 ? ['All', ...unique] : [];
-  }, [models]);
-
-  const filteredModels = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return models.filter((model) => {
-      const matchesCategory =
-        selectedCategory === 'All' || model.category === selectedCategory;
-      const matchesQuery =
-        !query ||
-        model.name.toLowerCase().includes(query) ||
-        model.category.toLowerCase().includes(query) ||
-        model.fileName.toLowerCase().includes(query);
-      return matchesCategory && matchesQuery;
-    });
-  }, [models, searchQuery, selectedCategory]);
-
-  const clearMeshHighlight = useCallback(() => {
-    const prevMesh = highlightedMeshRef.current;
-    if (prevMesh) {
-      const mats = Array.isArray(prevMesh.material)
-        ? prevMesh.material
-        : [prevMesh.material];
-      mats.forEach((mat) => {
-        if (mat && 'emissive' in mat && mat.userData?.__origEmissiveHex !== undefined) {
-          (mat as THREE.MeshStandardMaterial).emissive.setHex(
-            mat.userData.__origEmissiveHex
-          );
+    const qs = activePatientId ? `?patientId=${encodeURIComponent(activePatientId)}` : '';
+    fetch(`/api/anatomy-models${qs}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.ok && Array.isArray(data.annotations)) {
+          setSavedAnnotations(data.annotations);
         }
+      })
+      .catch(() => {
+        // تجاهل في حال عدم توفر جلسة أثناء المعاينة
       });
-      highlightedMeshRef.current = null;
-    }
-    setSelectedPartName(null);
-  }, []);
+    return () => controller.abort();
+  }, [activePatientId]);
 
-  const fitCameraToObject = useCallback((object: THREE.Object3D) => {
-    const camera = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!camera || !controls) return;
-
-    const box = new THREE.Box3().setFromObject(object);
-    if (box.isEmpty()) return;
-
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-
-    object.position.sub(center);
-    const maxDim = Math.max(size.x, size.y, size.z);
-    if (maxDim > 0) {
-      const scale = 2.5 / maxDim;
-      object.scale.multiplyScalar(scale);
-    }
-
-    camera.position.set(0, 0.4, 3.6);
-    controls.target.set(0, 0, 0);
-    controls.update();
-  }, []);
-
-  // Initialize Three.js scene once
+  // تهيئة مشهد Three.js الأساسي مرة واحدة عند الدخول لوضع ثلاثي الأبعاد
   useEffect(() => {
-    const host = canvasHostRef.current;
-    if (!host) return;
-
-    const width = host.clientWidth || 800;
-    const height = host.clientHeight || 600;
+    if (viewMode === 'xray' || viewMode === 'mri' || viewMode === 'ct') return;
+    const container = mountRef.current;
+    if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0b1120');
-    sceneRef.current = scene;
+    scene.background = new THREE.Color('#0B1120');
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.05, 100);
-    camera.position.set(0, 0.4, 3.6);
-    cameraRef.current = camera;
+    const width = container.clientWidth || 720;
+    const height = container.clientHeight || 520;
+
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 100);
+    camera.position.set(0, 0.4, 4.4);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
+      preserveDrawingBuffer: true, // مطلوب لتصدير صورة PNG للملف السريري
       powerPreference: 'high-performance',
     });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    host.appendChild(renderer.domElement);
-    rendererRef.current = renderer;
+    renderer.toneMappingExposure = 1.15;
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
-    scene.add(ambientLight);
-
-    const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.7);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.4);
-    keyLight.position.set(4, 6, 5);
-    scene.add(keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
-    fillLight.position.set(-5, 2, -4);
-    scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.5);
-    rimLight.position.set(0, -4, -5);
-    scene.add(rimLight);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.minDistance = 0.8;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 0.9;
     controls.maxDistance = 12;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 1.0;
+
+    // إضاءة طبية احترافية متعددة الاتجاهات
+    const hemiLight = new THREE.HemisphereLight('#e0f2fe', '#0f172a', 1.15);
+    const keyLight = new THREE.DirectionalLight('#ffffff', 1.4);
+    keyLight.position.set(4, 6, 5);
+    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.65);
+    rimLight.position.set(-5, 2, -4);
+    scene.add(hemiLight, keyLight, rimLight);
+
+    const markersGroup = new THREE.Group();
+    markersGroup.name = 'clinical_markers_group';
+    scene.add(markersGroup);
+
+    sceneRef.current = scene;
+    cameraRef.current = camera;
+    rendererRef.current = renderer;
     controlsRef.current = controls;
+    markersGroupRef.current = markersGroup;
 
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-    dracoLoaderRef.current = dracoLoader;
-
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-
-    const handlePointerDown = (e: PointerEvent) => {
-      pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
-    };
-
-    const handlePointerUp = (e: PointerEvent) => {
-      const start = pointerDownPosRef.current;
-      pointerDownPosRef.current = null;
-      if (!start || !currentModelRef.current) return;
-
-      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-      if (moved > 5) return;
-
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObject(currentModelRef.current, true);
-
-      clearMeshHighlight();
-
-      const firstMeshHit = hits.find((hit) => (hit.object as THREE.Mesh).isMesh);
-      if (!firstMeshHit) return;
-
-      const mesh = firstMeshHit.object as THREE.Mesh;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      mats.forEach((mat) => {
-        if (mat && 'emissive' in mat) {
-          const stdMat = mat as THREE.MeshStandardMaterial;
-          if (stdMat.userData.__origEmissiveHex === undefined) {
-            stdMat.userData.__origEmissiveHex = stdMat.emissive.getHex();
-          }
-          stdMat.emissive.setHex(0x0284c7);
-        }
-      });
-
-      highlightedMeshRef.current = mesh;
-      const partLabel = mesh.name ? formatLabel(mesh.name) : 'Anatomical Structure';
-      setSelectedPartName(partLabel);
-    };
-
-    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
-    renderer.domElement.addEventListener('pointerup', handlePointerUp);
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width: newW, height: newH } = entry.contentRect;
-        if (newW === 0 || newH === 0) continue;
-        camera.aspect = newW / newH;
-        camera.updateProjectionMatrix();
-        renderer.setSize(newW, newH);
-      }
-    });
-    resizeObserver.observe(host);
-
-    let animId = 0;
+    let frameId = 0;
     const animate = () => {
-      animId = requestAnimationFrame(animate);
+      frameId = requestAnimationFrame(animate);
       controls.update();
       renderer.render(scene, camera);
     };
     animate();
 
+    const resizeObserver = new ResizeObserver(() => {
+      if (!container || !rendererRef.current || !cameraRef.current) return;
+      const w = container.clientWidth || 720;
+      const h = container.clientHeight || 520;
+      cameraRef.current.aspect = w / h;
+      cameraRef.current.updateProjectionMatrix();
+      rendererRef.current.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
     return () => {
-      cancelAnimationFrame(animId);
+      cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
-      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
-
-      if (currentModelRef.current) {
-        scene.remove(currentModelRef.current);
-        disposeObject(currentModelRef.current);
-        currentModelRef.current = null;
-      }
-
-      highlightedMeshRef.current = null;
-      dracoLoader.dispose();
       controls.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === host) {
-        host.removeChild(renderer.domElement);
+      if (loadedSceneRef.current) {
+        scene.remove(loadedSceneRef.current.root);
+        disposeObject3D(loadedSceneRef.current.root);
+        loadedSceneRef.current = null;
       }
+      disposeObject3D(markersGroup);
+      renderer.dispose();
+      rendererRef.current = null;
+      sceneRef.current = null;
     };
-  }, [clearMeshHighlight]);
+  }, [viewMode]);
 
-  // Load selected GLB/GLTF model
+  // تحميل الحزمة التشريحية المختارة بشكل كسول مع إلغاء الطلبات السابقة
   useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene || !selectedModel) return;
+    if (viewMode === 'xray' || viewMode === 'mri' || viewMode === 'ct') return;
+    if (!sceneRef.current || !activeBundle) return;
 
-    const requestId = ++loadRequestIdRef.current;
-    clearMeshHighlight();
-
-    if (currentModelRef.current) {
-      scene.remove(currentModelRef.current);
-      disposeObject(currentModelRef.current);
-      currentModelRef.current = null;
-    }
-
+    const controller = new AbortController();
     setIsLoadingModel(true);
-    setLoadProgress(0);
-    setModelError(null);
 
-    const loader = new GLTFLoader();
-    loader.setCrossOrigin('anonymous');
-    if (dracoLoaderRef.current) {
-      loader.setDRACOLoader(dracoLoaderRef.current);
-    }
-
-    loader.load(
-      selectedModel.url,
-      (gltf) => {
-        if (requestId !== loadRequestIdRef.current) {
-          disposeObject(gltf.scene);
+    loadAnatomyBundle(activeBundle, controller.signal)
+      .then((loaded) => {
+        if (controller.signal.aborted || !sceneRef.current) {
+          disposeObject3D(loaded.root);
           return;
         }
-
-        const root = gltf.scene;
-        root.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            if (Array.isArray(mesh.material)) {
-              mesh.material = mesh.material.map((m) => m.clone());
-            } else if (mesh.material) {
-              mesh.material = mesh.material.clone();
-            }
-
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            mats.forEach((mat) => {
-              if (mat && 'wireframe' in mat) {
-                (mat as THREE.MeshStandardMaterial).wireframe = wireframeRef.current;
-              }
-            });
-          }
-        });
-
-        fitCameraToObject(root);
-        scene.add(root);
-        currentModelRef.current = root;
-        setIsLoadingModel(false);
-        setLoadProgress(100);
-      },
-      (progressEvent) => {
-        if (requestId !== loadRequestIdRef.current) return;
-        if (progressEvent.lengthComputable && progressEvent.total > 0) {
-          setLoadProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
+        if (loadedSceneRef.current) {
+          sceneRef.current.remove(loadedSceneRef.current.root);
+          disposeObject3D(loadedSceneRef.current.root);
         }
-      },
-      (err) => {
-        if (requestId !== loadRequestIdRef.current) return;
-        console.error('Failed to load 3D model from Supabase:', err);
+        sceneRef.current.add(loaded.root);
+        loadedSceneRef.current = loaded;
+        setIsProxyModel(loaded.isStructuredProxy);
+        setLoadTimeMs(loaded.loadTimeMs);
         setIsLoadingModel(false);
-        setModelError(
-          `Could not load "${selectedModel.path}" from Supabase Storage bucket "${bucketName}". Make sure the bucket is Public.`
-        );
-      }
-    );
-  }, [selectedModel, bucketName, reloadNonce, fitCameraToObject, clearMeshHighlight]);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setIsLoadingModel(false);
+      });
 
+    return () => controller.abort();
+  }, [activeBundle, viewMode]);
+
+  // تحديث الحالة البصرية (الطبقات، العزل، المسار، التفجير، القص)
   useEffect(() => {
-    const model = currentModelRef.current;
-    if (!model) return;
-    model.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        mats.forEach((mat) => {
-          if (mat && 'wireframe' in mat) {
-            (mat as THREE.MeshStandardMaterial).wireframe = wireframe;
-          }
-        });
-      }
+    const loaded = loadedSceneRef.current;
+    if (!loaded) return;
+
+    clipPlanesRef.current[0].constant = clipAxial;
+    clipPlanesRef.current[1].constant = clipSagittal;
+    const activePlanes = clipEnabled ? clipPlanesRef.current : [];
+
+    // في وضع Surface نظهر طبقة الجلد تلقائياً
+    const effectiveLayerStates: LayerStateMap =
+      viewMode === 'surface'
+        ? { ...layerStates, skin: { visible: true, opacity: 0.92 } }
+        : layerStates;
+
+    applyAnatomyVisualState({
+      structureMeshes: loaded.structureMeshes,
+      layerStates: effectiveLayerStates,
+      selectedStructureId,
+      isolatedStructureId,
+      activePathway,
+      explodeFactor,
+      clippingPlanes: activePlanes,
     });
-  }, [wireframe]);
+  }, [
+    layerStates,
+    selectedStructureId,
+    isolatedStructureId,
+    activePathway,
+    explodeFactor,
+    clipEnabled,
+    clipAxial,
+    clipSagittal,
+    viewMode,
+    loadTimeMs,
+  ]);
 
+  // رسم دبابيس الملاحظات السريرية ونقاط القياس على المشهد
   useEffect(() => {
-    if (controlsRef.current) {
-      controlsRef.current.autoRotate = autoRotate;
+    const group = markersGroupRef.current;
+    if (!group) return;
+    disposeObject3D(group);
+    group.clear();
+
+    // دبابيس الملاحظات المحفوظة للحزمة الحالية
+    savedAnnotations
+      .filter((a) => !a.assetId || a.assetId === activeBundle?.id)
+      .forEach((ann) => {
+        const pin = new THREE.Mesh(
+          new THREE.SphereGeometry(0.055, 16, 16),
+          new THREE.MeshBasicMaterial({
+            color: ann.annotationType === 'stenosis' || ann.annotationType === 'lesion'
+              ? '#ef4444'
+              : '#06b6d4',
+          })
+        );
+        pin.position.set(...ann.position);
+        group.add(pin);
+      });
+
+    if (pendingPinPos) {
+      const pendingPin = new THREE.Mesh(
+        new THREE.SphereGeometry(0.065, 16, 16),
+        new THREE.MeshBasicMaterial({ color: '#f59e0b' })
+      );
+      pendingPin.position.set(...pendingPinPos);
+      group.add(pendingPin);
     }
-  }, [autoRotate]);
 
-  useEffect(() => {
-    const handleFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', handleFsChange);
-    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+    // خط ونقاط القياس بالمليمتر
+    if (measurePoints.length > 0) {
+      measurePoints.forEach((pt) => {
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.04, 12, 12),
+          new THREE.MeshBasicMaterial({ color: '#10b981' })
+        );
+        dot.position.copy(pt);
+        group.add(dot);
+      });
+      if (measurePoints.length === 2) {
+        const lineGeom = new THREE.BufferGeometry().setFromPoints(measurePoints);
+        const lineMat = new THREE.LineBasicMaterial({ color: '#10b981' });
+        group.add(new THREE.Line(lineGeom, lineMat));
+      }
+    }
+  }, [savedAnnotations, pendingPinPos, measurePoints, activeBundle]);
+
+  // التركيز البصري السلس على تركيب محدد
+  const focusOnStructure = useCallback((structureId: string) => {
+    const loaded = loadedSceneRef.current;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!loaded || !camera || !controls) return;
+
+    const meshes = loaded.structureMeshes.get(structureId);
+    if (!meshes || meshes.length === 0) return;
+
+    const focus = computeFocusCameraTarget(meshes, camera.position);
+    if (focus) {
+      camera.position.copy(focus.position);
+      controls.target.copy(focus.target);
+      controls.update();
+    }
   }, []);
 
-  const handleResetView = () => {
-    if (cameraRef.current && controlsRef.current) {
-      cameraRef.current.position.set(0, 0.4, 3.6);
-      controlsRef.current.target.set(0, 0, 0);
-      controlsRef.current.update();
+  // التقاط النقرات على التراكيب ثلاثية الأبعاد (Raycasting)
+  const handleCanvasClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const container = mountRef.current;
+    const camera = cameraRef.current;
+    const loaded = loadedSceneRef.current;
+    if (!container || !camera || !loaded) return;
+
+    const rect = container.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, camera);
+
+    const visibleMeshes: THREE.Mesh[] = [];
+    loaded.structureMeshes.forEach((list) => {
+      list.forEach((m) => {
+        if (m.visible) visibleMeshes.push(m);
+      });
+    });
+
+    const hits = raycaster.intersectObjects(visibleMeshes, false);
+    if (hits.length === 0) return;
+
+    const firstHit = hits[0];
+    const hitStructureId = String(firstHit.object.userData.structureId || '');
+    setSelectedStructureId(hitStructureId);
+
+    // وضع القياس
+    if (measureMode) {
+      const nextPoints = measurePoints.length >= 2 ? [firstHit.point.clone()] : [...measurePoints, firstHit.point.clone()];
+      setMeasurePoints(nextPoints);
+      setMeasuredMm(nextPoints.length === 2 ? computeDistanceMm(nextPoints[0], nextPoints[1]) : null);
+      return;
+    }
+
+    // وضع تثبيت ملاحظة سريرية
+    if (annotationMode) {
+      setPendingPinPos([
+        Number(firstHit.point.x.toFixed(3)),
+        Number(firstHit.point.y.toFixed(3)),
+        Number(firstHit.point.z.toFixed(3)),
+      ]);
+      setActiveTab('annotations');
     }
   };
 
-  const handleToggleFullscreen = async () => {
-    const el = containerRef.current;
-    if (!el) return;
-    try {
-      if (!document.fullscreenElement) {
-        await el.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
-    } catch (err) {
-      console.error('Fullscreen toggle failed:', err);
+  // وضعيات الكاميرا السريعة
+  const setCameraPreset = (preset: 'anterior' | 'posterior' | 'left' | 'right' | 'superior') => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    const positions: Record<typeof preset, [number, number, number]> = {
+      anterior: [0, 0.3, 4.4],
+      posterior: [0, 0.3, -4.4],
+      left: [4.4, 0.3, 0],
+      right: [-4.4, 0.3, 0],
+      superior: [0, 4.6, 0.1],
+    };
+    camera.position.set(...positions[preset]);
+    controls.target.set(0, 0, 0);
+    controls.update();
+  };
+
+  const handleResetView = () => {
+    setLayerStates(createInitialLayerState());
+    setIsolatedStructureId(null);
+    setActivePathwayId(null);
+    setExplodeFactor(0);
+    setClipEnabled(false);
+    setMeasurePoints([]);
+    setMeasuredMm(null);
+    setCameraPreset('anterior');
+  };
+
+  const handleExportSnapshot = () => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const dataUrl = renderer.domElement.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `logos-anatomy-${activeBundle?.id || 'scene'}.png`;
+    a.click();
+    if (onAttachSnapshotToCase) {
+      onAttachSnapshotToCase({ imageDataUrl: dataUrl });
     }
   };
+
+  const handleSaveAnnotation = async () => {
+    if (!selectedStructureId || !annotationLabel.trim() || !pendingPinPos) return;
+    setSavingAnnotation(true);
+    setStatusMessage(null);
+
+    try {
+      const camPos = cameraRef.current?.position;
+      const targetPos = controlsRef.current?.target;
+
+      const res = await fetch('/api/anatomy-models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientId: activePatientId,
+          consultationId: activeConsultationId,
+          assetId: activeBundle?.id,
+          structureId: selectedStructureId,
+          structureName: selectedStructure
+            ? `${selectedStructure.nameEn} (${selectedStructure.nameAr})`
+            : selectedStructureId,
+          label: annotationLabel.trim(),
+          note: annotationNote.trim(),
+          annotationType,
+          position: pendingPinPos,
+          cameraPosition: camPos ? [camPos.x, camPos.y, camPos.z] : [0, 0.4, 4.4],
+          cameraTarget: targetPos ? [targetPos.x, targetPos.y, targetPos.z] : [0, 0, 0],
+        }),
+      });
+
+      const data = await res.json();
+      if (data?.ok && data.annotation) {
+        setSavedAnnotations((prev) => [...prev, data.annotation]);
+        setAnnotationLabel('');
+        setAnnotationNote('');
+        setPendingPinPos(null);
+        setAnnotationMode(false);
+        setStatusMessage(
+          isAr
+            ? 'تم حفظ الملاحظة التشريحية وإرفاقها بنجاح (ملاحظة طبيب وليست تشخيصاً تلقائياً).'
+            : 'Clinical annotation saved and attached successfully.'
+        );
+        if (onAttachSnapshotToCase && rendererRef.current) {
+          onAttachSnapshotToCase({
+            imageDataUrl: rendererRef.current.domElement.toDataURL('image/png'),
+            annotation: data.annotation,
+          });
+        }
+      }
+    } catch {
+      setStatusMessage(
+        isAr ? 'تعذر حفظ الملاحظة على الخادم حالياً.' : 'Failed to save annotation.'
+      );
+    } finally {
+      setSavingAnnotation(false);
+    }
+  };
+
+  const handleDeleteAnnotation = async (id: string) => {
+    try {
+      await fetch('/api/anatomy-models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_annotation', annotationId: id }),
+      });
+      setSavedAnnotations((prev) => prev.filter((a) => a.id !== id));
+    } catch {
+      // ignore
+    }
+  };
+
+  const isClinicalImagingMode = viewMode === 'xray' || viewMode === 'mri' || viewMode === 'ct';
 
   return (
-    <div
-      ref={containerRef}
-      className={`relative flex h-[640px] w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100 shadow-xl ${className}`}
+    <section
+      dir={isAr ? 'rtl' : 'ltr'}
+      className="flex flex-col gap-4 rounded-2xl border border-slate-700/70 bg-[#0B1120] p-4 text-slate-100 shadow-clinical-lg"
     >
-      {/* Left Sidebar: Dynamic Supabase Model Catalog */}
-      {sidebarOpen && (
-        <aside className="z-20 flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/95">
-          <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-3">
-            <div className="flex items-center gap-2">
-              <BoxIcon className="h-4 w-4 text-sky-400" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Anatomy Library
-              </span>
-              {!isCatalogLoading && (
-                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                  {models.length}
+      {/* الترويسة الرئيسية: الاسم الرسمي للقسم + التمييز بين البالغين والأطفال + أوضاع العرض */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-100">
+              {isAr ? 'التشريح والنماذج التشريحية' : 'Anatomy & Anatomical Models'}
+            </h2>
+            <span className="rounded-full border border-violet-500/40 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-300">
+              {audience === 'pediatric'
+                ? isAr ? 'أطلس طب الأطفال التعليمي' : 'Pediatric Educational Atlas'
+                : isAr ? 'أطلس البالغين التعليمي' : 'Adult Educational Atlas'}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">
+            {isAr
+              ? 'أطلس تعليمي تفاعلي منفصل التراكيب — لا يمثل تشريح مريض محدد إلا عند تحميل صور سريرية حقيقية.'
+              : 'Interactive educational anatomical atlas — never implies patient-specific anatomy unless real clinical imaging is loaded.'}
+          </p>
+        </div>
+
+        {/* التبديل بين البالغين والأطفال */}
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-xl border border-slate-700 bg-slate-900 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setAudience('adult')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${
+                audience === 'adult'
+                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <User className="h-3.5 w-3.5" />
+              {isAr ? 'بالغين' : 'Adult'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudience('pediatric')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${
+                audience === 'pediatric'
+                  ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Baby className="h-3.5 w-3.5" />
+              {isAr ? 'طب الأطفال' : 'Pediatrics'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* شريط أوضاع العرض + اختيار الحزمة التشريحية + البحث */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="flex flex-wrap items-center gap-1.5 lg:col-span-5">
+          {(
+            [
+              { id: 'surface', ar: 'سطحي', en: 'Surface' },
+              { id: 'dissection', ar: 'تشريح طبقي', en: 'Dissection' },
+              { id: 'xray', ar: 'X-Ray حقيقي', en: 'Real X-Ray' },
+              { id: 'ct', ar: 'CT (MPR)', en: 'Real CT' },
+              { id: 'mri', ar: 'MRI (MPR)', en: 'Real MRI' },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => setViewMode(mode.id)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === mode.id
+                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow'
+                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+              }`}
+            >
+              {isAr ? mode.ar : mode.en}
+            </button>
+          ))}
+        </div>
+
+        {/* اختيار المنطقة/الحزمة المعيارية */}
+        <div className="lg:col-span-3">
+          <select
+            value={selectedBundleId}
+            onChange={(e) => setSelectedBundleId(e.target.value)}
+            disabled={isClinicalImagingMode}
+            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-violet-500 disabled:opacity-50"
+          >
+            {availableBundles.map((bundle) => (
+              <option key={bundle.id} value={bundle.id}>
+                {isAr ? bundle.titleAr : bundle.titleEn}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* البحث التشريحي بالعربية والإنجليزية واللاتينية والاختصارات */}
+        <div className="relative lg:col-span-4">
+          <Search className="pointer-events-none absolute top-2.5 h-4 w-4 text-slate-400 ltr:left-3 rtl:right-3" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isAr
+                ? 'ابحث بالاسم العربي أو الإنجليزي أو اللاتيني (مثال: LAD، الوركي)...'
+                : 'Search English, Latin, Arabic, or abbreviation (e.g., LAD, Sciatic)...'
+            }
+            className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs text-slate-100 outline-none focus:border-cyan-500 ltr:pl-9 ltr:pr-3 rtl:pl-3 rtl:pr-9"
+          />
+          {searchResults.length > 0 && (
+            <div className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-xl">
+              {searchResults.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedStructureId(item.id);
+                    setSearchQuery('');
+                    focusOnStructure(item.id);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-start text-xs hover:bg-slate-800"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-100">
+                      {isAr ? item.nameAr : item.nameEn}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {item.nameEn} · <span className="italic">{item.nameLa}</span>
+                    </div>
+                  </div>
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300">
+                    {item.abbreviations[0] || item.layer}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* الجسم الرئيسي: العارض + اللوحة الجانبية */}
+      {isClinicalImagingMode ? (
+        <ClinicalImagingMprViewer modality={viewMode} language={language} />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+          {/* مساحة العرض ثلاثية الأبعاد */}
+          <div className="flex flex-col gap-3 xl:col-span-8">
+            <div className="relative h-[500px] overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1120]">
+              <div
+                ref={mountRef}
+                onClick={handleCanvasClick}
+                className="h-full w-full cursor-grab active:cursor-grabbing"
+              />
+
+              {/* شارات الحالة العلوية */}
+              <div className="pointer-events-none absolute top-3 flex flex-wrap items-center gap-2 ltr:left-3 rtl:right-3">
+                <span className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
+                  {isProxyModel
+                    ? isAr
+                      ? 'وضع التحقق الهيكلي (أضف ملف GLB المرخص في public/models/anatomy)'
+                      : 'Modular Verification Proxy (place licensed GLB in public/models/anatomy)'
+                    : isAr
+                    ? `نموذج GLB عالي الدقة (${loadTimeMs ?? 0}ms)`
+                    : `High-Res GLB Loaded (${loadTimeMs ?? 0}ms)`}
                 </span>
+                {measuredMm !== null && (
+                  <span className="rounded-lg bg-emerald-950/90 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                    {isAr ? `المسافة: ${measuredMm} ملم` : `Distance: ${measuredMm} mm`}
+                  </span>
+                )}
+              </div>
+
+              {isLoadingModel && (
+                <div className="absolute inset-0 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm">
+                  <div className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-cyan-300">
+                    {isAr ? 'جاري تحميل النظام التشريحي وفك ضغط Draco...' : 'Loading anatomical bundle & Draco mesh...'}
+                  </div>
+                </div>
+              )}
+
+              {/* بطاقة التركيب المحدد */}
+              {selectedStructure && (
+                <div className="absolute bottom-3 max-w-sm rounded-xl border border-slate-700 bg-slate-950/90 p-3 text-xs backdrop-blur ltr:left-3 rtl:right-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-cyan-300">
+                        {isAr ? selectedStructure.nameAr : selectedStructure.nameEn}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {selectedStructure.nameEn} — <span className="italic">{selectedStructure.nameLa}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIsolatedStructureId((prev) =>
+                          prev === selectedStructure.id ? null : selectedStructure.id
+                        )
+                      }
+                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                        isolatedStructureId === selectedStructure.id
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      }`}
+                    >
+                      {isolatedStructureId === selectedStructure.id
+                        ? isAr ? 'إلغاء العزل' : 'Un-isolate'
+                        : isAr ? 'عزل' : 'Isolate'}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                    {isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn}
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5 text-[10px] text-slate-400">
+                    <Info className="h-3 w-3 text-violet-400" />
+                    <span>
+                      {selectedStructure.license.sourceName} ({selectedStructure.license.licenseType})
+                    </span>
+                  </div>
+                </div>
               )}
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => loadCatalog()}
-                title="Refresh models"
-                className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-              >
-                <RefreshIcon className={`h-3.5 w-3.5 ${isCatalogLoading ? 'animate-spin' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                title="Collapse sidebar"
-                className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-              >
-                <PanelCloseIcon className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
 
-          <div className="border-b border-slate-800/80 p-2.5">
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search models..."
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 py-1.5 pl-8 pr-7 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-              />
-              {searchQuery && (
+            {/* شريط الأدوات التشريحية السفلي */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                  onClick={() => {
+                    setMeasureMode((v) => !v);
+                    setAnnotationMode(false);
+                    setMeasurePoints([]);
+                    setMeasuredMm(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
+                    measureMode ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
                 >
-                  <CloseIcon className="h-3.5 w-3.5" />
+                  <Ruler className="h-3.5 w-3.5" />
+                  {isAr ? 'قياس' : 'Measure'}
                 </button>
-              )}
-            </div>
 
-            {categories.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {categories.map((cat) => (
+                <button
+                  type="button"
+                  onClick={() => setClipEnabled((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
+                    clipEnabled ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                  {isAr ? 'مقطع عرضي' : 'Clip Planes'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnnotationMode((v) => !v);
+                    setMeasureMode(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
+                    annotationMode ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  {isAr ? 'تحديد آفة/ملاحظة' : 'Annotate'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportSnapshot}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {isAr ? 'تصدير صورة' : 'Export PNG'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResetView}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {isAr ? 'إعادة ضبط' : 'Reset'}
+                </button>
+              </div>
+
+              {/* زوايا الكاميرا السريعة */}
+              <div className="flex items-center gap-1">
+                {(['anterior', 'posterior', 'left', 'right', 'superior'] as const).map((p) => (
                   <button
-                    key={cat}
+                    key={p}
                     type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                      selectedCategory === cat
-                        ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                        : 'bg-slate-800/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                    }`}
+                    onClick={() => setCameraPreset(p)}
+                    className="rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
                   >
-                    {cat}
+                    {p.slice(0, 3).toUpperCase()}
                   </button>
                 ))}
               </div>
-            )}
+            </div>
+
+            {/* شريط التحكم بالتفجير التشريحي ومستويات القص */}
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs md:grid-cols-3">
+              <div>
+                <div className="mb-1 flex justify-between text-[11px] text-slate-300">
+                  <span>{isAr ? 'تفجير الطبقات (Explode)' : 'Explode View'}</span>
+                  <span>{Math.round(explodeFactor * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={explodeFactor}
+                  onChange={(e) => setExplodeFactor(Number(e.target.value))}
+                  className="w-full accent-violet-500"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-[11px] text-slate-300">
+                  <span>{isAr ? 'قص محوري (Axial Clip)' : 'Axial Clip'}</span>
+                  <span>{clipAxial.toFixed(1)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={-2}
+                  max={2.2}
+                  step={0.1}
+                  disabled={!clipEnabled}
+                  value={clipAxial}
+                  onChange={(e) => setClipAxial(Number(e.target.value))}
+                  className="w-full accent-cyan-500 disabled:opacity-40"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-[11px] text-slate-300">
+                  <span>{isAr ? 'قص سهمي (Sagittal Clip)' : 'Sagittal Clip'}</span>
+                  <span>{clipSagittal.toFixed(1)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={-2}
+                  max={2.2}
+                  step={0.1}
+                  disabled={!clipEnabled}
+                  value={clipSagittal}
+                  onChange={(e) => setClipSagittal(Number(e.target.value))}
+                  className="w-full accent-cyan-500 disabled:opacity-40"
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="flex-1 space-y-1 overflow-y-auto p-2">
-            {isCatalogLoading ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-400">
-                <LoaderIcon className="h-5 w-5 animate-spin text-sky-400" />
-                <span className="text-xs">Loading models...</span>
-              </div>
-            ) : catalogError ? (
-              <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs text-rose-200">
-                <p className="font-semibold text-rose-300">Could not list models</p>
-                <p className="mt-1 text-rose-200/80">{catalogError}</p>
-                <button
-                  type="button"
-                  onClick={() => loadCatalog()}
-                  className="mt-2.5 rounded-md bg-rose-500/20 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-500/30"
-                >
-                  Retry
-                </button>
-              </div>
-            ) : filteredModels.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-3 py-10 text-center text-slate-400">
-                <FolderOpenIcon className="mb-2 h-6 w-6 text-slate-600" />
-                <p className="text-xs font-medium text-slate-300">
-                  {models.length === 0
-                    ? `No .glb models returned from "${bucketName}"`
-                    : 'No matching models'}
-                </p>
-              </div>
-            ) : (
-              filteredModels.map((model) => {
-                const active = selectedModel?.id === model.id;
-                const sizeLabel = formatFileSize(model.sizeBytes);
-                return (
-                  <button
-                    key={model.id}
-                    type="button"
-                    onClick={() => setSelectedModel(model)}
-                    className={`w-full rounded-lg px-3 py-2 text-left transition ${
-                      active
-                        ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                        : 'text-slate-300 hover:bg-slate-800/80'
-                    }`}
-                  >
-                    <div className="truncate text-sm font-medium">{model.name}</div>
-                    <div className="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
-                      <span className="truncate">{model.category}</span>
-                      {sizeLabel && (
-                        <span className="ml-2 shrink-0 text-slate-500">{sizeLabel}</span>
+          {/* اللوحة الجانبية: الطبقات الـ 10 | المسارات | الملاحظات السريرية */}
+          <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-3 xl:col-span-4">
+            <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-950 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setActiveTab('layers')}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
+                  activeTab === 'layers' ? 'bg-violet-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                {isAr ? 'الطبقات' : 'Layers'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pathways')}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
+                  activeTab === 'pathways' ? 'bg-violet-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                {isAr ? 'المسارات' : 'Pathways'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('annotations')}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
+                  activeTab === 'annotations' ? 'bg-violet-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                {isAr ? 'الملاحظات' : 'Notes'}
+              </button>
+            </div>
+
+            {/* تبويب الطبقات العشر */}
+            {activeTab === 'layers' && (
+              <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                {ANATOMICAL_LAYERS.map((layer) => {
+                  const st = layerStates[layer.id];
+                  return (
+                    <div
+                      key={layer.id}
+                      className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLayerStates((prev) => ({
+                              ...prev,
+                              [layer.id]: { ...prev[layer.id], visible: !prev[layer.id].visible },
+                            }))
+                          }
+                          className="flex items-center gap-2 text-start font-semibold text-slate-200"
+                        >
+                          {st.visible ? (
+                            <Eye className="h-4 w-4 text-cyan-400" />
+                          ) : (
+                            <EyeOff className="h-4 w-4 text-slate-500" />
+                          )}
+                          <span>
+                            {layer.order}. {isAr ? layer.nameAr : layer.nameEn}
+                          </span>
+                        </button>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {Math.round(st.opacity * 100)}%
+                        </span>
+                      </div>
+                      {st.visible && (
+                        <input
+                          type="range"
+                          min={0.15}
+                          max={1}
+                          step={0.05}
+                          value={st.opacity}
+                          onChange={(e) =>
+                            setLayerStates((prev) => ({
+                              ...prev,
+                              [layer.id]: { ...prev[layer.id], opacity: Number(e.target.value) },
+                            }))
+                          }
+                          className="mt-2 w-full accent-cyan-500"
+                        />
                       )}
                     </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* تبويب مستكشف المسارات التشريحية */}
+            {activeTab === 'pathways' && (
+              <div className="flex-1 space-y-2.5 overflow-y-auto pr-1 text-xs">
+                {ANATOMICAL_PATHWAYS.map((pw) => {
+                  const isActive = activePathwayId === pw.id;
+                  return (
+                    <div
+                      key={pw.id}
+                      className={`rounded-xl border p-3 transition ${
+                        isActive
+                          ? 'border-violet-500 bg-violet-950/30'
+                          : 'border-slate-800 bg-slate-950/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-100">
+                            {isAr ? pw.nameAr : pw.nameEn}
+                          </div>
+                          <div className="text-[11px] italic text-slate-400">{pw.nameLa}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextId = isActive ? null : pw.id;
+                            setActivePathwayId(nextId);
+                            if (nextId) focusOnStructure(pw.originStructureId);
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                            isActive
+                              ? 'bg-violet-600 text-white'
+                              : 'bg-slate-800 text-cyan-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {isActive ? (isAr ? 'إيقاف' : 'Clear') : isAr ? 'تتبع' : 'Trace'}
+                        </button>
+                      </div>
+                      <p className="mt-2 text-[11px] leading-relaxed text-slate-300">
+                        {isAr ? pw.descriptionAr : pw.descriptionEn}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {pw.orderedNodeIds.map((nodeId) => {
+                          const node = ANATOMICAL_STRUCTURES.find((s) => s.id === nodeId);
+                          return (
+                            <button
+                              key={nodeId}
+                              type="button"
+                              onClick={() => {
+                                setSelectedStructureId(nodeId);
+                                focusOnStructure(nodeId);
+                              }}
+                              className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-cyan-700"
+                            >
+                              {node ? (isAr ? node.nameAr : node.nameEn) : nodeId}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* تبويب الملاحظات السريرية وإرفاقها بملف المريض */}
+            {activeTab === 'annotations' && (
+              <div className="flex flex-1 flex-col gap-3 overflow-y-auto text-xs">
+                <div className="rounded-xl border border-amber-500/30 bg-amber-950/25 p-2.5 text-[11px] text-amber-200">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {isAr
+                        ? 'ملاحظة طبيب سريرية وليست تشخيصاً تلقائياً'
+                        : 'Physician clinical annotation — not an automatic diagnosis'}
+                    </span>
+                  </div>
+                  {activePatientName && (
+                    <div className="mt-1 text-slate-300">
+                      {isAr ? `الملف المرتبط: ${activePatientName}` : `Linked Patient: ${activePatientName}`}
+                    </div>
+                  )}
+                </div>
+
+                {/* نموذج إضافة ملاحظة */}
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>
+                      {pendingPinPos
+                        ? isAr
+                          ? `تم تحديد نقطة على: ${selectedStructure?.nameAr || selectedStructureId}`
+                          : `Pinned on: ${selectedStructure?.nameEn || selectedStructureId}`
+                        : isAr
+                        ? 'اضغط زر "تحديد آفة/ملاحظة" ثم انقر على العضو'
+                        : 'Enable Annotate then click a 3D structure'}
+                    </span>
+                    <Crosshair className="h-3.5 w-3.5 text-amber-400" />
+                  </div>
+
+                  <select
+                    value={annotationType}
+                    onChange={(e) =>
+                      setAnnotationType(
+                        e.target.value as ClinicalAnatomyAnnotation['annotationType']
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="stenosis">{isAr ? 'تضيق وعائي مشتبه (Stenosis)' : 'Suspected Stenosis'}</option>
+                    <option value="lesion">{isAr ? 'آفة مشتبهة (Lesion)' : 'Suspected Lesion'}</option>
+                    <option value="landmark">{isAr ? 'معلم تشريحي (Landmark)' : 'Anatomical Landmark'}</option>
+                    <option value="note">{isAr ? 'ملاحظة سريرية (Note)' : 'Clinical Note'}</option>
+                  </select>
+
+                  <input
+                    type="text"
+                    value={annotationLabel}
+                    onChange={(e) => setAnnotationLabel(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'مثال: اشتباه تضيق قريب في شريان LAD'
+                        : 'e.g., Suspected proximal LAD stenosis'
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                  />
+
+                  <textarea
+                    rows={2}
+                    value={annotationNote}
+                    onChange={(e) => setAnnotationNote(e.target.value)}
+                    placeholder={isAr ? 'تفاصيل سريرية إضافية...' : 'Additional clinical details...'}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={savingAnnotation || !pendingPinPos || !annotationLabel.trim()}
+                    onClick={handleSaveAnnotation}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingAnnotation
+                      ? isAr ? 'جاري الحفظ...' : 'Saving...'
+                      : isAr ? 'حفظ وإرفاق بالملف' : 'Save & Attach to Case'}
                   </button>
-                );
-              })
+
+                  {statusMessage && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{statusMessage}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* قائمة الملاحظات المحفوظة */}
+                <div className="space-y-2">
+                  {savedAnnotations.map((ann) => (
+                    <div
+                      key={ann.id}
+                      className="rounded-xl border border-slate-800 bg-slate-950/60 p-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-100">{ann.label}</div>
+                          <div className="text-[10px] text-cyan-400">{ann.structureName}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAnnotation(ann.id)}
+                          className="text-slate-500 hover:text-rose-400"
+                          title={isAr ? 'حذف' : 'Delete'}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {ann.note && <p className="mt-1 text-[11px] text-slate-300">{ann.note}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
-        </aside>
+        </div>
       )}
-
-      {/* Main 3D Viewport */}
-      <div className="relative flex-1">
-        <div ref={canvasHostRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
-
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
-          {!sidebarOpen && (
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              title="Open anatomy library"
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-200 backdrop-blur transition hover:bg-slate-800"
-            >
-              <PanelOpenIcon className="h-4 w-4 text-sky-400" />
-              Models ({models.length})
-            </button>
-          )}
-          {selectedModel && (
-            <div className="rounded-lg border border-slate-700/70 bg-slate-900/80 px-3 py-1.5 backdrop-blur">
-              <div className="text-xs font-semibold text-slate-100">{selectedModel.name}</div>
-              <div className="text-[10px] text-slate-400">{selectedModel.category}</div>
-            </div>
-          )}
-        </div>
-
-        <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/85 p-1.5 backdrop-blur">
-          <button
-            type="button"
-            onClick={handleResetView}
-            title="Reset Camera"
-            className="rounded-md p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          >
-            <RotateResetIcon className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setAutoRotate((v) => !v)}
-            title="Toggle Auto-Rotate"
-            className={`rounded-md p-1.5 transition ${
-              autoRotate
-                ? 'bg-sky-500/20 text-sky-400'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <RefreshIcon className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setWireframe((v) => !v)}
-            title="Toggle Wireframe"
-            className={`rounded-md p-1.5 transition ${
-              wireframe
-                ? 'bg-sky-500/20 text-sky-400'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <GridIcon className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleToggleFullscreen}
-            title="Toggle Fullscreen"
-            className="rounded-md p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          >
-            {isFullscreen ? (
-              <MinimizeIcon className="h-4 w-4" />
-            ) : (
-              <MaximizeIcon className="h-4 w-4" />
-            )}
-          </button>
-        </div>
-
-        {selectedPartName && (
-          <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-lg border border-sky-500/40 bg-slate-900/90 px-3 py-1.5 text-xs text-sky-200 backdrop-blur">
-            <InfoIcon className="h-3.5 w-3.5 text-sky-400" />
-            <span>
-              Selected: <strong className="text-white">{selectedPartName}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={clearMeshHighlight}
-              className="ml-1 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-            >
-              <CloseIcon className="h-3 w-3" />
-            </button>
-          </div>
-        )}
-
-        {isLoadingModel && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/75 backdrop-blur-sm">
-            <LoaderIcon className="h-8 w-8 animate-spin text-sky-400" />
-            <div className="text-sm font-medium text-slate-200">
-              Loading {selectedModel?.name}
-              {loadProgress > 0 && loadProgress < 100 ? ` (${loadProgress}%)` : '...'}
-            </div>
-          </div>
-        )}
-
-        {modelError && !isLoadingModel && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/85 p-6 text-center">
-            <AlertCircleIcon className="h-10 w-10 text-rose-400" />
-            <p className="max-w-md text-sm text-slate-200">{modelError}</p>
-            <button
-              type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
-              className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-500"
-            >
-              Retry Model
-            </button>
-          </div>
-        )}
-
-        <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-md bg-slate-900/75 px-2.5 py-1 text-[11px] text-slate-400 backdrop-blur">
-          Drag to rotate · Scroll to zoom · Click part to inspect
-        </div>
-      </div>
-    </div>
+    </section>
   );
 }
 
