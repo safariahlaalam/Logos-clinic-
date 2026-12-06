@@ -8,11 +8,31 @@ import {
   loadAiSettings,
   saveAiSettings,
 } from '@/lib/ai-provider-router';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { lanSyncStore } from '@/lib/lan-sync-store';
+import { hasClinicPermission } from '@/lib/rbac';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+async function requireAiConfigPermission(): Promise<boolean> {
+  const session = await getServerLanSession();
+  const snapshot = lanSyncStore.getSnapshot();
+  return hasClinicPermission(
+    session.role,
+    'manage_users_permissions',
+    snapshot.accessPolicy
+  );
+}
+
 export async function GET() {
+  if (!(await requireAiConfigPermission())) {
+    return NextResponse.json(
+      { ok: false, error: 'Forbidden: authorized doctor or admin access required.' },
+      { status: 403 }
+    );
+  }
+
   return NextResponse.json({
     ok: true,
     settings: getSanitizedAiSettings(),
@@ -21,6 +41,13 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await requireAiConfigPermission())) {
+      return NextResponse.json(
+        { ok: false, error: 'Forbidden: authorized doctor or admin access required.' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const current = loadAiSettings();
 
