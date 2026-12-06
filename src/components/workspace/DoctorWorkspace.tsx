@@ -67,7 +67,11 @@ import {
   encounterToVisit,
   unifiedPatientToRecord,
 } from '@/lib/encounter-visit-adapter';
-import type { ClinicalVisit } from '@/types/logos';
+import type { ClinicExpenseRecord, ClinicalVisit, QueueItem } from '@/types/logos';
+import { Anatomy3DLoader } from '@/components/anatomy/Anatomy3DLoader';
+import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard';
+
+const EXPENSES_STORAGE_KEY = 'logos_clinic_expenses_v1';
 import { WhatsAppReminderCenter } from '@/components/whatsapp/WhatsAppReminderCenter';
 import { useWhatsAppReminders } from '@/hooks/useWhatsAppReminders';
 import type { SchedulableAppointment } from '@/lib/whatsapp-reminder-engine';
@@ -360,6 +364,56 @@ export function DoctorReceptionWorkspace() {
     setDraftEncounter((prev) => (prev ? applyVisitToEncounter(prev, nextVisit) : prev));
     setDraftDirty(true);
   }, []);
+
+  // ---- Finance: revenue = completed appointments at the fee recorded at booking.
+  // No default fee is assumed, so nothing is counted that wasn't actually charged.
+  const completedQueueRevenue = useMemo<QueueItem[]>(
+    () =>
+      (snapshot?.appointments ?? [])
+        .filter((a) => a.status === 'completed')
+        .map((a) => ({
+          id: a.id,
+          clinicId: a.clinicId,
+          ticketNumber: a.queueNumber,
+          patientId: a.patientId,
+          patientName: a.patientName,
+          patientPhone: a.patientPhone,
+          visitType: a.visitKind === 'follow_up' ? 'follow-up' : 'new',
+          status: 'completed',
+          feeAmount: Number(a.feeIqd) || 0,
+          bookedAt: `${a.appointmentDate}T${a.scheduledTime || '00:00'}:00`,
+          expectedStartTime: a.estimatedTime,
+          expectedTimeFormatted: a.estimatedTime,
+          estimatedWaitMinutes: 0,
+          source: 'reception',
+        })),
+    [snapshot?.appointments]
+  );
+
+  // Expenses are stored in this browser only (no server-side ledger exists yet).
+  const [clinicExpenses, setClinicExpenses] = useState<ClinicExpenseRecord[]>([]);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(EXPENSES_STORAGE_KEY);
+      if (raw) setClinicExpenses(JSON.parse(raw) as ClinicExpenseRecord[]);
+    } catch {
+      // ignore corrupt or unavailable storage
+    }
+  }, []);
+  const persistExpenses = (next: ClinicExpenseRecord[]) => {
+    setClinicExpenses(next);
+    try {
+      localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+  const handleAddExpense = (expense: Omit<ClinicExpenseRecord, 'id'>) => {
+    persistExpenses([{ ...expense, id: `exp-${Date.now()}` }, ...clinicExpenses]);
+  };
+  const handleDeleteExpense = (expenseId: string) => {
+    persistExpenses(clinicExpenses.filter((e) => e.id !== expenseId));
+  };
 
   const handleAskCopilot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1093,49 +1147,59 @@ export function DoctorReceptionWorkspace() {
               </div>
             </div>
           ) : section === 'anatomical_models' ? (
-            <div className="logos-card p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-3">
+              <div className="logos-card flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
                   <h2 className="text-lg font-black text-[var(--clinic-ink)]">
-                    {isAr ? 'النماذج التشريحية ثلاثية الأبعاد' : 'Anatomical Models (3D Platform)'}
+                    {isAr ? 'النماذج التشريحية ثلاثية الأبعاد' : 'Anatomical Models (3D)'}
                   </h2>
                   <p className="mt-1 text-xs text-[var(--clinic-secondary)]">
-                    {isPediatrics
+                    {activePatient
                       ? isAr
-                        ? 'وضع طب الأطفال مفعّل: يشمل النماذج التشريحية + وحدة التثقيف الطبي للأطفال.'
-                        : 'Pediatrics specialty active: includes Anatomical Models + Pediatric Education.'
+                        ? `الملاحظات التشريحية تُحفظ على ملف المريض: ${activePatient.fullName} (${activePatient.patientCode})`
+                        : `Anatomy annotations are saved to: ${activePatient.fullName} (${activePatient.patientCode})`
                       : isAr
-                      ? 'منصة التشريح التفاعلي ثلاثي الأبعاد (جاهزة للترقية الكاملة في المرحلة 6).'
-                      : 'Interactive 3D Anatomy platform slot (full GLB + CT/MRI + Pathway Explorer ships in Phase 6).'}
+                      ? 'اختر مريضاً من الطابور لربط الملاحظات التشريحية بملفه.'
+                      : 'Select a patient from the queue to link annotations to their file.'}
                   </p>
                 </div>
-                <span className="rounded-full bg-[var(--clinic-accent-soft)] px-3 py-1 text-xs font-bold text-[var(--clinic-accent)]">
-                  {isAr ? 'المرحلة 6' : 'Phase 6 Module'}
-                </span>
+                {isPediatrics && (
+                  <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-600 dark:text-amber-300">
+                    {isAr ? 'وضع طب الأطفال' : 'Pediatrics mode'}
+                  </span>
+                )}
               </div>
+              <Anatomy3DLoader
+                language={language}
+                specialtyId={snapshot?.specialty}
+                activePatientId={activePatient?.id}
+                activePatientName={activePatient?.fullName}
+                activeConsultationId={activeAppointment?.id}
+              />
             </div>
           ) : section === 'whatsapp_automation' ? (
-            <div className="logos-card p-6">
-              <h2 className="text-lg font-black text-[var(--clinic-ink)]">
-                {isAr ? 'أتمتة وتذكيرات واتساب الأعمال' : 'WhatsApp Business Reminders & Templates'}
-              </h2>
-              <p className="mt-1 text-xs text-[var(--clinic-secondary)]">
-                {isAr
-                  ? 'سيتم تفعيل القواعد المتعددة (دقائق/ساعات/أيام) وقوالب الرسائل وسجل التوصيل الكامل في المرحلة 4.'
-                  : 'Multi-rule scheduling (minutes/hours/days), bilingual templates, and delivery logs activate in Phase 4.'}
-              </p>
-            </div>
+            <WhatsAppReminderCenter
+              appointments={schedulableAppointments}
+              language={language}
+            />
           ) : section === 'financial_overview' ? (
-            <div className="logos-card p-6">
-              <h2 className="text-lg font-black text-[var(--clinic-ink)]">
-                {isAr ? 'الإدارة المالية والمستشار المالي الذكي' : 'Financial Management & Iraqi Clinic AI Consultant'}
-              </h2>
-              <p className="mt-1 text-xs text-[var(--clinic-secondary)]">
+            canViewFinance ? (
+              <ClinicFinanceDashboard
+                visits={[]}
+                queueItems={completedQueueRevenue}
+                expenses={clinicExpenses}
+                onAddExpense={handleAddExpense}
+                onDeleteExpense={handleDeleteExpense}
+                currency="IQD"
+                defaultConsultationFee={0}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
                 {isAr
-                  ? 'دفتر الإيرادات والمصروفات والرواتب والتدفق النقدي والمستشار المالي العراقي سيكتمل في المرحلة 7.'
-                  : 'Full revenue/expenses/payroll ledger, net profit charts, and Iraqi Clinic AI Advisor ship in Phase 7.'}
-              </p>
-            </div>
+                  ? 'لا تملك صلاحية عرض البيانات المالية.'
+                  : 'You do not have permission to view finances.'}
+              </div>
+            )
           ) : roomMode === 'doctor' ? (
             /* ================= DOCTOR ROOM (FAITHFUL 3-ZONE LAYOUT) ================= */
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">

@@ -77,7 +77,7 @@ export default function ClinicFinanceDashboard({
   const [staffList, setStaffList] = useState<StaffMemberPayroll[]>([]);
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState<StaffMemberPayroll['role']>('secretary');
-  const [staffSalary, setStaffSalary] = useState('600000');
+  const [staffSalary, setStaffSalary] = useState('');
   const [staffBonus, setStaffBonus] = useState('0');
 
   // Expense Form State
@@ -91,36 +91,14 @@ export default function ClinicFinanceDashboard({
     setExpDate(new Date().toISOString().slice(0, 10));
     try {
       const raw = localStorage.getItem(STAFF_STORAGE_KEY);
+      // Payroll starts empty: staff and salaries are only what the clinic enters.
       if (raw) {
         setStaffList(JSON.parse(raw));
-      } else {
-        const defaultStaff: StaffMemberPayroll[] = [
-          {
-            id: 'staff-sec-1',
-            name: 'السكرتير / موظف الاستقبال الرئيسي',
-            role: 'secretary',
-            roleLabelAr: ROLE_LABELS.secretary,
-            baseSalary: currency === 'IQD' ? 650000 : 450,
-            bonusOrDeduction: 0,
-            paymentStatus: 'pending',
-          },
-          {
-            id: 'staff-nurse-1',
-            name: 'مساعد العيادة والتمريض',
-            role: 'nurse',
-            roleLabelAr: ROLE_LABELS.nurse,
-            baseSalary: currency === 'IQD' ? 600000 : 400,
-            bonusOrDeduction: 0,
-            paymentStatus: 'pending',
-          },
-        ];
-        setStaffList(defaultStaff);
-        localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(defaultStaff));
       }
     } catch {
       // ignore storage errors
     }
-  }, [currency]);
+  }, []);
 
   const persistStaff = (next: StaffMemberPayroll[]) => {
     setStaffList(next);
