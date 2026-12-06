@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { LogosVisualIdentity } from '@/components/LogosVisualIdentity';
 import {
   MEDICAL_THEME_PALETTE,
   MedicalThemeColorId,
@@ -144,11 +143,11 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
   return (
     <div
       dir={language === 'ar' ? 'rtl' : 'ltr'}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#060B16] px-6 text-white transition-opacity duration-700 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#020608] px-6 text-white transition-opacity duration-700 ${
         phase === 'fadeout' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
-      <div className="pointer-events-none absolute h-96 w-96 rounded-full bg-teal-500/15 blur-3xl" />
+      <div className="pointer-events-none absolute h-96 w-96 rounded-full bg-teal-400/15 blur-3xl" />
 
       <div className="relative flex flex-col items-center">
         <div
@@ -156,7 +155,13 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
             phase === 'logo' ? 'scale-110' : 'scale-100 -translate-y-2'
           }`}
         >
-          <LogosVisualIdentity size={96} />
+          <img
+            src="/icon.svg"
+            alt="LOGOS Clinic"
+            width={116}
+            height={116}
+            className="h-[116px] w-[116px] rounded-[28px] shadow-[0_0_45px_rgba(45,212,191,0.32)]"
+          />
         </div>
 
         {/* Smooth title unfolding starting at 5 seconds */}
@@ -168,11 +173,11 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
           }`}
         >
           <h1
-            className={`text-center text-3xl font-black text-white transition-all duration-1000 ${
-              isUnfolded ? 'tracking-[0.06em]' : 'tracking-[0.35em]'
+            className={`text-center text-3xl font-bold uppercase text-teal-50 drop-shadow-[0_0_14px_rgba(94,234,212,0.4)] transition-all duration-1000 ${
+              isUnfolded ? 'tracking-[0.18em]' : 'tracking-[0.4em]'
             }`}
           >
-            LOGOS <span className="text-teal-400">Clinic</span>
+            LOGOS <span className="text-teal-300">CLINIC</span>
           </h1>
           <div className="mt-2.5 space-y-0.5 text-center">
             <p className="text-xs font-semibold tracking-widest text-teal-300/90">
@@ -188,7 +193,7 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
       {/* Progress Indicator */}
       <div className="mt-10 h-1 w-52 overflow-hidden rounded-full bg-slate-800/90">
         <div
-          className="h-full bg-gradient-to-r from-teal-400 to-cyan-400 transition-all ease-linear"
+          className="h-full bg-gradient-to-r from-teal-400 to-cyan-300 transition-all ease-linear"
           style={{
             width: phase === 'logo' ? '55%' : phase === 'unfold' ? '94%' : '100%',
             transitionDuration: phase === 'logo' ? '5000ms' : '3600ms',
@@ -202,7 +207,7 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
           sessionStorage.setItem('logos_splash_completed', '1');
           setPhase('done');
         }}
-        className="mt-6 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-[11px] font-semibold text-slate-400 transition hover:border-teal-500/40 hover:text-white"
+        className="mt-6 rounded-full border border-teal-400/20 bg-white/5 px-4 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-teal-400/50 hover:text-white"
       >
         {language === 'ar' ? 'تخطي' : 'Skip'}
       </button>
