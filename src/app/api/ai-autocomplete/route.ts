@@ -33,6 +33,19 @@ const FIELD_INSTRUCTIONS: Record<TypeaheadField, string> = {
 
 export async function POST(req: NextRequest) {
   try {
+    import { getServerLanSession } from '@/lib/lan-auth';
+
+export async function POST(req: NextRequest) {
+  const session = await getServerLanSession();
+  if (!session || !session.role || session.role === 'guest') {
+    return NextResponse.json(
+      { ok: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  try {
+    // ... بقية الكود كما هو
     const body = await req.json();
     const prefix = String(body?.prefix || '').trim();
     const field = (body?.field || 'hx') as TypeaheadField;
