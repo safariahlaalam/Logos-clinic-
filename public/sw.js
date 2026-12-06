@@ -1,5 +1,5 @@
-const CACHE_NAME = 'logos-clinic-cache-v4';
-const CORE_ASSETS = ['/', '/manifest.json', '/icon.svg'];
+const CACHE_NAME = 'logos-clinic-cache-v5';
+const CORE_ASSETS = ['/', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
