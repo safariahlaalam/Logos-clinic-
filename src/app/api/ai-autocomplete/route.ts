@@ -6,11 +6,16 @@ import {
   deidentifyClinicalContext,
   normalizeMedicalText,
 } from '@/lib/arabic-normalizer';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { lanSyncStore } from '@/lib/lan-sync-store';
 import { TypeaheadField } from '@/lib/medical-typeahead-index';
+import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const MAX_PREFIX_CHARS = 500;
 
 const FIELD_INSTRUCTIONS: Record<TypeaheadField, string> = {
   hx: 'Return concise patient history / symptom phrases (duration, onset, associated symptoms).',
@@ -31,33 +36,91 @@ const FIELD_INSTRUCTIONS: Record<TypeaheadField, string> = {
   report: 'Return formal medical report statements in Arabic or English matching prefix.',
 };
 
-export async function POST(req: NextRequest) {
+function isValidTypeaheadField(value: unknown): value is TypeaheadField {
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(FIELD_INSTRUCTIONS, value)
+  );
+}
+
+function scrubPrefixPii(text: string): string {
+  return text
+    .replace(/(?:\+?964|00964|0)?[\s-]?7[3-9]\d[\s-]?\d{3}[\s-]?\d{4}/g, '[REDACTED_PHONE]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    .replace(/\b\d{10,15}\b/g, '[REDACTED_ID]');
+}
+
+function parseJsonSafely<T>(raw: string): T | null {
   try {
-    import { getServerLanSession } from '@/lib/lan-auth';
+    const cleaned = raw
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
+}
 
 export async function POST(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || session.role === 'guest') {
     return NextResponse.json(
-      { ok: false, error: 'Unauthorized' },
+      { ok: false, error: 'Unauthorized: authentication required.' },
       { status: 401 }
     );
   }
 
+  const lanSnap = lanSyncStore.getSnapshot();
+  if (
+    !hasClinicPermission(
+      session.role,
+      'read_clinical_records',
+      lanSnap.accessPolicy
+    )
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'Forbidden: clinical autocomplete requires authorized clinical access.',
+      },
+      { status: 403 }
+    );
+  }
+
   try {
-    // ... بقية الكود كما هو
-    const body = await req.json();
-    const prefix = String(body?.prefix || '').trim();
-    const field = (body?.field || 'hx') as TypeaheadField;
-    const specialtyId = (body?.specialtyId || 'internal_medicine') as SpecialtyId;
-    const safeContext = deidentifyClinicalContext(body?.clinicalContext || {});
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { ok: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+
+    const rawPrefix = String(body.prefix || '')
+      .trim()
+      .slice(0, MAX_PREFIX_CHARS);
+    const prefix = scrubPrefixPii(rawPrefix);
+    const field: TypeaheadField = isValidTypeaheadField(body.field)
+      ? body.field
+      : 'hx';
+    const specialtyId = (body.specialtyId || 'internal_medicine') as SpecialtyId;
+
+    const rawContext =
+      body.clinicalContext &&
+      typeof body.clinicalContext === 'object' &&
+      !Array.isArray(body.clinicalContext)
+        ? (body.clinicalContext as Record<string, unknown>)
+        : {};
+    const safeContext = deidentifyClinicalContext(rawContext);
 
     if (normalizeMedicalText(prefix).length < 2) {
       return NextResponse.json({ ok: true, suggestions: [] });
     }
 
     const specialty = getSpecialtyConfig(specialtyId);
-    const fieldRule = FIELD_INSTRUCTIONS[field] || FIELD_INSTRUCTIONS.hx;
+    const fieldRule = FIELD_INSTRUCTIONS[field];
 
     const systemPrompt = `You are a fast, field-isolated clinical typeahead engine for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}) in Iraq.
 Target field: "${field}".
@@ -80,23 +143,28 @@ De-identified Context: ${JSON.stringify(safeContext)}`;
       expectJson: true,
     });
 
-    const cleaned = result.text
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
+    const parsed = parseJsonSafely<{
+      suggestions?: Array<
+        string | { text?: string; secondaryText?: string; badge?: string }
+      >;
+    }>(result.text);
 
-    const parsed = JSON.parse(cleaned) as {
-      suggestions?: Array<string | { text?: string; secondaryText?: string; badge?: string }>;
-    };
+    if (!parsed || !Array.isArray(parsed.suggestions)) {
+      return NextResponse.json({
+        ok: true,
+        fallback: true,
+        providerUsed: `${result.providerName} (${result.model})`,
+        suggestions: [],
+      });
+    }
 
-    const normalizedList = (Array.isArray(parsed.suggestions) ? parsed.suggestions : [])
+    const normalizedList = parsed.suggestions
       .slice(0, 6)
       .map((item, idx) => {
         if (typeof item === 'string') {
           return {
             id: `ai-${field}-${idx}`,
-            text: item,
+            text: item.trim(),
             field,
             source: 'ai' as const,
             score: 80 - idx,
@@ -104,9 +172,11 @@ De-identified Context: ${JSON.stringify(safeContext)}`;
         }
         return {
           id: `ai-${field}-${idx}`,
-          text: String(item.text || '').trim(),
-          secondaryText: item.secondaryText ? String(item.secondaryText) : undefined,
-          badge: item.badge ? String(item.badge) : 'AI',
+          text: String(item?.text || '').trim(),
+          secondaryText: item?.secondaryText
+            ? String(item.secondaryText).trim()
+            : undefined,
+          badge: item?.badge ? String(item.badge).trim() : 'AI',
           field,
           source: 'ai' as const,
           score: 80 - idx,
@@ -124,7 +194,8 @@ De-identified Context: ${JSON.stringify(safeContext)}`;
       ok: true,
       fallback: true,
       suggestions: [],
-      warning: err instanceof Error ? err.message : 'Server autocomplete fallback',
+      warning:
+        err instanceof Error ? err.message : 'Server autocomplete fallback',
     });
   }
 }
