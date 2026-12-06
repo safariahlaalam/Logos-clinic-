@@ -153,6 +153,19 @@ export function DoctorReceptionWorkspace() {
 
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
   const [darkMode, setDarkMode] = useState<boolean>(false);
+  const { notifyAppointmentChange } = useWhatsAppReminders(schedulableAppointments);
+
+    // Call immediately after postponing or rescheduling an appointment:
+    await notifyAppointmentChange({
+       appointmentId: apt.id,
+       patientId: apt.patientId,
+       patientName: apt.patientName,
+       patientPhone: apt.patientPhone,
+       appointmentDate: newDate,
+       appointmentTime: newTime,
+       trigger: 'appointment_postponed', // or 'appointment_rescheduled' | 'queue_update'
+       reason,
+});
   const [roomMode, setRoomMode] = useState<RoomMode>('doctor');
   const [section, setSection] = useState<WorkspaceSection>('workspace');
   const [activeStep, setActiveStep] = useState<ClinicalWorkflowStepId>('history');
