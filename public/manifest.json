@@ -1,14 +1,14 @@
 {
-  "name": "LOGOS Clinic — نظام إدارة العيادات التخصصية",
+  "name": "LOGOS Clinic — Smart Medical Platform",
   "short_name": "LOGOS Clinic",
-  "description": "منصة إدارة العيادات التخصصية والتوثيق السريري الذكي والتشريح ثلاثي الأبعاد",
+  "description": "منصة LOGOS Clinic السريرية المتكاملة لإدارة العيادات والمراكز الطبية",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",
-  "dir": "rtl",
-  "lang": "ar",
-  "background_color": "#F7F9F8",
+  "background_color": "#020608",
   "theme_color": "#0d9488",
+  "lang": "ar",
+  "dir": "rtl",
   "icons": [
     {
       "src": "/icon.svg",
