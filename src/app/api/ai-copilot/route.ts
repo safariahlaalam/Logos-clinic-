@@ -12,7 +12,10 @@ import {
   SafetyGateReport,
   evaluatePrescriptionSafetyGate,
 } from '@/lib/clinical-safety-gate';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { lanSyncStore } from '@/lib/lan-sync-store';
 import { MedicalCitation, runMedicalEvidenceRag } from '@/lib/medical-rag';
+import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
 
 export const runtime = 'nodejs';
@@ -107,6 +110,24 @@ function parseJsonSafely<T>(raw: string): T | null {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getServerLanSession();
+    const lanSnap = lanSyncStore.getSnapshot();
+    if (
+      !hasClinicPermission(
+        session.role,
+        'read_clinical_records',
+        lanSnap.accessPolicy
+      )
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'Forbidden: clinical copilot requires authorized clinical access.',
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
 
     const message = String(body?.message || '').trim();
@@ -289,7 +310,8 @@ ${message}`;
       };
     }
 
-    // 5. Enforce Deterministic Safety Gate on ALL AI-proposed treatment alternatives (AI can NEVER override BLOCK)
+    // 5. Enforce Deterministic Safety Gate on EACH AI-proposed alternative individually
+    //    against the doctor's current draft prescriptions (AI can NEVER override BLOCK).
     const rawAlternatives = Array.isArray(parsedAi.treatmentAlternatives)
       ? parsedAi.treatmentAlternatives.slice(0, 3)
       : [];
@@ -329,19 +351,27 @@ ${message}`;
       }
     );
 
-    // Combine overall safety gate across current draft Rx + any proposed blocked options
-    const combinedSafety = evaluatePrescriptionSafetyGate(rawSnapshot, [
-      ...currentPrescriptions,
-      ...validatedAlternatives.map((a) => ({
-        drugName: a.genericName,
-        genericName: a.genericName,
-        strength: a.strength,
-        dose: a.dose,
-        route: a.route,
-        frequency: a.frequency,
-        duration: a.duration,
-      })),
-    ]);
+    // Evaluate overall status from the physician's actual draft Rx (baselineSafety)
+    // without falsely treating mutually exclusive alternatives as concurrent drugs.
+    const allAlternativesBlocked =
+      validatedAlternatives.length > 0 &&
+      validatedAlternatives.every((a) => a.safetyStatus === 'BLOCK');
+
+    const anyAlternativeWarned = validatedAlternatives.some(
+      (a) => a.safetyStatus === 'WARN' || a.safetyStatus === 'BLOCK'
+    );
+
+    const effectiveStatus: SafetyGateReport['overallStatus'] =
+      baselineSafety.overallStatus === 'BLOCK' || allAlternativesBlocked
+        ? 'BLOCK'
+        : baselineSafety.overallStatus === 'WARN' || anyAlternativeWarned
+          ? 'WARN'
+          : 'PASS';
+
+    const combinedSafety: SafetyGateReport = {
+      ...baselineSafety,
+      overallStatus: effectiveStatus,
+    };
 
     const missingInformation = Array.from(
       new Set([
