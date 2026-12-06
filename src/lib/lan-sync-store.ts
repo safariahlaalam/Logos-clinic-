@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events';
-import { PersistentDocument } from '@/lib/persistence/document-store';
+import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
 import {
   AppointmentQueueStatus,
   UnifiedAppointment,
@@ -267,11 +267,9 @@ function normalizeStoredSnapshot(raw: unknown): ClinicSyncSnapshot | null {
 class LanSyncStoreManager {
   private emitter = new EventEmitter();
   private doc = new PersistentDocument<ClinicSyncSnapshot>({
-    id: 'clinic-sync',
-    fileName: 'clinic-sync-store.json',
+    ref: DOCUMENTS.clinicSync,
     initial: () => createInitialSnapshot(),
     normalize: normalizeStoredSnapshot,
-    keepHistory: 200,
   });
   /** The snapshot being changed inside transaction(); null outside one. */
   private working: ClinicSyncSnapshot | null = null;

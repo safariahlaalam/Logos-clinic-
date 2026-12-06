@@ -6,7 +6,7 @@ import {
   calculatePlanQuotas,
 } from '@/types/logos';
 import { normalizeIraqWhatsAppPhone } from '@/lib/recovery-store';
-import { PersistentDocument } from '@/lib/persistence/document-store';
+import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
 
 interface SuperAdminState {
   /** Keyed by licence key. */
@@ -22,8 +22,7 @@ const globalAdmin = globalThis as unknown as {
 const adminDoc: PersistentDocument<SuperAdminState> =
   globalAdmin.__logosSuperAdminDoc ??
   (globalAdmin.__logosSuperAdminDoc = new PersistentDocument<SuperAdminState>({
-    id: 'super-admin-licenses',
-    fileName: 'super-admin-licenses.json',
+    ref: DOCUMENTS.superAdminLicenses,
     initial: () => ({ licenses: {}, auditLogs: [], seeded: false }),
     normalize: (raw) => {
       const r = raw as Partial<SuperAdminState> | null;
@@ -34,7 +33,6 @@ const adminDoc: PersistentDocument<SuperAdminState> =
         seeded: Boolean(r.seeded),
       };
     },
-    keepHistory: 50,
   }));
 
 /** Licence store; load before and save after each request (see withStores). */

@@ -217,5 +217,7 @@ export async function GET() {
   return withStores([__recoveryStore], () => handleGET());
 }
 export async function POST(req: NextRequest) {
-  return withStores([__recoveryStore], () => handlePOST(req));
+  return withStores([__recoveryStore], () => handlePOST(req), {
+    blockWhenReadOnly: true,
+  });
 }

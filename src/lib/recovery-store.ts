@@ -1,6 +1,6 @@
 // src/lib/recovery-store.ts
 import { RecoveryStatus } from '@/types/logos';
-import { PersistentDocument } from '@/lib/persistence/document-store';
+import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
 
 export interface ServerRecoveryEntry {
   visitId: string;
@@ -38,15 +38,13 @@ const globalForRecovery = globalThis as unknown as {
 const recoveryDoc: PersistentDocument<RecoveryState> =
   globalForRecovery.__logosRecoveryDoc ??
   (globalForRecovery.__logosRecoveryDoc = new PersistentDocument<RecoveryState>({
-    id: 'whatsapp-recovery',
-    fileName: 'whatsapp-recovery.json',
+    ref: DOCUMENTS.whatsappRecovery,
     initial: () => ({ byVisit: {} }),
     normalize: (raw) => {
       const r = raw as Partial<RecoveryState> | null;
       if (!r || typeof r !== 'object') return null;
       return { byVisit: r.byVisit && typeof r.byVisit === 'object' ? r.byVisit : {} };
     },
-    keepHistory: 20,
   }));
 
 /** Recovery follow-up store; load before and save after each request (see withStores). */

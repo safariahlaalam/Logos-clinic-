@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getServerLanSession } from '@/lib/lan-auth';
 import { ClinicSyncSnapshot, lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
-import { getStorageKind } from '@/lib/persistence/document-store';
+import { getStorageStatus, isCloudStorage } from '@/lib/persistence/document-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
       unsubscribe = lanSyncStore.subscribe(sendSnapshot);
 
       // Changes saved by other instances (shared storage only)
-      if (getStorageKind() === 'supabase') {
+      if (isCloudStorage()) {
         let polling = false;
         poller = setInterval(async () => {
           if (polling) return;
@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
 
       // Keep-alive ping every 20 seconds
       heartbeat = setInterval(() => {
-        sendEvent('ping', { ts: Date.now() });
+        sendEvent('ping', { ts: Date.now(), storage: getStorageStatus() });
       }, 20000);
 
       req.signal.addEventListener('abort', () => {

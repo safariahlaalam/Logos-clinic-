@@ -7,6 +7,7 @@ import type {
   ClinicStaffPayrollRecord,
   ClinicSyncSnapshot,
 } from '@/lib/lan-sync-store';
+import type { StorageStatus } from '@/lib/persistence/document-store';
 import { ClinicAccessPolicy } from '@/lib/rbac';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 
@@ -42,6 +43,8 @@ export function useClinicRealtimeSync() {
     useState<SyncConnectionState>('reconnecting');
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [lastError, setLastError] = useState<string | null>(null);
+  // Where the server keeps data: clinic PC (with cloud backup status) or the read-only cloud copy.
+  const [storage, setStorage] = useState<StorageStatus | null>(null);
   const versionRef = useRef<number | undefined>(undefined);
 
   const persistSnapshotLocally = useCallback((snap: ClinicSyncSnapshot) => {
@@ -79,6 +82,7 @@ export function useClinicRealtimeSync() {
       const data = await res.json();
       if (data.session) setSession(data.session);
       if (data.snapshot) persistSnapshotLocally(data.snapshot);
+      if (data.storage) setStorage(data.storage as StorageStatus);
       setConnectionState('connected');
       setLastError(null);
     } catch {
@@ -146,6 +150,14 @@ export function useClinicRealtimeSync() {
             setConnectionState('connected');
           } catch {
             // Ignore malformed SSE payload
+          }
+        });
+        eventSource.addEventListener('ping', (evt) => {
+          try {
+            const ping = JSON.parse((evt as MessageEvent).data) as { storage?: StorageStatus };
+            if (ping.storage) setStorage(ping.storage);
+          } catch {
+            // Ignore malformed ping
           }
         });
         eventSource.onerror = () => {
@@ -334,6 +346,7 @@ export function useClinicRealtimeSync() {
     connectionState,
     pendingCount,
     lastError,
+    storage,
     clearError: () => setLastError(null),
     refresh: fetchInitialState,
     registerAndBook,

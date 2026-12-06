@@ -17,6 +17,8 @@ import {
   FlaskConical,
   Languages,
   Lock,
+  Cloud,
+  CloudOff,
   Menu,
   MessageSquare,
   Moon,
@@ -130,6 +132,7 @@ export function DoctorReceptionWorkspace() {
     connectionState,
     pendingCount,
     lastError,
+    storage,
     clearError,
     refresh,
     registerAndBook,
@@ -1064,6 +1067,51 @@ export function DoctorReceptionWorkspace() {
                   : `Offline (${pendingCount} queued)`}
               </span>
             </div>
+
+            {/* Where data is kept: clinic PC + cloud backup, or the read-only cloud copy */}
+            {storage?.readOnly ? (
+              <div
+                className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-600 dark:text-sky-300"
+                title={isAr ? 'التعديلات ممكنة فقط من جهاز العيادة' : 'Changes can only be made at the clinic'}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>{isAr ? 'نسخة سحابية للقراءة فقط' : 'Read-only cloud view'}</span>
+              </div>
+            ) : storage?.backup ? (
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                  storage.backup.pending === 0 && !storage.backup.failing
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                }`}
+                title={
+                  storage.backup.lastSuccessAt
+                    ? `${isAr ? 'آخر نسخ احتياطي' : 'Last backup'}: ${new Date(storage.backup.lastSuccessAt).toLocaleString(isAr ? 'ar-IQ' : 'en-GB')}`
+                    : isAr
+                    ? 'لم يكتمل أي نسخ احتياطي بعد'
+                    : 'No backup completed yet'
+                }
+              >
+                {storage.backup.pending === 0 && !storage.backup.failing ? (
+                  <Cloud className="h-3.5 w-3.5" />
+                ) : (
+                  <CloudOff className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {storage.backup.pending === 0 && !storage.backup.failing
+                    ? isAr
+                      ? 'النسخ السحابي: محدَّث'
+                      : 'Cloud backup: up to date'
+                    : storage.backup.failing
+                    ? isAr
+                      ? `النسخ السحابي: ${storage.backup.pending} بالانتظار (سيُعاد المحاولة)`
+                      : `Cloud backup: ${storage.backup.pending} pending, offline (will retry)`
+                    : isAr
+                    ? `النسخ السحابي: ${storage.backup.pending} بالانتظار`
+                    : `Cloud backup: ${storage.backup.pending} pending`}
+                </span>
+              </div>
+            ) : null}
 
             <button
               type="button"

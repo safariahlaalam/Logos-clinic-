@@ -1,19 +1,24 @@
 // src/lib/persistence/document-store.ts
 //
-// Server-side persistence for LOGOS stores.
+// Server-side persistence for LOGOS stores ("local first, cloud backup").
 //
-// Each store (clinic records, WhatsApp reminders, AI settings, ...) is one
-// JSON document with a version number. Two backends:
+// Each store (clinic records, WhatsApp reminders, AI settings, ...) is one JSON
+// document with a version number. Storage modes (LOGOS_STORAGE):
 //
-//  - file:     .logos-data/<file>.json on the machine running the server
-//              (a clinic PC on the LAN). Used when Supabase is not configured.
-//  - supabase: one row per document in public.logos_documents, saved through
-//              the logos_save_document() function, which only writes when the
-//              stored version matches (optimistic concurrency) and copies the
-//              previous version to public.logos_document_history first.
+//  local          Clinic PC. Documents live in .logos-data/ on this machine, so
+//                 the clinic keeps working on its LAN without internet.
+//                 When SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY are set, every
+//                 save is also copied to Supabase in the background ("backup");
+//                 copies that fail (no internet) are retried until they succeed,
+//                 and all local documents are re-sent after a restart.
+//  cloud-readonly Vercel / remote view. Reads the backup from Supabase and
+//                 refuses every change: the clinic PC is the only writer, so the
+//                 two copies can never conflict. (Default on Vercel.)
+//  cloud          Supabase is the primary store (no local copy). Only for
+//                 deployments without a clinic PC.
 //
-// On Vercel the file backend is refused: serverless disks are not persistent
-// and are not shared between instances, so patient data would be lost.
+// Supabase rows are named "<LOGOS_CLINIC_ID>:<document>" so several clinics can
+// share one project. Previous versions go to logos_document_history (backups).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +27,48 @@ export interface StoredDocument<T> {
   data: T;
   version: number;
 }
+
+/** Static description of one stored document. */
+export interface DocumentRef {
+  /** Document name, e.g. "clinic-sync". */
+  id: string;
+  /** File inside .logos-data (or an absolute path) on the clinic PC. */
+  fileName: string;
+  /** How many previous versions Supabase keeps in logos_document_history. */
+  keepHistory: number;
+  /** "global" documents are not per clinic (e.g. the owner's licence list). */
+  scope?: 'clinic' | 'global';
+  /** Copy this document to the cloud backup (default true). */
+  backup?: boolean;
+  /** May be changed in cloud-readonly mode (vendor data, not clinic data). */
+  cloudWritable?: boolean;
+}
+
+/** Every document LOGOS stores. Stores and the backup sweep both use this list. */
+export const DOCUMENTS = {
+  clinicSync: { id: 'clinic-sync', fileName: 'clinic-sync-store.json', keepHistory: 200 },
+  whatsappReminders: { id: 'whatsapp-reminders', fileName: 'whatsapp-reminders.json', keepHistory: 20 },
+  whatsappRecovery: { id: 'whatsapp-recovery', fileName: 'whatsapp-recovery.json', keepHistory: 20 },
+  anatomyScenes: { id: 'anatomy-scenes', fileName: 'anatomy-scenes.json', keepHistory: 5 },
+  anatomyAnnotations: { id: 'anatomy-annotations', fileName: 'anatomy-annotations.json', keepHistory: 50 },
+  aiProviderSettings: {
+    id: 'ai-provider-settings',
+    fileName: path.join(process.cwd(), 'data', 'ai-providers.json'),
+    keepHistory: 20,
+  },
+  // The owner's licence list belongs to the vendor, not to a clinic: it is
+  // edited in the cloud panel and never pushed from (or overwritten by) a PC.
+  superAdminLicenses: {
+    id: 'super-admin-licenses',
+    fileName: 'super-admin-licenses.json',
+    keepHistory: 50,
+    scope: 'global',
+    backup: false,
+    cloudWritable: true,
+  },
+} satisfies Record<string, DocumentRef>;
+
+export type StorageMode = 'local' | 'cloud' | 'cloud-readonly' | 'unconfigured';
 
 export class DocumentConflictError extends Error {
   constructor(id: string) {
@@ -33,109 +80,55 @@ export class DocumentConflictError extends Error {
 export class StorageNotConfiguredError extends Error {
   constructor() {
     super(
-      'Storage is not configured: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. ' +
-        'Local files cannot be used on Vercel because they are not persistent.'
+      'Storage is not configured. On Vercel set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY ' +
+        '(local files there are not persistent).'
     );
     this.name = 'StorageNotConfiguredError';
   }
 }
 
+export class ReadOnlyStorageError extends Error {
+  constructor() {
+    super(
+      'This is the read-only cloud copy of the clinic. Changes can only be made at the clinic, ' +
+        'where the main copy is kept.'
+    );
+    this.name = 'ReadOnlyStorageError';
+  }
+}
+
 interface DocumentBackend {
-  readonly kind: 'file' | 'supabase';
-  load<T>(id: string, fileName: string): Promise<StoredDocument<T> | null>;
-  loadVersion(id: string, fileName: string): Promise<number | null>;
+  load<T>(ref: DocumentRef): Promise<StoredDocument<T> | null>;
+  loadVersion(ref: DocumentRef): Promise<number | null>;
   /** Returns the new version, or null if the stored version did not match. */
-  save<T>(
-    id: string,
-    fileName: string,
-    data: T,
-    expectedVersion: number,
-    keepHistory: number
-  ): Promise<number | null>;
+  save<T>(ref: DocumentRef, data: T, expectedVersion: number): Promise<number | null>;
   appendAudit(stream: string, fileName: string, entry: Record<string, unknown>): Promise<void>;
 }
 
-// ---------------------------------------------------------------------------
-// File backend (clinic PC)
-// ---------------------------------------------------------------------------
-
 const DATA_DIR = path.join(process.cwd(), '.logos-data');
 
-class FileBackend implements DocumentBackend {
-  readonly kind = 'file' as const;
-  // A file is owned by this single server process, so versions are tracked in
-  // memory; the counter only has to be consistent within the process.
-  private versions = new Map<string, number>();
+function filePathFor(fileName: string) {
+  return path.isAbsolute(fileName) ? fileName : path.join(DATA_DIR, fileName);
+}
 
-  private filePath(fileName: string) {
-    return path.isAbsolute(fileName) ? fileName : path.join(DATA_DIR, fileName);
-  }
-
-  async load<T>(id: string, fileName: string): Promise<StoredDocument<T> | null> {
-    const file = this.filePath(fileName);
-    if (!fs.existsSync(file)) {
-      this.versions.set(id, 0);
-      return null;
-    }
-    const raw = fs.readFileSync(file, 'utf8');
-    try {
-      const data = JSON.parse(raw) as T;
-      const version = this.versions.get(id) || 1;
-      this.versions.set(id, version);
-      return { data, version };
-    } catch {
-      // Keep an unreadable file for recovery instead of overwriting it later.
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      try {
-        fs.renameSync(file, `${file}.unreadable-${stamp}`);
-      } catch {
-        // If it cannot be moved, refuse to continue rather than overwrite it.
-        throw new Error(`Data file ${path.basename(file)} is unreadable and could not be set aside.`);
-      }
-      this.versions.set(id, 0);
-      return null;
-    }
-  }
-
-  async loadVersion(id: string): Promise<number | null> {
-    return this.versions.get(id) ?? null;
-  }
-
-  async save<T>(id: string, fileName: string, data: T, expectedVersion: number): Promise<number | null> {
-    const current = this.versions.get(id) ?? 0;
-    if (current !== expectedVersion) return null;
-    const file = this.filePath(fileName);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tempFile = `${file}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tempFile, file);
-    const next = current + 1;
-    this.versions.set(id, next);
-    return next;
-  }
-
-  async appendAudit(_stream: string, fileName: string, entry: Record<string, unknown>): Promise<void> {
-    const file = this.filePath(fileName);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(
-      file,
-      `${JSON.stringify({ ...entry, timestamp: new Date().toISOString() })}\n`,
-      'utf8'
-    );
-  }
+function clinicNamespace(): string {
+  const raw = (process.env.LOGOS_CLINIC_ID || 'default').trim();
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'default';
 }
 
 // ---------------------------------------------------------------------------
-// Supabase backend (Vercel / any multi-instance host)
+// Supabase access
 // ---------------------------------------------------------------------------
 
-class SupabaseBackend implements DocumentBackend {
-  readonly kind = 'supabase' as const;
-
+class SupabaseClient {
   constructor(
     private readonly baseUrl: string,
     private readonly serviceKey: string
   ) {}
+
+  rowId(ref: DocumentRef): string {
+    return ref.scope === 'global' ? ref.id : `${clinicNamespace()}:${ref.id}`;
+  }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
     const headers: Record<string, string> = {
@@ -151,17 +144,18 @@ class SupabaseBackend implements DocumentBackend {
     return headers;
   }
 
-  private async request(pathAndQuery: string, init: RequestInit): Promise<unknown> {
+  async request(pathAndQuery: string, init: RequestInit, timeoutMs = 15000): Promise<unknown> {
     const res = await fetch(`${this.baseUrl}${pathAndQuery}`, {
       ...init,
       cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
       headers: this.headers(init.headers as Record<string, string> | undefined),
     });
     const text = await res.text();
     if (!res.ok) {
       let message = `Supabase HTTP ${res.status}`;
       try {
-        const parsed = JSON.parse(text) as { message?: string; hint?: string };
+        const parsed = JSON.parse(text) as { message?: string };
         if (parsed.message) message += `: ${parsed.message}`;
       } catch {
         // keep the status-only message
@@ -171,58 +165,260 @@ class SupabaseBackend implements DocumentBackend {
     return text ? JSON.parse(text) : null;
   }
 
-  async load<T>(id: string): Promise<StoredDocument<T> | null> {
+  async load<T>(ref: DocumentRef): Promise<StoredDocument<T> | null> {
     const rows = (await this.request(
-      `/rest/v1/logos_documents?id=eq.${encodeURIComponent(id)}&select=data,version`,
+      `/rest/v1/logos_documents?id=eq.${encodeURIComponent(this.rowId(ref))}&select=data,version`,
       { method: 'GET' }
     )) as Array<{ data: T; version: number }>;
     if (!rows || rows.length === 0) return null;
     return { data: rows[0].data, version: Number(rows[0].version) };
   }
 
-  async loadVersion(id: string): Promise<number | null> {
+  async loadVersion(ref: DocumentRef): Promise<number> {
     const rows = (await this.request(
-      `/rest/v1/logos_documents?id=eq.${encodeURIComponent(id)}&select=version`,
+      `/rest/v1/logos_documents?id=eq.${encodeURIComponent(this.rowId(ref))}&select=version`,
       { method: 'GET' }
     )) as Array<{ version: number }>;
-    if (!rows || rows.length === 0) return 0;
-    return Number(rows[0].version);
+    return rows && rows.length ? Number(rows[0].version) : 0;
   }
 
-  async save<T>(
-    id: string,
-    _fileName: string,
-    data: T,
-    expectedVersion: number,
-    keepHistory: number
-  ): Promise<number | null> {
+  async save<T>(ref: DocumentRef, data: T, expectedVersion: number): Promise<number | null> {
     const result = await this.request('/rest/v1/rpc/logos_save_document', {
       method: 'POST',
       body: JSON.stringify({
-        p_id: id,
+        p_id: this.rowId(ref),
         p_data: data,
         p_expected_version: expectedVersion,
-        p_keep_history: keepHistory,
+        p_keep_history: ref.keepHistory,
       }),
     });
     return result === null || result === undefined ? null : Number(result);
   }
 
-  async appendAudit(stream: string, _fileName: string, entry: Record<string, unknown>): Promise<void> {
+  /** Backup copy from the clinic PC: always stores the PC's latest content. */
+  async mirror<T>(ref: DocumentRef, data: T): Promise<void> {
+    await this.request(
+      '/rest/v1/rpc/logos_mirror_document',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          p_id: this.rowId(ref),
+          p_data: data,
+          p_keep_history: ref.keepHistory,
+        }),
+      },
+      60000
+    );
+  }
+
+  async appendAudit(stream: string, entry: Record<string, unknown>): Promise<void> {
     await this.request('/rest/v1/logos_audit_events', {
       method: 'POST',
       headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ stream, event: entry }),
+      body: JSON.stringify({ stream: `${clinicNamespace()}:${stream}`, event: entry }),
     });
   }
 }
 
 // ---------------------------------------------------------------------------
-// Backend selection
+// Cloud backup queue (clinic PC)
 // ---------------------------------------------------------------------------
 
+export interface BackupStatus {
+  /** Documents (and audit entries) waiting to be copied to the cloud. */
+  pending: number;
+  lastSuccessAt: string | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
+  /** True while copies are failing (usually: no internet). */
+  failing: boolean;
+}
+
+class CloudBackup {
+  private pendingDocs = new Map<string, { ref: DocumentRef; json: string }>();
+  private pendingAudit: Array<{ stream: string; entry: Record<string, unknown> }> = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  private failures = 0;
+  private lastSuccessAt: string | null = null;
+  private lastAttemptAt: string | null = null;
+  private lastError: string | null = null;
+
+  constructor(private readonly cloud: SupabaseClient) {
+    // After a restart (or a crash while offline) make sure the cloud has the
+    // latest copy of every local document. Unchanged documents are not
+    // re-archived by the database, so this is cheap.
+    this.queueAllLocalDocuments();
+  }
+
+  private queueAllLocalDocuments() {
+    for (const ref of Object.values(DOCUMENTS) as DocumentRef[]) {
+      if (ref.backup === false) continue;
+      const file = filePathFor(ref.fileName);
+      try {
+        if (!fs.existsSync(file)) continue;
+        const json = fs.readFileSync(file, 'utf8');
+        JSON.parse(json); // skip unreadable files
+        if (!this.pendingDocs.has(ref.id)) this.pendingDocs.set(ref.id, { ref, json });
+      } catch {
+        // unreadable file: it is set aside when its store loads
+      }
+    }
+    this.schedule(2000);
+  }
+
+  enqueue(ref: DocumentRef, data: unknown) {
+    if (ref.backup === false) return;
+    this.pendingDocs.set(ref.id, { ref, json: JSON.stringify(data) });
+    this.schedule(300);
+  }
+
+  enqueueAudit(stream: string, entry: Record<string, unknown>) {
+    this.pendingAudit.push({ stream, entry });
+    if (this.pendingAudit.length > 5000) this.pendingAudit.splice(0, this.pendingAudit.length - 5000);
+    this.schedule(300);
+  }
+
+  private schedule(delayMs: number) {
+    if (this.timer || this.running) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.run();
+    }, delayMs);
+    // Never keep the process alive just for the backup timer.
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  private async run() {
+    this.running = true;
+    try {
+      for (const [id, item] of Array.from(this.pendingDocs.entries())) {
+        this.lastAttemptAt = new Date().toISOString();
+        await this.cloud.mirror(item.ref, JSON.parse(item.json));
+        // A newer save may have been queued meanwhile; keep that one.
+        if (this.pendingDocs.get(id) === item) this.pendingDocs.delete(id);
+        this.markSuccess();
+      }
+      while (this.pendingAudit.length > 0) {
+        const next = this.pendingAudit[0];
+        this.lastAttemptAt = new Date().toISOString();
+        await this.cloud.appendAudit(next.stream, next.entry);
+        this.pendingAudit.shift();
+        this.markSuccess();
+      }
+    } catch (err) {
+      this.failures += 1;
+      this.lastError = err instanceof Error ? err.message : 'Backup failed';
+    } finally {
+      this.running = false;
+    }
+    if (this.pendingDocs.size > 0 || this.pendingAudit.length > 0) {
+      // 2s, 4s, 8s ... up to one minute between attempts while offline.
+      this.schedule(Math.min(60000, 2000 * 2 ** Math.min(this.failures, 5)));
+    }
+  }
+
+  private markSuccess() {
+    this.failures = 0;
+    this.lastError = null;
+    this.lastSuccessAt = new Date().toISOString();
+  }
+
+  getStatus(): BackupStatus {
+    return {
+      pending: this.pendingDocs.size + this.pendingAudit.length,
+      lastSuccessAt: this.lastSuccessAt,
+      lastAttemptAt: this.lastAttemptAt,
+      lastError: this.lastError,
+      failing: this.failures > 0,
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Backends
+// ---------------------------------------------------------------------------
+
+class FileBackend implements DocumentBackend {
+  // A file is owned by this single server process, so versions are tracked in
+  // memory; the counter only has to be consistent within the process.
+  private versions = new Map<string, number>();
+
+  constructor(private readonly backup: CloudBackup | null) {}
+
+  async load<T>(ref: DocumentRef): Promise<StoredDocument<T> | null> {
+    const file = filePathFor(ref.fileName);
+    if (!fs.existsSync(file)) {
+      this.versions.set(ref.id, 0);
+      return null;
+    }
+    const raw = fs.readFileSync(file, 'utf8');
+    try {
+      const data = JSON.parse(raw) as T;
+      const version = this.versions.get(ref.id) || 1;
+      this.versions.set(ref.id, version);
+      return { data, version };
+    } catch {
+      setAsideUnreadable(file);
+      this.versions.set(ref.id, 0);
+      return null;
+    }
+  }
+
+  async loadVersion(ref: DocumentRef): Promise<number | null> {
+    return this.versions.get(ref.id) ?? null;
+  }
+
+  async save<T>(ref: DocumentRef, data: T, expectedVersion: number): Promise<number | null> {
+    const current = this.versions.get(ref.id) ?? 0;
+    if (current !== expectedVersion) return null;
+    const file = filePathFor(ref.fileName);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tempFile = `${file}.tmp`;
+    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tempFile, file);
+    const next = current + 1;
+    this.versions.set(ref.id, next);
+    // The local save is complete; the cloud copy follows in the background.
+    this.backup?.enqueue(ref, data);
+    return next;
+  }
+
+  async appendAudit(stream: string, fileName: string, entry: Record<string, unknown>): Promise<void> {
+    const file = filePathFor(fileName);
+    const stamped = { ...entry, timestamp: new Date().toISOString() };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${JSON.stringify(stamped)}\n`, 'utf8');
+    this.backup?.enqueueAudit(stream, stamped);
+  }
+}
+
+class CloudBackend implements DocumentBackend {
+  constructor(
+    private readonly cloud: SupabaseClient,
+    private readonly readOnly: boolean
+  ) {}
+
+  load<T>(ref: DocumentRef) {
+    return this.cloud.load<T>(ref);
+  }
+
+  loadVersion(ref: DocumentRef) {
+    return this.cloud.loadVersion(ref);
+  }
+
+  async save<T>(ref: DocumentRef, data: T, expectedVersion: number) {
+    if (this.readOnly && !ref.cloudWritable) throw new ReadOnlyStorageError();
+    return this.cloud.save(ref, data, expectedVersion);
+  }
+
+  async appendAudit(stream: string, _fileName: string, entry: Record<string, unknown>) {
+    if (this.readOnly) throw new ReadOnlyStorageError();
+    await this.cloud.appendAudit(stream, { ...entry, timestamp: new Date().toISOString() });
+  }
+}
+
 class RefusingBackend implements DocumentBackend {
-  readonly kind = 'file' as const;
   async load(): Promise<never> {
     throw new StorageNotConfiguredError();
   }
@@ -237,35 +433,97 @@ class RefusingBackend implements DocumentBackend {
   }
 }
 
-function createBackend(): DocumentBackend {
+function setAsideUnreadable(file: string) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  try {
+    if (fs.existsSync(file)) fs.renameSync(file, `${file}.unreadable-${stamp}`);
+  } catch {
+    // If it cannot be moved, refuse to continue rather than overwrite it.
+    throw new Error(`Data file ${path.basename(file)} is unreadable and could not be set aside.`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mode selection
+// ---------------------------------------------------------------------------
+
+interface StorageRuntime {
+  mode: StorageMode;
+  backend: DocumentBackend;
+  backup: CloudBackup | null;
+}
+
+function createRuntime(): StorageRuntime {
   const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '')
     .trim()
     .replace(/\/+$/, '');
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-  const mode = (process.env.LOGOS_STORAGE || '').trim().toLowerCase();
+  const cloud = url && key ? new SupabaseClient(url, key) : null;
+  const onVercel = Boolean(process.env.VERCEL);
+  const setting = (process.env.LOGOS_STORAGE || '').trim().toLowerCase();
 
-  if (mode === 'file') {
-    return process.env.VERCEL ? new RefusingBackend() : new FileBackend();
+  const local = (): StorageRuntime => {
+    if (onVercel) return { mode: 'unconfigured', backend: new RefusingBackend(), backup: null };
+    const backup = cloud ? new CloudBackup(cloud) : null;
+    return { mode: 'local', backend: new FileBackend(backup), backup };
+  };
+  const remote = (readOnly: boolean): StorageRuntime =>
+    cloud
+      ? { mode: readOnly ? 'cloud-readonly' : 'cloud', backend: new CloudBackend(cloud, readOnly), backup: null }
+      : { mode: 'unconfigured', backend: new RefusingBackend(), backup: null };
+
+  if (setting === 'local' || setting === 'file') return local();
+  if (setting === 'cloud' || setting === 'supabase') return remote(false);
+  if (setting === 'cloud-readonly' || setting === 'readonly') return remote(true);
+  // Defaults: the clinic PC is the main copy; Vercel shows the read-only backup.
+  return onVercel ? remote(true) : local();
+}
+
+const globalForStorage = globalThis as unknown as { __logosStorageRuntime?: StorageRuntime };
+
+function runtime(): StorageRuntime {
+  if (!globalForStorage.__logosStorageRuntime) {
+    globalForStorage.__logosStorageRuntime = createRuntime();
   }
-  if (url && key) return new SupabaseBackend(url, key);
-  if (mode === 'supabase' || process.env.VERCEL) return new RefusingBackend();
-  return new FileBackend();
+  return globalForStorage.__logosStorageRuntime;
 }
 
-const globalForBackend = globalThis as unknown as { __logosDocumentBackend?: DocumentBackend };
-
-export function getDocumentBackend(): DocumentBackend {
-  if (!globalForBackend.__logosDocumentBackend) {
-    globalForBackend.__logosDocumentBackend = createBackend();
-  }
-  return globalForBackend.__logosDocumentBackend;
+function getDocumentBackend(): DocumentBackend {
+  return runtime().backend;
 }
 
-export function getStorageKind(): 'file' | 'supabase' {
-  return getDocumentBackend().kind;
+export function getStorageMode(): StorageMode {
+  return runtime().mode;
 }
 
-/** Append-only audit trail (file: .jsonl, Supabase: logos_audit_events). Never throws. */
+/** True when this server keeps its data in local files (the clinic PC). */
+export function isLocalStorage(): boolean {
+  return runtime().mode === 'local';
+}
+
+/** True when this server reads shared cloud storage another instance may change. */
+export function isCloudStorage(): boolean {
+  const mode = runtime().mode;
+  return mode === 'cloud' || mode === 'cloud-readonly';
+}
+
+export interface StorageStatus {
+  mode: StorageMode;
+  readOnly: boolean;
+  /** Present on a clinic PC with Supabase configured. */
+  backup: BackupStatus | null;
+}
+
+export function getStorageStatus(): StorageStatus {
+  const rt = runtime();
+  return {
+    mode: rt.mode,
+    readOnly: rt.mode === 'cloud-readonly',
+    backup: rt.backup ? rt.backup.getStatus() : null,
+  };
+}
+
+/** Append-only audit trail (file: .jsonl + cloud backup, cloud: logos_audit_events). Never throws. */
 export async function appendAuditEvent(
   stream: string,
   fileName: string,
@@ -350,16 +608,12 @@ export function mergeValues(base: unknown, local: unknown, remote: unknown): unk
 // ---------------------------------------------------------------------------
 
 export interface PersistentDocumentOptions<T> {
-  /** Row id in Supabase. */
-  id: string;
-  /** File name inside .logos-data (or an absolute path) for the file backend. */
-  fileName: string;
+  /** Which stored document this is (see DOCUMENTS). */
+  ref: DocumentRef;
   /** Value used when nothing has been saved yet. */
   initial: () => T;
   /** Validates/upgrades loaded data; return null if it is not usable. */
   normalize?: (raw: unknown) => T | null;
-  /** How many previous versions Supabase keeps in logos_document_history. */
-  keepHistory?: number;
 }
 
 export class PersistentDocument<T> {
@@ -372,13 +626,13 @@ export class PersistentDocument<T> {
   constructor(private readonly opts: PersistentDocumentOptions<T>) {}
 
   get id() {
-    return this.opts.id;
+    return this.opts.ref.id;
   }
 
   /** Current in-memory value. Call refresh() first in request handlers. */
   get(): T {
     if (this.data === null) {
-      throw new Error(`Store "${this.opts.id}" used before it was loaded.`);
+      throw new Error(`Store "${this.opts.ref.id}" used before it was loaded.`);
     }
     return this.data;
   }
@@ -396,18 +650,14 @@ export class PersistentDocument<T> {
 
   private async loadFromBackend(): Promise<void> {
     const backend = getDocumentBackend();
-    const stored = await backend.load<unknown>(this.opts.id, this.opts.fileName);
+    const stored = await backend.load<unknown>(this.opts.ref);
     let value: T | null = null;
     if (stored) {
       value = this.opts.normalize ? this.opts.normalize(stored.data) : (stored.data as T);
-      if (value === null && backend.kind === 'file') {
+      if (value === null && isLocalStorage()) {
         // Unusable content in a local file: set it aside before anything is saved.
-        const file = path.isAbsolute(this.opts.fileName)
-          ? this.opts.fileName
-          : path.join(DATA_DIR, this.opts.fileName);
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        if (fs.existsSync(file)) fs.renameSync(file, `${file}.unreadable-${stamp}`);
-        await backend.load(this.opts.id, this.opts.fileName); // resets the version to 0
+        setAsideUnreadable(filePathFor(this.opts.ref.fileName));
+        await backend.load(this.opts.ref); // resets the version to 0
         this.version = 0;
       } else {
         this.version = stored.version;
@@ -427,7 +677,7 @@ export class PersistentDocument<T> {
       if (this.data === null) {
         await this.loadFromBackend();
       } else if (!this.dirty) {
-        const remoteVersion = await getDocumentBackend().loadVersion(this.opts.id, this.opts.fileName);
+        const remoteVersion = await getDocumentBackend().loadVersion(this.opts.ref);
         if (remoteVersion !== null && remoteVersion !== this.version) {
           await this.loadFromBackend();
         }
@@ -438,7 +688,7 @@ export class PersistentDocument<T> {
 
   /** Latest stored version without loading the document (cheap). */
   async remoteVersion(): Promise<number | null> {
-    return getDocumentBackend().loadVersion(this.opts.id, this.opts.fileName);
+    return getDocumentBackend().loadVersion(this.opts.ref);
   }
 
   /**
@@ -453,7 +703,7 @@ export class PersistentDocument<T> {
         if (this.data === null || attempt > 0) {
           await this.loadFromBackend();
         } else {
-          const remoteVersion = await getDocumentBackend().loadVersion(this.opts.id, this.opts.fileName);
+          const remoteVersion = await getDocumentBackend().loadVersion(this.opts.ref);
           if (remoteVersion !== null && remoteVersion !== this.version) {
             await this.loadFromBackend();
           }
@@ -461,13 +711,7 @@ export class PersistentDocument<T> {
         const current = this.get();
         const out = fn(current);
         if (out.next === current) return out;
-        const saved = await getDocumentBackend().save(
-          this.opts.id,
-          this.opts.fileName,
-          out.next,
-          this.version,
-          this.opts.keepHistory ?? 50
-        );
+        const saved = await getDocumentBackend().save(this.opts.ref, out.next, this.version);
         if (saved !== null) {
           this.data = out.next;
           this.base = structuredClone(out.next);
@@ -476,7 +720,7 @@ export class PersistentDocument<T> {
           return out;
         }
       }
-      throw new DocumentConflictError(this.opts.id);
+      throw new DocumentConflictError(this.opts.ref.id);
     });
   }
 
@@ -499,30 +743,33 @@ export class PersistentDocument<T> {
     return this.exclusive(async () => {
       if (!this.dirty || this.data === null) return;
       const backend = getDocumentBackend();
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const saved = await backend.save(
-          this.opts.id,
-          this.opts.fileName,
-          this.data,
-          this.version,
-          this.opts.keepHistory ?? 50
-        );
-        if (saved !== null) {
-          this.version = saved;
-          this.base = structuredClone(this.data);
-          this.dirty = false;
-          return;
+      try {
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const saved = await backend.save(this.opts.ref, this.data, this.version);
+          if (saved !== null) {
+            this.version = saved;
+            this.base = structuredClone(this.data);
+            this.dirty = false;
+            return;
+          }
+          const remote = await backend.load<unknown>(this.opts.ref);
+          const remoteData = remote
+            ? (this.opts.normalize ? this.opts.normalize(remote.data) : (remote.data as T)) ??
+              this.opts.initial()
+            : this.opts.initial();
+          this.data = mergeValues(this.base, this.data, remoteData) as T;
+          this.base = structuredClone(remoteData);
+          this.version = remote?.version ?? 0;
         }
-        const remote = await backend.load<unknown>(this.opts.id, this.opts.fileName);
-        const remoteData = remote
-          ? (this.opts.normalize ? this.opts.normalize(remote.data) : (remote.data as T)) ??
-            this.opts.initial()
-          : this.opts.initial();
-        this.data = mergeValues(this.base, this.data, remoteData) as T;
-        this.base = structuredClone(remoteData);
-        this.version = remote?.version ?? 0;
+        throw new DocumentConflictError(this.opts.ref.id);
+      } catch (err) {
+        if (err instanceof ReadOnlyStorageError) {
+          // Drop the unsaved in-memory change so the next request sees the stored copy.
+          this.data = this.base === null ? null : structuredClone(this.base);
+          this.dirty = false;
+        }
+        throw err;
       }
-      throw new DocumentConflictError(this.opts.id);
     });
   }
 }

@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { PersistentDocument, getStorageKind } from '@/lib/persistence/document-store';
+import {
+  DOCUMENTS,
+  PersistentDocument,
+  isLocalStorage,
+} from '@/lib/persistence/document-store';
 
 export type AiTaskType =
   | 'medical_copilot'
@@ -193,15 +197,13 @@ const globalForAi = globalThis as unknown as {
 const aiSettingsDoc: PersistentDocument<UnifiedAiSettings> =
   globalForAi.__logosAiSettingsDoc ??
   (globalForAi.__logosAiSettingsDoc = new PersistentDocument<UnifiedAiSettings>({
-    id: 'ai-provider-settings',
-    fileName: CONFIG_FILE,
+    ref: DOCUMENTS.aiProviderSettings,
     initial: buildDefaultSettings,
     normalize: (raw) => {
       const s = raw as Partial<UnifiedAiSettings> | null;
       if (!s || !Array.isArray(s.providers) || !s.routing) return null;
       return s as UnifiedAiSettings;
     },
-    keepHistory: 20,
   }));
 
 /** AI settings store; load before and save after each request (see withStores). */
@@ -242,7 +244,7 @@ export function saveAiSettings(settings: UnifiedAiSettings): UnifiedAiSettings {
     updatedAt: new Date().toISOString(),
   };
   aiSettingsDoc.set(next);
-  if (getStorageKind() === 'file') {
+  if (isLocalStorage()) {
     void aiSettingsDoc.flush().catch(() => undefined);
   }
   return withEnvironmentKeys(next);

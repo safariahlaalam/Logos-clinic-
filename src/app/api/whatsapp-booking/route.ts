@@ -360,5 +360,7 @@ export async function GET() {
   return withStores([__waStore], () => handleGET());
 }
 export async function POST(req: NextRequest) {
-  return withStores([__waStore], () => handlePOST(req));
+  return withStores([__waStore], () => handlePOST(req), {
+    blockWhenReadOnly: true,
+  });
 }

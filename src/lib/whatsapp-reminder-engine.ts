@@ -1,6 +1,7 @@
 import {
+  DOCUMENTS,
   PersistentDocument,
-  getStorageKind,
+  isLocalStorage,
 } from '@/lib/persistence/document-store';
 
 export type ReminderUnit = 'minutes' | 'hours' | 'days';
@@ -458,11 +459,9 @@ function normalizeWhatsAppState(raw: unknown): PersistedWhatsAppState | null {
 
 class WhatsAppReminderStore {
   private doc = new PersistentDocument<PersistedWhatsAppState>({
-    id: 'whatsapp-reminders',
-    fileName: 'whatsapp-reminders.json',
+    ref: DOCUMENTS.whatsappReminders,
     initial: getDefaultState,
     normalize: normalizeWhatsAppState,
-    keepHistory: 20,
   });
 
   private get state(): PersistedWhatsAppState {
@@ -487,7 +486,7 @@ class WhatsAppReminderStore {
     this.doc.markDirty();
     // On a single clinic PC, save right away as before. With shared storage the
     // request handler awaits flush() before responding.
-    if (getStorageKind() === 'file') {
+    if (isLocalStorage()) {
       void this.doc.flush().catch(() => undefined);
     }
   }

@@ -9,7 +9,8 @@ import {
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
-import { PersistentDocument } from '@/lib/persistence/document-store';
+import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
+import { withStores } from '@/lib/persistence/with-stores';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,14 +24,12 @@ const annotationsDoc: PersistentDocument<ClinicalAnatomyAnnotation[]> =
   (globalForAnnotations.__logosAnatomyAnnotationsDoc = new PersistentDocument<
     ClinicalAnatomyAnnotation[]
   >({
-    id: 'anatomy-annotations',
-    fileName: 'anatomy-annotations.json',
+    ref: DOCUMENTS.anatomyAnnotations,
     initial: () => [],
     normalize: (raw) => (Array.isArray(raw) ? (raw as ClinicalAnatomyAnnotation[]) : null),
-    keepHistory: 50,
   }));
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json(
@@ -73,7 +72,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
@@ -141,4 +140,12 @@ export async function POST(req: NextRequest) {
   await annotationsDoc.mutate((all) => ({ next: [...all, annotation], result: null }));
 
   return NextResponse.json({ ok: true, annotation });
+}
+
+// Map storage errors (read-only cloud copy, conflicts) to clear HTTP responses.
+export async function GET(req: NextRequest) {
+  return withStores([], () => handleGET(req));
+}
+export async function POST(req: NextRequest) {
+  return withStores([], () => handlePOST(req));
 }

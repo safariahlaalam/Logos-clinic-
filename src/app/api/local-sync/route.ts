@@ -15,10 +15,8 @@ import {
   sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
-import {
-  DocumentConflictError,
-  StorageNotConfiguredError,
-} from '@/lib/persistence/document-store';
+import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
+import { storageErrorResponse } from '@/lib/persistence/with-stores';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 
 export const runtime = 'nodejs';
@@ -139,17 +137,17 @@ export async function GET() {
   try {
     snapshot = await lanSyncStore.refresh();
   } catch (err) {
+    const mapped = storageErrorResponse(err);
+    if (mapped) return mapped;
     const message = err instanceof Error ? err.message : 'Storage unavailable';
-    return NextResponse.json(
-      { ok: false, error: message },
-      { status: err instanceof StorageNotConfiguredError ? 503 : 500 }
-    );
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 
   return NextResponse.json({
     ok: true,
     session,
     snapshot: sanitizeSnapshotForRole(session.role, snapshot),
+    storage: getStorageStatus(),
   });
 }
 
@@ -471,9 +469,8 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
     }
-    if (err instanceof StorageNotConfiguredError) {
-      return NextResponse.json({ ok: false, error: err.message }, { status: 503 });
-    }
+    const mapped = storageErrorResponse(err);
+    if (mapped) return mapped;
     const message = err instanceof Error ? err.message : 'Internal sync error';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

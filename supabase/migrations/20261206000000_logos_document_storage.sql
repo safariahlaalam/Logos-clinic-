@@ -113,3 +113,63 @@ $$;
 
 revoke all on function public.logos_save_document(text, jsonb, bigint, integer) from public, anon, authenticated;
 grant execute on function public.logos_save_document(text, jsonb, bigint, integer) to service_role;
+
+-- Cloud backup from a clinic PC ("local first"). The PC is the only writer of
+-- its documents, so its latest copy always wins. Identical content is not
+-- re-archived, which makes re-sending after a restart cheap.
+create or replace function public.logos_mirror_document(
+  p_id           text,
+  p_data         jsonb,
+  p_keep_history integer default 50
+) returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  current_row public.logos_documents%rowtype;
+  new_version bigint;
+begin
+  select * into current_row
+    from public.logos_documents
+   where id = p_id
+   for update;
+
+  if not found then
+    insert into public.logos_documents (id, data, version)
+         values (p_id, p_data, 1)
+    on conflict (id) do nothing;
+    if found then
+      return 1;
+    end if;
+    select * into current_row
+      from public.logos_documents
+     where id = p_id
+     for update;
+  end if;
+
+  if current_row.data = p_data then
+    return current_row.version;
+  end if;
+
+  insert into public.logos_document_history (id, version, data, saved_at)
+       values (current_row.id, current_row.version, current_row.data, current_row.updated_at);
+
+  new_version := current_row.version + 1;
+
+  update public.logos_documents
+     set data = p_data,
+         version = new_version,
+         updated_at = now()
+   where id = p_id;
+
+  delete from public.logos_document_history
+   where id = p_id
+     and version <= new_version - 1 - greatest(coalesce(p_keep_history, 50), 1);
+
+  return new_version;
+end;
+$$;
+
+revoke all on function public.logos_mirror_document(text, jsonb, integer) from public, anon, authenticated;
+grant execute on function public.logos_mirror_document(text, jsonb, integer) to service_role;

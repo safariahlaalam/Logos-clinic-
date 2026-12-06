@@ -1,9 +1,11 @@
 // src/app/api/anatomy-annotations/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  DOCUMENTS,
   PersistentDocument,
   appendAuditEvent,
 } from '@/lib/persistence/document-store';
+import { withStores } from '@/lib/persistence/with-stores';
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
@@ -61,11 +63,9 @@ const globalForScenes = globalThis as unknown as {
 const scenesDoc: PersistentDocument<SavedAnatomySceneRecord[]> =
   globalForScenes.__logosAnatomyScenesDoc ??
   (globalForScenes.__logosAnatomyScenesDoc = new PersistentDocument<SavedAnatomySceneRecord[]>({
-    id: 'anatomy-scenes',
-    fileName: 'anatomy-scenes.json',
+    ref: DOCUMENTS.anatomyScenes,
     initial: () => [],
     normalize: (raw) => (Array.isArray(raw) ? (raw as SavedAnatomySceneRecord[]) : null),
-    keepHistory: 5,
   }));
 
 function appendAudit(entry: Record<string, unknown>): Promise<void> {
@@ -76,7 +76,7 @@ function resolveClinicId(session: Record<string, unknown>): string {
   return String(raw).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'default_clinic';
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ ok: true, scenes });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true, scene: record }, { status: 201 });
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   const session = await getServerLanSession();
   if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
@@ -207,4 +207,15 @@ export async function DELETE(req: NextRequest) {
   });
 
   return NextResponse.json({ ok: true });
+}
+
+// Map storage errors (read-only cloud copy, conflicts) to clear HTTP responses.
+export async function GET(req: NextRequest) {
+  return withStores([], () => handleGET(req));
+}
+export async function POST(req: NextRequest) {
+  return withStores([], () => handlePOST(req));
+}
+export async function DELETE(req: NextRequest) {
+  return withStores([], () => handleDELETE(req));
 }
