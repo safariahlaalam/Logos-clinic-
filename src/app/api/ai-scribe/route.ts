@@ -1,19 +1,29 @@
+// src/app/api/ai-scribe/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import {
+  IRAQI_CLINICAL_GLOSSARY,
+  deidentifyClinicalContext,
+} from '@/lib/arabic-normalizer';
 import { SpecialtyId } from '@/types/logos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-interface StructuredScribePayload {
+export interface StructuredScribePayload {
   chiefComplaint: string;
   historyOfPresentIllness: string;
   examinationFindings: string;
+  specialClinicalNotes: string;
   diagnosis: string;
   clinicalAdvice: string;
   allergiesMentioned: string[];
-  uncertainTermsToReview: string[];
+  uncertainTermsToReview: Array<{
+    spokenPhrase: string;
+    reason: string;
+    section: string;
+  }>;
   vitalSigns?: {
     bp?: string;
     hr?: string;
@@ -27,15 +37,24 @@ interface StructuredScribePayload {
     drugName: string;
     genericName?: string;
     dosage: string;
+    route: string;
     frequency: string;
     duration: string;
     instructions?: string;
+    requiresConfirmation?: boolean;
   }>;
   diagnostics: Array<{
     type: 'lab' | 'radiology' | 'histopathology' | 'procedure' | 'other';
     name: string;
     urgency: 'routine' | 'urgent';
+    indication?: string;
   }>;
+  referralLetter?: {
+    referredToSpecialty?: string;
+    reasonForReferral?: string;
+    clinicalSummary?: string;
+    urgency?: 'routine' | 'urgent' | 'emergency';
+  };
 }
 
 function extractCleanJson<T>(rawText: string): T {
@@ -47,10 +66,6 @@ function extractCleanJson<T>(rawText: string): T {
   return JSON.parse(cleaned) as T;
 }
 
-/**
- * Safe fallback: preserves the physician's raw dictation WITHOUT inventing
- * medications, doses, or diagnoses that were not spoken.
- */
 function buildSafeOfflineFallback(transcript: string): StructuredScribePayload {
   const firstSentence =
     transcript.split(/[.،\n]/)[0]?.trim() || transcript.slice(0, 120);
@@ -59,11 +74,16 @@ function buildSafeOfflineFallback(transcript: string): StructuredScribePayload {
     chiefComplaint: firstSentence,
     historyOfPresentIllness: transcript,
     examinationFindings: '',
+    specialClinicalNotes: '',
     diagnosis: '',
     clinicalAdvice: '',
     allergiesMentioned: [],
     uncertainTermsToReview: [
-      'AI provider offline — raw dictation preserved for manual review.',
+      {
+        spokenPhrase: 'Offline fallback mode',
+        reason: 'AI provider unavailable — raw dictation preserved untouched for manual review.',
+        section: 'history',
+      },
     ],
     prescriptions: [],
     diagnostics: [],
@@ -76,8 +96,9 @@ export async function POST(req: NextRequest) {
     const transcript = String(body?.transcript || '').trim();
     const outputLanguage: 'en' | 'ar' | 'mixed' = body?.outputLanguage || 'mixed';
     const specialtyId = (body?.specialtyId || 'internal_medicine') as SpecialtyId;
+    const requestedSections = body?.requestedSections || {};
     const specialty = getSpecialtyConfig(specialtyId);
-    const patient = body?.patient || {};
+    const safePatient = deidentifyClinicalContext(body?.patient || {});
     const currentVitals = body?.currentVitals || {};
 
     if (!transcript) {
@@ -87,48 +108,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const systemPrompt = `You are a senior Iraqi clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}).
-You deeply understand natural Iraqi Arabic dialect mixed with English medical terminology.
-Examples of Iraqi dialect clinical normalization:
-- "لعبان نفس" -> Nausea
-- "دگة قلب / خفقان" -> Palpitations
-- "گحة / كحة ببلغم" -> Productive cough
-- "ضيق نفس / اختناق" -> Dyspnea / Shortness of breath
-- "مغص / ألم ببطنه" -> Abdominal pain / colic
-- "حرارة / سخونة" -> Fever
-- "حباية / كبسولة / شراب / إبرة" -> Tablet / Capsule / Syrup / Injection
-- "مرتين باليوم / 1x2 / قبل الأكل / بعد الأكل" -> BID / AC / PC
+    const glossaryLines = IRAQI_CLINICAL_GLOSSARY.map(
+      (g) => `- "${g.colloquial}" -> ${g.formalAr} / ${g.formalEn}`
+    ).join('\n');
 
-STRICT SAFETY RULES:
-1. NEVER invent medications, doses, allergies, or exam findings that were NOT stated in the transcript.
-2. Preserve exact drug names, dosages, frequencies, and durations. Standardize drug names to standard English generic/brand spelling.
-3. If a drug dose or term sounds ambiguous, list it inside "uncertainTermsToReview" so the physician verifies it before printing.
+    const systemPrompt = `You are a clinical medical scribe for LOGOS Clinic (${specialty.nameEn} / ${specialty.nameAr}) in Iraq.
+Convert Iraqi Arabic colloquial clinical speech (mixed with English medical terms) into structured clinical sections.
+
+Iraqi Dialect Normalization Reference:
+${glossaryLines}
+
+ABSOLUTE CLINICAL SAFETY RULES:
+1. NEVER fabricate findings, diagnoses, allergies, or medications that were not explicitly spoken.
+2. NEVER silently modify or guess medication names, dosages, routes, or frequencies. If any drug name, dose, route, or frequency is missing, unclear, or acoustically ambiguous, leave that field blank or literal as spoken, set "requiresConfirmation": true, and add an entry to "uncertainTermsToReview".
+3. Respect requestedSections flags if provided: ${JSON.stringify(requestedSections)}.
 4. Target documentation style: ${
       outputLanguage === 'en'
-        ? 'Standard English medical terminology'
+        ? 'Professional English medical terminology'
         : outputLanguage === 'ar'
-          ? 'Formal Modern Standard Arabic medical terminology (English drug/lab names)'
-          : 'Professional clinical English for diagnoses/meds/labs and clear Arabic/English notes'
+          ? 'Formal Modern Standard Arabic medical terminology (keep drug/lab names in standard English)'
+          : 'Standard clinical English for diagnoses/medications/investigations and concise Arabic or English notes'
     }.
 
-Return ONLY valid JSON matching this schema:
+Return ONLY valid JSON matching this exact schema:
 {
   "chiefComplaint": "string",
   "historyOfPresentIllness": "string",
   "examinationFindings": "string",
+  "specialClinicalNotes": "string",
   "diagnosis": "string",
   "clinicalAdvice": "string",
   "allergiesMentioned": ["string"],
-  "uncertainTermsToReview": ["string"],
+  "uncertainTermsToReview": [{ "spokenPhrase": "string", "reason": "string", "section": "string" }],
   "vitalSigns": { "bp": "", "hr": "", "temp": "", "spo2": "", "rr": "", "rbs": "", "weight": "" },
-  "prescriptions": [{ "drugName": "", "genericName": "", "dosage": "", "frequency": "", "duration": "", "instructions": "" }],
-  "diagnostics": [{ "type": "lab|radiology|histopathology|procedure|other", "name": "", "urgency": "routine|urgent" }]
+  "prescriptions": [{ "drugName": "", "genericName": "", "dosage": "", "route": "", "frequency": "", "duration": "", "instructions": "", "requiresConfirmation": true }],
+  "diagnostics": [{ "type": "lab|radiology|histopathology|procedure|other", "name": "", "urgency": "routine|urgent", "indication": "" }],
+  "referralLetter": { "referredToSpecialty": "", "reasonForReferral": "", "clinicalSummary": "", "urgency": "routine|urgent|emergency" }
 }`;
 
     const userPrompt = `Specialty: ${specialty.nameEn} (${specialty.nameAr})
-Patient Context: ${JSON.stringify(patient)}
+De-identified Patient Context: ${JSON.stringify(safePatient)}
 Current Vitals: ${JSON.stringify(currentVitals)}
-Spoken Iraqi Arabic / Medical Transcript:
+Dictated Transcript:
 ${transcript}`;
 
     let report: StructuredScribePayload;
@@ -143,7 +164,9 @@ ${transcript}`;
         expectJson: true,
       });
       report = extractCleanJson<StructuredScribePayload>(result.text);
-      providerUsed = `${result.providerName} (${result.model})${result.usedFallback ? ' [fallback]' : ''}`;
+      providerUsed = `${result.providerName} (${result.model})${
+        result.usedFallback ? ' [fallback]' : ''
+      }`;
     } catch (aiErr) {
       console.warn('[AI-Scribe Safe Fallback]:', aiErr);
       report = buildSafeOfflineFallback(transcript);
@@ -156,10 +179,21 @@ ${transcript}`;
       providerUsed,
       report: {
         ...report,
-        allergiesMentioned: report.allergiesMentioned || [],
-        uncertainTermsToReview: report.uncertainTermsToReview || [],
-        prescriptions: report.prescriptions || [],
-        diagnostics: report.diagnostics || [],
+        specialClinicalNotes: report.specialClinicalNotes || '',
+        allergiesMentioned: Array.isArray(report.allergiesMentioned)
+          ? report.allergiesMentioned
+          : [],
+        uncertainTermsToReview: Array.isArray(report.uncertainTermsToReview)
+          ? report.uncertainTermsToReview
+          : [],
+        prescriptions: Array.isArray(report.prescriptions)
+          ? report.prescriptions.map((p) => ({
+              ...p,
+              route: p.route || '',
+              requiresConfirmation: true,
+            }))
+          : [],
+        diagnostics: Array.isArray(report.diagnostics) ? report.diagnostics : [],
       },
     });
   } catch (error) {
