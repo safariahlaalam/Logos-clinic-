@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { processIncomingWhatsAppBookingMessage } from '@/lib/booking-engine';
 import {
@@ -38,13 +39,44 @@ const OPT_IN_KEYWORDS = new Set([
   'اشتراك',
 ]);
 
+function verifyMetaSignature(
+  rawBody: string,
+  signatureHeader: string | null
+): boolean {
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
+  if (!appSecret) {
+    // Allow local dev testing when secret is unset, but enforce strictly in production
+    return process.env.NODE_ENV !== 'production';
+  }
+  if (!signatureHeader || !signatureHeader.startsWith('sha256=')) {
+    return false;
+  }
+
+  const expected =
+    'sha256=' +
+    crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex');
+  const receivedBuf = Buffer.from(signatureHeader);
+  const expectedBuf = Buffer.from(expected);
+
+  return (
+    receivedBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(receivedBuf, expectedBuf)
+  );
+}
+
 export async function GET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get('hub.mode');
   const token = req.nextUrl.searchParams.get('hub.verify_token');
   const challenge = req.nextUrl.searchParams.get('hub.challenge');
 
-  const verifyToken =
-    process.env.WHATSAPP_VERIFY_TOKEN || 'logos_clinic_verify_2026';
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (!verifyToken) {
+    return NextResponse.json(
+      { error: 'WHATSAPP_VERIFY_TOKEN is not configured' },
+      { status: 503 }
+    );
+  }
+
   if (mode === 'subscribe' && token === verifyToken) {
     return new NextResponse(challenge, { status: 200 });
   }
@@ -53,7 +85,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const rawBody = await req.text();
+    if (!verifyMetaSignature(rawBody, req.headers.get('x-hub-signature-256'))) {
+      return NextResponse.json(
+        { error: 'Invalid webhook signature' },
+        { status: 401 }
+      );
+    }
+
+    const body = JSON.parse(rawBody);
     const entries = body?.entry || [];
 
     for (const entry of entries) {
