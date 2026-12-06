@@ -2,7 +2,12 @@ import type { Config } from 'tailwindcss';
 
 const config: Config = {
   darkMode: 'class',
-  content: ['./src/**/*.{js,ts,jsx,tsx,mdx}'],
+  // Resolve globs relative to this file, not the process working directory,
+  // so styles are generated no matter where the server is started from.
+  content: {
+    relative: true,
+    files: ['./src/**/*.{js,ts,jsx,tsx,mdx}'],
+  },
   theme: {
     extend: {
       fontFamily: {

@@ -61,6 +61,8 @@ export interface ConsultationWorkflowPanelProps {
   onChangeVisit: (nextVisit: ClinicalVisit) => void;
   onActiveFieldChange?: (stage: ConsultationStageId, fieldName: string) => void;
   lang?: UiLanguage;
+  /** Hide the built-in patient strip when the host screen already shows one. */
+  showPatientHeader?: boolean;
 }
 
 const STAGE_ITEMS: Array<{
@@ -85,6 +87,7 @@ export function ConsultationWorkflowPanel({
   onChangeVisit,
   onActiveFieldChange,
   lang = 'ar',
+  showPatientHeader = true,
 }: ConsultationWorkflowPanelProps) {
   const isAr = lang === 'ar';
   const [activeStage, setActiveStage] = useState<ConsultationStageId>('hx');
@@ -455,7 +458,12 @@ export function ConsultationWorkflowPanel({
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-4">
       {/* Persistent Patient Header Strip with Patient ID clearly beside Name */}
-      <div className="logos-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div
+        className={`logos-card flex flex-wrap items-center gap-3 px-4 py-3 ${
+          showPatientHeader ? 'justify-between' : 'justify-end'
+        }`}
+      >
+        {showPatientHeader && (
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-clinic-accentSoft text-clinic-accent">
             <User className="h-5 w-5" />
@@ -490,6 +498,7 @@ export function ConsultationWorkflowPanel({
             )}
           </div>
         </div>
+        )}
 
         {/* Contextual Action Bar (Voice Scribe, Templates, Contextual Print) */}
         <div className="flex flex-wrap items-center gap-2">

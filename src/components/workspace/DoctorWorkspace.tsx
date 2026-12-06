@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -52,13 +52,22 @@ import {
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import {
   AppointmentQueueStatus,
-  ClinicalWorkflowStepId,
   PlatformRole,
   RoomMode,
   UnifiedAppointment,
   UnifiedPatient,
 } from '@/types/clinic-platform';
-import { ConsultationWorkflowPanel } from '@/components/consultation/ConsultationWorkflowPanel';
+import {
+  ConsultationStageId,
+  ConsultationWorkflowPanel,
+} from '@/components/consultation/ConsultationWorkflowPanel';
+import {
+  applyVisitToEncounter,
+  clinicSettingsFromSnapshot,
+  encounterToVisit,
+  unifiedPatientToRecord,
+} from '@/lib/encounter-visit-adapter';
+import type { ClinicalVisit } from '@/types/logos';
 import { WhatsAppReminderCenter } from '@/components/whatsapp/WhatsAppReminderCenter';
 import { useWhatsAppReminders } from '@/hooks/useWhatsAppReminders';
 import type { SchedulableAppointment } from '@/lib/whatsapp-reminder-engine';
@@ -69,20 +78,6 @@ type WorkspaceSection =
   | 'financial_overview'
   | 'whatsapp_automation'
   | 'settings';
-
-const WORKFLOW_STEPS: Array<{
-  id: ClinicalWorkflowStepId;
-  labelEn: string;
-  labelAr: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'history', labelEn: 'HX', labelAr: 'القصة المرضية', icon: FileText },
-  { id: 'examination', labelEn: 'Exam', labelAr: 'الفحص', icon: Activity },
-  { id: 'investigations', labelEn: 'Investigations', labelAr: 'التحقيقات', icon: FlaskConical },
-  { id: 'diagnosis', labelEn: 'Diagnosis', labelAr: 'التشخيص', icon: ClipboardCheck },
-  { id: 'prescription', labelEn: 'Prescription', labelAr: 'الوصفة', icon: Pill },
-  { id: 'referral', labelEn: 'Referral', labelAr: 'الإحالة', icon: Send },
-];
 
 const SPECIALTIES = [
   { id: 'internal_medicine', ar: 'الطب الباطني', en: 'Internal Medicine' },
@@ -165,12 +160,15 @@ export function DoctorReceptionWorkspace() {
 
   const [roomMode, setRoomMode] = useState<RoomMode>('doctor');
   const [section, setSection] = useState<WorkspaceSection>('workspace');
-  const [activeStep, setActiveStep] = useState<ClinicalWorkflowStepId>('history');
+  const [panelStage, setPanelStage] = useState<ConsultationStageId>('hx');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
   // Selected patient in Doctor Room (preserved across room switches)
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
   const [draftEncounter, setDraftEncounter] = useState<ClinicalEncounterDraft | null>(null);
+  // True while the doctor has edits that are not yet saved to the clinic server.
+  const [draftDirty, setDraftDirty] = useState(false);
+  const hydratedPatientRef = useRef<string>('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
@@ -201,19 +199,17 @@ export function DoctorReceptionWorkspace() {
   const [rolePin, setRolePin] = useState('');
   const [roleError, setRoleError] = useState<string | null>(null);
 
-  // Quick prescription row adder
-  const [newRx, setNewRx] = useState({
-    drugName: '',
-    dosage: '',
-    frequency: '',
-    duration: '',
-    instructions: '',
-  });
-
-  // Copilot quick preview chat state (full AI + 3D Robot arrives in Phase 5)
+  // Copilot chat (answers come from /api/ai-copilot; it never edits the record)
   const [copilotPrompt, setCopilotPrompt] = useState('');
+  const [copilotLoading, setCopilotLoading] = useState(false);
   const [copilotMessages, setCopilotMessages] = useState<
-    Array<{ id: string; role: 'assistant' | 'user'; text: string }>
+    Array<{
+      id: string;
+      role: 'assistant' | 'user';
+      text: string;
+      warnings?: string[];
+      isError?: boolean;
+    }>
   >([
     {
       id: 'welcome',
@@ -295,17 +291,156 @@ export function DoctorReceptionWorkspace() {
     );
   }, [snapshot, selectedPatientId]);
 
-  // Hydrate encounter draft when selected patient changes
+  // Hydrate the encounter draft when the selected patient changes. Live sync
+  // updates for the SAME patient (e.g. a save from another station) are only
+  // applied while the doctor has no unsaved edits, so unrelated queue activity
+  // never wipes what the doctor is typing.
+  const storedEncounter = snapshot && selectedPatientId ? snapshot.encounters[selectedPatientId] : undefined;
+  const hasSnapshot = Boolean(snapshot);
   useEffect(() => {
-    if (!snapshot || !selectedPatientId) {
+    if (!hasSnapshot || !selectedPatientId) {
+      hydratedPatientRef.current = '';
       setDraftEncounter(null);
+      setDraftDirty(false);
       return;
     }
-    const existing = snapshot.encounters[selectedPatientId];
-    setDraftEncounter(
-      existing ? { ...existing } : emptyEncounter(selectedPatientId, activeAppointment?.id)
-    );
-  }, [snapshot?.encounters, selectedPatientId, activeAppointment?.id, snapshot]);
+    if (hydratedPatientRef.current !== selectedPatientId) {
+      hydratedPatientRef.current = selectedPatientId;
+      setDraftDirty(false);
+      setPanelStage('hx');
+      setDraftEncounter(
+        storedEncounter
+          ? { ...storedEncounter }
+          : emptyEncounter(selectedPatientId, activeAppointment?.id)
+      );
+      return;
+    }
+    if (!draftDirty && storedEncounter) {
+      setDraftEncounter((prev) =>
+        prev && prev.updatedAt === storedEncounter.updatedAt ? prev : { ...storedEncounter }
+      );
+    }
+  }, [hasSnapshot, selectedPatientId, storedEncounter, activeAppointment?.id, draftDirty]);
+
+  const updateDraft = useCallback((patch: Partial<ClinicalEncounterDraft>) => {
+    setDraftEncounter((prev) => (prev ? { ...prev, ...patch } : prev));
+    setDraftDirty(true);
+  }, []);
+
+  // Adapter values for the six-step ConsultationWorkflowPanel
+  const panelClinicSettings = useMemo(
+    () =>
+      clinicSettingsFromSnapshot({
+        clinicNameAr: snapshot?.clinicNameAr ?? '',
+        clinicNameEn: snapshot?.clinicNameEn ?? '',
+        specialty: snapshot?.specialty ?? 'internal_medicine',
+      }),
+    [snapshot?.clinicNameAr, snapshot?.clinicNameEn, snapshot?.specialty]
+  );
+
+  const panelPatient = useMemo(
+    () => (activePatient ? unifiedPatientToRecord(activePatient) : null),
+    [activePatient]
+  );
+
+  const consultationVisit = useMemo(
+    () =>
+      draftEncounter && activePatient
+        ? encounterToVisit(
+            draftEncounter,
+            activePatient,
+            panelClinicSettings.specialtyId,
+            activeAppointment
+          )
+        : null,
+    [draftEncounter, activePatient, panelClinicSettings.specialtyId, activeAppointment]
+  );
+
+  const handlePanelVisitChange = useCallback((nextVisit: ClinicalVisit) => {
+    setDraftEncounter((prev) => (prev ? applyVisitToEncounter(prev, nextVisit) : prev));
+    setDraftDirty(true);
+  }, []);
+
+  const handleAskCopilot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prompt = copilotPrompt.trim();
+    if (!prompt || copilotLoading) return;
+
+    setCopilotMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: 'user', text: prompt },
+    ]);
+    setCopilotPrompt('');
+    setCopilotLoading(true);
+
+    try {
+      // The server de-identifies this context before any AI provider sees it.
+      const res = await fetch('/api/ai-copilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: prompt,
+          language,
+          specialtyId: snapshot?.specialty || 'internal_medicine',
+          activeSection: panelStage,
+          clinicalSnapshot: {
+            ageYears: activePatient?.age,
+            sex: activePatient?.gender,
+            weightKg: activePatient?.weightKg,
+            allergies: activePatient?.allergies ?? [],
+            chronicConditions: activePatient?.chronicConditions ?? [],
+            currentMedications: activePatient?.currentMedications ?? [],
+            vitals: consultationVisit?.vitalSigns,
+            hx: [draftEncounter?.chiefComplaint, draftEncounter?.historyOfPresentIllness]
+              .filter(Boolean)
+              .join('\n'),
+            examination: draftEncounter?.examinationNotes,
+            diagnosis: draftEncounter?.diagnosisPrimary,
+          },
+          currentPrescriptions: (draftEncounter?.prescriptionItems ?? []).map((rx) => ({
+            drugName: rx.drugName,
+            genericName: rx.genericName || rx.drugName,
+            dose: rx.dosage,
+            frequency: rx.frequency,
+            duration: rx.duration,
+          })),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        data?: { reply: string; clinicalWarnings?: string[] };
+      };
+      if (!res.ok || !json.ok || !json.data) {
+        throw new Error(
+          json.error ||
+            (isAr ? 'تعذر الاتصال بالمساعد السريري.' : 'Could not reach the clinical copilot.')
+        );
+      }
+      const data = json.data;
+      setCopilotMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: data.reply,
+          warnings: data.clinicalWarnings,
+        },
+      ]);
+    } catch (err) {
+      setCopilotMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          text: err instanceof Error ? err.message : isAr ? 'حدث خطأ غير متوقع.' : 'Unexpected error.',
+          isError: true,
+        },
+      ]);
+    } finally {
+      setCopilotLoading(false);
+    }
+  };
 
   // Queue KPIs for Reception Room
   const kpiCounts = useMemo(() => {
@@ -357,6 +492,7 @@ export function DoctorReceptionWorkspace() {
     const res = await saveEncounter(draftEncounter);
     setSavingDraft(false);
     if (res.ok) {
+      setDraftDirty(false);
       setSaveFeedback(isAr ? 'تم حفظ السجل السريري ومزامنته' : 'Clinical record saved & synced');
       setTimeout(() => setSaveFeedback(null), 2600);
     }
@@ -441,25 +577,6 @@ export function DoctorReceptionWorkspace() {
     } else if (targetRole === 'doctor') {
       setRoomMode('doctor');
     }
-  };
-
-  const addPrescriptionItem = () => {
-    if (!draftEncounter || !newRx.drugName.trim()) return;
-    setDraftEncounter({
-      ...draftEncounter,
-      prescriptionItems: [
-        ...draftEncounter.prescriptionItems,
-        {
-          id: `rx-${Date.now()}`,
-          drugName: newRx.drugName.trim(),
-          dosage: newRx.dosage.trim() || '1 tab',
-          frequency: newRx.frequency.trim() || 'BD',
-          duration: newRx.duration.trim() || '7 days',
-          instructions: newRx.instructions.trim(),
-        },
-      ],
-    });
-    setNewRx({ drugName: '', dosage: '', frequency: '', duration: '', instructions: '' });
   };
 
   const statusBadgeStyle = (status: AppointmentQueueStatus) => {
@@ -1075,14 +1192,6 @@ export function DoctorReceptionWorkspace() {
 
                       {/* Contextual Print & Complete Visit Actions */}
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => window.print()}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)] hover:text-[var(--clinic-accent)]"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          <span>{isAr ? 'طباعة سياقية' : 'Print'}</span>
-                        </button>
                         {activeAppointment && activeAppointment.status !== 'completed' && (
                           <button
                             type="button"
@@ -1109,401 +1218,88 @@ export function DoctorReceptionWorkspace() {
                   )}
                 </div>
 
-                {/* SINGLE-ROW 6-ICON HORIZONTAL CLINICAL WORKFLOW BAR */}
-                <div className="logos-card p-1.5">
-                  <div
-                    role="tablist"
-                    aria-label="Clinical workflow steps"
-                    className="flex flex-nowrap items-center gap-1 overflow-x-auto"
-                  >
-                    {WORKFLOW_STEPS.map((step) => {
-                      const Icon = step.icon;
-                      const isActive = activeStep === step.id;
-                      return (
-                        <button
-                          key={step.id}
-                          role="tab"
-                          aria-selected={isActive}
-                          type="button"
-                          onClick={() => setActiveStep(step.id)}
-                          className={`flex min-w-fit flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                            isActive
-                              ? 'bg-[var(--clinic-accent)] text-white shadow-sm'
-                              : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5 shrink-0" />
-                          <span>{isAr ? step.labelAr : step.labelEn}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                {/* SINGLE-ROW 6-STEP HORIZONTAL CLINICAL WORKFLOW (HX → Referral) */}
+                {draftEncounter && activePatient && consultationVisit && (
+                  <>
+                    <ConsultationWorkflowPanel
+                      clinicSettings={panelClinicSettings}
+                      patient={panelPatient!}
+                      visit={consultationVisit}
+                      onChangeVisit={handlePanelVisitChange}
+                      onActiveFieldChange={(stage) => setPanelStage(stage)}
+                      lang={language}
+                      showPatientHeader={false}
+                    />
 
-                {/* Clinical Step Documentation Card */}
-                {draftEncounter && (
-                  <div className="logos-card p-5">
-                    {activeStep === 'history' && (
-                      <div className="space-y-4">
-                        <h3 className="text-sm font-black text-[var(--clinic-ink)]">
-                          {isAr ? 'القصة المرضية (HX)' : 'Patient History (HX)'}
-                        </h3>
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                            {isAr ? 'الشكوى الرئيسية (Chief Complaint)' : 'Chief Complaint'}
-                          </label>
-                          <input
-                            type="text"
-                            value={draftEncounter.chiefComplaint}
-                            onChange={(e) =>
-                              setDraftEncounter({
-                                ...draftEncounter,
-                                chiefComplaint: e.target.value,
-                              })
-                            }
-                            placeholder={
-                              isAr
-                                ? 'مثال: ألم صدري منذ يومين أو صداع متكرر...'
-                                : 'e.g., Persistent headache for 3 days...'
-                            }
-                            className="logos-input w-full text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                            {isAr
-                              ? 'تفاصيل المرض الحالي (HPI)'
-                              : 'History of Present Illness (HPI)'}
-                          </label>
-                          <textarea
-                            rows={4}
-                            value={draftEncounter.historyOfPresentIllness}
-                            onChange={(e) =>
-                              setDraftEncounter({
-                                ...draftEncounter,
-                                historyOfPresentIllness: e.target.value,
-                              })
-                            }
-                            className="logos-input w-full text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                            {isAr
-                              ? 'التاريخ المرضي والجراحي السابق'
-                              : 'Past Medical & Surgical History'}
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={draftEncounter.pastMedicalHistory}
-                            onChange={(e) =>
-                              setDraftEncounter({
-                                ...draftEncounter,
-                                pastMedicalHistory: e.target.value,
-                              })
-                            }
-                            className="logos-input w-full text-sm"
-                          />
-                        </div>
-                      </div>
-                    )}
+                    {/* Fields the workflow panel does not cover, kept so no existing data is lost */}
+                    {(panelStage === 'hx' ||
+                      panelStage === 'diagnosis' ||
+                      panelStage === 'referral') && (
+                      <div className="logos-card space-y-3 p-4">
+                        <h4 className="text-xs font-black text-[var(--clinic-secondary)]">
+                          {isAr ? 'حقول إضافية' : 'Supplementary fields'}
+                        </h4>
 
-                    {activeStep === 'examination' && (
-                      <div className="space-y-4">
-                        <h3 className="text-sm font-black text-[var(--clinic-ink)]">
-                          {isAr ? 'العلامات الحيوية والفحص السريري' : 'Vitals & Physical Examination'}
-                        </h3>
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                          {(
-                            [
-                              ['bp', 'BP (mmHg)', '120/80'],
-                              ['hr', 'HR (bpm)', '76'],
-                              ['temp', 'Temp (°C)', '36.8'],
-                              ['spo2', 'SpO2 (%)', '98'],
-                              ['weightKg', 'Weight (kg)', '75'],
-                            ] as const
-                          ).map(([field, label, ph]) => (
-                            <div key={field}>
-                              <label className="mb-1 block text-[11px] font-bold text-[var(--clinic-secondary)]">
-                                {label}
+                        {panelStage === 'hx' && (
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
+                              {isAr
+                                ? 'التاريخ المرضي والجراحي السابق'
+                                : 'Past Medical & Surgical History'}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={draftEncounter.pastMedicalHistory}
+                              onChange={(e) =>
+                                updateDraft({ pastMedicalHistory: e.target.value })
+                              }
+                              className="logos-input w-full text-sm"
+                            />
+                          </div>
+                        )}
+
+                        {panelStage === 'diagnosis' && (
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            <div>
+                              <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
+                                ICD-10
                               </label>
                               <input
                                 type="text"
-                                value={draftEncounter.vitals[field]}
+                                dir="ltr"
+                                value={draftEncounter.diagnosisIcd10}
                                 onChange={(e) =>
-                                  setDraftEncounter({
-                                    ...draftEncounter,
-                                    vitals: {
-                                      ...draftEncounter.vitals,
-                                      [field]: e.target.value,
-                                    },
-                                  })
+                                  updateDraft({ diagnosisIcd10: e.target.value })
                                 }
-                                placeholder={ph}
-                                className="logos-input w-full text-xs font-bold"
+                                placeholder="e.g., I10"
+                                className="logos-input w-full font-mono text-sm"
                               />
                             </div>
-                          ))}
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                            {isAr ? 'ملاحظات الفحص السريري' : 'Systemic Examination Findings'}
-                          </label>
-                          <textarea
-                            rows={5}
-                            value={draftEncounter.examinationNotes}
-                            onChange={(e) =>
-                              setDraftEncounter({
-                                ...draftEncounter,
-                                examinationNotes: e.target.value,
-                              })
-                            }
-                            className="logos-input w-full text-sm"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {activeStep === 'investigations' && (
-                      <div className="space-y-4">
-                        <h3 className="text-sm font-black text-[var(--clinic-ink)]">
-                          {isAr
-                            ? 'التحقيقات والفحوصات (مختبر، أشعة، نسيج مرضي، إجراءات)'
-                            : 'Investigations (Lab, Radiology, Histopathology, Procedures)'}
-                        </h3>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          {(
-                            [
-                              ['lab', isAr ? 'الفحوصات المختبرية (Lab)' : 'Laboratory Tests'],
-                              ['radiology', isAr ? 'الأشعة والسونار (Radiology)' : 'Radiology & Imaging'],
-                              ['histopathology', isAr ? 'النسيج المرضي (Histopathology)' : 'Histopathology'],
-                              ['procedures', isAr ? 'إجراءات خاصة (Procedures)' : 'Special Procedures'],
-                            ] as const
-                          ).map(([key, title]) => (
-                            <div
-                              key={key}
-                              className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3"
-                            >
-                              <label className="mb-1.5 block text-xs font-bold text-[var(--clinic-ink)]">
-                                {title}
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
+                                {isAr ? 'التشخيص التفريقي' : 'Differential Diagnosis'}
                               </label>
                               <textarea
-                                rows={3}
-                                value={draftEncounter.investigations[key].join('\n')}
+                                rows={2}
+                                value={draftEncounter.differentialDiagnosis}
                                 onChange={(e) =>
-                                  setDraftEncounter({
-                                    ...draftEncounter,
-                                    investigations: {
-                                      ...draftEncounter.investigations,
-                                      [key]: e.target.value
-                                        .split('\n')
-                                        .map((s) => s.trim())
-                                        .filter(Boolean),
-                                    },
-                                  })
+                                  updateDraft({ differentialDiagnosis: e.target.value })
                                 }
-                                placeholder={
-                                  isAr ? 'عنصر واحد في كل سطر...' : 'One order per line...'
-                                }
-                                className="logos-input w-full bg-[var(--clinic-card)] text-xs"
+                                className="logos-input w-full text-sm"
                               />
                             </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {activeStep === 'diagnosis' && (
-                      <div className="space-y-4">
-                        <h3 className="text-sm font-black text-[var(--clinic-ink)]">
-                          {isAr ? 'التشخيص السريري ورمز ICD-10' : 'Clinical Diagnosis & ICD-10'}
-                        </h3>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                          <div className="sm:col-span-2">
-                            <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                              {isAr ? 'التشخيص الرئيسي' : 'Primary Diagnosis'}
-                            </label>
-                            <input
-                              type="text"
-                              value={draftEncounter.diagnosisPrimary}
-                              onChange={(e) =>
-                                setDraftEncounter({
-                                  ...draftEncounter,
-                                  diagnosisPrimary: e.target.value,
-                                })
-                              }
-                              className="logos-input w-full text-sm"
-                            />
                           </div>
-                          <div>
+                        )}
+
+                        {panelStage === 'referral' && (
+                          <div className="max-w-xs">
                             <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                              ICD-10
-                            </label>
-                            <input
-                              type="text"
-                              value={draftEncounter.diagnosisIcd10}
-                              onChange={(e) =>
-                                setDraftEncounter({
-                                  ...draftEncounter,
-                                  diagnosisIcd10: e.target.value,
-                                })
-                              }
-                              placeholder="e.g., I10"
-                              className="logos-input w-full font-mono text-sm"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                            {isAr ? 'التشخيص التفريقي' : 'Differential Diagnosis'}
-                          </label>
-                          <textarea
-                            rows={3}
-                            value={draftEncounter.differentialDiagnosis}
-                            onChange={(e) =>
-                              setDraftEncounter({
-                                ...draftEncounter,
-                                differentialDiagnosis: e.target.value,
-                              })
-                            }
-                            className="logos-input w-full text-sm"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {activeStep === 'prescription' && (
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-sm font-black text-[var(--clinic-ink)]">
-                            {isAr ? 'الوصفة الطبية (Rx)' : 'Prescription (Rx)'}
-                          </h3>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-300">
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            {isAr ? 'فحص الأمان الدوائي مفعّل' : 'Safety Gate Ready'}
-                          </span>
-                        </div>
-
-                        {/* Add drug bar */}
-                        <div className="grid gap-2 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3 sm:grid-cols-12">
-                          <input
-                            type="text"
-                            value={newRx.drugName}
-                            onChange={(e) =>
-                              setNewRx({ ...newRx, drugName: e.target.value })
-                            }
-                            placeholder={isAr ? 'اسم الدواء...' : 'Medication name...'}
-                            className="logos-input bg-[var(--clinic-card)] text-xs sm:col-span-4"
-                          />
-                          <input
-                            type="text"
-                            value={newRx.dosage}
-                            onChange={(e) => setNewRx({ ...newRx, dosage: e.target.value })}
-                            placeholder={isAr ? 'الجرعة' : 'Dose'}
-                            className="logos-input bg-[var(--clinic-card)] text-xs sm:col-span-2"
-                          />
-                          <input
-                            type="text"
-                            value={newRx.frequency}
-                            onChange={(e) =>
-                              setNewRx({ ...newRx, frequency: e.target.value })
-                            }
-                            placeholder={isAr ? 'التكرار' : 'Freq'}
-                            className="logos-input bg-[var(--clinic-card)] text-xs sm:col-span-2"
-                          />
-                          <input
-                            type="text"
-                            value={newRx.duration}
-                            onChange={(e) =>
-                              setNewRx({ ...newRx, duration: e.target.value })
-                            }
-                            placeholder={isAr ? 'المدة' : 'Duration'}
-                            className="logos-input bg-[var(--clinic-card)] text-xs sm:col-span-2"
-                          />
-                          <button
-                            type="button"
-                            onClick={addPrescriptionItem}
-                            className="logos-btn-primary inline-flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-bold sm:col-span-2"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'إضافة' : 'Add'}</span>
-                          </button>
-                        </div>
-
-                        {/* Rx items list */}
-                        <div className="space-y-2">
-                          {draftEncounter.prescriptionItems.length === 0 ? (
-                            <p className="py-4 text-center text-xs text-[var(--clinic-muted)]">
-                              {isAr ? 'لا توجد أدوية مضافة بعد.' : 'No medications added yet.'}
-                            </p>
-                          ) : (
-                            draftEncounter.prescriptionItems.map((item, idx) => (
-                              <div
-                                key={item.id}
-                                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3.5 py-2.5"
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-xs font-extrabold text-[var(--clinic-ink)]">
-                                    {idx + 1}. {item.drugName}
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-[var(--clinic-secondary)]">
-                                    {item.dosage} • {item.frequency} • {item.duration}
-                                    {item.instructions ? ` — ${item.instructions}` : ''}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDraftEncounter({
-                                      ...draftEncounter,
-                                      prescriptionItems:
-                                        draftEncounter.prescriptionItems.filter(
-                                          (r) => r.id !== item.id
-                                        ),
-                                    })
-                                  }
-                                  className="rounded-lg p-1 text-rose-500 hover:bg-rose-500/10"
-                                >
-                                  <XCircle className="h-4 w-4" />
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {activeStep === 'referral' && (
-                      <div className="space-y-4">
-                        <h3 className="text-sm font-black text-[var(--clinic-ink)]">
-                          {isAr ? 'إحالة المريض (Referral)' : 'Patient Referral'}
-                        </h3>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                              {isAr ? 'الإحالة إلى (الاختصاص / المستشفى)' : 'Refer To (Specialty / Center)'}
-                            </label>
-                            <input
-                              type="text"
-                              value={draftEncounter.referralTo}
-                              onChange={(e) =>
-                                setDraftEncounter({
-                                  ...draftEncounter,
-                                  referralTo: e.target.value,
-                                })
-                              }
-                              className="logos-input w-full text-sm"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                              {isAr ? 'درجة الاستعجال' : 'Urgency'}
+                              {isAr ? 'درجة استعجال الإحالة' : 'Referral Urgency'}
                             </label>
                             <select
                               value={draftEncounter.referralUrgency}
                               onChange={(e) =>
-                                setDraftEncounter({
-                                  ...draftEncounter,
+                                updateDraft({
                                   referralUrgency: e.target
                                     .value as ClinicalEncounterDraft['referralUrgency'],
                                 })
@@ -1515,30 +1311,20 @@ export function DoctorReceptionWorkspace() {
                               <option value="emergency">{isAr ? 'طارئة' : 'Emergency'}</option>
                             </select>
                           </div>
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
-                            {isAr ? 'سبب الإحالة والملخص' : 'Reason for Referral & Summary'}
-                          </label>
-                          <textarea
-                            rows={4}
-                            value={draftEncounter.referralReason}
-                            onChange={(e) =>
-                              setDraftEncounter({
-                                ...draftEncounter,
-                                referralReason: e.target.value,
-                              })
-                            }
-                            className="logos-input w-full text-sm"
-                          />
-                        </div>
+                        )}
                       </div>
                     )}
 
                     {/* Save Footer */}
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--clinic-border)] pt-4">
-                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        {saveFeedback || ''}
+                    <div className="logos-card flex flex-wrap items-center justify-between gap-2 p-3">
+                      <span className="text-xs font-semibold">
+                        {saveFeedback ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">{saveFeedback}</span>
+                        ) : draftDirty ? (
+                          <span className="text-amber-600 dark:text-amber-300">
+                            {isAr ? 'تغييرات غير محفوظة' : 'Unsaved changes'}
+                          </span>
+                        ) : null}
                       </span>
                       <button
                         type="button"
@@ -1565,7 +1351,7 @@ export function DoctorReceptionWorkspace() {
                         </span>
                       </button>
                     </div>
-                  </div>
+                  </>
                 )}
               </div>
 
@@ -1613,36 +1399,37 @@ export function DoctorReceptionWorkspace() {
                     {copilotMessages.map((m) => (
                       <div
                         key={m.id}
-                        className={`rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
-                          m.role === 'assistant'
-                            ? 'border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-ink)]'
-                            : 'ms-6 bg-[var(--clinic-accent)] text-white'
+                        className={`whitespace-pre-wrap rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
+                          m.role === 'user'
+                            ? 'ms-6 bg-[var(--clinic-accent)] text-white'
+                            : m.isError
+                            ? 'border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                            : 'border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-ink)]'
                         }`}
                       >
                         {m.text}
+                        {m.warnings && m.warnings.length > 0 && (
+                          <ul className="mt-2 space-y-1 border-t border-amber-500/30 pt-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            {m.warnings.map((w, i) => (
+                              <li key={i} className="flex gap-1">
+                                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                                <span>{w}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     ))}
+                    {copilotLoading && (
+                      <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2.5 text-xs text-[var(--clinic-secondary)]">
+                        {isAr ? 'جارٍ التحليل...' : 'Thinking...'}
+                      </div>
+                    )}
                   </div>
 
                   {/* Copilot Input */}
                   <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!copilotPrompt.trim()) return;
-                      const userText = copilotPrompt.trim();
-                      setCopilotPrompt('');
-                      setCopilotMessages((prev) => [
-                        ...prev,
-                        { id: `u-${Date.now()}`, role: 'user', text: userText },
-                        {
-                          id: `a-${Date.now() + 1}`,
-                          role: 'assistant',
-                          text: isAr
-                            ? `تم ربط سؤالك بسجل المريض (${activePatient?.patientCode || 'عام'}). سيتم تفعيل التوليد الطبي الموثق وبوابة أمان الوصفات في المرحلة 5.`
-                            : `Context linked to ${activePatient?.patientCode || 'current visit'}. Full RAG clinical reasoning & Safety Gate activate in Phase 5.`,
-                        },
-                      ]);
-                    }}
+                    onSubmit={(e) => void handleAskCopilot(e)}
                     className="border-t border-[var(--clinic-border)] p-3"
                   >
                     <div className="flex items-center gap-2">
@@ -1659,7 +1446,8 @@ export function DoctorReceptionWorkspace() {
                       />
                       <button
                         type="submit"
-                        className="logos-btn-primary rounded-xl p-2.5"
+                        disabled={copilotLoading || !copilotPrompt.trim()}
+                        className="logos-btn-primary rounded-xl p-2.5 disabled:opacity-50"
                         aria-label="Send prompt"
                       >
                         <Send className="h-3.5 w-3.5" />

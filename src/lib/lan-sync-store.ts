@@ -20,6 +20,7 @@ export interface ClinicalEncounterDraft {
     temp: string;
     spo2: string;
     weightKg: string;
+    rbs?: string;
   };
   examinationNotes: string;
   investigations: {
@@ -28,13 +29,17 @@ export interface ClinicalEncounterDraft {
     histopathology: string[];
     procedures: string[];
     notes: string;
+    /** Names of orders flagged urgent (applies across all order categories). */
+    urgent?: string[];
   };
   diagnosisPrimary: string;
   diagnosisIcd10: string;
   differentialDiagnosis: string;
+  clinicalAdvice?: string;
   prescriptionItems: Array<{
     id: string;
     drugName: string;
+    genericName?: string;
     dosage: string;
     frequency: string;
     duration: string;
@@ -43,6 +48,7 @@ export interface ClinicalEncounterDraft {
   referralTo: string;
   referralUrgency: 'routine' | 'urgent' | 'emergency';
   referralReason: string;
+  referralClinicalSummary?: string;
   updatedAt: string;
 }
 
