@@ -6,10 +6,15 @@ import {
   IRAQI_CLINICAL_GLOSSARY,
   deidentifyClinicalContext,
 } from '@/lib/arabic-normalizer';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { lanSyncStore } from '@/lib/lan-sync-store';
+import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const MAX_TRANSCRIPT_CHARS = 25000;
 
 export interface StructuredScribePayload {
   chiefComplaint: string;
@@ -57,6 +62,32 @@ export interface StructuredScribePayload {
   };
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function scrubClinicalTextPii(text: string, patientName?: string): string {
+  let cleaned = text
+    // Iraqi mobile & landline phone patterns
+    .replace(/(?:\+?964|00964|0)?[\s-]?7[3-9]\d[\s-]?\d{3}[\s-]?\d{4}/g, '[REDACTED_PHONE]')
+    // Emails
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    // Long numeric identifiers (national ID / passport / phone digits)
+    .replace(/\b\d{10,15}\b/g, '[REDACTED_ID]');
+
+  if (patientName && patientName.trim().length >= 3) {
+    const trimmed = patientName.trim();
+    cleaned = cleaned.replace(new RegExp(escapeRegExp(trimmed), 'gi'), '[PATIENT]');
+    for (const part of trimmed.split(/\s+/)) {
+      if (part.length >= 4) {
+        cleaned = cleaned.replace(new RegExp(escapeRegExp(part), 'gi'), '[PATIENT]');
+      }
+    }
+  }
+
+  return cleaned;
+}
+
 function extractCleanJson<T>(rawText: string): T {
   const cleaned = rawText
     .replace(/^```json\s*/i, '')
@@ -92,21 +123,81 @@ function buildSafeOfflineFallback(transcript: string): StructuredScribePayload {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const transcript = String(body?.transcript || '').trim();
-    const outputLanguage: 'en' | 'ar' | 'mixed' = body?.outputLanguage || 'mixed';
-    const specialtyId = (body?.specialtyId || 'internal_medicine') as SpecialtyId;
-    const requestedSections = body?.requestedSections || {};
-    const specialty = getSpecialtyConfig(specialtyId);
-    const safePatient = deidentifyClinicalContext(body?.patient || {});
-    const currentVitals = body?.currentVitals || {};
+    const session = await getServerLanSession();
+    const lanSnap = lanSyncStore.getSnapshot();
 
-    if (!transcript) {
+    if (
+      !hasClinicPermission(
+        session.role,
+        'write_clinical_records',
+        lanSnap.accessPolicy
+      )
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'Forbidden: clinical scribe requires authorized physician access.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { ok: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+
+    const rawTranscript = String(body.transcript || '').trim();
+    if (!rawTranscript) {
       return NextResponse.json(
         { ok: false, error: 'النص الصوتي فارغ.' },
         { status: 400 }
       );
     }
+
+    if (rawTranscript.length > MAX_TRANSCRIPT_CHARS) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `النص الصوتي يتجاوز الحد المسموح (${MAX_TRANSCRIPT_CHARS} حرف).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const rawLang = body.outputLanguage;
+    const outputLanguage: 'en' | 'ar' | 'mixed' =
+      rawLang === 'en' || rawLang === 'ar' || rawLang === 'mixed'
+        ? rawLang
+        : 'mixed';
+
+    const specialtyId = (body.specialtyId || 'internal_medicine') as SpecialtyId;
+    const requestedSections =
+      body.requestedSections && typeof body.requestedSections === 'object'
+        ? body.requestedSections
+        : {};
+    const specialty = getSpecialtyConfig(specialtyId);
+
+    const rawPatient =
+      body.patient && typeof body.patient === 'object'
+        ? (body.patient as Record<string, unknown>)
+        : {};
+    const patientFullName =
+      typeof rawPatient.fullName === 'string'
+        ? rawPatient.fullName
+        : typeof rawPatient.name === 'string'
+          ? rawPatient.name
+          : undefined;
+
+    const safePatient = deidentifyClinicalContext(rawPatient);
+    const safeTranscript = scrubClinicalTextPii(rawTranscript, patientFullName);
+    const currentVitals =
+      body.currentVitals && typeof body.currentVitals === 'object'
+        ? body.currentVitals
+        : {};
 
     const glossaryLines = IRAQI_CLINICAL_GLOSSARY.map(
       (g) => `- "${g.colloquial}" -> ${g.formalAr} / ${g.formalEn}`
@@ -149,8 +240,8 @@ Return ONLY valid JSON matching this exact schema:
     const userPrompt = `Specialty: ${specialty.nameEn} (${specialty.nameAr})
 De-identified Patient Context: ${JSON.stringify(safePatient)}
 Current Vitals: ${JSON.stringify(currentVitals)}
-Dictated Transcript:
-${transcript}`;
+De-identified Dictated Transcript:
+${safeTranscript}`;
 
     let report: StructuredScribePayload;
     let mode: 'ai_cloud' | 'offline_safe' = 'ai_cloud';
@@ -169,7 +260,7 @@ ${transcript}`;
       }`;
     } catch (aiErr) {
       console.warn('[AI-Scribe Safe Fallback]:', aiErr);
-      report = buildSafeOfflineFallback(transcript);
+      report = buildSafeOfflineFallback(rawTranscript);
       mode = 'offline_safe';
     }
 
