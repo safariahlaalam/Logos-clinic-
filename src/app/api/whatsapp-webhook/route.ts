@@ -14,6 +14,29 @@ import {
   parsePatientRecoveryReply,
   upsertServerRecoveryEntry,
 } from '@/lib/recovery-store';
+import { whatsappReminderStore } from '@/lib/whatsapp-reminder-engine';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const OPT_OUT_KEYWORDS = new Set([
+  'stop',
+  'unsubscribe',
+  'cancel reminders',
+  'إيقاف',
+  'ايقاف',
+  'الغاء التذكير',
+  'إلغاء التذكير',
+  'توقف',
+]);
+
+const OPT_IN_KEYWORDS = new Set([
+  'start',
+  'subscribe',
+  'تفعيل',
+  'تفعيل التذكير',
+  'اشتراك',
+]);
 
 export async function GET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get('hub.mode');
@@ -42,6 +65,29 @@ export async function POST(req: NextRequest) {
           | undefined;
         const bucket = resolveClinicByPhoneNumberId(phoneNumberId);
 
+        // 1. Track official Meta Cloud API delivery statuses (sent / delivered / read / failed)
+        const statuses = value?.statuses || [];
+        for (const st of statuses) {
+          const wamid = String(st?.id || '');
+          const rawStatus = String(st?.status || '').toLowerCase();
+          if (
+            wamid &&
+            ['sent', 'delivered', 'read', 'failed'].includes(rawStatus)
+          ) {
+            const firstErr = Array.isArray(st?.errors) ? st.errors[0] : undefined;
+            whatsappReminderStore.recordWebhookDeliveryStatus({
+              wamid,
+              status: rawStatus as 'sent' | 'delivered' | 'read' | 'failed',
+              errorCode: firstErr?.code ? String(firstErr.code) : undefined,
+              errorMessage:
+                firstErr?.title || firstErr?.message
+                  ? String(firstErr.title || firstErr.message)
+                  : undefined,
+            });
+          }
+        }
+
+        // 2. Process inbound patient text messages
         const messages = value?.messages || [];
         const contacts = value?.contacts || [];
 
@@ -51,16 +97,48 @@ export async function POST(req: NextRequest) {
           const rawFrom = String(msg.from || '');
           const phone = normalizeIraqWhatsAppPhone(rawFrom);
           const textBody = String(msg.text.body || '').trim();
+          const normalizedCmd = textBody.toLowerCase();
           const profileName = contacts?.[0]?.profile?.name as
             | string
             | undefined;
+
+          // 2a. Respect patient opt-out / opt-in communication consent
+          if (OPT_OUT_KEYWORDS.has(normalizedCmd)) {
+            whatsappReminderStore.upsertPatientPreference({
+              patientName: profileName || 'Patient',
+              phone,
+              consentOptIn: false,
+            });
+            await dispatchWhatsAppCloudText({
+              toPhone: phone,
+              bodyText:
+                'تم إيقاف رسائل التذكير الآلية بنجاح. لإعادة التفعيل أرسل كلمة "تفعيل".\nReminders paused. Reply START to re-enable.',
+              phoneNumberId: bucket.settings.phoneNumberId,
+            });
+            continue;
+          }
+
+          if (OPT_IN_KEYWORDS.has(normalizedCmd)) {
+            whatsappReminderStore.upsertPatientPreference({
+              patientName: profileName || 'Patient',
+              phone,
+              consentOptIn: true,
+            });
+            await dispatchWhatsAppCloudText({
+              toPhone: phone,
+              bodyText:
+                'تم إعادة تفعيل تذكيرات المواعيد عبر واتساب بنجاح.\nAppointment reminders have been re-enabled.',
+              phoneNumberId: bucket.settings.phoneNumberId,
+            });
+            continue;
+          }
 
           const existingSession = getPatientBookingSession(
             bucket.settings.clinicId,
             phone
           );
 
-          // أولاً: تمرير الرسالة إلى آلة حالات الحجز والتأكيد وقائمة الانتظار
+          // 2b. Existing booking & waitlist confirmation state machine
           const bookingResult = processIncomingWhatsAppBookingMessage({
             rawPhone: phone,
             rawText: textBody,
@@ -83,7 +161,7 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          // ثانياً: مسار المتابعة العلاجية وتقييم جوجل (RECOVERY_FOLLOWUP)
+          // 2c. Existing recovery follow-up & Google review flow
           const recoveryRecord = findRecoveryByPhone(phone);
           if (recoveryRecord) {
             const parsedStatus = parsePatientRecoveryReply(textBody);
@@ -132,7 +210,7 @@ export async function POST(req: NextRequest) {
             }
           }
 
-          // ثالثاً: أي رسالة أخرى تبدأ مسار الحجز المؤتمت تلقائياً
+          // 2d. Default fallback to automated booking greeting
           const fallbackBooking = processIncomingWhatsAppBookingMessage({
             rawPhone: phone,
             rawText: 'حجز',
