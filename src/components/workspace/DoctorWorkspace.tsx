@@ -59,7 +59,8 @@ import {
   UnifiedPatient,
 } from '@/types/clinic-platform';
 import { ConsultationWorkflowPanel } from '@/components/consultation/ConsultationWorkflowPanel';
-
+import { WhatsAppReminderCenter } from '@/components/whatsapp/WhatsAppReminderCenter';
+import { useWhatsAppReminders } from '@/hooks/useWhatsAppReminders';
 // Inside the Doctor Room main clinical workspace column:
 <ConsultationWorkflowPanel
   clinicSettings={clinicSettings}
