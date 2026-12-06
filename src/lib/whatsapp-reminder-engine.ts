@@ -366,17 +366,54 @@ function getDefaultRules(): WhatsAppReminderRule[] {
   ];
 }
 
+/**
+ * Placeholder values shipped by older builds. They were never real clinic
+ * details, so a saved config that still holds one exactly is treated as unset.
+ */
+const LEGACY_PLACEHOLDER_PROFILE: Partial<Record<keyof WhatsAppClinicConfig, string>> = {
+  doctorNameAr: 'د. علي المنصور',
+  doctorNameEn: 'Dr. Ali Al-Mansoor',
+  clinicLocationAr: 'بغداد - الكرادة، مجمع LOGOS الطبي',
+  clinicLocationEn: 'Baghdad - Karrada, LOGOS Medical Complex',
+  contactInfo: '0770-000-0000',
+};
+
+/** Template variables that must come from the clinic's own profile. */
+const CLINIC_PROFILE_VARS: Array<keyof TemplateVariables> = [
+  'clinic_name',
+  'doctor_name',
+  'clinic_location',
+  'contact_info',
+];
+
+/** Profile variables a template uses that are still empty. */
+export function findMissingProfileVars(
+  templateBody: string,
+  vars: TemplateVariables
+): string[] {
+  const used = new Set<string>();
+  templateBody.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
+    used.add(key);
+    return '';
+  });
+  return CLINIC_PROFILE_VARS.filter(
+    (key) => used.has(key) && !String(vars[key] ?? '').trim()
+  );
+}
+
 function getDefaultState(): PersistedWhatsAppState {
   return {
     config: {
       clinicId: 'clinic-main-01',
       clinicNameAr: 'عيادة LOGOS التخصصية',
       clinicNameEn: 'LOGOS Specialty Clinic',
-      doctorNameAr: 'د. علي المنصور',
-      doctorNameEn: 'Dr. Ali Al-Mansoor',
-      clinicLocationAr: 'بغداد - الكرادة، مجمع LOGOS الطبي',
-      clinicLocationEn: 'Baghdad - Karrada, LOGOS Medical Complex',
-      contactInfo: '0770-000-0000',
+      // Clinic-specific details start empty and must be entered by the clinic;
+      // messages that need them are held until they are filled in.
+      doctorNameAr: '',
+      doctorNameEn: '',
+      clinicLocationAr: '',
+      clinicLocationEn: '',
+      contactInfo: '',
       phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
       businessAccountId: process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '',
       apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
@@ -407,8 +444,15 @@ class WhatsAppReminderStore {
         const raw = fs.readFileSync(DATA_FILE, 'utf8');
         const parsed = JSON.parse(raw) as Partial<PersistedWhatsAppState>;
         const defaults = getDefaultState();
+        const config = { ...defaults.config, ...(parsed.config || {}) };
+        for (const [key, placeholder] of Object.entries(LEGACY_PLACEHOLDER_PROFILE)) {
+          const k = key as keyof WhatsAppClinicConfig;
+          if (config[k] === placeholder) {
+            (config as unknown as Record<string, unknown>)[k] = '';
+          }
+        }
         return {
-          config: { ...defaults.config, ...(parsed.config || {}) },
+          config,
           rules:
             Array.isArray(parsed.rules) && parsed.rules.length > 0
               ? parsed.rules
@@ -802,6 +846,53 @@ class WhatsAppReminderStore {
       return { record: skipped };
     }
 
+    // Never send a template with blank clinic details (doctor name, address,
+    // contact). Recorded as failed, so the scheduler sends it once the
+    // clinic profile is completed; no wa.me link is offered meanwhile.
+    const missingProfile = params.customMessage?.trim()
+      ? []
+      : findMissingProfileVars(rawBody, vars);
+    const isHeldForKey = (d: WhatsAppDeliveryRecord) =>
+      d.idempotencyKey === idempotencyKey &&
+      d.errorCode === 'CLINIC_PROFILE_INCOMPLETE';
+    if (missingProfile.length > 0) {
+      // Keep one held record per reminder instead of one per scheduler sweep.
+      const alreadyHeld = this.state.deliveries.find(isHeldForKey);
+      if (alreadyHeld) {
+        alreadyHeld.updatedAt = now;
+        this.persist();
+        return { record: alreadyHeld };
+      }
+      const held: WhatsAppDeliveryRecord = {
+        id: `wa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        idempotencyKey,
+        clinicId: this.state.config.clinicId,
+        appointmentId: params.appointmentId,
+        patientId: params.patientId,
+        patientName: params.patientName,
+        toPhone: normPhone || params.patientPhone,
+        trigger: params.trigger,
+        ruleId: params.ruleId,
+        ruleName: params.ruleName,
+        templateId: template?.id,
+        language: lang,
+        renderedText,
+        deliveryMode: 'fallback_manual',
+        status: 'failed',
+        attempts: 0,
+        maxAttempts: 3,
+        errorCode: 'CLINIC_PROFILE_INCOMPLETE',
+        errorMessage: `Complete the clinic details in WhatsApp settings before sending (missing: ${missingProfile.join(', ')}).`,
+        waMeFallbackUrl: '',
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.recordExternalDelivery(held);
+      return { record: held };
+    }
+    // Profile is complete now: the real attempt replaces any held record.
+    this.state.deliveries = this.state.deliveries.filter((d) => !isHeldForKey(d));
+
     const delivery = await this.executeCloudSend({
       idempotencyKey,
       appointmentId: params.appointmentId,
@@ -995,13 +1086,19 @@ class WhatsAppReminderStore {
   }> {
     const targets = recordId
       ? this.state.deliveries.filter(
-          (d) => d.id === recordId && d.status === 'failed'
+          (d) =>
+            d.id === recordId &&
+            d.status === 'failed' &&
+            // Held records were rendered with blank clinic details; the
+            // scheduler re-renders them once the profile is complete.
+            d.errorCode !== 'CLINIC_PROFILE_INCOMPLETE'
         )
       : this.state.deliveries.filter(
           (d) =>
             d.status === 'failed' &&
             d.attempts < d.maxAttempts &&
-            d.errorCode !== 'INVALID_PHONE'
+            d.errorCode !== 'INVALID_PHONE' &&
+            d.errorCode !== 'CLINIC_PROFILE_INCOMPLETE'
         );
 
     let succeeded = 0;

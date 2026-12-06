@@ -230,172 +230,8 @@ function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
 }
 
 function createInitialSnapshot(clinicId = 'clinic-default'): ClinicSyncSnapshot {
-  const today = todayIso();
   const now = new Date().toISOString();
-
-  const p1: UnifiedPatient = {
-    id: 'pat-1001',
-    patientCode: 'LG-10452',
-    clinicId,
-    fullName: 'أحمد كريم جاسم',
-    phone: '+9647701234567',
-    whatsappConsent: true,
-    preferredLanguage: 'ar',
-    age: 44,
-    ageUnit: 'years',
-    gender: 'male',
-    weightKg: 82,
-    bloodGroup: 'O+',
-    pregnancyStatus: 'not_applicable',
-    renalStatus: 'normal',
-    hepaticStatus: 'normal',
-    allergies: ['Penicillin'],
-    chronicConditions: ['Hypertension'],
-    currentMedications: ['Amlodipine 5mg OD'],
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const p2: UnifiedPatient = {
-    id: 'pat-1002',
-    patientCode: 'LG-10453',
-    clinicId,
-    fullName: 'زينب حسين علي',
-    phone: '+9647807654321',
-    whatsappConsent: true,
-    preferredLanguage: 'ar',
-    age: 31,
-    ageUnit: 'years',
-    gender: 'female',
-    weightKg: 64,
-    bloodGroup: 'A+',
-    pregnancyStatus: 'unknown',
-    renalStatus: 'normal',
-    hepaticStatus: 'normal',
-    allergies: [],
-    chronicConditions: ['Iron Deficiency Anemia'],
-    currentMedications: ['Ferrous Sulfate 200mg'],
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const p3: UnifiedPatient = {
-    id: 'pat-1003',
-    patientCode: 'LG-10454',
-    clinicId,
-    fullName: 'مصطفى سعدون حميد',
-    phone: '+9647719988776',
-    whatsappConsent: true,
-    preferredLanguage: 'ar',
-    age: 58,
-    ageUnit: 'years',
-    gender: 'male',
-    weightKg: 90,
-    bloodGroup: 'B+',
-    pregnancyStatus: 'not_applicable',
-    renalStatus: 'mild_impairment',
-    hepaticStatus: 'normal',
-    allergies: ['Sulfa Drugs'],
-    chronicConditions: ['Type 2 Diabetes', 'Dyslipidemia'],
-    currentMedications: ['Metformin 850mg BD', 'Atorvastatin 20mg'],
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const appointments: UnifiedAppointment[] = [
-    {
-      id: 'apt-2001',
-      clinicId,
-      patientId: p1.id,
-      patientCode: p1.patientCode,
-      patientName: p1.fullName,
-      patientPhone: p1.phone,
-      queueNumber: 1,
-      appointmentDate: today,
-      scheduledTime: '09:30',
-      estimatedTime: '09:30',
-      status: 'in_consultation',
-      delayMinutes: 0,
-      visitKind: 'consultation',
-      feeIqd: 25000,
-      arrivedAt: now,
-      doctorNotifiedAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'apt-2002',
-      clinicId,
-      patientId: p2.id,
-      patientCode: p2.patientCode,
-      patientName: p2.fullName,
-      patientPhone: p2.phone,
-      queueNumber: 2,
-      appointmentDate: today,
-      scheduledTime: '10:00',
-      estimatedTime: '10:00',
-      status: 'waiting',
-      delayMinutes: 0,
-      visitKind: 'follow_up',
-      feeIqd: 15000,
-      arrivedAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'apt-2003',
-      clinicId,
-      patientId: p3.id,
-      patientCode: p3.patientCode,
-      patientName: p3.fullName,
-      patientPhone: p3.phone,
-      queueNumber: 3,
-      appointmentDate: today,
-      scheduledTime: '10:30',
-      estimatedTime: '10:45',
-      status: 'delayed',
-      delayMinutes: 15,
-      visitKind: 'consultation',
-      feeIqd: 25000,
-      updatedAt: now,
-    },
-  ];
-
-  const encounters: Record<string, ClinicalEncounterDraft> = {
-    [p1.id]: {
-      patientId: p1.id,
-      appointmentId: 'apt-2001',
-      chiefComplaint: 'صداع متكرر مع ارتفاع طفيف بضغط الدم منذ 3 أيام',
-      historyOfPresentIllness:
-        'Patient reports occipital morning headaches for 3 days, mild dizziness, no chest pain or visual aura.',
-      pastMedicalHistory: 'Hypertension for 4 years, Penicillin allergy (rash).',
-      vitals: { bp: '148/92', hr: '78', temp: '36.8', spo2: '98', weightKg: '82' },
-      examinationNotes: 'Alert, oriented. Heart S1+S2 regular, no murmur. Chest clear bilaterally.',
-      investigations: {
-        lab: ['CBC', 'Renal Function Test (Urea/Creatinine)', 'Lipid Profile'],
-        radiology: ['ECG 12-Lead'],
-        histopathology: [],
-        procedures: [],
-        notes: 'Fasting morning sample advised.',
-      },
-      diagnosisPrimary: 'Essential (Primary) Hypertension - Uncontrolled',
-      diagnosisIcd10: 'I10',
-      differentialDiagnosis: 'Tension headache, Secondary hypertension',
-      prescriptionItems: [
-        {
-          id: 'rx-1',
-          drugName: 'Amlodipine 10mg Tab',
-          dosage: '10 mg',
-          frequency: 'Once daily (morning)',
-          duration: '30 days',
-          instructions: 'بعد الإفطار مع متابعة قياس الضغط يومياً',
-        },
-      ],
-      referralTo: '',
-      referralUrgency: 'routine',
-      referralReason: '',
-      updatedAt: now,
-    },
-  };
-
+  // A new clinic starts empty: no demo patients, appointments or encounters.
   return {
     clinicId,
     clinicNameAr: 'عيادة لوغوس التخصصية',
@@ -404,21 +240,13 @@ function createInitialSnapshot(clinicId = 'clinic-default'): ClinicSyncSnapshot 
     version: 1,
     updatedAt: now,
     accessPolicy: { ...DEFAULT_ACCESS_POLICY },
-    patients: [p1, p2, p3],
-    appointments,
-    encounters,
+    patients: [],
+    appointments: [],
+    encounters: {},
     // Finance starts empty: only real entries made by the clinic are stored.
     expenses: [],
     staffPayroll: [],
-    activityFeed: [
-      {
-        id: 'act-init-1',
-        type: 'queue',
-        messageAr: 'تم إدخال المريض أحمد كريم جاسم (LG-10452) إلى غرفة الطبيب',
-        messageEn: 'Patient Ahmed Kareem (LG-10452) entered Doctor Room',
-        timestamp: now,
-      },
-    ],
+    activityFeed: [],
   };
 }
 
@@ -449,13 +277,27 @@ class LanSyncStoreManager {
             staffPayroll: Array.isArray(parsed.staffPayroll) ? parsed.staffPayroll : [],
           };
         }
+        // The file exists but is not a valid store: keep it for recovery
+        // instead of overwriting the clinic's records below.
+        this.preserveUnreadableStore();
       }
     } catch {
-      // Fallback safely to seeded store
+      this.preserveUnreadableStore();
     }
     const fresh = createInitialSnapshot();
     this.saveToDisk(fresh);
     return fresh;
+  }
+
+  private preserveUnreadableStore(): void {
+    try {
+      if (fs.existsSync(STORE_FILE)) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        fs.renameSync(STORE_FILE, `${STORE_FILE}.unreadable-${stamp}`);
+      }
+    } catch {
+      // If it cannot be moved, saveToDisk may still fail safely; never delete it.
+    }
   }
 
   private saveToDisk(data: ClinicSyncSnapshot): void {

@@ -260,14 +260,16 @@ export function DoctorReceptionWorkspace() {
   };
 
   // Enforce RBAC if role changes to secretary without doctor room access
+  // (only once the server has returned the real session).
   useEffect(() => {
     if (
+      session.userId &&
       roomMode === 'doctor' &&
       !canSwitchToRoom(session.role, 'doctor', policy)
     ) {
       setRoomMode('reception');
     }
-  }, [policy, roomMode, session.role]);
+  }, [policy, roomMode, session.role, session.userId]);
 
   // Select active in-consultation or first waiting patient automatically
   useEffect(() => {

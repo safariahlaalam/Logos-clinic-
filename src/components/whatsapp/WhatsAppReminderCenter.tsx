@@ -1256,7 +1256,8 @@ export function WhatsAppReminderCenter({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {rec.status === 'failed' && (
+                        {rec.status === 'failed' &&
+                          rec.errorCode !== 'CLINIC_PROFILE_INCOMPLETE' && (
                           <button
                             type="button"
                             disabled={wa.busy}
@@ -1273,6 +1274,7 @@ export function WhatsAppReminderCenter({
                           </button>
                         )}
 
+                        {rec.waMeFallbackUrl && (
                         <a
                           href={rec.waMeFallbackUrl}
                           target="_blank"
@@ -1282,6 +1284,7 @@ export function WhatsAppReminderCenter({
                           <ExternalLink className="h-3 w-3 text-teal-500" />
                           <span>wa.me</span>
                         </a>
+                        )}
                       </div>
                     </div>
                   );

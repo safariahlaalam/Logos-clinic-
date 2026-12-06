@@ -30,11 +30,13 @@ const OFFLINE_QUEUE_KEY = 'logos_realtime_offline_queue_v2';
 
 export function useClinicRealtimeSync() {
   const [snapshot, setSnapshot] = useState<ClinicSyncSnapshot | null>(null);
+  // Until the server answers, assume the least-privileged role with no name,
+  // so nothing doctor-only or invented is shown before the real session loads.
   const [session, setSession] = useState<ActiveSessionInfo>({
-    userId: 'local-doctor-1',
+    userId: '',
     clinicId: 'clinic-default',
-    displayName: 'Dr. Ali Al-Mansoor',
-    role: 'doctor',
+    displayName: '',
+    role: 'secretary',
   });
   const [connectionState, setConnectionState] =
     useState<SyncConnectionState>('reconnecting');
