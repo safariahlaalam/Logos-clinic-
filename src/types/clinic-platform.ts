@@ -1,0 +1,273 @@
+/**
+ * LOGOS Clinic — Unified Master Domain Schema
+ * Covers RBAC, Patient Management, Dynamic Queue, 6-Step Consultation,
+ * Universal Contextual Printing, WhatsApp Automation, AI Copilot + 3D Robot States,
+ * Safety Gate (PASS/WARN/BLOCK), Interactive 3D Anatomy, and Financial Management.
+ */
+
+export type PlatformRole = 'doctor' | 'secretary' | 'admin';
+
+export type RoomMode = 'doctor' | 'reception';
+
+export type ClinicalWorkflowStepId =
+  | 'history'
+  | 'examination'
+  | 'investigations'
+  | 'diagnosis'
+  | 'prescription'
+  | 'referral';
+
+export type AppointmentQueueStatus =
+  | 'scheduled'
+  | 'arrived'
+  | 'waiting'
+  | 'in_consultation'
+  | 'delayed'
+  | 'postponed'
+  | 'completed'
+  | 'cancelled';
+
+export interface ClinicUserAccount {
+  id: string;
+  clinicId: string;
+  fullName: string;
+  role: PlatformRole;
+  canSecretaryAccessDoctor: boolean;
+  canPostponeAppointments: boolean;
+  canManageWhatsApp: boolean;
+  canViewFinances: boolean;
+  active: boolean;
+}
+
+export interface UnifiedPatient {
+  id: string;
+  patientCode: string; // e.g., LG-10452 (always shown beside patient name)
+  clinicId: string;
+  fullName: string;
+  phone: string;
+  whatsappConsent: boolean;
+  preferredLanguage: 'ar' | 'en';
+  age?: number;
+  ageUnit?: 'years' | 'months' | 'days';
+  gender?: 'male' | 'female';
+  weightKg?: number;
+  bloodGroup?: string;
+  pregnancyStatus?: 'not_applicable' | 'pregnant' | 'lactating' | 'unknown';
+  renalStatus?: 'normal' | 'mild_impairment' | 'moderate_impairment' | 'severe_impairment' | 'unknown';
+  hepaticStatus?: 'normal' | 'impaired' | 'unknown';
+  allergies: string[];
+  chronicConditions: string[];
+  currentMedications: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnifiedAppointment {
+  id: string;
+  clinicId: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string;
+  queueNumber: number;
+  appointmentDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:mm
+  estimatedTime: string; // HH:mm
+  status: AppointmentQueueStatus;
+  delayMinutes: number;
+  postponedTo?: string;
+  postponeReason?: string;
+  visitKind: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
+  feeIqd: number;
+  arrivedAt?: string;
+  doctorNotifiedAt?: string;
+  notes?: string;
+  updatedAt: string;
+}
+
+/* ---------- Universal Contextual Print Selector ---------- */
+export type PrintableDocumentType =
+  | 'prescription'
+  | 'lab_request'
+  | 'radiology_request'
+  | 'histopathology_request'
+  | 'procedure_request'
+  | 'referral_letter'
+  | 'medical_report';
+
+export interface ContextualPrintSelection {
+  contextOrigin: PrintableDocumentType;
+  selectedDocuments: PrintableDocumentType[];
+  includePatientDemographics: boolean;
+  includePatientId: boolean;
+  includeVitals: boolean;
+  includeHistory: boolean;
+  includeExamination: boolean;
+  includeInvestigations: boolean;
+  includeDiagnosis: boolean;
+  includePrescription: boolean;
+  includeAdditionalNotes: boolean;
+  outputMode: 'combined' | 'separate';
+  paperSize: 'A5' | 'A4';
+}
+
+/* ---------- WhatsApp Multi-Rule Reminders & Templates ---------- */
+export type ReminderOffsetUnit = 'minutes' | 'hours' | 'days';
+
+export interface WhatsAppReminderRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  offsetValue: number;
+  offsetUnit: ReminderOffsetUnit;
+  allowedWeekdays: number[]; // 0 = Sun ... 6 = Sat
+  sendWindowStart: string; // HH:mm
+  sendWindowEnd: string; // HH:mm
+  targetGroup: 'all' | 'new_patients' | 'follow_up' | 'vip';
+  templateId: string;
+}
+
+export interface WhatsAppTemplate {
+  id: string;
+  name: string;
+  language: 'ar' | 'en';
+  category:
+    | 'appointment_reminder'
+    | 'postponed'
+    | 'rescheduled'
+    | 'delay_notice'
+    | 'queue_update';
+  metaApprovedTemplateName?: string;
+  body: string; // supports {{patient_name}}, {{clinic_name}}, {{doctor_name}}, {{appointment_date}}, {{appointment_time}}, {{clinic_location}}, {{clinic_phone}}
+}
+
+export interface WhatsAppDeliveryLog {
+  id: string;
+  clinicId: string;
+  appointmentId?: string;
+  patientId?: string;
+  patientName: string;
+  toPhone: string;
+  templateId?: string;
+  messageBody: string;
+  dedupeKey: string;
+  status: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+  providerMessageId?: string;
+  retryCount: number;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ---------- AI Copilot, 3D Robot Mascot & Safety Gate ---------- */
+export type RobotAnimationState =
+  | 'idle'
+  | 'walking'
+  | 'attention'
+  | 'listening'
+  | 'thinking'
+  | 'searching'
+  | 'analyzing'
+  | 'speaking'
+  | 'success'
+  | 'caution'
+  | 'critical_warning'
+  | 'error'
+  | 'sleeping'
+  | 'waking';
+
+export type SafetyGateStatus = 'PASS' | 'WARN' | 'BLOCK';
+
+export interface SafetyGateIssue {
+  id: string;
+  severity: SafetyGateStatus;
+  category:
+    | 'allergy'
+    | 'duplicate_therapy'
+    | 'drug_interaction'
+    | 'dose_limit'
+    | 'renal'
+    | 'hepatic'
+    | 'pregnancy_lactation'
+    | 'pediatric'
+    | 'contraindication';
+  drugName: string;
+  title: string;
+  explanation: string;
+  recommendation: string;
+  source: string;
+}
+
+export interface SafetyGateEvaluation {
+  status: SafetyGateStatus;
+  evaluatedAt: string;
+  issues: SafetyGateIssue[];
+  missingClinicalInputs: string[];
+  canAutoApprove: false; // Physician must always review & approve
+}
+
+/* ---------- Interactive 3D Anatomy Platform ---------- */
+export type AnatomyLayerId =
+  | 'skin'
+  | 'superficial_fascia'
+  | 'deep_fascia'
+  | 'muscles'
+  | 'bones_joints'
+  | 'internal_organs'
+  | 'arteries'
+  | 'veins'
+  | 'peripheral_nerves'
+  | 'central_nervous_system'
+  | 'lymphatic'
+  | 'other';
+
+export type AnatomyViewMode = 'surface' | 'dissection' | 'xray' | 'mri' | 'ct';
+
+export interface AnatomicalStructureMetadata {
+  id: string;
+  meshKey: string;
+  nameEn: string;
+  nameLatin?: string;
+  nameAr?: string;
+  synonyms: string[];
+  abbreviations: string[];
+  system: AnatomyLayerId;
+  parentId?: string;
+  relatedIds: string[];
+  origin?: string;
+  insertion?: string;
+  branches?: string[];
+  descriptionEn: string;
+  descriptionAr?: string;
+  assetUrl?: string;
+  license: {
+    sourceName: string;
+    licenseType: string;
+    commercialAllowed: boolean;
+    attributionText: string;
+  };
+}
+
+export interface AnatomicalPathway {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  category: 'nerve' | 'artery' | 'vein' | 'tract';
+  orderedStructureIds: string[];
+  summaryEn: string;
+  summaryAr: string;
+}
+
+/* ---------- Financial Management ---------- */
+export interface FinanceTransaction {
+  id: string;
+  clinicId: string;
+  date: string;
+  type: 'revenue' | 'expense' | 'payroll';
+  category: string;
+  description: string;
+  amountIqd: number;
+  paymentMethod: 'cash' | 'qicard' | 'zaincash' | 'bank_transfer';
+  patientCode?: string;
+  createdAt: string;
+}
