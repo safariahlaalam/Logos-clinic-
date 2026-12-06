@@ -1,418 +1,605 @@
-export type AnatomyCategoryId =
-  | 'core-systems'
+// src/lib/anatomy/anatomyCatalog.ts
+
+export type AnatomicalLayerId =
+  | 'skin'
+  | 'superficial_fascia'
+  | 'deep_fascia'
+  | 'muscles'
+  | 'skeleton'
   | 'organs'
-  | 'muscular'
-  | 'head-dental'
-  | 'urogenital';
+  | 'vascular'
+  | 'nervous'
+  | 'lymphatic'
+  | 'other';
 
-export interface AnatomyCategory {
-  id: AnatomyCategoryId;
-  nameEn: string;
-  nameAr: string;
-  descriptionAr: string;
+export type AnatomicalAudience = 'adult' | 'pediatric';
+
+export type AnatomyViewMode = 'surface' | 'dissection' | 'xray' | 'mri' | 'ct';
+
+export interface AssetLicenseMetadata {
+  sourceName: 'Z-Anatomy' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy';
+  version: string;
+  licenseType: string;
+  commercialUsePermitted: boolean;
+  attributionRequired: boolean;
+  shareAlikeObligation: boolean;
+  requiresLegalReviewBeforeCommercialProd: boolean;
+  sourceUrl: string;
+  notes: string;
 }
 
-export interface CameraPreset {
+export interface AnatomicalLayerDefinition {
+  id: AnatomicalLayerId;
+  order: number; // 1 = الأسطح الخارجية -> 10 = الأعمق
+  nameEn: string;
+  nameAr: string;
+  defaultColorHex: string;
+  defaultVisible: boolean;
+}
+
+export interface AnatomicalStructureMeta {
+  id: string;
+  meshName: string; // اسم الشبكة المستقلة داخل ملف GLB
+  nameEn: string;
+  nameLa: string;
+  nameAr: string;
+  synonyms: string[];
+  abbreviations: string[];
+  parentId: string | null;
+  layer: AnatomicalLayerId;
+  system: string;
+  region: 'head_neck' | 'thorax' | 'abdomen_pelvis' | 'upper_limb' | 'lower_limb' | 'whole_body';
+  audience: AnatomicalAudience;
+  relatedStructureIds: string[];
+  clinicalSummaryEn: string;
+  clinicalSummaryAr: string;
+  license: AssetLicenseMetadata;
+}
+
+export interface AnatomicalPathway {
+  id: string;
+  nameEn: string;
+  nameLa: string;
+  nameAr: string;
+  category: 'nervous' | 'arterial' | 'venous';
+  originStructureId: string;
+  orderedNodeIds: string[];
+  branchIds: string[];
+  relatedStructureIds: string[];
+  descriptionEn: string;
+  descriptionAr: string;
+  sourceReference: string;
+}
+
+export interface AnatomyAssetBundle {
+  id: string;
+  titleEn: string;
+  titleAr: string;
+  audience: AnatomicalAudience;
+  region: AnatomicalStructureMeta['region'];
+  filePath: string; // مثال: /models/anatomy/thorax-cardiovascular-adult.glb
+  estimatedSizeMb: number;
+  layersIncluded: AnatomicalLayerId[];
+  license: AssetLicenseMetadata;
+}
+
+export interface ClinicalAnatomyAnnotation {
+  id: string;
+  patientId?: string;
+  consultationId?: string;
+  assetId: string;
+  structureId: string;
+  structureName: string;
+  label: string;
+  note: string;
+  annotationType: 'lesion' | 'stenosis' | 'arrow' | 'note' | 'landmark';
   position: [number, number, number];
-  target: [number, number, number];
-  fov?: number;
-}
-
-export interface AnatomyModelConfig {
-  id: string;
-  fileName: string;
-  nameEn: string;
-  nameAr: string;
-  category: AnatomyCategoryId;
-  sizeMb: number;
-  descriptionAr: string;
-  clinicalSpecialties: string[];
-  camera: CameraPreset;
-  /** Default scale multiplier when normalized inside the viewer */
-  defaultScale?: number;
-  /** Optional X-axis mirroring (useful for bilateral limbs) */
-  mirrorX?: boolean;
-  /** Whether this model belongs to a regional multi-part group */
-  isRegionalPart?: boolean;
-  /** Suggested search keywords (Arabic & English) */
-  keywords: string[];
-}
-
-export interface AnatomyCompositeLayer {
-  modelId: string;
-  /** Mirror along X axis (e.g. reuse right arm muscles as left arm) */
-  mirrorX?: boolean;
-  /** Optional default opacity (0 to 1) */
-  defaultOpacity?: number;
-  visibleByDefault?: boolean;
-}
-
-export interface AnatomyCompositePreset {
-  id: string;
-  nameEn: string;
-  nameAr: string;
-  descriptionAr: string;
-  layers: AnatomyCompositeLayer[];
-  camera: CameraPreset;
+  arrowTarget?: [number, number, number];
+  cameraPosition: [number, number, number];
+  cameraTarget: [number, number, number];
+  createdBy: string;
+  createdAt: string;
+  isAutomaticDiagnosis: false; // ضمان سريري صريح
 }
 
 /**
- * Base URL for 3D .glb files.
- * - Local/GitHub default: "/models/anatomy"
- * - External CDN (Cloudflare R2 / Supabase / S3): set NEXT_PUBLIC_ANATOMY_MODELS_BASE_URL
+ * الطبقات التشريحية العشر مرتبة من السطحي إلى العميق
  */
-export const ANATOMY_MODELS_BASE_URL = (
-  process.env.NEXT_PUBLIC_ANATOMY_MODELS_BASE_URL || '/models/anatomy'
-).replace(/\/+$/, '');
-
-export function getAnatomyModelUrl(fileName: string): string {
-  return `${ANATOMY_MODELS_BASE_URL}/${encodeURIComponent(fileName)}`;
-}
-
-export const ANATOMY_CATEGORIES: AnatomyCategory[] = [
-  {
-    id: 'core-systems',
-    nameEn: 'Core Systems',
-    nameAr: 'الأنظمة الأساسية',
-    descriptionAr: 'الهيكل العظمي، الأوعية الدموية، التنفسي، العصبي، والهضمي',
-  },
-  {
-    id: 'organs',
-    nameEn: 'Major Organs',
-    nameAr: 'الأعضاء الحيوية',
-    descriptionAr: 'القلب التفصيلي ومجموعة الأعضاء الداخلية للجسم',
-  },
-  {
-    id: 'muscular',
-    nameEn: 'Muscular System',
-    nameAr: 'الجهاز العضلي',
-    descriptionAr: 'عضلات الجذع، الرأس والرقبة، والأطراف العلوية والسفلية',
-  },
-  {
-    id: 'head-dental',
-    nameEn: 'Head, Brain & Dental',
-    nameAr: 'الرأس والدماغ والأسنان',
-    descriptionAr: 'تشريح الرأس، الدماغ، والفكين والأسنان',
-  },
-  {
-    id: 'urogenital',
-    nameEn: 'Urinary & Reproductive',
-    nameAr: 'البولي والتناسلي',
-    descriptionAr: 'الجهاز البولي والجهاز التناسلي الذكري والأنثوي',
-  },
+export const ANATOMICAL_LAYERS: AnatomicalLayerDefinition[] = [
+  { id: 'skin', order: 1, nameEn: 'Skin', nameAr: 'الجلد', defaultColorHex: '#d4a373', defaultVisible: false },
+  { id: 'superficial_fascia', order: 2, nameEn: 'Superficial Fascia', nameAr: 'اللفافة السطحية', defaultColorHex: '#e9c46a', defaultVisible: false },
+  { id: 'deep_fascia', order: 3, nameEn: 'Deep Fascia', nameAr: 'اللفافة العميقة', defaultColorHex: '#cbd5e1', defaultVisible: false },
+  { id: 'muscles', order: 4, nameEn: 'Muscles & Tendons', nameAr: 'العضلات والأوتار', defaultColorHex: '#b91c1c', defaultVisible: true },
+  { id: 'skeleton', order: 5, nameEn: 'Skeleton & Joints', nameAr: 'الهيكل العظمي والمفاصل', defaultColorHex: '#e2e8f0', defaultVisible: true },
+  { id: 'organs', order: 6, nameEn: 'Internal Organs', nameAr: 'الأعضاء الداخلية', defaultColorHex: '#c2410c', defaultVisible: true },
+  { id: 'vascular', order: 7, nameEn: 'Arteries & Veins', nameAr: 'الشرايين والأوردة', defaultColorHex: '#dc2626', defaultVisible: true },
+  { id: 'nervous', order: 8, nameEn: 'Nervous System', nameAr: 'الجهاز العصبي', defaultColorHex: '#facc15', defaultVisible: true },
+  { id: 'lymphatic', order: 9, nameEn: 'Lymphatic System', nameAr: 'الجهاز اللمفاوي', defaultColorHex: '#10b981', defaultVisible: false },
+  { id: 'other', order: 10, nameEn: 'Connective & Microanatomy', nameAr: 'الأنسجة الضامة والتراكيب الدقيقة', defaultColorHex: '#8b5cf6', defaultVisible: false },
 ];
 
-export const ANATOMY_MODELS: AnatomyModelConfig[] = [
-  // ── 1. Core Systems ──────────────────────────────────────────────────────
-  {
-    id: 'skeletal',
-    fileName: 'skeleton_system_human_anatomy.glb',
-    nameEn: 'Skeletal System',
-    nameAr: 'الجهاز الهيكلي (العظام)',
-    category: 'core-systems',
-    sizeMb: 35.1,
-    descriptionAr: 'الهيكل العظمي الكامل مع المفاصل والعمود الفقري والقفص الصدري',
-    clinicalSpecialties: ['Orthopedics', 'Rheumatology', 'Physiotherapy'],
-    camera: { position: [0, 0.2, 3.2], target: [0, 0, 0], fov: 42 },
-    keywords: ['skeleton', 'bones', 'spine', 'joints', 'عظام', 'هيكل', 'عمود فقري', 'مفاصل'],
+/**
+ * سجل التراخيص الموثق للمصادر التشريحية المفتوحة (القسم 21)
+ */
+export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
+  bodyparts3d: {
+    sourceName: 'BodyParts3D',
+    version: '4.0 (DBCLS)',
+    licenseType: 'CC BY-SA 2.1 Japan',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: true,
+    requiresLegalReviewBeforeCommercialProd: true,
+    sourceUrl: 'https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html',
+    notes: 'Requires attribution and ShareAlike compliance for derivative 3D anatomical works.',
   },
-  {
-    id: 'vascular',
-    fileName: 'vascular_system.glb',
-    nameEn: 'Vascular System',
-    nameAr: 'الجهاز الوعائي (الشرايين والأوردة)',
-    category: 'core-systems',
-    sizeMb: 30.8,
-    descriptionAr: 'شبكة الشرايين والأوردة الرئيسية والطرفية في الجسم',
-    clinicalSpecialties: ['Cardiology', 'Vascular Surgery', 'Internal Medicine'],
-    camera: { position: [0, 0.2, 3.2], target: [0, 0, 0], fov: 42 },
-    keywords: ['vascular', 'arteries', 'veins', 'blood', 'شرايين', 'أوردة', 'أوعية دموية'],
+  zanatomy: {
+    sourceName: 'Z-Anatomy',
+    version: 'Open Atlas Dataset',
+    licenseType: 'CC BY-SA 4.0',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: true,
+    requiresLegalReviewBeforeCommercialProd: true,
+    sourceUrl: 'https://github.com/Z-Anatomy/Models-of-human-anatomy',
+    notes: 'Verify individual mesh provenance and CC BY-SA 4.0 ShareAlike terms before commercial distribution.',
   },
-  {
-    id: 'respiratory',
-    fileName: 'respiratory_system.glb',
-    nameEn: 'Respiratory System',
-    nameAr: 'الجهاز التنفسي',
-    category: 'core-systems',
-    sizeMb: 42.3,
-    descriptionAr: 'القصبة الهوائية، الشعب الهوائية، والرئتان والحجاب الحاجز',
-    clinicalSpecialties: ['Pulmonology', 'ENT', 'Internal Medicine'],
-    camera: { position: [0, 0.1, 2.4], target: [0, 0, 0], fov: 40 },
-    keywords: ['lungs', 'trachea', 'bronchi', 'respiratory', 'رئتين', 'قصبة هوائية', 'تنفس'],
+  totalsegmentator: {
+    sourceName: 'TotalSegmentator',
+    version: 'v2',
+    licenseType: 'Apache-2.0 (Code) / CC BY 4.0 (Dataset)',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: false,
+    requiresLegalReviewBeforeCommercialProd: false,
+    sourceUrl: 'https://github.com/wasserth/TotalSegmentator',
+    notes: 'Software license and anatomical dataset license are tracked independently.',
   },
-  {
-    id: 'nervous',
-    fileName: 'nervous_system_body_anatomy.glb',
-    nameEn: 'Nervous System',
-    nameAr: 'الجهاز العصبي الكامل',
-    category: 'core-systems',
-    sizeMb: 19.6,
-    descriptionAr: 'الجهاز العصبي المركزي والمحيطي والحبل الشوكي وتفرعات الأعصاب',
-    clinicalSpecialties: ['Neurology', 'Neurosurgery', 'Pain Management'],
-    camera: { position: [0, 0.2, 3.2], target: [0, 0, 0], fov: 42 },
-    keywords: ['nervous', 'nerves', 'spinal cord', 'أعصاب', 'حبل شوكي', 'جهاز عصبي'],
+  proxy: {
+    sourceName: 'LOGOS Structured Proxy',
+    version: '1.0.0',
+    licenseType: 'Proprietary — LOGOS Software Services',
+    commercialUsePermitted: true,
+    attributionRequired: false,
+    shareAlikeObligation: false,
+    requiresLegalReviewBeforeCommercialProd: false,
+    sourceUrl: 'internal://logos-clinic',
+    notes: 'Modular schematic verification geometry used only when external GLB asset is not yet placed in public/models/anatomy/.',
   },
-  {
-    id: 'digestive',
-    fileName: 'human_digestive_system.glb',
-    nameEn: 'Digestive System',
-    nameAr: 'الجهاز الهضمي',
-    category: 'core-systems',
-    sizeMb: 14.2,
-    descriptionAr: 'المريء، المعدة، الكبد، المرارة، البنكرياس، والأمعاء الدقيقة والغليظة',
-    clinicalSpecialties: ['Gastroenterology', 'General Surgery', 'Internal Medicine'],
-    camera: { position: [0, 0.05, 2.5], target: [0, 0, 0], fov: 40 },
-    keywords: ['digestive', 'stomach', 'liver', 'intestine', 'معدة', 'كبد', 'أمعاء', 'هضمي'],
-  },
+};
 
-  // ── 2. Major Organs ──────────────────────────────────────────────────────
+/**
+ * حزم النماذج المعيارية (Modular Bundles) — يتم تحميل الحزمة المطلوبة فقط
+ */
+export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
   {
-    id: 'heart',
-    fileName: 'human_heart_3d_model__anatomy_structure.glb',
-    nameEn: 'Human Heart (Detailed)',
-    nameAr: 'القلب البشري (تشريح تفصيلي)',
-    category: 'organs',
-    sizeMb: 73.2,
-    descriptionAr: 'مجسم عالي الدقة لحجرات القلب والصمامات والشرايين التاجية والأبهر',
-    clinicalSpecialties: ['Cardiology', 'Cardiothoracic Surgery'],
-    camera: { position: [0, 0.05, 2.2], target: [0, 0, 0], fov: 38 },
-    keywords: ['heart', 'cardiac', 'aorta', 'valves', 'قلب', 'صمامات', 'شرايين تاجية'],
+    id: 'adult-thorax-cardiovascular',
+    titleEn: 'Thorax, Heart & Great Vessels (Adult Atlas)',
+    titleAr: 'الصدر والقلب والأوعية الكبرى (أطلس بالغين)',
+    audience: 'adult',
+    region: 'thorax',
+    filePath: '/models/anatomy/adult-thorax-cardiovascular.glb',
+    estimatedSizeMb: 6.4,
+    layersIncluded: ['skin', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'lymphatic'],
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
   },
   {
-    id: 'body-organs',
-    fileName: 'human_body_organs.glb',
-    nameEn: 'Internal Body Organs',
-    nameAr: 'الأعضاء الداخلية للجسم',
-    category: 'organs',
-    sizeMb: 21.8,
-    descriptionAr: 'الأعضاء الصدرية والبطنية مجتمعة لشرح العلاقات التشريحية بينها',
-    clinicalSpecialties: ['Internal Medicine', 'Family Medicine', 'General Surgery'],
-    camera: { position: [0, 0.1, 2.6], target: [0, 0, 0], fov: 40 },
-    keywords: ['organs', 'viscera', 'thorax', 'abdomen', 'أعضاء داخلية', 'صدر', 'بطن'],
-  },
-
-  // ── 3. Head, Brain & Dental ──────────────────────────────────────────────
-  {
-    id: 'head',
-    fileName: 'human_head_anatomy.glb',
-    nameEn: 'Human Head Anatomy',
-    nameAr: 'تشريح الرأس',
-    category: 'head-dental',
-    sizeMb: 13.2,
-    descriptionAr: 'التشريح العام للرأس والوجه والجيوب الأنفية والتراكيب المحيطة',
-    clinicalSpecialties: ['ENT', 'Maxillofacial Surgery', 'Neurology'],
-    camera: { position: [0, 0.05, 2.1], target: [0, 0, 0], fov: 38 },
-    keywords: ['head', 'face', 'skull', 'sinus', 'رأس', 'وجه', 'جيوب أنفية'],
+    id: 'adult-lower-limb-sciatic',
+    titleEn: 'Pelvis & Lower Limb Neurovascular Atlas (Adult)',
+    titleAr: 'الحوض والطرف السفلي والعصب الوركي (أطلس بالغين)',
+    audience: 'adult',
+    region: 'lower_limb',
+    filePath: '/models/anatomy/adult-lower-limb-sciatic.glb',
+    estimatedSizeMb: 5.8,
+    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'vascular', 'nervous'],
+    license: VERIFIED_LICENSE_REGISTRY.bodyparts3d,
   },
   {
-    id: 'brain',
-    fileName: 'human_brain_anatomy_model.glb',
-    nameEn: 'Human Brain',
-    nameAr: 'الدماغ البشري',
-    category: 'head-dental',
-    sizeMb: 5.2,
-    descriptionAr: 'فصوص المخ والمخيخ وجذع الدماغ والتلافيف القشرية',
-    clinicalSpecialties: ['Neurology', 'Neurosurgery', 'Psychiatry'],
-    camera: { position: [0.2, 0.1, 2.1], target: [0, 0, 0], fov: 38 },
-    keywords: ['brain', 'cerebrum', 'cerebellum', 'cortex', 'دماغ', 'مخ', 'مخيخ'],
+    id: 'adult-upper-limb-brachial',
+    titleEn: 'Cervical & Brachial Plexus Atlas (Adult)',
+    titleAr: 'العنق والضفيرة العضدية والطرف العلوي (أطلس بالغين)',
+    audience: 'adult',
+    region: 'upper_limb',
+    filePath: '/models/anatomy/adult-upper-limb-brachial.glb',
+    estimatedSizeMb: 5.1,
+    layersIncluded: ['muscles', 'skeleton', 'vascular', 'nervous'],
+    license: VERIFIED_LICENSE_REGISTRY.zanatomy,
   },
   {
-    id: 'teeth',
-    fileName: 'teeth_human_anatomy.glb',
-    nameEn: 'Teeth & Dental Arch',
-    nameAr: 'الأسنان والفكين',
-    category: 'head-dental',
-    sizeMb: 14.3,
-    descriptionAr: 'القوس السني العلوي والسفلي، اللثة، وترتيب الأسنان والجذور',
-    clinicalSpecialties: ['Dentistry', 'Orthodontics', 'Oral Surgery'],
-    camera: { position: [0, 0.05, 2.0], target: [0, 0, 0], fov: 36 },
-    keywords: ['teeth', 'dental', 'jaw', 'gums', 'أسنان', 'فك', 'لثة', 'تقويم'],
-  },
-
-  // ── 4. Urinary & Reproductive ────────────────────────────────────────────
-  {
-    id: 'urinary',
-    fileName: 'urinary_system.glb',
-    nameEn: 'Urinary System',
-    nameAr: 'الجهاز البولي',
-    category: 'urogenital',
-    sizeMb: 6.2,
-    descriptionAr: 'الكليتان، الحالبان، المثانة البولية، والإحليل',
-    clinicalSpecialties: ['Urology', 'Nephrology', 'Internal Medicine'],
-    camera: { position: [0, 0.05, 2.3], target: [0, 0, 0], fov: 40 },
-    keywords: ['urinary', 'kidney', 'bladder', 'ureter', 'كلى', 'مثانة', 'حالب', 'بولي'],
-  },
-  {
-    id: 'male-reproductive',
-    fileName: 'male_reproductive_system.glb',
-    nameEn: 'Male Reproductive System',
-    nameAr: 'الجهاز التناسلي الذكري',
-    category: 'urogenital',
-    sizeMb: 7.6,
-    descriptionAr: 'تشريح البروستات والحويصلات المنوية والخصيتين والقنوات الناقلة',
-    clinicalSpecialties: ['Urology', 'Andrology'],
-    camera: { position: [0, 0.05, 2.2], target: [0, 0, 0], fov: 40 },
-    keywords: ['male', 'reproductive', 'prostate', 'بروستات', 'تناسلي ذكري'],
-  },
-  {
-    id: 'female-reproductive',
-    fileName: 'female_reproductive_system.glb',
-    nameEn: 'Female Reproductive System',
-    nameAr: 'الجهاز التناسلي الأنثوي',
-    category: 'urogenital',
-    sizeMb: 22.9,
-    descriptionAr: 'الرحم، المبيضان، قناتا فالوب، وعنق الرحم',
-    clinicalSpecialties: ['Obstetrics & Gynecology'],
-    camera: { position: [0, 0.05, 2.2], target: [0, 0, 0], fov: 40 },
-    keywords: ['female', 'reproductive', 'uterus', 'ovary', 'رحم', 'مبيض', 'نسائية'],
-  },
-
-  // ── 5. Modular Muscular System ───────────────────────────────────────────
-  {
-    id: 'muscles-torso',
-    fileName: 'torso_muscles.glb',
-    nameEn: 'Torso Muscles',
-    nameAr: 'عضلات الجذع والصدر والبطن',
-    category: 'muscular',
-    sizeMb: 37.9,
-    descriptionAr: 'عضلات الصدر والبطن والظهر والكتف المحورية',
-    clinicalSpecialties: ['Orthopedics', 'Sports Medicine', 'Physiotherapy'],
-    camera: { position: [0, 0.1, 2.4], target: [0, 0, 0], fov: 40 },
-    isRegionalPart: true,
-    keywords: ['torso', 'chest', 'abs', 'back', 'muscles', 'جذع', 'صدر', 'بطن', 'ظهر', 'عضلات'],
-  },
-  {
-    id: 'muscles-head-neck',
-    fileName: 'head_and_neck_muscles.glb',
-    nameEn: 'Head & Neck Muscles',
-    nameAr: 'عضلات الرأس والرقبة',
-    category: 'muscular',
-    sizeMb: 33.4,
-    descriptionAr: 'عضلات التعبير الوجهي والمضغ والرقبة والفقرات العنقية',
-    clinicalSpecialties: ['ENT', 'Physiotherapy', 'Maxillofacial Surgery'],
-    camera: { position: [0, 0.05, 2.1], target: [0, 0, 0], fov: 38 },
-    isRegionalPart: true,
-    keywords: ['neck', 'face', 'head', 'muscles', 'رقبة', 'وجه', 'عضلات الرأس'],
-  },
-  {
-    id: 'muscles-upper-right',
-    fileName: 'upper_limb_muscles_right.glb',
-    nameEn: 'Upper Limb Muscles (Right)',
-    nameAr: 'عضلات الطرف العلوي (الأيمن)',
-    category: 'muscular',
-    sizeMb: 13.7,
-    descriptionAr: 'عضلات الكتف والذراع والساعد واليد للجهة اليمنى',
-    clinicalSpecialties: ['Orthopedics', 'Sports Medicine', 'Physiotherapy'],
-    camera: { position: [0, 0.05, 2.3], target: [0, 0, 0], fov: 40 },
-    isRegionalPart: true,
-    keywords: ['arm', 'shoulder', 'forearm', 'upper limb', 'ذراع', 'كتف', 'طرف علوي'],
-  },
-  {
-    id: 'muscles-lower-right',
-    fileName: 'lower_limb_muscles_right.glb',
-    nameEn: 'Lower Limb Muscles (Right)',
-    nameAr: 'عضلات الطرف السفلي (الأيمن)',
-    category: 'muscular',
-    sizeMb: 16.5,
-    descriptionAr: 'عضلات الحوض والفخذ والساق والقدم للجهة اليمنى',
-    clinicalSpecialties: ['Orthopedics', 'Sports Medicine', 'Physiotherapy'],
-    camera: { position: [0, 0.05, 2.6], target: [0, 0, 0], fov: 40 },
-    isRegionalPart: true,
-    keywords: ['leg', 'thigh', 'calf', 'lower limb', 'فخذ', 'ساق', 'طرف سفلي أيمن'],
-  },
-  {
-    id: 'muscles-lower-left',
-    fileName: 'lower_limb_muscles_left.glb',
-    nameEn: 'Lower Limb Muscles (Left)',
-    nameAr: 'عضلات الطرف السفلي (الأيسر)',
-    category: 'muscular',
-    sizeMb: 15.6,
-    descriptionAr: 'عضلات الحوض والفخذ والساق والقدم للجهة اليسرى',
-    clinicalSpecialties: ['Orthopedics', 'Sports Medicine', 'Physiotherapy'],
-    camera: { position: [0, 0.05, 2.6], target: [0, 0, 0], fov: 40 },
-    isRegionalPart: true,
-    keywords: ['leg', 'thigh', 'calf', 'lower limb', 'فخذ', 'ساق', 'طرف سفلي أيسر'],
+    id: 'pediatric-thorax-airway',
+    titleEn: 'Pediatric Thorax, Airway & Heart Atlas',
+    titleAr: 'أطلس الصدر والمجرى التنفسي والقلب للأطفال',
+    audience: 'pediatric',
+    region: 'thorax',
+    filePath: '/models/anatomy/pediatric-thorax-airway.glb',
+    estimatedSizeMb: 4.2,
+    layersIncluded: ['skin', 'skeleton', 'organs', 'vascular', 'nervous'],
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
   },
 ];
 
 /**
- * Multi-layer clinical presets combining multiple .glb files in one scene.
- * Note: "muscular-full-body" mirrors the right upper limb on X to fill the missing left upper limb.
+ * سجل التراكيب التشريحية المستقلة القابلة للتحديد والبحث
  */
-export const ANATOMY_COMPOSITE_PRESETS: AnatomyCompositePreset[] = [
+export const ANATOMICAL_STRUCTURES: AnatomicalStructureMeta[] = [
   {
-    id: 'muscular-full-body',
-    nameEn: 'Full Muscular System (Combined)',
-    nameAr: 'الجهاز العضلي الكامل (مدمج)',
-    descriptionAr: 'دمج عضلات الجذع والرأس والرقبة والأطراف العلوية والسفلية معاً',
-    camera: { position: [0, 0.2, 3.3], target: [0, 0, 0], fov: 42 },
-    layers: [
-      { modelId: 'muscles-torso', visibleByDefault: true },
-      { modelId: 'muscles-head-neck', visibleByDefault: true },
-      { modelId: 'muscles-upper-right', visibleByDefault: true },
-      { modelId: 'muscles-upper-right', mirrorX: true, visibleByDefault: true },
-      { modelId: 'muscles-lower-right', visibleByDefault: true },
-      { modelId: 'muscles-lower-left', visibleByDefault: true },
-    ],
+    id: 'thoracic_cage',
+    meshName: 'mesh_thoracic_cage',
+    nameEn: 'Thoracic Cage (Ribs & Sternum)',
+    nameLa: 'Cavea thoracis',
+    nameAr: 'القفص الصدري (الأضلاع وعظم القص)',
+    synonyms: ['Rib cage', 'Sternum', 'Costae'],
+    abbreviations: ['TC'],
+    parentId: null,
+    layer: 'skeleton',
+    system: 'Skeletal System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['heart_myocardium', 'pectoralis_major'],
+    clinicalSummaryEn: 'Osseocartilaginous framework protecting thoracic viscera and great vessels.',
+    clinicalSummaryAr: 'الإطار العظمي الغضروفي الذي يحمي القلب والرئتين والأوعية الكبرى.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
   },
   {
-    id: 'cardiopulmonary',
-    nameEn: 'Cardiopulmonary & Vascular',
-    nameAr: 'القلب والتنفس والأوعية',
-    descriptionAr: 'عرض مشترك للقلب والرئتين والأوعية الدموية',
-    camera: { position: [0, 0.1, 2.8], target: [0, 0, 0], fov: 40 },
-    layers: [
-      { modelId: 'heart', visibleByDefault: true },
-      { modelId: 'respiratory', defaultOpacity: 0.75, visibleByDefault: true },
-      { modelId: 'vascular', defaultOpacity: 0.85, visibleByDefault: false },
-    ],
+    id: 'pectoralis_major',
+    meshName: 'mesh_pectoralis_major',
+    nameEn: 'Pectoralis Major Muscle',
+    nameLa: 'Musculus pectoralis major',
+    nameAr: 'العضلة الصدرية الكبرى',
+    synonyms: ['Pec major', 'Chest muscle'],
+    abbreviations: ['PM'],
+    parentId: null,
+    layer: 'muscles',
+    system: 'Muscular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['thoracic_cage'],
+    clinicalSummaryEn: 'Superficial anterior chest wall muscle responsible for humeral adduction and internal rotation.',
+    clinicalSummaryAr: 'العضلة السطحية لجدار الصدر الأمامي المسؤولة عن تقريب وتدوير العضد.',
+    license: VERIFIED_LICENSE_REGISTRY.zanatomy,
   },
   {
-    id: 'neuro-head',
-    nameEn: 'Head & Brain Suite',
-    nameAr: 'الرأس والدماغ والأسنان',
-    descriptionAr: 'تبديل ومقارنة سريعة بين الرأس والدماغ والأسنان',
-    camera: { position: [0, 0.05, 2.2], target: [0, 0, 0], fov: 38 },
-    layers: [
-      { modelId: 'head', defaultOpacity: 0.5, visibleByDefault: true },
-      { modelId: 'brain', visibleByDefault: true },
-      { modelId: 'teeth', visibleByDefault: false },
-    ],
+    id: 'heart_myocardium',
+    meshName: 'mesh_heart_myocardium',
+    nameEn: 'Heart (Myocardium & Chambers)',
+    nameLa: 'Cor',
+    nameAr: 'القلب (عضلة القلب والحجرات)',
+    synonyms: ['Cardiac muscle', 'Left ventricle', 'Right ventricle'],
+    abbreviations: ['LV', 'RV'],
+    parentId: null,
+    layer: 'organs',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['ascending_aorta', 'lca_main', 'lad_artery', 'lcx_artery', 'rca_artery'],
+    clinicalSummaryEn: 'Four-chamber muscular pump located in the middle mediastinum.',
+    clinicalSummaryAr: 'عضو عضلي رباعي الحجرات يقع في المنصف الأوسط ويضخ الدم للدورتين الرئوية والجهازية.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'ascending_aorta',
+    meshName: 'mesh_ascending_aorta',
+    nameEn: 'Ascending Aorta & Aortic Arch',
+    nameLa: 'Aorta ascendens et arcus aortae',
+    nameAr: 'الأبهر الصاعد وقوس الأبهر',
+    synonyms: ['Aorta', 'Aortic root'],
+    abbreviations: ['Ao', 'AAo'],
+    parentId: 'heart_myocardium',
+    layer: 'vascular',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['lca_main', 'rca_artery', 'left_common_carotid'],
+    clinicalSummaryEn: 'Originates from the left ventricular outflow tract; gives off coronary arteries at the aortic sinuses.',
+    clinicalSummaryAr: 'ينشأ من البطين الأيسر وتعطي جيوبه الشرايين التاجية، ثم يواصل كقوس الأبهر.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'lca_main',
+    meshName: 'mesh_lca_main',
+    nameEn: 'Left Main Coronary Artery',
+    nameLa: 'Arteria coronaria sinistra',
+    nameAr: 'الشريان التاجي الأيسر الرئيسي',
+    synonyms: ['Left coronary artery', 'LMCA'],
+    abbreviations: ['LMCA', 'LCA'],
+    parentId: 'ascending_aorta',
+    layer: 'vascular',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['lad_artery', 'lcx_artery'],
+    clinicalSummaryEn: 'Arises from the left aortic sinus and bifurcates into the LAD and LCx arteries.',
+    clinicalSummaryAr: 'ينشأ من الجيب الأبهري الأيسر ويتفرع إلى الشريان النازل الأمامي الأيسر والمنعطف الأيسر.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'lad_artery',
+    meshName: 'mesh_lad_artery',
+    nameEn: 'Left Anterior Descending Artery',
+    nameLa: 'Ramus interventricularis anterior',
+    nameAr: 'الشريان التاجي النازل الأمامي الأيسر',
+    synonyms: ['Anterior interventricular artery', 'LAD'],
+    abbreviations: ['LAD'],
+    parentId: 'lca_main',
+    layer: 'vascular',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['lca_main', 'heart_myocardium'],
+    clinicalSummaryEn: 'Courses in the anterior interventricular sulcus supplying the anterior LV wall and anterior septum.',
+    clinicalSummaryAr: 'يسير في الثلم بين البطينين الأمامي ويغذي الجدار الأمامي للبطين الأيسر والحاجز.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'lcx_artery',
+    meshName: 'mesh_lcx_artery',
+    nameEn: 'Left Circumflex Artery',
+    nameLa: 'Ramus circumflexus',
+    nameAr: 'الشريان التاجي المنعطف الأيسر',
+    synonyms: ['Circumflex coronary artery'],
+    abbreviations: ['LCx', 'LCX'],
+    parentId: 'lca_main',
+    layer: 'vascular',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['lca_main', 'heart_myocardium'],
+    clinicalSummaryEn: 'Courses in the left atrioventricular groove supplying the lateral LV wall.',
+    clinicalSummaryAr: 'يسير في الثلم الأذيني البطيني الأيسر ويغذي الجدار الجانبي للبطين الأيسر.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'rca_artery',
+    meshName: 'mesh_rca_artery',
+    nameEn: 'Right Coronary Artery',
+    nameLa: 'Arteria coronaria dextra',
+    nameAr: 'الشريان التاجي الأيمن',
+    synonyms: ['Right coronary'],
+    abbreviations: ['RCA'],
+    parentId: 'ascending_aorta',
+    layer: 'vascular',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['ascending_aorta', 'heart_myocardium'],
+    clinicalSummaryEn: 'Arises from the right aortic sinus, supplying the right ventricle and usually the SA/AV nodes.',
+    clinicalSummaryAr: 'ينشأ من الجيب الأبهري الأيمن ويغذي البطين الأيمن والعقدة الجيبية الأذينية في الغالب.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'left_common_carotid',
+    meshName: 'mesh_left_common_carotid',
+    nameEn: 'Left Common Carotid Artery',
+    nameLa: 'Arteria carotis communis sinistra',
+    nameAr: 'الشريان السباتي الأصلي الأيسر',
+    synonyms: ['Carotid artery'],
+    abbreviations: ['LCCA', 'CCA'],
+    parentId: 'ascending_aorta',
+    layer: 'vascular',
+    system: 'Cardiovascular System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['ascending_aorta', 'vagus_nerve'],
+    clinicalSummaryEn: 'Second branch of the aortic arch supplying head and neck structures.',
+    clinicalSummaryAr: 'الفرع الثاني المباشر من قوس الأبهر لتروية الرأس والعنق.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'vagus_nerve',
+    meshName: 'mesh_vagus_nerve',
+    nameEn: 'Vagus Nerve (CN X)',
+    nameLa: 'Nervus vagus',
+    nameAr: 'العصب المبهم (العصب القحفي العاشر)',
+    synonyms: ['Cranial nerve 10', 'Tenth cranial nerve'],
+    abbreviations: ['CN X', 'CN10'],
+    parentId: null,
+    layer: 'nervous',
+    system: 'Nervous System',
+    region: 'thorax',
+    audience: 'adult',
+    relatedStructureIds: ['left_common_carotid', 'heart_myocardium'],
+    clinicalSummaryEn: 'Major parasympathetic cranial nerve descending in the carotid sheath into the thorax.',
+    clinicalSummaryAr: 'أهم عصب قحفي نظير ودي ينزل داخل الغمد السباتي إلى الصدر والبطن.',
+    license: VERIFIED_LICENSE_REGISTRY.zanatomy,
+  },
+  {
+    id: 'lumbosacral_plexus',
+    meshName: 'mesh_lumbosacral_plexus',
+    nameEn: 'Lumbosacral Plexus (L4–S3)',
+    nameLa: 'Plexus lumbosacralis',
+    nameAr: 'الضفيرة القطنية العجزية (L4–S3)',
+    synonyms: ['Sacral plexus'],
+    abbreviations: ['LSP'],
+    parentId: null,
+    layer: 'nervous',
+    system: 'Nervous System',
+    region: 'lower_limb',
+    audience: 'adult',
+    relatedStructureIds: ['sciatic_nerve'],
+    clinicalSummaryEn: 'Origin of the sciatic nerve from anterior rami of L4 to S3.',
+    clinicalSummaryAr: 'منشأ العصب الوركي من الجذور العصبية القطنية العجزية L4 إلى S3.',
+    license: VERIFIED_LICENSE_REGISTRY.bodyparts3d,
+  },
+  {
+    id: 'sciatic_nerve',
+    meshName: 'mesh_sciatic_nerve',
+    nameEn: 'Sciatic Nerve',
+    nameLa: 'Nervus ischiadicus',
+    nameAr: 'العصب الوركي',
+    synonyms: ['Ischiadic nerve', 'عرق النسا'],
+    abbreviations: ['SN'],
+    parentId: 'lumbosacral_plexus',
+    layer: 'nervous',
+    system: 'Nervous System',
+    region: 'lower_limb',
+    audience: 'adult',
+    relatedStructureIds: ['lumbosacral_plexus', 'tibial_nerve', 'common_fibular_nerve'],
+    clinicalSummaryEn: 'Largest peripheral nerve in the body; exits pelvis via greater sciatic foramen below piriformis.',
+    clinicalSummaryAr: 'أكبر عصب محيطي في الجسم؛ يخرج من الحوض عبر الثقبة الوركية الكبرى أسفل العضلة الكمثرية.',
+    license: VERIFIED_LICENSE_REGISTRY.bodyparts3d,
+  },
+  {
+    id: 'tibial_nerve',
+    meshName: 'mesh_tibial_nerve',
+    nameEn: 'Tibial Nerve',
+    nameLa: 'Nervus tibialis',
+    nameAr: 'العصب الظنبوبي',
+    synonyms: ['Posterior tibial nerve'],
+    abbreviations: ['TN'],
+    parentId: 'sciatic_nerve',
+    layer: 'nervous',
+    system: 'Nervous System',
+    region: 'lower_limb',
+    audience: 'adult',
+    relatedStructureIds: ['sciatic_nerve', 'common_fibular_nerve'],
+    clinicalSummaryEn: 'Medial terminal branch of the sciatic nerve innervating posterior leg compartment.',
+    clinicalSummaryAr: 'الفرع الانتهائي الإنسي للعصب الوركي ويغذي الحجرة الخلفية للساق وأخمص القدم.',
+    license: VERIFIED_LICENSE_REGISTRY.bodyparts3d,
+  },
+  {
+    id: 'common_fibular_nerve',
+    meshName: 'mesh_common_fibular_nerve',
+    nameEn: 'Common Fibular (Peroneal) Nerve',
+    nameLa: 'Nervus fibularis communis',
+    nameAr: 'العصب الشظوي الأصلي',
+    synonyms: ['Common peroneal nerve'],
+    abbreviations: ['CFN', 'CPN'],
+    parentId: 'sciatic_nerve',
+    layer: 'nervous',
+    system: 'Nervous System',
+    region: 'lower_limb',
+    audience: 'adult',
+    relatedStructureIds: ['sciatic_nerve', 'tibial_nerve'],
+    clinicalSummaryEn: 'Lateral terminal branch of the sciatic nerve wrapping around the fibular neck (vulnerable to injury/foot drop).',
+    clinicalSummaryAr: 'الفرع الجانبي للعصب الوركي يلتف حول عنق الشظية وتؤدي إصابته لهبوط القدم.',
+    license: VERIFIED_LICENSE_REGISTRY.bodyparts3d,
+  },
+  {
+    id: 'pediatric_trachea_bronchi',
+    meshName: 'mesh_pediatric_trachea',
+    nameEn: 'Pediatric Trachea & Main Bronchi',
+    nameLa: 'Trachea et bronchi principales (Pediatric)',
+    nameAr: 'القصبة الهوائية والشعب الرئيسية (أطفال)',
+    synonyms: ['Pediatric airway', 'Cricoid narrowing'],
+    abbreviations: ['Airway'],
+    parentId: null,
+    layer: 'organs',
+    system: 'Respiratory System (Pediatric)',
+    region: 'thorax',
+    audience: 'pediatric',
+    relatedStructureIds: ['pediatric_heart'],
+    clinicalSummaryEn: 'Educational pediatric model showing proportionally narrower airway and more cephalad larynx compared with adult anatomy.',
+    clinicalSummaryAr: 'نموذج تعليمي للأطفال يوضح ضيق المجرى التنفسي النسبي وارتفاع الحنجرة مقارنة بالبالغين.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
+  },
+  {
+    id: 'pediatric_heart',
+    meshName: 'mesh_pediatric_heart',
+    nameEn: 'Pediatric Heart & Great Vessels',
+    nameLa: 'Cor (Pediatric)',
+    nameAr: 'قلب الأطفال والأوعية الكبرى',
+    synonyms: ['Child heart'],
+    abbreviations: ['Ped-Heart'],
+    parentId: null,
+    layer: 'organs',
+    system: 'Cardiovascular System (Pediatric)',
+    region: 'thorax',
+    audience: 'pediatric',
+    relatedStructureIds: ['pediatric_trachea_bronchi'],
+    clinicalSummaryEn: 'Pediatric reference cardiac model — strictly educational, not patient-specific.',
+    clinicalSummaryAr: 'نموذج مرجعي تعليمي لقلب الأطفال — لا يمثل تشريح مريض بعينه.',
+    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
   },
 ];
 
-// ── Lookup Helpers ───────────────────────────────────────────────────────────
+/**
+ * مستكشف المسارات التشريحية الموثقة فقط (القسم 20.5)
+ */
+export const ANATOMICAL_PATHWAYS: AnatomicalPathway[] = [
+  {
+    id: 'pathway_coronary_left',
+    nameEn: 'Left Coronary Arterial Pathway (Aorta → LMCA → LAD / LCx)',
+    nameLa: 'Systema arteriae coronariae sinistrae',
+    nameAr: 'مسار الشريان التاجي الأيسر وتفرعاته',
+    category: 'arterial',
+    originStructureId: 'ascending_aorta',
+    orderedNodeIds: ['ascending_aorta', 'lca_main', 'lad_artery', 'lcx_artery'],
+    branchIds: ['lad_artery', 'lcx_artery'],
+    relatedStructureIds: ['heart_myocardium', 'rca_artery'],
+    descriptionEn: 'Originates from the left aortic sinus via the LMCA and divides into the LAD and LCx along the epicardial sulci.',
+    descriptionAr: 'ينشأ من الجيب الأبهري الأيسر عبر الجذع الرئيسي الأيسر ثم يتفرع إلى النازل الأمامي (LAD) والمنعطف (LCx).',
+    sourceReference: 'Terminologia Anatomica / TotalSegmentator Cardiac Atlas',
+  },
+  {
+    id: 'pathway_aorta_carotid',
+    nameEn: 'Aortic Arch & Left Carotid Pathway',
+    nameLa: 'Arcus aortae et arteria carotis communis sinistra',
+    nameAr: 'مسار قوس الأبهر والشريان السباتي الأيسر',
+    category: 'arterial',
+    originStructureId: 'ascending_aorta',
+    orderedNodeIds: ['ascending_aorta', 'left_common_carotid'],
+    branchIds: ['left_common_carotid', 'rca_artery', 'lca_main'],
+    relatedStructureIds: ['vagus_nerve', 'heart_myocardium'],
+    descriptionEn: 'Traces systemic arterial outflow from the ascending aorta and arch to the left common carotid artery.',
+    descriptionAr: 'يتتبع مسار الدم الشرياني من الأبهر الصاعد وقوس الأبهر نحو الشريان السباتي الأصلي الأيسر.',
+    sourceReference: 'Terminologia Anatomica',
+  },
+  {
+    id: 'pathway_sciatic_nerve',
+    nameEn: 'Sciatic Nerve Pathway (L4–S3 → Sciatic → Tibial & Common Fibular)',
+    nameLa: 'Tractus nervi ischiadici',
+    nameAr: 'مسار العصب الوركي وتفرعاته الانتهائية',
+    category: 'nervous',
+    originStructureId: 'lumbosacral_plexus',
+    orderedNodeIds: ['lumbosacral_plexus', 'sciatic_nerve', 'tibial_nerve', 'common_fibular_nerve'],
+    branchIds: ['tibial_nerve', 'common_fibular_nerve'],
+    relatedStructureIds: [],
+    descriptionEn: 'Arises from L4–S3 lumbosacral roots, descends posterior thigh, and divides into tibial and common fibular nerves.',
+    descriptionAr: 'ينشأ من الضفيرة القطنية العجزية L4–S3 ويهبط خلف الفخذ ليتفرع إلى الظنبوبي والشظوي الأصلي.',
+    sourceReference: 'Terminologia Anatomica / BodyParts3D',
+  },
+];
 
-export const ANATOMY_MODEL_MAP: Record<string, AnatomyModelConfig> = Object.fromEntries(
-  ANATOMY_MODELS.map((model) => [model.id, model])
-);
-
-export function getAnatomyModelById(id: string): AnatomyModelConfig | undefined {
-  return ANATOMY_MODEL_MAP[id];
+/**
+ * تطبيع النص العربي والإنجليزي للبحث الطبي السريع
+ */
+export function normalizeAnatomyQuery(input: string): string {
+  return input
+    .normalize('NFKC')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .toLowerCase()
+    .trim();
 }
 
-export function getAnatomyModelsByCategory(
-  category: AnatomyCategoryId
-): AnatomyModelConfig[] {
-  return ANATOMY_MODELS.filter((model) => model.category === category);
-}
+/**
+ * البحث في التراكيب التشريحية بالإنجليزية واللاتينية والعربية والمرادفات والاختصارات
+ */
+export function searchAnatomicalStructures(
+  query: string,
+  options?: { audience?: AnatomicalAudience; layer?: AnatomicalLayerId | 'all' }
+): AnatomicalStructureMeta[] {
+  const norm = normalizeAnatomyQuery(query);
+  return ANATOMICAL_STRUCTURES.filter((item) => {
+    if (options?.audience && item.audience !== options.audience) return false;
+    if (options?.layer && options.layer !== 'all' && item.layer !== options.layer) return false;
+    if (!norm) return true;
 
-export function getCompositePresetById(
-  id: string
-): AnatomyCompositePreset | undefined {
-  return ANATOMY_COMPOSITE_PRESETS.find((preset) => preset.id === id);
-}
+    const haystack = [
+      item.nameEn,
+      item.nameLa,
+      item.nameAr,
+      item.system,
+      ...item.synonyms,
+      ...item.abbreviations,
+    ]
+      .map(normalizeAnatomyQuery)
+      .join(' | ');
 
-export function searchAnatomyModels(query: string): AnatomyModelConfig[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return ANATOMY_MODELS;
-  return ANATOMY_MODELS.filter(
-    (m) =>
-      m.nameEn.toLowerCase().includes(q) ||
-      m.nameAr.includes(q) ||
-      m.keywords.some((k) => k.toLowerCase().includes(q))
-  );
+    return haystack.includes(norm);
+  });
 }
-
-/** Backward-compatible alias if existing components import ANATOMY_CATALOG */
-export const ANATOMY_CATALOG = ANATOMY_MODELS;
