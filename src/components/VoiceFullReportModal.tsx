@@ -1,8 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Mic, Square, Sparkles, X, CheckSquare } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Mic,
+  Square,
+  Sparkles,
+  X,
+  CheckSquare,
+  AlertTriangle,
+  ShieldAlert,
+  CheckCircle2,
+  RotateCcw,
+} from 'lucide-react';
 import { SpecialtyId } from '@/types/logos';
+import type { StructuredScribePayload } from '@/app/api/ai-scribe/route';
 
 export interface AiScribeTargetSections {
   history: boolean;
@@ -26,13 +37,26 @@ const DEFAULT_SECTIONS: AiScribeTargetSections = {
   referralLetter: true,
 };
 
+/** Replaceable Speech-to-Text adapter interface (Web Speech API default; swappable for Whisper/Groq) */
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onerror: ((ev: { error: string }) => void) | null;
+  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
 interface VoiceFullReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   specialtyId: SpecialtyId;
   patientName: string;
   onApplyStructuredData: (
-    data: Record<string, unknown>,
+    data: StructuredScribePayload,
     selectedSections: AiScribeTargetSections
   ) => void;
 }
@@ -46,9 +70,25 @@ export function VoiceFullReportModal({
 }: VoiceFullReportModalProps) {
   const [sections, setSections] =
     useState<AiScribeTargetSections>(DEFAULT_SECTIONS);
+  const [dictationLang, setDictationLang] = useState<'ar-IQ' | 'en-US'>('ar-IQ');
+  const [outputLanguage, setOutputLanguage] = useState<'mixed' | 'ar' | 'en'>('mixed');
   const [transcript, setTranscript] = useState('');
   const [recording, setRecording] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Mandatory Physician Review Draft (never auto-applies silently!)
+  const [reviewDraft, setReviewDraft] = useState<StructuredScribePayload | null>(null);
+  const [rxVerified, setRxVerified] = useState<Record<number, boolean>>({});
+  const [providerUsed, setProviderUsed] = useState<string>('');
+
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -56,53 +96,60 @@ export function VoiceFullReportModal({
     setSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const selectOnlyReferral = () => {
-    setSections({
-      history: false,
-      examination: false,
-      specialClinicalExams: false,
-      specialProcedures: false,
-      diagnostics: false,
-      medications: false,
-      diagnosis: false,
-      referralLetter: true,
-    });
-  };
-
-  const selectAllSections = () => setSections(DEFAULT_SECTIONS);
-
-  const handleStartVoiceRecognition = () => {
-    const SpeechRec =
-      (window as unknown as Record<string, unknown>).SpeechRecognition ||
-      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      alert('المتصفح لا يدعم الإملاء الصوتي المباشر، يمكنك الكتابة في المربع أدناه.');
+  const handleToggleRecording = () => {
+    if (recording && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setRecording(false);
       return;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const recognition = new (SpeechRec as any)();
-    recognition.lang = 'ar-IQ';
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      setErrorMsg(
+        'المتصفح لا يدعم الإملاء الصوتي المباشر (Web Speech API). يمكنك كتابة أو لصق النص أدناه.'
+      );
+      return;
+    }
+
+    setErrorMsg(null);
+    const recognition = new SpeechRec();
+    recognition.lang = dictationLang;
     recognition.continuous = true;
     recognition.interimResults = true;
 
     recognition.onstart = () => setRecording(true);
     recognition.onend = () => setRecording(false);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onresult = (event: any) => {
+    recognition.onerror = (ev) => {
+      setRecording(false);
+      setErrorMsg(`تنبيه الميكروفون: ${ev.error}`);
+    };
+    recognition.onresult = (event) => {
       let text = '';
       for (let i = 0; i < event.results.length; i++) {
-        text += event.results[i][0].transcript + ' ';
+        text += `${event.results[i][0].transcript} `;
       }
       setTranscript(text.trim());
     };
+
+    recognitionRef.current = recognition;
     recognition.start();
   };
 
-  const handleGenerate = async () => {
+  const handleAnalyzeToReview = async () => {
     if (!transcript.trim()) return;
+    if (recording && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setRecording(false);
+    }
+
     setLoading(true);
+    setErrorMsg(null);
+
     try {
       const res = await fetch('/api/ai-scribe', {
         method: 'POST',
@@ -110,135 +157,402 @@ export function VoiceFullReportModal({
         body: JSON.stringify({
           transcript,
           specialtyId,
-          patient: { fullName: patientName },
+          outputLanguage,
           requestedSections: sections,
         }),
       });
       const json = await res.json();
-      if (json?.ok && json?.report) {
-        onApplyStructuredData(json.report, sections);
-        onClose();
+      if (!json?.ok || !json?.report) {
+        setErrorMsg(json?.error || 'تعذر تحليل الإملاء الصوتي.');
+        return;
       }
+      setProviderUsed(json.providerUsed || json.mode || '');
+      setReviewDraft(json.report as StructuredScribePayload);
+      setRxVerified({});
+    } catch {
+      setErrorMsg('تعذر الاتصال بخدمة التحليل الصوتي.');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleConfirmAndApply = () => {
+    if (!reviewDraft) return;
+    // Only include medications explicitly verified by the physician
+    const approvedMeds = (reviewDraft.prescriptions || []).filter(
+      (_, idx) => rxVerified[idx] === true
+    );
+    onApplyStructuredData(
+      {
+        ...reviewDraft,
+        prescriptions: approvedMeds,
+      },
+      sections
+    );
+    setReviewDraft(null);
+    onClose();
+  };
+
   const SECTION_ITEMS: Array<{ key: keyof AiScribeTargetSections; label: string }> = [
-    { key: 'history', label: 'التاريخ المرضي (History)' },
-    { key: 'examination', label: 'الفحص السريري العام (Examination)' },
-    { key: 'specialClinicalExams', label: 'الفحوصات السريرية الخاصة' },
-    { key: 'specialProcedures', label: 'البروسيجرات الخاصة' },
+    { key: 'history', label: 'التاريخ المرضي (HX)' },
+    { key: 'examination', label: 'الفحص السريري (Exam)' },
+    { key: 'specialClinicalExams', label: 'ملاحظات خاصة (Special)' },
+    { key: 'specialProcedures', label: 'الإجراءات (Procedures)' },
+    { key: 'diagnostics', label: 'التحاليل والأشعة والأنسجة' },
     { key: 'diagnosis', label: 'التشخيص (Diagnosis)' },
-    { key: 'diagnostics', label: 'التحاليل والأشعة (Labs & Imaging)' },
-    { key: 'medications', label: 'الأدوية والوصفة (Medications)' },
-    { key: 'referralLetter', label: 'رسالة التحويل الطبية (Referral)' },
+    { key: 'medications', label: 'الأدوية (Rx)' },
+    { key: 'referralLetter', label: 'الإحالة (Referral)' },
   ];
 
+  const hasUnverifiedMeds =
+    (reviewDraft?.prescriptions?.length || 0) > 0 &&
+    reviewDraft!.prescriptions.some((_, idx) => !rxVerified[idx]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-3xl border border-clinic-border bg-clinic-card p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-clinic-border pb-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-teal-600" />
-            <h3 className="text-base font-extrabold text-clinic-ink">
-              الإدخال الصوتي والذكي المتكامل (AI Scribe)
-            </h3>
+    <div
+      dir="rtl"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-clinic-border bg-clinic-subtle/70 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-clinic-accent text-white">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-clinic-ink">
+                التوثيق الصوتي الطبي الذكي (Iraqi Arabic AI Scribe)
+              </h3>
+              <p className="text-[11px] text-clinic-secondary">
+                المراجع: {patientName} • يفهم اللهجة العراقية ويحولها إلى مصطلحات سريرية مع مراجعة إلزامية قبل الاعتماد
+              </p>
+            </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-clinic-secondary">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl p-1.5 text-clinic-secondary hover:bg-clinic-card hover:text-clinic-ink"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* تحديد الأقسام المطلوب تعبئتها */}
-        <div className="mt-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-clinic-ink">
-              الأقسام المراد توليدها (الافتراضي: الكل متكامل):
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={selectAllSections}
-                className="rounded-lg bg-teal-600/15 px-2.5 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300"
-              >
-                تحديد الكل (متكامل)
-              </button>
-              <button
-                type="button"
-                onClick={selectOnlyReferral}
-                className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300"
-              >
-                رسالة التحويل فقط
-              </button>
-            </div>
-          </div>
+        {/* Body */}
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          {!reviewDraft ? (
+            <>
+              {/* Target Sections */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-clinic-ink">الأقسام المستهدفة:</span>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={dictationLang}
+                      onChange={(e) => setDictationLang(e.target.value as 'ar-IQ' | 'en-US')}
+                      className="logos-input py-1 text-[11px] font-bold"
+                    >
+                      <option value="ar-IQ">إملاء: عربي عراقي (ar-IQ)</option>
+                      <option value="en-US">Dictation: English (en-US)</option>
+                    </select>
+                    <select
+                      value={outputLanguage}
+                      onChange={(e) =>
+                        setOutputLanguage(e.target.value as 'mixed' | 'ar' | 'en')
+                      }
+                      className="logos-input py-1 text-[11px] font-bold"
+                    >
+                      <option value="mixed">الإخراج: طبي مهني (مزدوج)</option>
+                      <option value="en">Output: Medical English</option>
+                      <option value="ar">الإخراج: عربي طبي فصيح</option>
+                    </select>
+                  </div>
+                </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {SECTION_ITEMS.map((item) => {
-              const checked = sections[item.key];
-              return (
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {SECTION_ITEMS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => toggleSection(item.key)}
+                      className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-start text-[11px] font-bold transition ${
+                        sections[item.key]
+                          ? 'border-clinic-accent bg-clinic-accentSoft text-clinic-ink'
+                          : 'border-clinic-border bg-clinic-subtle/40 text-clinic-muted line-through'
+                      }`}
+                    >
+                      <CheckSquare className="h-3.5 w-3.5 shrink-0 text-clinic-accent" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Dictation Area */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-clinic-secondary">
+                    النص المُملى (يُشغّل الميكروفون فقط بأمر صريح منك):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleRecording}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white transition ${
+                      recording
+                        ? 'animate-pulse bg-rose-600 hover:bg-rose-700'
+                        : 'bg-teal-600 hover:bg-teal-700'
+                    }`}
+                  >
+                    {recording ? (
+                      <>
+                        <Square className="h-3.5 w-3.5" />
+                        <span>إيقاف التسجيل</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>بدء التسجيل الصوتي</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <textarea
+                  rows={6}
+                  value={transcript}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  placeholder="مثال باللهجة العراقية: مريض عمره 42 سنة عنده لعبان نفس ومغص قوي بالجهة اليمنى العليا من بطنه صارله يومين ويا سخونة خفيفة، الفحص أظهر علامة مورفي موجبة، نحتاج سونار بطن ووظائف كبد وCBC..."
+                  className="logos-input w-full text-xs leading-relaxed"
+                />
+              </div>
+
+              {errorMsg && (
+                <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-300">
+                  {errorMsg}
+                </div>
+              )}
+            </>
+          ) : (
+            /* Step 2: Mandatory Physician Review & Verification */
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-clinic-accent/30 bg-clinic-accentSoft px-4 py-2.5 text-xs">
+                <div className="flex items-center gap-2 font-bold text-clinic-ink">
+                  <CheckCircle2 className="h-4 w-4 text-clinic-accent" />
+                  <span>
+                    مراجعة الطبيب الإلزامية قبل الحفظ في السجل السريري{' '}
+                    {providerUsed ? `(${providerUsed})` : ''}
+                  </span>
+                </div>
                 <button
-                  key={item.key}
                   type="button"
-                  onClick={() => toggleSection(item.key)}
-                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-start text-[11px] font-bold transition ${
-                    checked
-                      ? 'border-teal-600 bg-teal-600/10 text-clinic-ink'
-                      : 'border-clinic-border bg-clinic-subtle/50 text-clinic-muted line-through'
-                  }`}
+                  onClick={() => setReviewDraft(null)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-clinic-card px-2.5 py-1 text-[11px] font-bold text-clinic-secondary hover:text-clinic-ink"
                 >
-                  <CheckSquare className="h-3.5 w-3.5 shrink-0 text-teal-600" />
-                  <span className="truncate">{item.label}</span>
+                  <RotateCcw className="h-3 w-3" />
+                  <span>العودة للإملاء</span>
                 </button>
-              );
-            })}
-          </div>
+              </div>
+
+              {/* Highlighted Uncertain Transcriptions */}
+              {reviewDraft.uncertainTermsToReview.length > 0 && (
+                <div className="space-y-1.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs">
+                  <div className="flex items-center gap-1.5 font-extrabold text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>عبارات غير مؤكدة تتطلب مراجعة الطبيب (لم يتم التخمين):</span>
+                  </div>
+                  {reviewDraft.uncertainTermsToReview.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg bg-clinic-card/80 px-3 py-1.5 text-[11px]"
+                    >
+                      <strong className="text-amber-700 dark:text-amber-300">
+                        “{item.spokenPhrase}”
+                      </strong>{' '}
+                      <span className="text-clinic-secondary">
+                        ({item.section}) — {item.reason}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Editable Structured Clinical Fields */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-clinic-secondary">
+                    الشكوى الرئيسية (Chief Complaint)
+                  </label>
+                  <input
+                    type="text"
+                    value={reviewDraft.chiefComplaint}
+                    onChange={(e) =>
+                      setReviewDraft({ ...reviewDraft, chiefComplaint: e.target.value })
+                    }
+                    className="logos-input w-full text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-clinic-secondary">
+                    التشخيص المقترح (Diagnosis)
+                  </label>
+                  <input
+                    type="text"
+                    value={reviewDraft.diagnosis}
+                    onChange={(e) =>
+                      setReviewDraft({ ...reviewDraft, diagnosis: e.target.value })
+                    }
+                    className="logos-input w-full text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-clinic-secondary">
+                    تاريخ المرض (HX)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={reviewDraft.historyOfPresentIllness}
+                    onChange={(e) =>
+                      setReviewDraft({
+                        ...reviewDraft,
+                        historyOfPresentIllness: e.target.value,
+                      })
+                    }
+                    className="logos-input w-full text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-clinic-secondary">
+                    الفحص السريري (Examination)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={reviewDraft.examinationFindings}
+                    onChange={(e) =>
+                      setReviewDraft({
+                        ...reviewDraft,
+                        examinationFindings: e.target.value,
+                      })
+                    }
+                    className="logos-input w-full text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Mandatory Medication Verification Table */}
+              {reviewDraft.prescriptions.length > 0 && (
+                <div className="space-y-2 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-rose-700 dark:text-rose-300">
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span>
+                      تأكيد الأدوية والجرعات (لا يُضاف أي دواء دون تأشير واعتماد الطبيب صراحةً):
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {reviewDraft.prescriptions.map((med, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-1 gap-2 rounded-xl border border-clinic-border bg-clinic-card p-2.5 text-xs sm:grid-cols-12"
+                      >
+                        <label className="flex items-center gap-1.5 font-bold text-clinic-ink sm:col-span-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(rxVerified[idx])}
+                            onChange={(e) =>
+                              setRxVerified((prev) => ({
+                                ...prev,
+                                [idx]: e.target.checked,
+                              }))
+                            }
+                            className="h-4 w-4 accent-teal-600"
+                          />
+                          <span>اعتماد</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={med.drugName}
+                          onChange={(e) => {
+                            const next = [...reviewDraft.prescriptions];
+                            next[idx] = { ...next[idx], drugName: e.target.value };
+                            setReviewDraft({ ...reviewDraft, prescriptions: next });
+                          }}
+                          placeholder="Drug name"
+                          className="logos-input sm:col-span-4"
+                        />
+                        <input
+                          type="text"
+                          value={med.dosage}
+                          onChange={(e) => {
+                            const next = [...reviewDraft.prescriptions];
+                            next[idx] = { ...next[idx], dosage: e.target.value };
+                            setReviewDraft({ ...reviewDraft, prescriptions: next });
+                          }}
+                          placeholder="Dose"
+                          className="logos-input sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={med.route}
+                          onChange={(e) => {
+                            const next = [...reviewDraft.prescriptions];
+                            next[idx] = { ...next[idx], route: e.target.value };
+                            setReviewDraft({ ...reviewDraft, prescriptions: next });
+                          }}
+                          placeholder="Route"
+                          className="logos-input sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={med.frequency}
+                          onChange={(e) => {
+                            const next = [...reviewDraft.prescriptions];
+                            next[idx] = { ...next[idx], frequency: e.target.value };
+                            setReviewDraft({ ...reviewDraft, prescriptions: next });
+                          }}
+                          placeholder="Frequency"
+                          className="logos-input sm:col-span-2"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* التسجيل الصوتي أو النص */}
-        <div className="mt-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-clinic-secondary">
-              تحدث أو اكتب ملاحظات الحالة (بالعربية أو الإنكليزية):
-            </span>
-            <button
-              type="button"
-              onClick={handleStartVoiceRecognition}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white ${
-                recording ? 'bg-rose-600 animate-pulse' : 'bg-teal-600 hover:bg-teal-700'
-              }`}
-            >
-              {recording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-              <span>{recording ? 'جاري الاستماع...' : 'بدء الإدخال الصوتي'}</span>
-            </button>
-          </div>
-
-          <textarea
-            rows={5}
-            value={transcript}
-            onChange={(e) => setTranscript(e.target.value)}
-            placeholder="مثال: مريض عمره 45 سنة يشكو من ألم في الربع العلوي الأيمن للبطن، الفحص أظهر علامة مورفي إيجابية، نحتاج سونار بطن وتحليل وظائف كبد، وإعداد رسالة تحويل إلى استشاري الجراحة العامة..."
-            className="logos-input w-full text-xs leading-relaxed"
-          />
-        </div>
-
-        <div className="mt-4 flex justify-end gap-2">
+        {/* Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-clinic-border bg-clinic-subtle/50 px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-clinic-border px-4 py-2 text-xs font-bold text-clinic-secondary"
+            className="rounded-xl border border-clinic-border bg-clinic-card px-4 py-2 text-xs font-bold text-clinic-secondary hover:text-clinic-ink"
           >
             إلغاء
           </button>
-          <button
-            type="button"
-            disabled={loading || !transcript.trim()}
-            onClick={handleGenerate}
-            className="logos-btn-primary rounded-xl px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
-          >
-            {loading ? 'جاري التحليل والتوزيع...' : 'توزيع البيانات على الأقسام المحددة'}
-          </button>
+
+          {!reviewDraft ? (
+            <button
+              type="button"
+              disabled={loading || !transcript.trim()}
+              onClick={handleAnalyzeToReview}
+              className="logos-btn-primary rounded-xl px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
+            >
+              {loading ? 'جاري التحليل والهيكلة...' : 'تحليل ومراجعة قبل الإدراج'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleConfirmAndApply}
+              className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>
+                {hasUnverifiedMeds
+                  ? 'اعتماد الأقسام (تجاهل الأدوية غير المؤشرة)'
+                  : 'اعتماد وإدراج البيانات في ملف المريض'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>
