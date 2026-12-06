@@ -58,7 +58,23 @@ import {
   UnifiedAppointment,
   UnifiedPatient,
 } from '@/types/clinic-platform';
+import { ConsultationWorkflowPanel } from '@/components/consultation/ConsultationWorkflowPanel';
 
+// Inside the Doctor Room main clinical workspace column:
+<ConsultationWorkflowPanel
+  clinicSettings={clinicSettings}
+  patient={activePatient}
+  visit={activeVisit}
+  onChangeVisit={(updatedVisit) => {
+    setActiveVisit(updatedVisit);
+    // Persist to local-sync encounter draft without losing session on room switch
+    saveEncounterDraft(updatedVisit);
+  }}
+  onActiveFieldChange={(stage, field) => {
+    setActiveClinicalContext({ stage, field });
+  }}
+  lang={clinicSettings.language || 'ar'}
+/>
 type WorkspaceSection =
   | 'workspace'
   | 'anatomical_models'
