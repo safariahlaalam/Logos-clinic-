@@ -66,26 +66,32 @@ type SyncMutationBody =
       };
     };
 
-export async function GET() {
-  const session = await getServerLanSession();
-  const snapshot = lanSyncStore.getSnapshot();
-
-  // Redact clinical encounter details if secretary lacks doctor-workspace read permission
+function sanitizeSnapshotForRole(
+  role: PlatformRole,
+  snapshot: ReturnType<typeof lanSyncStore.getSnapshot>
+) {
   const canReadClinical = hasClinicPermission(
-    session.role,
+    role,
     'read_clinical_records',
     snapshot.accessPolicy
   );
 
+  return canReadClinical
+    ? snapshot
+    : {
+        ...snapshot,
+        encounters: {},
+      };
+}
+
+export async function GET() {
+  const session = await getServerLanSession();
+  const snapshot = lanSyncStore.getSnapshot();
+
   return NextResponse.json({
     ok: true,
     session,
-    snapshot: canReadClinical
-      ? snapshot
-      : {
-          ...snapshot,
-          encounters: {},
-        },
+    snapshot: sanitizeSnapshotForRole(session.role, snapshot),
   });
 }
 
@@ -120,7 +126,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         session: updatedSession,
-        snapshot: currentSnapshot,
+        snapshot: sanitizeSnapshotForRole(updatedSession.role, currentSnapshot),
       });
     }
 
@@ -135,7 +141,7 @@ export async function POST(req: NextRequest) {
           ok: false,
           code: 'VERSION_CONFLICT',
           error: 'Workspace was updated on another terminal. Reloading latest state.',
-          snapshot: currentSnapshot,
+          snapshot: sanitizeSnapshotForRole(currentSession.role, currentSnapshot),
         },
         { status: 409 }
       );
@@ -164,7 +170,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         session: currentSession,
-        snapshot: result.snapshot,
+        snapshot: sanitizeSnapshotForRole(currentSession.role, result.snapshot),
         patient: result.patient,
         appointment: result.appointment,
       });
@@ -193,7 +199,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         session: currentSession,
-        snapshot: updated,
+        snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
     }
 
@@ -215,7 +221,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         session: currentSession,
-        snapshot: updated,
+        snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
     }
 
@@ -237,7 +243,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         session: currentSession,
-        snapshot: updated,
+        snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
     }
 
