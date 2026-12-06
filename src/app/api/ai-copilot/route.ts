@@ -32,6 +32,16 @@ export type ActiveClinicalSection =
   | 'referral'
   | 'general';
 
+const VALID_ACTIVE_SECTIONS = new Set<ActiveClinicalSection>([
+  'hx',
+  'examination',
+  'investigations',
+  'diagnosis',
+  'prescription',
+  'referral',
+  'general',
+]);
+
 export interface DifferentialDiagnosisItem {
   diagnosis: string;
   icd10?: string;
@@ -108,6 +118,32 @@ function scrubPiiText(text: string, patientName?: string): string {
   return cleaned;
 }
 
+function sanitizeActiveSection(value: unknown): ActiveClinicalSection {
+  return typeof value === 'string' &&
+    VALID_ACTIVE_SECTIONS.has(value as ActiveClinicalSection)
+    ? (value as ActiveClinicalSection)
+    : 'general';
+}
+
+function sanitizePrescriptions(raw: unknown): CandidatePrescriptionItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+    )
+    .map((rx) => ({
+      drugName: String(rx.drugName || rx.genericName || '').trim(),
+      genericName: rx.genericName ? String(rx.genericName).trim() : undefined,
+      strength: rx.strength ? String(rx.strength).trim() : undefined,
+      dose: rx.dose ? String(rx.dose).trim() : undefined,
+      route: rx.route ? String(rx.route).trim() : undefined,
+      frequency: rx.frequency ? String(rx.frequency).trim() : undefined,
+      duration: rx.duration ? String(rx.duration).trim() : undefined,
+    }))
+    .filter((rx) => rx.drugName.length > 0 || (rx.genericName?.length ?? 0) > 0);
+}
+
 function buildEnglishSearchQuery(
   message: string,
   snapshot: ClinicalInputSnapshot
@@ -147,9 +183,24 @@ function parseJsonSafely<T>(raw: string): T | null {
   }
 }
 
+function makeFindingSignature(finding: {
+  severity: string;
+  drugName?: string;
+  titleEn?: string;
+}): string {
+  return `${finding.severity}|${String(finding.drugName || '').trim().toLowerCase()}|${String(finding.titleEn || '').trim().toLowerCase()}`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerLanSession();
+    if (!session || !session.role || session.role === 'guest') {
+      return NextResponse.json(
+        { ok: false, error: 'Unauthorized: authentication required.' },
+        { status: 401 }
+      );
+    }
+
     const lanSnap = lanSyncStore.getSnapshot();
     if (
       !hasClinicPermission(
@@ -191,25 +242,32 @@ export async function POST(req: NextRequest) {
 
     const language: 'ar' | 'en' = body.language === 'en' ? 'en' : 'ar';
     const specialtyId = (body.specialtyId || 'internal_medicine') as SpecialtyId;
-    const activeSection = (body.activeSection || 'general') as ActiveClinicalSection;
-    const activeField = String(body.activeField || '').slice(0, 80);
+    const activeSection = sanitizeActiveSection(body.activeSection);
+    const activeField = String(body.activeField || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 80);
     const enableResearchRag = body.enableResearchRag !== false;
 
-    const rawSnapshot = (body.clinicalSnapshot || {}) as ClinicalInputSnapshot;
-    const rawSnapshotRecord = rawSnapshot as unknown as Record<string, unknown>;
+    const rawSnapshotObj =
+      body.clinicalSnapshot &&
+      typeof body.clinicalSnapshot === 'object' &&
+      !Array.isArray(body.clinicalSnapshot)
+        ? (body.clinicalSnapshot as Record<string, unknown>)
+        : {};
+    const rawSnapshot = rawSnapshotObj as unknown as ClinicalInputSnapshot;
+
     const patientNameForScrub =
-      typeof rawSnapshotRecord.patientName === 'string'
-        ? rawSnapshotRecord.patientName
-        : typeof rawSnapshotRecord.fullName === 'string'
-          ? rawSnapshotRecord.fullName
+      typeof rawSnapshotObj.patientName === 'string'
+        ? rawSnapshotObj.patientName
+        : typeof rawSnapshotObj.fullName === 'string'
+          ? rawSnapshotObj.fullName
           : undefined;
 
-    const currentPrescriptions = Array.isArray(body.currentPrescriptions)
-      ? (body.currentPrescriptions as CandidatePrescriptionItem[])
-      : [];
+    const currentPrescriptions = sanitizePrescriptions(body.currentPrescriptions);
 
     // 1. Privacy Guard: De-identify snapshot, message, history, and prescriptions
-    const deidentifiedSnapshot = deidentifyClinicalContext(rawSnapshotRecord);
+    const deidentifiedSnapshot = deidentifyClinicalContext(rawSnapshotObj);
     const safeMessage = scrubPiiText(rawMessage, patientNameForScrub);
     const safeHistory = Array.isArray(body.history)
       ? body.history
@@ -242,6 +300,9 @@ export async function POST(req: NextRequest) {
     const baselineSafety = evaluatePrescriptionSafetyGate(
       rawSnapshot,
       currentPrescriptions
+    );
+    const baselineFindingSignatures = new Set(
+      baselineSafety.findings.map((f) => makeFindingSignature(f))
     );
 
     // 3. Modular Evidence Retrieval (PubMed + ClinicalTrials + OpenFDA across up to 3 drugs)
@@ -279,7 +340,6 @@ export async function POST(req: NextRequest) {
         mergedCitations.map((c) => c.pmid || c.nctId || c.url || c.title)
       );
 
-      // Query OpenFDA for additional active prescription drugs (up to 2 more)
       if (drugKeywords.length > 1) {
         const extraResults = await Promise.allSettled(
           drugKeywords.slice(1).map((drugKw) =>
@@ -432,17 +492,28 @@ ${safeMessage}`;
     }
 
     // 5. Enforce Deterministic Safety Gate on EACH AI-proposed alternative individually
+    // Isolate findings triggered specifically by adding each alternative so baseline draft issues
+    // do not falsely mark safe alternatives as BLOCK.
     const rawAlternatives = Array.isArray(parsedAi.treatmentAlternatives)
-      ? parsedAi.treatmentAlternatives.slice(0, 3)
+      ? parsedAi.treatmentAlternatives
+          .filter(
+            (alt): alt is TreatmentAlternativeItem =>
+              Boolean(alt) &&
+              typeof alt === 'object' &&
+              typeof alt.genericName === 'string' &&
+              alt.genericName.trim().length > 0
+          )
+          .slice(0, 3)
       : [];
 
     const validatedAlternatives: TreatmentAlternativeItem[] = rawAlternatives.map(
       (alt) => {
+        const genericName = alt.genericName.trim();
         const altSafety = evaluatePrescriptionSafetyGate(rawSnapshot, [
           ...currentPrescriptions,
           {
-            drugName: alt.genericName,
-            genericName: alt.genericName,
+            drugName: genericName,
+            genericName,
             strength: alt.strength,
             dose: alt.dose,
             route: alt.route,
@@ -451,17 +522,35 @@ ${safeMessage}`;
           },
         ]);
 
+        const normalizedAltName = genericName.toLowerCase();
+        const altSpecificFindings = altSafety.findings.filter((f) => {
+          const isNewFinding = !baselineFindingSignatures.has(
+            makeFindingSignature(f)
+          );
+          const referencesAlt =
+            String(f.drugName || '').toLowerCase().includes(normalizedAltName);
+          return isNewFinding || referencesAlt;
+        });
+
         const topFinding =
-          altSafety.findings.find((f) => f.severity === 'BLOCK') ||
-          altSafety.findings.find((f) => f.severity === 'WARN');
+          altSpecificFindings.find((f) => f.severity === 'BLOCK') ||
+          altSpecificFindings.find((f) => f.severity === 'WARN');
+
+        const altSafetyStatus: 'PASS' | 'WARN' | 'BLOCK' =
+          altSpecificFindings.some((f) => f.severity === 'BLOCK')
+            ? 'BLOCK'
+            : altSpecificFindings.some((f) => f.severity === 'WARN')
+              ? 'WARN'
+              : 'PASS';
 
         return {
           ...alt,
+          genericName,
           contraindications: Array.isArray(alt.contraindications)
             ? alt.contraindications
             : [],
           precautions: Array.isArray(alt.precautions) ? alt.precautions : [],
-          safetyStatus: altSafety.overallStatus,
+          safetyStatus: altSafetyStatus,
           safetyReason: topFinding
             ? language === 'ar'
               ? topFinding.titleAr
