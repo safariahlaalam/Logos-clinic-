@@ -1,32 +1,128 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <filter id="whiteGlow" x="-25%" y="-25%" width="150%" height="150%">
-      <feGaussianBlur stdDeviation="4" result="blur" />
+    <radialGradient id="bgGrad" cx="50%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#072227"/>
+      <stop offset="55%" stop-color="#030d10"/>
+      <stop offset="100%" stop-color="#010406"/>
+    </radialGradient>
+
+    <linearGradient id="cyanNeon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ccfbf1"/>
+      <stop offset="45%" stop-color="#5eead4"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+
+    <linearGradient id="letterGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="50%" stop-color="#99f6e4"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+
+    <radialGradient id="apexGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="40%" stop-color="#5eead4" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#0d9488" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="outerGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
       <feMerge>
-        <feMergeNode in="blur" />
-        <feMergeNode in="SourceGraphic" />
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
   </defs>
 
-  <!-- خلفية دائرية سوداء -->
-  <circle cx="100" cy="100" r="96" fill="#050505" />
+  <!-- Obsidian Rounded App Background -->
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)"/>
 
-  <!-- الحلقة البيضاء المتوهجة -->
-  <circle
-    cx="100"
-    cy="100"
-    r="78"
-    fill="none"
-    stroke="#FFFFFF"
-    stroke-width="5"
-    filter="url(#whiteGlow)"
-  />
+  <!-- Glowing Neon Outer Ring -->
+  <circle cx="256" cy="256" r="196" stroke="#2dd4bf" stroke-width="18" stroke-opacity="0.22" filter="url(#outerGlow)"/>
+  <circle cx="256" cy="256" r="196" stroke="url(#cyanNeon)" stroke-width="11" filter="url(#softGlow)"/>
+  <circle cx="256" cy="256" r="196" stroke="#f0fdfa" stroke-width="3" stroke-opacity="0.9"/>
 
-  <!-- رمز Lambda الكلاسيكي الأبيض -->
-  <path
-    d="M100 54 L67 134 H58 V142 H84 V134 H76 L98 79 L121 134 H112 V142 H142 V134 H133 L100 54 Z"
-    fill="#FFFFFF"
-    filter="url(#whiteGlow)"
-  />
+  <!-- Stylized Serif "A" / Lambda Frame -->
+  <g filter="url(#softGlow)">
+    <!-- Left Leg -->
+    <path
+      d="M242 132 L166 330 C162 340 155 344 142 344 L132 344 L132 354 L208 354 L208 344 L198 344 C188 344 185 338 189 327 L256 154 L242 132 Z"
+      fill="url(#letterGrad)"
+    />
+    <!-- Right Leg -->
+    <path
+      d="M270 132 L346 330 C350 340 357 344 370 344 L380 344 L380 354 L304 354 L304 344 L314 344 C324 344 327 338 323 327 L256 154 L270 132 Z"
+      fill="url(#letterGrad)"
+    />
+    <!-- Apex Cap -->
+    <path d="M240 132 L272 132 L256 164 Z" fill="#f0fdfa"/>
+
+    <!-- ECG Heartbeat Pulse Notches on Left & Right Legs -->
+    <path
+      d="M172 252 L190 252 L197 236 L205 267 L213 252 L224 252"
+      stroke="#041518"
+      stroke-width="6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M172 252 L190 252 L197 236 L205 267 L213 252 L224 252"
+      stroke="#ccfbf1"
+      stroke-width="3.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <path
+      d="M288 252 L299 252 L307 267 L315 236 L322 252 L340 252"
+      stroke="#041518"
+      stroke-width="6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M288 252 L299 252 L307 267 L315 236 L322 252 L340 252"
+      stroke="#ccfbf1"
+      stroke-width="3.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- Subtle Starlight Flare at Apex (No Cross Above) -->
+  <circle cx="256" cy="134" r="34" fill="url(#apexGlow)"/>
+
+  <!-- Central Medical Staff & Intertwined Serpents -->
+  <g filter="url(#softGlow)">
+    <!-- Staff Knob & Rod -->
+    <circle cx="256" cy="176" r="9" fill="#f0fdfa" stroke="#2dd4bf" stroke-width="2.5"/>
+    <path d="M253 185 L259 185 L257.5 344 L256 356 L254.5 344 Z" fill="url(#letterGrad)"/>
+
+    <!-- Left Serpent Coil -->
+    <path
+      d="M244 198 C222 192 216 218 240 228 C272 240 282 258 256 274 C232 288 236 308 256 318 C268 324 266 334 256 338"
+      stroke="url(#cyanNeon)"
+      stroke-width="8"
+      stroke-linecap="round"
+      fill="none"
+    />
+    <circle cx="242" cy="198" r="5" fill="#f0fdfa"/>
+
+    <!-- Right Serpent Coil -->
+    <path
+      d="M268 198 C290 192 296 218 272 228 C240 240 230 258 256 274 C280 288 276 308 256 318 C244 324 246 334 256 338"
+      stroke="#99f6e4"
+      stroke-width="7"
+      stroke-linecap="round"
+      fill="none"
+    />
+    <circle cx="270" cy="198" r="5" fill="#f0fdfa"/>
+  </g>
 </svg>
