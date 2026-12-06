@@ -67,17 +67,19 @@ export interface ConsultationWorkflowPanelProps {
 
 const STAGE_ITEMS: Array<{
   id: ConsultationStageId;
+  /** Short labels are shown in the step bar; full labels go in tooltip + aria. */
   shortLabel: string;
+  shortLabelAr: string;
   labelAr: string;
   labelEn: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'hx', shortLabel: 'HX', labelAr: 'التاريخ المرضي', labelEn: 'Patient History (HX)', icon: History },
-  { id: 'examination', shortLabel: 'Exam', labelAr: 'الفحص السريري', labelEn: 'Clinical Examination', icon: Stethoscope },
-  { id: 'investigations', shortLabel: 'Investigations', labelAr: 'الفحوصات والخاصة', labelEn: 'Investigations & Special', icon: FlaskConical },
-  { id: 'diagnosis', shortLabel: 'Diagnosis', labelAr: 'التشخيص', labelEn: 'Diagnosis', icon: ClipboardList },
-  { id: 'prescription', shortLabel: 'Rx', labelAr: 'الوصفة والعلاج', labelEn: 'Prescription & Treatment', icon: Pill },
-  { id: 'referral', shortLabel: 'Referral', labelAr: 'الإحالة', labelEn: 'Referral', icon: Share2 },
+  { id: 'hx', shortLabel: 'HX', shortLabelAr: 'التاريخ', labelAr: 'التاريخ المرضي', labelEn: 'Patient History (HX)', icon: History },
+  { id: 'examination', shortLabel: 'Exam', shortLabelAr: 'الفحص', labelAr: 'الفحص السريري', labelEn: 'Clinical Examination', icon: Stethoscope },
+  { id: 'investigations', shortLabel: 'Investigations', shortLabelAr: 'الفحوصات', labelAr: 'الفحوصات والطلبات الخاصة', labelEn: 'Investigations & Special', icon: FlaskConical },
+  { id: 'diagnosis', shortLabel: 'Diagnosis', shortLabelAr: 'التشخيص', labelAr: 'التشخيص', labelEn: 'Diagnosis', icon: ClipboardList },
+  { id: 'prescription', shortLabel: 'Prescription', shortLabelAr: 'الوصفة', labelAr: 'الوصفة والعلاج', labelEn: 'Prescription & Treatment', icon: Pill },
+  { id: 'referral', shortLabel: 'Referral', shortLabelAr: 'الإحالة', labelAr: 'الإحالة', labelEn: 'Referral', icon: Share2 },
 ];
 
 export function ConsultationWorkflowPanel({
@@ -625,19 +627,22 @@ export function ConsultationWorkflowPanel({
               title={`${idx + 1}. ${isAr ? stage.labelAr : stage.labelEn}`}
               aria-label={isAr ? stage.labelAr : stage.labelEn}
               onClick={() => handleStageSelect(stage.id)}
-              className={`group relative flex min-w-0 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-extrabold transition ${
+              // Never shrinks below its label: when space runs out the row
+              // scrolls horizontally instead of cutting text off. On smaller
+              // screens the icon stacks above the label to stay compact.
+              className={`group relative flex flex-1 shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-extrabold transition xl:flex-row xl:gap-1.5 xl:px-2.5 xl:py-2.5 xl:text-xs ${
                 active
                   ? 'logos-btn-primary shadow-sm'
                   : 'text-clinic-secondary hover:bg-clinic-subtle hover:text-clinic-ink'
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate whitespace-nowrap">
-                {isAr ? stage.labelAr : stage.shortLabel}
+              <span className="whitespace-nowrap leading-tight">
+                {isAr ? stage.shortLabelAr : stage.shortLabel}
               </span>
               {badgeCount > 0 && (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                  className={`absolute end-1 top-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black leading-none xl:static ${
                     active
                       ? 'bg-white/20 text-white'
                       : 'bg-clinic-accentSoft text-clinic-accent'

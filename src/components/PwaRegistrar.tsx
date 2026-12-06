@@ -2,12 +2,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { isDeviceRemotelyWiped } from "@/lib/license-guard";
 
+// Licensing is enforced server-side by /api/license (see LicenseGate);
+// this component only registers the offline service worker.
 export default function PwaRegistrar() {
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (isDeviceRemotelyWiped()) return;
 
     if ("serviceWorker" in window.navigator) {
       window.navigator.serviceWorker
