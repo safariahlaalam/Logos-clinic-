@@ -1,5 +1,33 @@
 export type UiLanguage = 'ar' | 'en';
 
+export type PatientGender = 'male' | 'female';
+
+export type CurrencyCode = 'IQD' | 'USD';
+
+export type PaperSize = 'A5' | 'A4';
+
+/**
+ * Known clinical specialty identifiers with an open string fallback so custom
+ * specialty modules in `src/lib/specialties.ts` remain compatible without
+ * introducing circular imports.
+ */
+export type SpecialtyId =
+  | 'internal_medicine'
+  | 'cardiology'
+  | 'neurology'
+  | 'ophthalmology'
+  | 'dentistry'
+  | 'dermatology'
+  | 'pulmonology'
+  | 'orthopedics'
+  | 'general_surgery'
+  | 'ent'
+  | 'urology'
+  | 'obgyn'
+  | 'pediatrics'
+  | 'family_medicine'
+  | (string & {});
+
 export type MedicalThemeColorId =
   | 'teal'
   | 'emerald'
@@ -83,39 +111,102 @@ export type WorkspaceSectionId =
 
 export type SubscriptionPlanId = 'starter' | 'pro' | 'pro_ai' | 'enterprise';
 
+export interface SubscriptionPlanConfig {
+  id: SubscriptionPlanId;
+  nameAr: string;
+  nameEn: string;
+  monthlyIqd: number;
+  yearlyIqd: number;
+  extraDoctorMonthlyIqd: number;
+  badgeAr?: string;
+  featuresAr: string[];
+}
+
+/**
+ * Single source of truth for subscription pricing across catalog UI and
+ * `calculateSubscriptionPrice`. Enterprise is standardized at 150,000 IQD/mo
+ * (1,440,000 IQD/yr with the 20% annual discount).
+ */
+export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
+  {
+    id: 'starter',
+    nameAr: 'الباقة الأساسية (Starter)',
+    nameEn: 'Starter Clinic',
+    monthlyIqd: 35000,
+    yearlyIqd: 336000,
+    extraDoctorMonthlyIqd: 15000,
+    featuresAr: [
+      'سجل مرضى إلكتروني غير محدود (EMR)',
+      'طباعة الوصفات A5 والتقارير A4 مع الشعار والختم',
+      'إدارة الطابور والمواعيد اليومية',
+    ],
+  },
+  {
+    id: 'pro',
+    nameAr: 'الباقة الاحترافية (Pro)',
+    nameEn: 'Pro Specialty',
+    monthlyIqd: 60000,
+    yearlyIqd: 576000,
+    extraDoctorMonthlyIqd: 25000,
+    featuresAr: [
+      'جميع ميزات الباقة الأساسية',
+      'استوديو التشريح 3D فائق الدقة والتقطيع الداخلي',
+      'ربط حاسبة الاستقبال والسكرتير المباشر',
+    ],
+  },
+  {
+    id: 'pro_ai',
+    nameAr: 'الباقة الذكية المتكاملة (Pro AI)',
+    nameEn: 'Pro AI Suite',
+    monthlyIqd: 85000,
+    yearlyIqd: 816000,
+    extraDoctorMonthlyIqd: 35000,
+    badgeAr: 'الأكثر اختياراً',
+    featuresAr: [
+      'الإدخال الصوتي الشامل بالذكاء الاصطناعي (AI Scribe)',
+      'مساعد القرار السريري والتنبيهات الدوائية (AI Copilot)',
+      'أتمتة رسائل وتذكيرات واتساب للمراجعين',
+    ],
+  },
+  {
+    id: 'enterprise',
+    nameAr: 'باقة المراكز والمجمعات الطبية (Enterprise)',
+    nameEn: 'Medical Center Enterprise',
+    monthlyIqd: 150000,
+    yearlyIqd: 1440000,
+    extraDoctorMonthlyIqd: 30000,
+    featuresAr: [
+      'تعدد العيادات والاختصاصات والأطباء',
+      'التحليل المالي المتقدم وتقارير الأرباح',
+      'دعم فني مخصص ونسخ احتياطي سحابي',
+    ],
+  },
+];
+
 export interface SubscriptionPricingResult {
   monthlyIqd: number;
   yearlyIqd: number;
   perExtraDoctorMonthlyIqd: number;
 }
 
-const PLAN_BASE_PRICES_IQD: Record<
-  SubscriptionPlanId,
-  { monthly: number; extraDoctorMonthly: number }
-> = {
-  starter: { monthly: 35000, extraDoctorMonthly: 15000 },
-  pro: { monthly: 60000, extraDoctorMonthly: 25000 },
-  pro_ai: { monthly: 85000, extraDoctorMonthly: 35000 },
-  enterprise: { monthly: 140000, extraDoctorMonthly: 30000 },
-};
-
 export function calculateSubscriptionPrice(
   tier: SubscriptionPlanId,
   doctorsCount = 1
 ): SubscriptionPricingResult {
   const safeDoctors = Math.max(1, Math.round(doctorsCount || 1));
-  const plan = PLAN_BASE_PRICES_IQD[tier] || PLAN_BASE_PRICES_IQD.pro_ai;
+  const fallbackPlan = SUBSCRIPTION_PLANS_CATALOG[2]; // pro_ai
+  const plan =
+    SUBSCRIPTION_PLANS_CATALOG.find((item) => item.id === tier) ?? fallbackPlan;
 
   const extraDoctors = Math.max(0, safeDoctors - 1);
-  const monthlyIqd = plan.monthly + extraDoctors * plan.extraDoctorMonthly;
-
+  const monthlyIqd = plan.monthlyIqd + extraDoctors * plan.extraDoctorMonthlyIqd;
   const rawYearly = monthlyIqd * 12 * 0.8;
   const yearlyIqd = Math.round(rawYearly / 1000) * 1000;
 
   return {
     monthlyIqd,
     yearlyIqd,
-    perExtraDoctorMonthlyIqd: plan.extraDoctorMonthly,
+    perExtraDoctorMonthlyIqd: plan.extraDoctorMonthlyIqd,
   };
 }
 
@@ -191,7 +282,7 @@ export interface ConsultationRecord {
   patientId: string;
   patientName: string;
   patientAge: string;
-  patientGender: 'male' | 'female';
+  patientGender: PatientGender;
   patientPhone: string;
   date: string;
   chiefComplaint: string;
@@ -208,7 +299,7 @@ export interface PatientRecord {
   id: string;
   fullName: string;
   age: string;
-  gender: 'male' | 'female';
+  gender: PatientGender;
   phone: string;
   bloodGroup?: string;
   allergies: string;
@@ -227,33 +318,118 @@ export interface FinancialEntry {
   amountIqd: number;
 }
 
+export interface DoctorDrugTemplateItem {
+  drugName: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions: string;
+}
+
+export interface DoctorDrugTemplate {
+  id: string;
+  templateNumber: number; // رقم القالب في أرشيف الطبيب (1, 2, 3...)
+  title: string;
+  items: DoctorDrugTemplateItem[];
+  createdAt: string;
+}
+
 export interface ClinicSettings {
+  clinicName: string;
   clinicNameAr: string;
   clinicNameEn: string;
+  doctorName: string;
   doctorNameAr: string;
   doctorNameEn: string;
+  specialtyId: SpecialtyId;
   specialtyAr: string;
   specialtyEn: string;
   phone: string;
   addressAr: string;
+  consultationFee: number;
   defaultConsultationFeeIqd: number;
+  currency: CurrencyCode;
+  paperSize: PaperSize;
   themeColorId: MedicalThemeColorId;
-  paperSize: 'A5' | 'A4';
+  language: UiLanguage;
+  googleReviewUrl?: string;
+  /** Empty falls back to the default LOGOS Lambda (Λ) emblem. */
+  clinicLogoDataUrl?: string;
+  /** Clinic stamp image rendered at the bottom of printed prescriptions. */
+  clinicStampDataUrl?: string;
+  /** Stamp opacity from 0 to 1 (defaults to 0.9). */
+  stampOpacity?: number;
+  /** Physician's custom manual prescription templates. */
+  customDrugTemplates?: DoctorDrugTemplate[];
+  /** Quick-access lab shortcuts displayed in the top bar. */
+  frequentLabShortcuts?: string[];
 }
 
 export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
+  clinicName: 'عيادة لوغوس التخصصية',
   clinicNameAr: 'عيادة لوغوس التخصصية',
   clinicNameEn: 'logos clinic',
+  doctorName: 'د. الطبيب الاستشاري',
   doctorNameAr: 'د. الطبيب الاستشاري',
   doctorNameEn: 'Dr. Consultant Physician',
+  specialtyId: 'internal_medicine',
   specialtyAr: 'الطب الباطني والتشخيص السريري',
   specialtyEn: 'Internal Medicine & Clinical Diagnostics',
   phone: '0770-000-9922',
   addressAr: 'العراق — مجمع العيادات التخصصية',
+  consultationFee: 25000,
   defaultConsultationFeeIqd: 25000,
-  themeColorId: 'teal',
+  currency: 'IQD',
   paperSize: 'A5',
+  themeColorId: 'teal',
+  language: 'ar',
+  stampOpacity: 0.9,
+  customDrugTemplates: [],
+  frequentLabShortcuts: [],
 };
+
+/**
+ * Safely hydrates partial or legacy `ClinicSettings` payloads (e.g. from
+ * localStorage or older exports) while keeping aliased fields synchronized.
+ */
+export function normalizeClinicSettings(
+  partial?: Partial<ClinicSettings> | null
+): ClinicSettings {
+  if (!partial) return { ...DEFAULT_CLINIC_SETTINGS };
+
+  const clinicNameAr =
+    partial.clinicNameAr ?? partial.clinicName ?? DEFAULT_CLINIC_SETTINGS.clinicNameAr;
+  const doctorNameAr =
+    partial.doctorNameAr ?? partial.doctorName ?? DEFAULT_CLINIC_SETTINGS.doctorNameAr;
+  const resolvedFee =
+    typeof partial.consultationFee === 'number' && Number.isFinite(partial.consultationFee)
+      ? partial.consultationFee
+      : typeof partial.defaultConsultationFeeIqd === 'number' &&
+          Number.isFinite(partial.defaultConsultationFeeIqd)
+        ? partial.defaultConsultationFeeIqd
+        : DEFAULT_CLINIC_SETTINGS.defaultConsultationFeeIqd;
+
+  return {
+    ...DEFAULT_CLINIC_SETTINGS,
+    ...partial,
+    clinicName: partial.clinicName ?? clinicNameAr,
+    clinicNameAr,
+    doctorName: partial.doctorName ?? doctorNameAr,
+    doctorNameAr,
+    consultationFee: resolvedFee,
+    defaultConsultationFeeIqd: resolvedFee,
+    stampOpacity:
+      typeof partial.stampOpacity === 'number' && Number.isFinite(partial.stampOpacity)
+        ? Math.min(1, Math.max(0, partial.stampOpacity))
+        : DEFAULT_CLINIC_SETTINGS.stampOpacity,
+    customDrugTemplates: Array.isArray(partial.customDrugTemplates)
+      ? partial.customDrugTemplates
+      : DEFAULT_CLINIC_SETTINGS.customDrugTemplates,
+    frequentLabShortcuts: Array.isArray(partial.frequentLabShortcuts)
+      ? partial.frequentLabShortcuts
+      : DEFAULT_CLINIC_SETTINGS.frequentLabShortcuts,
+  };
+}
 
 export interface PediatricDoseResult {
   singleDoseMg: number;
@@ -286,115 +462,3 @@ export function calculatePediatricDose(params: {
     singleDoseMl,
   };
 }
-// src/types/logos.ts (الإضافات والتحديثات الأساسية)
-
-export interface DoctorDrugTemplateItem {
-  drugName: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
-  instructions: string;
-}
-
-export interface DoctorDrugTemplate {
-  id: string;
-  templateNumber: number; // رقم القالب في أرشيف الطبيب (1, 2, 3...)
-  title: string;
-  items: DoctorDrugTemplateItem[];
-  createdAt: string;
-}
-
-export interface ClinicSettings {
-  clinicName: string;
-  clinicNameAr: string;
-  clinicNameEn: string;
-  doctorName: string;
-  doctorNameAr: string;
-  doctorNameEn: string;
-  specialtyId: SpecialtyId;
-  specialtyAr: string;
-  phone: string;
-  addressAr: string;
-  consultationFee: number;
-  defaultConsultationFeeIqd: number;
-  currency: 'IQD' | 'USD';
-  paperSize: 'A5' | 'A4';
-  themeColorId: MedicalThemeColorId;
-  language: UiLanguage;
-  googleReviewUrl?: string;
-  // الشعار والختم
-  clinicLogoDataUrl?: string;  // إذا كان فارغاً يُستخدم شعار لوغوس لامدا (Λ) الافتراضي
-  clinicStampDataUrl?: string; // صورة ختم العيادة وتظهر في أسفل الوصفة
-  stampOpacity?: number;       // شفافية الختم (افتراضي 0.9)
-  // أرشيف قوالب الأدوية اليدوية الخاصة بالطبيب
-  customDrugTemplates?: DoctorDrugTemplate[];
-  // التحاليل المستمرة السريعة في الشريط العلوي فقط
-  frequentLabShortcuts?: string[];
-}
-
-export interface SubscriptionPlanConfig {
-  id: SubscriptionPlanId;
-  nameAr: string;
-  nameEn: string;
-  monthlyIqd: number;
-  yearlyIqd: number;
-  extraDoctorMonthlyIqd: number;
-  badgeAr?: string;
-  featuresAr: string[];
-}
-
-export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
-  {
-    id: 'starter',
-    nameAr: 'الباقة الأساسية (Starter)',
-    nameEn: 'Starter Clinic',
-    monthlyIqd: 35000,
-    yearlyIqd: 336000,
-    extraDoctorMonthlyIqd: 15000,
-    featuresAr: [
-      'سجل مرضى إلكتروني غير محدود (EMR)',
-      'طباعة الوصفات A5 والتقارير A4 مع الشعار والختم',
-      'إدارة الطابور والمواعيد اليومية',
-    ],
-  },
-  {
-    id: 'pro',
-    nameAr: 'الباقة الاحترافية (Pro)',
-    nameEn: 'Pro Specialty',
-    monthlyIqd: 60000,
-    yearlyIqd: 576000,
-    extraDoctorMonthlyIqd: 25000,
-    featuresAr: [
-      'جميع ميزات الباقة الأساسية',
-      'استوديو التشريح 3D فائق الدقة والتقطيع الداخلي',
-      'ربط حاسبة الاستقبال والسكرتير المباشر',
-    ],
-  },
-  {
-    id: 'pro_ai',
-    nameAr: 'الباقة الذكية المتكاملة (Pro AI)',
-    nameEn: 'Pro AI Suite',
-    monthlyIqd: 85000,
-    yearlyIqd: 816000,
-    extraDoctorMonthlyIqd: 35000,
-    badgeAr: 'الأكثر اختياراً',
-    featuresAr: [
-      'الإدخال الصوتي الشامل بالذكاء الاصطناعي (AI Scribe)',
-      'مساعد القرار السريري والتنبيهات الدوائية (AI Copilot)',
-      'أتمتة رسائل وتذكيرات واتساب للمراجعين',
-    ],
-  },
-  {
-    id: 'enterprise',
-    nameAr: 'باقة المراكز والمجمعات الطبية (Enterprise)',
-    nameEn: 'Medical Center Enterprise',
-    monthlyIqd: 150000,
-    yearlyIqd: 1440000,
-    extraDoctorMonthlyIqd: 30000,
-    featuresAr: [
-      'تعدد العيادات والاختصاصات والأطباء',
-      'التحليل المالي المتقدم وتقارير الأرباح',
-      'دعم فني مخصص ونسخ احتياطي سحابي',
-    ],
-  },
-];
