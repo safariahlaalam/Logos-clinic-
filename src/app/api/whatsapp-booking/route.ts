@@ -14,7 +14,49 @@ import {
   syncClinicQueue,
   updateClinicBookingSettings,
 } from '@/lib/booking-store';
-import { ClinicBookingSettings, QueueItem } from '@/types/logos';
+import {
+  WhatsAppEventTrigger,
+  buildWaMeUrl,
+  normalizeWhatsAppPhone,
+  whatsappReminderStore,
+} from '@/lib/whatsapp-reminder-engine';
+import { ClinicBookingSettings, OutboundWhatsAppAction, QueueItem } from '@/types/logos';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+function recordOutboundIntoDeliveryHistory(
+  actions: OutboundWhatsAppAction[],
+  clinicId: string,
+  trigger: WhatsAppEventTrigger,
+  sentViaCloud: boolean
+) {
+  const now = new Date().toISOString();
+  for (const act of actions) {
+    const phone = normalizeWhatsAppPhone(act.toPhone);
+    whatsappReminderStore.recordExternalDelivery({
+      id: `wa-bk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      idempotencyKey: `${clinicId}:${phone}:${trigger}:${now.slice(0, 16)}`,
+      clinicId,
+      patientName: act.patientName,
+      toPhone: phone || act.toPhone,
+      trigger,
+      language: 'ar',
+      renderedText: act.text,
+      deliveryMode: sentViaCloud ? 'cloud_text' : 'fallback_manual',
+      status: sentViaCloud ? 'sent' : 'failed',
+      attempts: 1,
+      maxAttempts: 3,
+      errorCode: sentViaCloud ? undefined : 'CLOUD_API_NOT_CONFIGURED',
+      errorMessage: sentViaCloud
+        ? undefined
+        : 'Dispatched to manual fallback (configure WHATSAPP_ACCESS_TOKEN for automatic Cloud API delivery).',
+      waMeFallbackUrl: act.waMeUrl || buildWaMeUrl(phone, act.text),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+}
 
 export async function GET(req: NextRequest) {
   const clinicId = req.nextUrl.searchParams.get('clinicId') || undefined;
@@ -25,6 +67,7 @@ export async function GET(req: NextRequest) {
     ok: true,
     settings: bucket.settings,
     queue: bucket.queue,
+    diagnostics: whatsappReminderStore.getDiagnostics(),
   });
 }
 
@@ -35,12 +78,18 @@ export async function POST(req: NextRequest) {
     const clinicId = (body.clinicId as string) || 'clinic-main-01';
     const bucket = getClinicBucket(clinicId);
 
-    // 1) تحديث إعدادات واتساب والطابور للعيادة
     if (action === 'update-settings') {
       const updated = updateClinicBookingSettings(
         clinicId,
         body.settings as Partial<ClinicBookingSettings>
       );
+      if (updated.phoneNumberId) {
+        whatsappReminderStore.updateConfig({
+          phoneNumberId: updated.phoneNumberId,
+          clinicNameAr: updated.clinicName,
+          doctorNameAr: updated.doctorName,
+        });
+      }
       return NextResponse.json({
         ok: true,
         settings: updated,
@@ -48,7 +97,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2) مزامنة الطابور من الواجهة إلى الخادم
     if (action === 'sync-queue') {
       const queue = syncClinicQueue(clinicId, (body.queue as QueueItem[]) || []);
       return NextResponse.json({
@@ -58,7 +106,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 3) تشغيل الفحص التلقائي: إرسال تذكيرات (2/3/4 ساعات) + استبدال المتغيبين تلقائياً
     if (action === 'run-sweep') {
       if (Array.isArray(body.queue)) {
         syncClinicQueue(clinicId, body.queue);
@@ -94,6 +141,13 @@ export async function POST(req: NextRequest) {
         bucket.settings.phoneNumberId
       );
 
+      recordOutboundIntoDeliveryHistory(
+        sweep.outboundActions,
+        clinicId,
+        'appointment_approaching',
+        dispatchStats.sentViaCloud > 0
+      );
+
       return NextResponse.json({
         ok: true,
         queue: bucket.queue,
@@ -104,7 +158,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4) تأجيل مواعيد اليوم بالكامل وإرسال اعتذار آلي لجميع المراجعين
     if (action === 'postpone-day') {
       if (Array.isArray(body.queue)) {
         syncClinicQueue(clinicId, body.queue);
@@ -124,6 +177,13 @@ export async function POST(req: NextRequest) {
         bucket.settings.phoneNumberId
       );
 
+      recordOutboundIntoDeliveryHistory(
+        messages,
+        clinicId,
+        'appointment_postponed',
+        dispatchStats.sentViaCloud > 0
+      );
+
       return NextResponse.json({
         ok: true,
         outboundActions: messages,
@@ -131,7 +191,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 5) إزاحة وقت الدخول لجميع المراجعين (+15 / +30 / +45 دقيقة) مع إشعارهم
     if (action === 'delay-shift') {
       const shiftMinutes = Number(body.shiftMinutes || 15);
       const notifyPatients = Boolean(body.notifyPatients);
@@ -156,6 +215,12 @@ export async function POST(req: NextRequest) {
           messages,
           updatedSettings.phoneNumberId
         );
+        recordOutboundIntoDeliveryHistory(
+          messages,
+          clinicId,
+          'time_changed',
+          dispatchStats.sentViaCloud > 0
+        );
       }
 
       return NextResponse.json({
@@ -167,7 +232,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 6) محاكاة / اختبار رسالة واتساب واردة مباشرة من واجهة العيادة
     if (action === 'simulate-inbound') {
       if (Array.isArray(body.queue)) {
         syncClinicQueue(clinicId, body.queue);
