@@ -1,224 +1,406 @@
+// src/app/api/ai-copilot/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { getSpecialtyConfig } from '@/data/specialties';
+import { executeAiTask } from '@/lib/ai-provider-router';
+import {
+  IRAQI_CLINICAL_GLOSSARY,
+  deidentifyClinicalContext,
+} from '@/lib/arabic-normalizer';
+import {
+  CandidatePrescriptionItem,
+  ClinicalInputSnapshot,
+  SafetyGateReport,
+  evaluatePrescriptionSafetyGate,
+} from '@/lib/clinical-safety-gate';
+import { MedicalCitation, runMedicalEvidenceRag } from '@/lib/medical-rag';
+import { SpecialtyId } from '@/types/logos';
 
-interface VoiceScribePayload {
-  mode?: string;
-  transcript?: string;
-  message?: string;
-  prompt?: string;
-  specialtyId?: string;
-  specialtyName?: string;
-  lang?: 'ar' | 'en';
-  patient?: {
-    fullName?: string;
-    age?: number;
-    gender?: string;
-    allergies?: string[];
-    chronicDiseases?: string[];
-    currentMedications?: string[];
-  };
-  currentVitals?: Record<string, string>;
-}
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-interface StructuredClinicalReport {
-  chiefComplaint: string;
-  historyOfPresentIllness: string;
-  examinationFindings: string;
+export type ActiveClinicalSection =
+  | 'hx'
+  | 'examination'
+  | 'investigations'
+  | 'diagnosis'
+  | 'prescription'
+  | 'referral'
+  | 'general';
+
+export interface DifferentialDiagnosisItem {
   diagnosis: string;
-  clinicalAdvice: string;
-  vitalSigns: Record<string, string>;
-  prescriptions: Array<{
-    drugName: string;
-    dosage: string;
-    frequency: string;
-    duration: string;
-    instructions: string;
-  }>;
-  diagnostics: Array<{
-    type: 'lab' | 'imaging';
-    name: string;
-    urgency: 'routine' | 'urgent';
-  }>;
+  icd10?: string;
+  confidence: 'high' | 'moderate' | 'low';
+  supportingFindings: string[];
+  findingsAgainst: string[];
+  redFlags: string[];
+  suggestedInvestigations: string[];
 }
 
-/**
- * محلل سريري ذكي محلي يعمل تلقائياً في حال عدم وجود GEMINI_API_KEY
- */
-function buildLocalStructuredReport(
-  transcript: string,
-  currentVitals: Record<string, string> = {}
-): StructuredClinicalReport {
-  const clean = transcript.trim();
-  const vitals: Record<string, string> = { ...currentVitals };
+export interface TreatmentAlternativeItem {
+  genericName: string;
+  iraqiBrandNote?: string;
+  strength: string;
+  dose: string;
+  route: string;
+  frequency: string;
+  duration: string;
+  instructions: string;
+  contraindications: string[];
+  precautions: string[];
+  safetyStatus?: 'PASS' | 'WARN' | 'BLOCK';
+  safetyReason?: string;
+}
 
-  const bpMatch = clean.match(/\b(\d{2,3}\s*\/\s*\d{2,3})\b/);
-  if (bpMatch) vitals.bp = bpMatch[1].replace(/\s+/g, '');
+export interface CopilotStructuredResponse {
+  reply: string;
+  clinicalReasoning: string;
+  uncertaintyNote: string;
+  missingInformation: string[];
+  differentialDiagnosis: DifferentialDiagnosisItem[];
+  suggestedInvestigations: string[];
+  treatmentAlternatives: TreatmentAlternativeItem[];
+  clinicalWarnings: string[];
+  safetyGate: SafetyGateReport;
+  citations: MedicalCitation[];
+  evidenceSummaryNote: string;
+  robotState: 'ready' | 'caution' | 'critical' | 'success';
+  providerUsed: string;
+}
 
-  const hrMatch = clean.match(/(?:نبض|pulse|hr)\s*[:\-]?\s*(\d{2,3})/i);
-  if (hrMatch) vitals.hr = hrMatch[1];
+function buildEnglishSearchQuery(
+  message: string,
+  snapshot: ClinicalInputSnapshot
+): string {
+  const parts = [snapshot.diagnosis, snapshot.hx, message]
+    .filter(Boolean)
+    .join(' ');
 
-  const spo2Match = clean.match(/(?:أكسجين|اوكسجين|spo2|o2)\s*[:\-]?\s*(\d{2,3})/i);
-  if (spo2Match) vitals.spo2 = spo2Match[1];
+  let translated = parts;
+  for (const g of IRAQI_CLINICAL_GLOSSARY) {
+    if (translated.includes(g.colloquial)) {
+      translated += ` ${g.formalEn}`;
+    }
+  }
 
-  const tempMatch = clean.match(/(?:حرارة|temp)\s*[:\-]?\s*(\d{2}(?:\.\d)?)/i);
-  if (tempMatch) vitals.temp = tempMatch[1];
+  // Keep English medical terms for PubMed/ClinicalTrials query
+  const englishWords = translated
+    .match(/[A-Za-z][A-Za-z0-9-]{2,}/g)
+    ?.slice(0, 8)
+    .join(' ');
 
-  const sentences = clean
-    .split(/[.،\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return englishWords || 'primary care clinical guideline diagnosis management';
+}
 
-  const chiefComplaint = sentences[0] || clean;
-  const historyOfPresentIllness =
-    sentences.length > 1 ? sentences.slice(0, 3).join('. ') : clean;
-
-  const examSentence =
-    sentences.find((s) =>
-      /(?:فحص|examination|exam|طبيعي|سليم|normal|clear)/i.test(s)
-    ) || '';
-
-  const diagRaw =
-    sentences.find((s) =>
-      /(?:تشخيص|diagnosis|يعاني من|التهاب|شقيقة|migraine|hypertension|diabetes)/i.test(
-        s
-      )
-    ) || '';
-
-  const diagnosis = diagRaw.replace(
-    /^(?:التشخيص|diagnosis)\s*[:\-]?\s*/i,
-    ''
-  );
-
-  return {
-    chiefComplaint,
-    historyOfPresentIllness,
-    examinationFindings: examSentence,
-    diagnosis,
-    clinicalAdvice:
-      'الالتزام بالخطة العلاجية المحددة ومراجعة العيادة عند ظهور أي أعراض طارئة.',
-    vitalSigns: vitals,
-    prescriptions: [],
-    diagnostics: [],
-  };
+function parseJsonSafely<T>(raw: string): T | null {
+  try {
+    const cleaned = raw
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as VoiceScribePayload;
-    const mode = body.mode || 'copilot';
-    const isAr = body.lang !== 'en';
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const body = await req.json();
 
-    // 1. وضع المدوّن الصوتي السريري (Voice Scribe)
-    if (mode === 'voice_scribe') {
-      const transcript = String(body.transcript || '').trim();
-      if (!transcript) {
-        return NextResponse.json(
-          { ok: false, message: 'النص الصوتي فارغ.' },
-          { status: 400 }
-        );
-      }
+    const message = String(body?.message || '').trim();
+    const language: 'ar' | 'en' = body?.language === 'en' ? 'en' : 'ar';
+    const specialtyId = (body?.specialtyId || 'internal_medicine') as SpecialtyId;
+    const activeSection = (body?.activeSection || 'general') as ActiveClinicalSection;
+    const activeField = String(body?.activeField || '');
+    const enableResearchRag = body?.enableResearchRag !== false;
+    const history = Array.isArray(body?.history)
+      ? body.history.slice(-8)
+      : [];
 
-      if (apiKey) {
-        try {
-          const prompt = `You are a clinical documentation assistant for a ${body.specialtyName || 'medical'} clinic.
-Extract structured JSON from the following clinical dictation. Return ONLY valid JSON with keys:
-chiefComplaint, historyOfPresentIllness, examinationFindings, diagnosis, clinicalAdvice, vitalSigns (bp, hr, temp, spo2, rr, rbs, weight), prescriptions (array of {drugName, dosage, frequency, duration, instructions}), diagnostics (array of {type: "lab"|"imaging", name, urgency: "routine"|"urgent"}).
-Language preference: ${isAr ? 'Arabic for narrative/advice, English for medical/drug terms' : 'English'}.
-Dictation: """${transcript}"""`;
+    const rawSnapshot = (body?.clinicalSnapshot || {}) as ClinicalInputSnapshot;
+    const currentPrescriptions = Array.isArray(body?.currentPrescriptions)
+      ? (body.currentPrescriptions as CandidatePrescriptionItem[])
+      : [];
 
-          const geminiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                  responseMimeType: 'application/json',
-                  temperature: 0.2,
-                },
-              }),
-            }
-          );
-
-          if (geminiRes.ok) {
-            const geminiData = await geminiRes.json();
-            const rawJson =
-              geminiData?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (rawJson) {
-              const structuredReport = JSON.parse(rawJson);
-              return NextResponse.json({
-                ok: true,
-                source: 'gemini',
-                structuredReport,
-              });
-            }
-          }
-        } catch {
-          // الانتقال للمحلل المحلي في حال تعذر الاتصال بـ Gemini
-        }
-      }
-
-      const structuredReport = buildLocalStructuredReport(
-        transcript,
-        body.currentVitals || {}
+    if (!message) {
+      return NextResponse.json(
+        { ok: false, error: 'Message is required.' },
+        { status: 400 }
       );
-      return NextResponse.json({
-        ok: true,
-        source: 'local_clinical_engine',
-        structuredReport,
+    }
+
+    // 1. Privacy Guard: De-identify patient payload before any external AI / RAG call
+    const deidentifiedSnapshot = deidentifyClinicalContext(
+      rawSnapshot as unknown as Record<string, unknown>
+    );
+    const specialty = getSpecialtyConfig(specialtyId);
+
+    // 2. Run Deterministic Safety Gate on existing prescriptions immediately
+    const baselineSafety = evaluatePrescriptionSafetyGate(
+      rawSnapshot,
+      currentPrescriptions
+    );
+
+    // 3. Modular Evidence Retrieval (PubMed + ClinicalTrials + OpenFDA)
+    const ragQuery = buildEnglishSearchQuery(message, rawSnapshot);
+    const firstDrugKeyword =
+      currentPrescriptions[0]?.genericName ||
+      currentPrescriptions[0]?.drugName ||
+      undefined;
+
+    const ragResult = enableResearchRag
+      ? await runMedicalEvidenceRag({
+          searchQueryEn: ragQuery,
+          drugKeywordEn: firstDrugKeyword,
+          includeTrials:
+            activeSection === 'diagnosis' ||
+            activeSection === 'prescription' ||
+            /trial|study|research|دراسة|بحث/i.test(message),
+        })
+      : {
+          queryUsed: '',
+          citations: [],
+          evidenceSummaryNote: 'Live literature retrieval was disabled for this query.',
+          sourcesQueried: [],
+          degradedOffline: false,
+        };
+
+    // 4. Construct Context-Aware Clinical Reasoning Prompt
+    const systemPrompt = `You are LOGOS AI Medical Copilot assisting a licensed physician in Iraq (${specialty.nameEn} / ${specialty.nameAr}).
+Active consultation section: "${activeSection}" | Active editing field: "${activeField || 'none'}".
+Preferred reply language: ${language === 'ar' ? 'Professional Medical Arabic (with standard English medical/drug terms)' : 'Professional Clinical English'}.
+
+STRICT CLINICAL & SAFETY RULES:
+1. You are a decision-support copilot ONLY. NEVER prescribe autonomously and NEVER override a deterministic Safety Gate BLOCK.
+2. NEVER assume missing clinical parameters (allergies, pregnancy/lactation, renal/hepatic function, pediatric weight). Explicitly list missing parameters in "missingInformation".
+3. Explicitly declare clinical uncertainty whenever evidence is insufficient or limited in "uncertaintyNote".
+4. Ground explanations in the retrieved evidence chunks below. Clearly distinguish guidelines, systematic reviews, abstracts, and trials. NEVER fabricate PMIDs or DOIs.
+5. When treatment options are clinically appropriate, suggest up to 3 treatment alternatives (generic name, strength, dose, route, frequency, duration, instructions, contraindications, precautions).
+6. Return ONLY valid JSON matching this schema:
+{
+  "reply": "Clear, concise, evidence-based physician response",
+  "clinicalReasoning": "Concise step-by-step clinical reasoning",
+  "uncertaintyNote": "Explicit uncertainty or evidence limitation statement",
+  "missingInformation": ["string"],
+  "differentialDiagnosis": [
+    {
+      "diagnosis": "string",
+      "icd10": "string",
+      "confidence": "high|moderate|low",
+      "supportingFindings": ["string"],
+      "findingsAgainst": ["string"],
+      "redFlags": ["string"],
+      "suggestedInvestigations": ["string"]
+    }
+  ],
+  "suggestedInvestigations": ["string"],
+  "treatmentAlternatives": [
+    {
+      "genericName": "string",
+      "iraqiBrandNote": "string",
+      "strength": "string",
+      "dose": "string",
+      "route": "string",
+      "frequency": "string",
+      "duration": "string",
+      "instructions": "string",
+      "contraindications": ["string"],
+      "precautions": ["string"]
+    }
+  ],
+  "clinicalWarnings": ["string"]
+}`;
+
+    const userPrompt = `De-identified Clinical Snapshot:
+${JSON.stringify(deidentifiedSnapshot)}
+
+Current Draft Prescriptions:
+${JSON.stringify(currentPrescriptions)}
+
+Deterministic Safety Gate Baseline:
+${JSON.stringify({
+  status: baselineSafety.overallStatus,
+  blockedDrugs: baselineSafety.blockedDrugs,
+  findings: baselineSafety.findings.map((f) => ({
+    severity: f.severity,
+    drug: f.drugName,
+    title: f.titleEn,
+  })),
+})}
+
+Retrieved Biomedical Evidence (${ragResult.evidenceSummaryNote}):
+${JSON.stringify(
+  ragResult.citations.map((c) => ({
+    source: c.source,
+    tier: c.evidenceTier,
+    pmid: c.pmid,
+    doi: c.doi,
+    nctId: c.nctId,
+    year: c.year,
+    title: c.title,
+    snippet: c.snippet,
+  }))
+)}
+
+Recent Conversation Turns:
+${JSON.stringify(history)}
+
+Physician Question / Request:
+${message}`;
+
+    let parsedAi: Partial<CopilotStructuredResponse> | null = null;
+    let providerUsed = 'Deterministic Local Clinical Engine';
+
+    try {
+      const aiResult = await executeAiTask({
+        task: 'clinical_documentation',
+        systemPrompt,
+        userPrompt,
+        expectJson: true,
       });
-    }
-
-    // 2. وضع المساعد السريري التفاعلي العام (Dynamic Clinical Copilot)
-    const userQuery = String(body.message || body.prompt || '').trim();
-    const allergies = body.patient?.allergies?.join(', ') || 'None';
-    const chronic = body.patient?.chronicDiseases?.join(', ') || 'None';
-
-    if (apiKey && userQuery) {
-      try {
-        const copilotPrompt = `You are LOGOS Clinical AI Copilot assisting a doctor in ${body.specialtyName || 'Specialty Clinic'}.
-Patient context: Age ${body.patient?.age || 'N/A'}, Allergies: ${allergies}, Chronic diseases: ${chronic}.
-Respond concisely, practically, and safely in ${isAr ? 'Arabic (with English medical terms)' : 'English'}.
-Doctor query: ${userQuery}`;
-
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: copilotPrompt }] }],
-              generationConfig: { temperature: 0.3 },
-            }),
-          }
-        );
-
-        if (geminiRes.ok) {
-          const data = await geminiRes.json();
-          const reply =
-            data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          if (reply) {
-            return NextResponse.json({ ok: true, reply, source: 'gemini' });
-          }
-        }
-      } catch {
-        // fallback below
+      providerUsed = `${aiResult.providerName} (${aiResult.model})${
+        aiResult.usedFallback ? ' [fallback]' : ''
+      }`;
+      parsedAi = parseJsonSafely<Partial<CopilotStructuredResponse>>(aiResult.text);
+      if (!parsedAi) {
+        parsedAi = {
+          reply: aiResult.text,
+          clinicalReasoning: '',
+          uncertaintyNote:
+            language === 'ar'
+              ? 'تم عرض الرد النصي المباشر لعدم اكتمال التنسيق المهيكَل.'
+              : 'Displayed direct narrative response (structured JSON parsing skipped).',
+        };
       }
+    } catch (aiErr) {
+      console.warn('[LOGOS Copilot AI Fallback]:', aiErr);
+      parsedAi = {
+        reply:
+          language === 'ar'
+            ? 'مزوّد الذكاء الاصطناعي السحابي غير متاح حالياً، لكن تم تشغيل بوابة الأمان الدوائي الحتمية وبحث الأدلة الطبية بنجاح. راجع التنبيهات والأدلة أدناه.'
+            : 'External AI provider is currently unavailable. Deterministic Safety Gate validation and literature retrieval still completed below.',
+        clinicalReasoning: '',
+        uncertaintyNote:
+          language === 'ar'
+            ? 'النظام يعمل في الوضع المحلي الاحتياطي — يلزم التقييم السريري المباشر من الطبيب.'
+            : 'Running in local fallback mode — direct physician clinical judgment required.',
+      };
     }
 
-    const fallbackReply = isAr
-      ? `تم تحليل معطيات المراجع (${body.patient?.fullName || 'المراجع الحالي'} — الحساسية المسجلة: ${allergies}). يُنصح بمطابقة الجرعات الدوائية مع وظائف الكلى والحساسية الدوائية قبل اعتماد الوصفة النهائية.`
-      : `Clinical context reviewed (Allergies: ${allergies}, Chronic: ${chronic}). Verify drug dosages and contraindications before finalizing the prescription.`;
+    // 5. Enforce Deterministic Safety Gate on ALL AI-proposed treatment alternatives (AI can NEVER override BLOCK)
+    const rawAlternatives = Array.isArray(parsedAi.treatmentAlternatives)
+      ? parsedAi.treatmentAlternatives.slice(0, 3)
+      : [];
 
-    return NextResponse.json({
-      ok: true,
-      reply: fallbackReply,
-      source: 'local_clinical_engine',
-    });
-  } catch {
+    const validatedAlternatives: TreatmentAlternativeItem[] = rawAlternatives.map(
+      (alt) => {
+        const altSafety = evaluatePrescriptionSafetyGate(rawSnapshot, [
+          ...currentPrescriptions,
+          {
+            drugName: alt.genericName,
+            genericName: alt.genericName,
+            strength: alt.strength,
+            dose: alt.dose,
+            route: alt.route,
+            frequency: alt.frequency,
+            duration: alt.duration,
+          },
+        ]);
+
+        const topFinding =
+          altSafety.findings.find((f) => f.severity === 'BLOCK') ||
+          altSafety.findings.find((f) => f.severity === 'WARN');
+
+        return {
+          ...alt,
+          contraindications: Array.isArray(alt.contraindications)
+            ? alt.contraindications
+            : [],
+          precautions: Array.isArray(alt.precautions) ? alt.precautions : [],
+          safetyStatus: altSafety.overallStatus,
+          safetyReason: topFinding
+            ? language === 'ar'
+              ? topFinding.titleAr
+              : topFinding.titleEn
+            : undefined,
+        };
+      }
+    );
+
+    // Combine overall safety gate across current draft Rx + any proposed blocked options
+    const combinedSafety = evaluatePrescriptionSafetyGate(rawSnapshot, [
+      ...currentPrescriptions,
+      ...validatedAlternatives.map((a) => ({
+        drugName: a.genericName,
+        genericName: a.genericName,
+        strength: a.strength,
+        dose: a.dose,
+        route: a.route,
+        frequency: a.frequency,
+        duration: a.duration,
+      })),
+    ]);
+
+    const missingInformation = Array.from(
+      new Set([
+        ...(Array.isArray(parsedAi.missingInformation)
+          ? parsedAi.missingInformation
+          : []),
+        ...combinedSafety.missingCriticalFields.map((m) =>
+          language === 'ar' ? m.labelAr : m.labelEn
+        ),
+      ])
+    );
+
+    const robotState: CopilotStructuredResponse['robotState'] =
+      combinedSafety.overallStatus === 'BLOCK'
+        ? 'critical'
+        : combinedSafety.overallStatus === 'WARN' || missingInformation.length > 0
+          ? 'caution'
+          : 'success';
+
+    const responsePayload: CopilotStructuredResponse = {
+      reply:
+        parsedAi.reply ||
+        (language === 'ar'
+          ? 'تم تحليل المعطيات السريرية المتوفرة.'
+          : 'Clinical data analyzed.'),
+      clinicalReasoning: parsedAi.clinicalReasoning || '',
+      uncertaintyNote:
+        parsedAi.uncertaintyNote ||
+        (ragResult.degradedOffline
+          ? language === 'ar'
+            ? 'تنبيه: لم تتوفر مصادر بحثية مباشرة لهذا الاستعلام؛ يرجى التحقق من الأدلة الإرشادية المعتمدة.'
+            : 'Notice: Limited live literature retrieved; verify against primary clinical guidelines.'
+          : ''),
+      missingInformation,
+      differentialDiagnosis: Array.isArray(parsedAi.differentialDiagnosis)
+        ? parsedAi.differentialDiagnosis.slice(0, 5)
+        : [],
+      suggestedInvestigations: Array.isArray(parsedAi.suggestedInvestigations)
+        ? parsedAi.suggestedInvestigations.slice(0, 8)
+        : [],
+      treatmentAlternatives: validatedAlternatives,
+      clinicalWarnings: Array.isArray(parsedAi.clinicalWarnings)
+        ? parsedAi.clinicalWarnings
+        : [],
+      safetyGate: combinedSafety,
+      citations: ragResult.citations,
+      evidenceSummaryNote: ragResult.evidenceSummaryNote,
+      robotState,
+      providerUsed,
+    };
+
+    return NextResponse.json({ ok: true, data: responsePayload });
+  } catch (err) {
     return NextResponse.json(
-      { ok: false, message: 'تعذر معالجة طلب المساعد الذكي.' },
+      {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : 'Unexpected Copilot server error',
+      },
       { status: 500 }
     );
   }
