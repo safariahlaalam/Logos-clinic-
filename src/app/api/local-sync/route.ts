@@ -1,3 +1,4 @@
+// src/app/api/local-sync/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getServerLanSession,
@@ -13,6 +14,44 @@ import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+// Sliding-window PIN brute-force protection (5 failed attempts / 15 minutes)
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_WINDOW_MS = 15 * 60 * 1000;
+const pinFailureMap = new Map<string, { count: number; resetAt: number }>();
+
+function getClientKey(req: NextRequest, role: string): string {
+  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  return `${forwarded || realIp || 'local'}:${role}`;
+}
+
+function checkPinRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const rec = pinFailureMap.get(key);
+  if (!rec || now > rec.resetAt) {
+    pinFailureMap.delete(key);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (rec.count >= PIN_MAX_ATTEMPTS) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)),
+    };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordPinFailure(key: string) {
+  const now = Date.now();
+  const rec = pinFailureMap.get(key);
+  if (!rec || now > rec.resetAt) {
+    pinFailureMap.set(key, { count: 1, resetAt: now + PIN_WINDOW_MS });
+  } else {
+    rec.count += 1;
+    pinFailureMap.set(key, rec);
+  }
+}
 
 type SyncMutationBody =
   | {
@@ -97,21 +136,54 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as SyncMutationBody;
+    const body = (await req.json().catch(() => null)) as SyncMutationBody | null;
+    if (!body || typeof body !== 'object' || !('action' in body)) {
+      return NextResponse.json(
+        { ok: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+
     const currentSession = await getServerLanSession();
     const currentSnapshot = lanSyncStore.getSnapshot();
 
-    // 1. Role Authentication / Switch
+    // 1. Role Authentication / Switch with Brute-Force Protection
     if (body.action === 'switch_role') {
-      if (!verifyRolePin(body.role, body.pin || '')) {
+      const allowedRoles: PlatformRole[] = ['doctor', 'secretary', 'admin'];
+      if (!allowedRoles.includes(body.role)) {
+        return NextResponse.json(
+          { ok: false, error: 'Invalid role selected.' },
+          { status: 400 }
+        );
+      }
+
+      const clientKey = getClientKey(req, body.role);
+      const limitCheck = checkPinRateLimit(clientKey);
+      if (!limitCheck.allowed) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Too many failed PIN attempts. Retry after ${limitCheck.retryAfterSec}s.`,
+          },
+          {
+            status: 429,
+            headers: { 'Retry-After': String(limitCheck.retryAfterSec) },
+          }
+        );
+      }
+
+      if (!verifyRolePin(body.role, String(body.pin || ''))) {
+        recordPinFailure(clientKey);
         return NextResponse.json(
           { ok: false, error: 'Invalid PIN for selected role.' },
           { status: 401 }
         );
       }
 
+      pinFailureMap.delete(clientKey);
+
       const defaultNames: Record<PlatformRole, string> = {
-        doctor: 'Dr. Ali Al-Mansoor',
+        doctor: 'Clinic Physician',
         secretary: 'Reception Desk',
         admin: 'Clinic Administrator',
       };
@@ -130,7 +202,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Optimistic Concurrency Check (if client sent expectedVersion)
+    // 2. Optimistic Concurrency Check
     if (
       'expectedVersion' in body &&
       typeof body.expectedVersion === 'number' &&
@@ -166,6 +238,28 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (
+        typeof body.payload.age === 'number' &&
+        (!Number.isFinite(body.payload.age) ||
+          body.payload.age < 0 ||
+          body.payload.age > 130)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'Patient age must be between 0 and 130.' },
+          { status: 400 }
+        );
+      }
+
+      if (
+        typeof body.payload.feeIqd === 'number' &&
+        (!Number.isFinite(body.payload.feeIqd) || body.payload.feeIqd < 0)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'Fee must be a non-negative number.' },
+          { status: 400 }
+        );
+      }
+
       const result = lanSyncStore.registerPatientAndBook(body.payload);
       return NextResponse.json({
         ok: true,
@@ -178,7 +272,7 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'update_appointment_status') {
       const requiredPerm =
-        body.payload.status === 'postponed'
+        body.payload?.status === 'postponed'
           ? 'postpone_appointments'
           : 'manage_appointments';
 
@@ -192,6 +286,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           { ok: false, error: 'You do not have permission for this queue action.' },
           { status: 403 }
+        );
+      }
+
+      if (!body.payload?.appointmentId) {
+        return NextResponse.json(
+          { ok: false, error: 'appointmentId is required.' },
+          { status: 400 }
         );
       }
 
