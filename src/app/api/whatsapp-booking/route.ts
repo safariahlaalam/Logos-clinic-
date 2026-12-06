@@ -1,3 +1,4 @@
+// src/app/api/whatsapp-booking/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import {
   buildBulkPostponementMessages,
@@ -14,13 +15,20 @@ import {
   syncClinicQueue,
   updateClinicBookingSettings,
 } from '@/lib/booking-store';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { lanSyncStore } from '@/lib/lan-sync-store';
+import { hasClinicPermission } from '@/lib/rbac';
 import {
   WhatsAppEventTrigger,
   buildWaMeUrl,
   normalizeWhatsAppPhone,
   whatsappReminderStore,
 } from '@/lib/whatsapp-reminder-engine';
-import { ClinicBookingSettings, OutboundWhatsAppAction, QueueItem } from '@/types/logos';
+import {
+  ClinicBookingSettings,
+  OutboundWhatsAppAction,
+  QueueItem,
+} from '@/types/logos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,8 +66,25 @@ function recordOutboundIntoDeliveryHistory(
   }
 }
 
-export async function GET(req: NextRequest) {
-  const clinicId = req.nextUrl.searchParams.get('clinicId') || undefined;
+export async function GET() {
+  const session = await getServerLanSession();
+  const lanSnap = lanSyncStore.getSnapshot();
+
+  if (
+    !hasClinicPermission(
+      session.role,
+      'manage_appointments',
+      lanSnap.accessPolicy
+    )
+  ) {
+    return NextResponse.json(
+      { ok: false, error: 'Forbidden: appointment management access required.' },
+      { status: 403 }
+    );
+  }
+
+  // Enforce server-side multi-clinic isolation from verified session
+  const clinicId = session.clinicId || lanSnap.clinicId;
   const bucket = getClinicBucket(clinicId);
   bucket.queue = recalculateDynamicQueue(bucket.queue, bucket.settings);
 
@@ -73,15 +98,50 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const action = body.action as string;
-    const clinicId = (body.clinicId as string) || 'clinic-main-01';
+    const session = await getServerLanSession();
+    const lanSnap = lanSyncStore.getSnapshot();
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { ok: false, error: 'Invalid JSON request body.' },
+        { status: 400 }
+      );
+    }
+
+    const action = String(body.action || '');
+    // Strictly bind clinicId to authenticated session (prevent cross-clinic tampering)
+    const clinicId = session.clinicId || lanSnap.clinicId;
+
+    const requiredPermission =
+      action === 'update-settings'
+        ? 'manage_users_permissions'
+        : action === 'postpone-day'
+          ? 'postpone_appointments'
+          : 'manage_appointments';
+
+    if (
+      !hasClinicPermission(
+        session.role,
+        requiredPermission,
+        lanSnap.accessPolicy
+      )
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Forbidden: action "${action}" requires "${requiredPermission}" permission.`,
+        },
+        { status: 403 }
+      );
+    }
+
     const bucket = getClinicBucket(clinicId);
 
     if (action === 'update-settings') {
       const updated = updateClinicBookingSettings(
         clinicId,
-        body.settings as Partial<ClinicBookingSettings>
+        (body.settings || {}) as Partial<ClinicBookingSettings>
       );
       if (updated.phoneNumberId) {
         whatsappReminderStore.updateConfig({
@@ -98,7 +158,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'sync-queue') {
-      const queue = syncClinicQueue(clinicId, (body.queue as QueueItem[]) || []);
+      const queue = syncClinicQueue(
+        clinicId,
+        Array.isArray(body.queue) ? (body.queue as QueueItem[]) : []
+      );
       return NextResponse.json({
         ok: true,
         queue,
@@ -108,7 +171,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'run-sweep') {
       if (Array.isArray(body.queue)) {
-        syncClinicQueue(clinicId, body.queue);
+        syncClinicQueue(clinicId, body.queue as QueueItem[]);
       }
       const sweep = runBookingAutomationSweep({
         queue: bucket.queue,
@@ -160,10 +223,10 @@ export async function POST(req: NextRequest) {
 
     if (action === 'postpone-day') {
       if (Array.isArray(body.queue)) {
-        syncClinicQueue(clinicId, body.queue);
+        syncClinicQueue(clinicId, body.queue as QueueItem[]);
       }
-      const newDayLabel = String(body.newDayLabel || 'غداً');
-      const reasonNote = String(body.reasonNote || '');
+      const newDayLabel = String(body.newDayLabel || 'غداً').slice(0, 120);
+      const reasonNote = String(body.reasonNote || '').slice(0, 300);
 
       const messages = buildBulkPostponementMessages({
         queue: bucket.queue,
@@ -192,14 +255,26 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'delay-shift') {
-      const shiftMinutes = Number(body.shiftMinutes || 15);
+      const shiftMinutes = Number(body.shiftMinutes);
+      if (
+        !Number.isFinite(shiftMinutes) ||
+        shiftMinutes < -180 ||
+        shiftMinutes > 480
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'shiftMinutes must be between -180 and 480.' },
+          { status: 400 }
+        );
+      }
+
       const notifyPatients = Boolean(body.notifyPatients);
       if (Array.isArray(body.queue)) {
-        syncClinicQueue(clinicId, body.queue);
+        syncClinicQueue(clinicId, body.queue as QueueItem[]);
       }
 
       const updatedSettings = updateClinicBookingSettings(clinicId, {
-        delayOffsetMinutes: (bucket.settings.delayOffsetMinutes || 0) + shiftMinutes,
+        delayOffsetMinutes:
+          (bucket.settings.delayOffsetMinutes || 0) + shiftMinutes,
       });
 
       let messages = [] as ReturnType<typeof buildDelayShiftMessages>;
@@ -234,12 +309,18 @@ export async function POST(req: NextRequest) {
 
     if (action === 'simulate-inbound') {
       if (Array.isArray(body.queue)) {
-        syncClinicQueue(clinicId, body.queue);
+        syncClinicQueue(clinicId, body.queue as QueueItem[]);
       }
-      const phone = String(body.phone || '9647712345678');
-      const text = String(body.text || 'مرحبا');
-      const existingSession = getPatientBookingSession(clinicId, phone);
+      const phone = String(body.phone || '').trim();
+      const text = String(body.text || '').trim().slice(0, 500);
+      if (!phone || !text) {
+        return NextResponse.json(
+          { ok: false, error: 'Phone and message text are required.' },
+          { status: 400 }
+        );
+      }
 
+      const existingSession = getPatientBookingSession(clinicId, phone);
       const result = processIncomingWhatsAppBookingMessage({
         rawPhone: phone,
         rawText: text,
@@ -259,9 +340,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ ok: false, error: 'Unsupported action' }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: 'Unsupported action' },
+      { status: 400 }
+    );
   } catch (error) {
     console.error('WhatsApp Booking API Error:', error);
-    return NextResponse.json({ ok: false, error: 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: 'Internal Server Error' },
+      { status: 500 }
+    );
   }
 }
