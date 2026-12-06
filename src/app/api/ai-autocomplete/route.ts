@@ -6,7 +6,7 @@ import {
   deidentifyClinicalContext,
   normalizeMedicalText,
 } from '@/lib/arabic-normalizer';
-import { getServerLanSession } from '@/lib/lan-auth';
+import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { TypeaheadField } from '@/lib/medical-typeahead-index';
 import { hasClinicPermission } from '@/lib/rbac';
@@ -65,7 +65,7 @@ function parseJsonSafely<T>(raw: string): T | null {
 
 export async function POST(req: NextRequest) {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json(
       { ok: false, error: 'Unauthorized: authentication required.' },
       { status: 401 }

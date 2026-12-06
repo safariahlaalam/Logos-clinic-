@@ -73,10 +73,7 @@ export function DentalJaw3D({
   onCaptureSnapshot,
   autoAttachToReport,
 }: DentalJaw3DProps) {
-  if (primaryModel === 'none') {
-    return null;
-  }
-
+  // Note: hooks must run unconditionally; the 'none' model is handled before render below.
   const [activeModel, setActiveModel] = useState<Exclude<Anatomy3DModelType, 'none'>>(
     primaryModel as Exclude<Anatomy3DModelType, 'none'>
   );
@@ -143,7 +140,8 @@ export function DentalJaw3D({
   }, [customGlbBlobUrl]);
 
   const structures = MODEL_STRUCTURES[activeModel] || [];
-  const manifest = ANATOMY_ASSET_MANIFESTS[activeModel];
+  const manifest = (ANATOMY_ASSET_MANIFESTS[activeModel] ??
+    ANATOMY_ASSET_MANIFESTS.dental_jaw)!;
 
   // ==========================================================================
   // Project 3D Landmarks to 2D Viewport Coordinates for Clean Floating Labels
@@ -523,6 +521,7 @@ export function DentalJaw3D({
       note: pinNoteInput.trim() || selectedStructure.clinicalRelevanceAr,
       color: selectedStructure.color,
       coordinates3D: selectedStructure.pos3D,
+      createdAt: new Date().toISOString(),
     });
     setPinNoteInput('');
   };
@@ -581,6 +580,10 @@ export function DentalJaw3D({
     setCustomGlbBlobUrl(nextUrl);
     e.target.value = '';
   };
+
+  if (primaryModel === 'none') {
+    return null;
+  }
 
   return (
     <div
@@ -1053,7 +1056,7 @@ export function DentalJaw3D({
                         isPinned ? 'font-bold text-[#067647]' : 'text-[#667085]'
                       }`}
                     >
-                      {isPinned ? 'مثبّت ✓' : CATEGORY_LABELS_AR[st.category].split('(')[0]}
+                      {isPinned ? 'مثبّت ✓' : (CATEGORY_LABELS_AR[st.category] ?? '').split('(')[0]}
                     </span>
                   </button>
                 );

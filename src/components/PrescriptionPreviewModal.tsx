@@ -206,9 +206,9 @@ export default function PrescriptionPreviewModal({
                   )}
                 </div>
 
-                {clinicSettings.logoDataUrl && (
+                {clinicSettings.clinicLogoDataUrl && (
                   <img
-                    src={clinicSettings.logoDataUrl}
+                    src={clinicSettings.clinicLogoDataUrl}
                     alt="Clinic Logo"
                     className="h-14 w-14 object-contain"
                   />

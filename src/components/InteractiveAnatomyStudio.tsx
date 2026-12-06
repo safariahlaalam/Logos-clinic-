@@ -630,6 +630,7 @@ className="logos-input w-full"
 {(Object.keys(DENTAL_CONDITION_COLORS) as DentalToothCondition[]).map(
 (condKey) => {
 const info = DENTAL_CONDITION_COLORS[condKey];
+if (!info) return null;
 const currentRec = dentalChart.find(
 (r) => r.fdiNumber === selectedToothFdi
 );

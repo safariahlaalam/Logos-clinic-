@@ -28,6 +28,7 @@ import {
 import {
   AnatomicalPinMark,
   AnatomySnapshot,
+  Anatomy3DModelType,
   AuditLogEntry,
   ClinicSettings,
   ClinicalSignal,
@@ -883,7 +884,17 @@ export default function ConsultationWorkspace({
             patientAgeYears={patientState.age}
             value={pediatricsData}
             onChange={(nextPed) => {
-              setPediatricsData(nextPed);
+              setPediatricsData((prev) => ({
+                ageMonths: prev?.ageMonths ?? Math.round(patientState.age * 12),
+                vaccinesDueOrGiven: prev?.vaccinesDueOrGiven ?? [],
+                developmentalMilestonesStatus: prev?.developmentalMilestonesStatus ?? 'on_track',
+                redFlagsChecked: prev?.redFlagsChecked ?? [],
+                calculatedDoses: prev?.calculatedDoses ?? [],
+                ...prev,
+                weightKg: nextPed.weightKg ?? prev?.weightKg ?? 0,
+                heightCm: nextPed.heightCm ?? prev?.heightCm ?? 0,
+                headCircumferenceCm: nextPed.headCircumferenceCm ?? prev?.headCircumferenceCm,
+              }));
               if (nextPed.counselingNotes) {
                 setClinicalAdvice(nextPed.counselingNotes);
               }
@@ -893,16 +904,16 @@ export default function ConsultationWorkspace({
             }
           />
         ) : (
-          specialty.primary3DModel !== 'none' && (
+          (specialty.primary3DModel ?? specialty.anatomyModel) !== 'none' && (
             <DentalJaw3D
               specialtyId={clinicSettings.specialtyId}
-              primaryModel={specialty.primary3DModel}
+              primaryModel={(specialty.primary3DModel ?? specialty.anatomyModel) as Anatomy3DModelType}
               secondaryModel={specialty.secondary3DModel}
               pins={anatomyPins}
               onAddPin={handleAddAnatomyPin}
               onRemovePin={handleRemoveAnatomyPin}
               onCaptureSnapshot={handleCaptureAnatomySnapshot}
-              autoAttachToReport={clinicSettings.autoAttach3DToReport}
+              autoAttachToReport={Boolean(clinicSettings.autoAttach3DToReport)}
             />
           )
         )}
@@ -1235,43 +1246,39 @@ export default function ConsultationWorkspace({
       {/* 4. Synchronized LOGOS Clinical Assistant (Orb-Bot) & Slide-Out Drawer */}
       {/* ===================================================================== */}
       <MedicalAiChatbot
-        specialty={specialty}
-        patientName={patientState.fullName}
-        patientAge={String(patientState.age)}
-        patientWeightKg={effectiveWeightKg}
-        patientGender={patientState.gender}
-        isPregnant={patientState.isPregnant}
-        isBreastfeeding={patientState.isBreastfeeding}
-        patientEgfr={patientState.latestEgfr}
-        hasHepaticImpairment={patientState.hasHepaticImpairment}
-        allergies={(patientState.allergies || []).join(', ')}
-        chronicDiseases={patientState.chronicDiseases}
-        chronicHomeMedications={patientState.currentMedications}
+        specialtyId={clinicSettings.specialtyId}
+        language={language}
+        patient={patientState}
         chiefComplaint={chiefComplaint}
         historyOfPresentIllness={historyOfPresentIllness}
-        examNotes={examinationFindings}
-        currentDiagnosis={diagnosis}
-        currentMedications={prescriptions.map((rx) => ({
-          id: rx.id,
-          name: rx.drugName,
-          drugName: rx.drugName,
-          genericName: rx.genericName,
-          brandName: rx.brandName,
-          dosage: rx.dosage,
-          dosageValue: rx.dosageValue,
-          dosageUnit: rx.dosageUnit,
-          frequency: rx.frequency,
-          duration: rx.duration,
-          instructions: rx.instructions,
-        }))}
+        examinationFindings={examinationFindings}
+        diagnosis={diagnosis}
         vitalSigns={vitalSigns}
-        selectedOrdersCount={diagnostics.length}
-        accentHex={accentHex}
-        language={language}
-        reducedMotion={reducedMotion}
-        onQuickAddOrder={handleQuickAddOrderFromCopilot}
-        onSuggestAlternativeMed={handleSuggestAlternativeFromCopilot}
-        onSignalsChange={setActiveSignals}
+        prescriptions={prescriptions}
+        diagnostics={diagnostics}
+        onApplyDiagnosis={(dx) => setDiagnosis(dx)}
+        onAddDiagnostic={(order) =>
+          setDiagnostics((prev) => [
+            ...prev,
+            { ...order, id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+          ])
+        }
+        onAddMedication={(med) =>
+          setPrescriptions((prev) => [
+            ...prev,
+            { ...med, id: `rx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+          ])
+        }
+        onReplaceMedication={(targetDrugName, replacement) =>
+          setPrescriptions((prev) =>
+            prev.map((rx) =>
+              rx.drugName === targetDrugName ? { ...replacement, id: rx.id } : rx
+            )
+          )
+        }
+        onRemoveMedication={(targetDrugName) =>
+          setPrescriptions((prev) => prev.filter((rx) => rx.drugName !== targetDrugName))
+        }
       />
 
       <GeminiSlideOutDrawer

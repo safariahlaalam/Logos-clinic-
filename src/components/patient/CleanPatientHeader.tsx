@@ -43,7 +43,8 @@ export function CleanPatientHeader({
 
   const allergiesList = useMemo(() => {
     if (!matchedPatient) return [];
-    const raw = matchedPatient.allergies;
+    // Older saved records may still hold allergies as a single string.
+    const raw: unknown = matchedPatient.allergies;
     if (Array.isArray(raw)) return raw.filter(Boolean);
     if (typeof raw === 'string' && raw.trim() && raw.trim() !== 'لا يوجد') {
       return [raw.trim()];

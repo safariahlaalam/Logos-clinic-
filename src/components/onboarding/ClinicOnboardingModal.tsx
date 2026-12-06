@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   ClinicSettings,
+  DEFAULT_CLINIC_SETTINGS,
   SpecialtyId,
   ThemeMode,
   UiLanguage,
@@ -249,11 +250,13 @@ export default function ClinicOnboardingModal({
 
     const isPediatrics = specialtyId === 'pediatrics';
     const finalSettings: ClinicSettings = {
+      ...DEFAULT_CLINIC_SETTINGS,
       ...initialSettings,
       clinicName: clinicName.trim(),
-      clinicNameEn: clinicNameEn.trim() || undefined,
+      clinicNameAr: initialSettings?.clinicNameAr || clinicName.trim(),
+      clinicNameEn: clinicNameEn.trim() || initialSettings?.clinicNameEn || '',
       doctorName: doctorName.trim(),
-      doctorNameEn: doctorNameEn.trim() || undefined,
+      doctorNameEn: doctorNameEn.trim() || initialSettings?.doctorNameEn || '',
       doctorTitle: doctorTitle.trim() || 'طبيب أخصائي',
       specialtyId,
       phone: phone.trim(),

@@ -8,7 +8,7 @@ import {
   loadAiSettings,
   saveAiSettings,
 } from '@/lib/ai-provider-router';
-import { getServerLanSession } from '@/lib/lan-auth';
+import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
 
@@ -19,7 +19,7 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 async function checkAiConfigAuth(): Promise<NextResponse | null> {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json(
       { ok: false, error: 'Unauthorized: authentication required.' },
       { status: 401 }

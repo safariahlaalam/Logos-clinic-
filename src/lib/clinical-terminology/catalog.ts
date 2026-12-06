@@ -864,7 +864,7 @@ export const CLINICAL_PHRASE_TEMPLATES: ClinicalPhraseTemplate[] = [
 //    Dynamic conditional fields per procedure (Never auto-marked performed!)
 // ============================================================================
 
-export const SPECIALTY_PROCEDURES_CATALOG: Record<SpecialtyId, SpecialtyProcedureCatalogItem[]> = {
+export const SPECIALTY_PROCEDURES_CATALOG: Partial<Record<SpecialtyId, SpecialtyProcedureCatalogItem[]>> = {
   dentistry: [
     {
       id: 'proc-dent-exam',
@@ -2118,7 +2118,7 @@ export const SPECIALTY_INVESTIGATION_ORDER_SETS: Partial<
   ],
 };
 
-export const SPECIALTY_SCORING_SYSTEMS: Record<SpecialtyId, string[]> = {
+export const SPECIALTY_SCORING_SYSTEMS: Partial<Record<SpecialtyId, string[]>> = {
   cardiology: ['HEART Score', 'CHA2DS2-VASc', 'HAS-BLED', 'NYHA Functional Class', 'Wells DVT/PE'],
   general_surgery: ['Alvarado Score (Appendicitis)', 'Tokyo Guidelines (Cholecystitis)', 'Ranson / BISAP (Pancreatitis)', 'ASA Physical Status'],
   internal_medicine: ['CURB-65', 'qSOFA', 'CKD-EPI eGFR', 'Child-Pugh Score', 'Wells PE Score'],
@@ -2282,7 +2282,7 @@ export function getSharedCanonicalItemsForField(
 export function getSpecialtyProcedureCatalog(
   specialtyId: SpecialtyId
 ): SpecialtyProcedureCatalogItem[] {
-  return SPECIALTY_PROCEDURES_CATALOG[specialtyId] || SPECIALTY_PROCEDURES_CATALOG.internal_medicine;
+  return SPECIALTY_PROCEDURES_CATALOG[specialtyId] || SPECIALTY_PROCEDURES_CATALOG.internal_medicine || [];
 }
 
 export function getSpecialtyOrderSets(specialtyId: SpecialtyId): InvestigationOrderSet[] {

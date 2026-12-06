@@ -6,7 +6,7 @@ import {
   ANATOMY_ASSET_BUNDLES,
   type ClinicalAnatomyAnnotation,
 } from '@/lib/anatomy/anatomyCatalog';
-import { getServerLanSession } from '@/lib/lan-auth';
+import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
 
@@ -37,7 +37,7 @@ function writeSavedAnnotations(items: ClinicalAnatomyAnnotation[]): void {
 
 export async function GET(req: NextRequest) {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json(
       { ok: false, error: 'Unauthorized: authentication required.' },
       { status: 401 }
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 

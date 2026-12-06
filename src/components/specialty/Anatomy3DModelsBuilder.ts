@@ -84,10 +84,10 @@ export const ANATOMY_MODEL_CATALOG: AnatomyCatalogEntry[] = [
   },
 ];
 
-export const DENTAL_CONDITION_COLORS: Record<
+export const DENTAL_CONDITION_COLORS: Partial<Record<
   DentalToothCondition,
   { hex: string; labelAr: string }
-> = {
+>> = {
   healthy: { hex: '#f8fafc', labelAr: 'سليم' },
   caries: { hex: '#ef4444', labelAr: 'تسوس' },
   filling: { hex: '#3b82f6', labelAr: 'حشوة' },
@@ -238,7 +238,7 @@ export function buildAnatomyModelGroup(
           }),
           {
             structureId: `tooth_${fdi}`,
-            structureNameAr: `السن الدائم #${fdi} (${DENTAL_CONDITION_COLORS[condition].labelAr})`,
+            structureNameAr: `السن الدائم #${fdi} (${DENTAL_CONDITION_COLORS[condition]?.labelAr ?? condition})`,
             structureNameEn: `Permanent Tooth FDI #${fdi}`,
             category: 'bone',
             layer: 'organs',
@@ -785,10 +785,10 @@ export interface AnatomicalStructureDef {
   clinicalRelevanceAr: string;
 }
 
-export const ANATOMY_ASSET_MANIFESTS: Record<
+export const ANATOMY_ASSET_MANIFESTS: Partial<Record<
   Exclude<Anatomy3DModelType, 'none'>,
   AnatomicalAssetManifest
-> = {
+>> = {
   dental_jaw: {
     modelType: 'dental_jaw',
     titleAr: 'استوديو تشريح الفك والأسنان والأعصاب السنخية',
@@ -895,7 +895,7 @@ export type CameraViewPreset =
   | 'lateral_left'
   | 'sectional';
 
-export const CATEGORY_LABELS_AR: Record<AnatomicalStructureCategory, string> = {
+export const CATEGORY_LABELS_AR: Partial<Record<AnatomicalStructureCategory, string>> = {
   artery: 'شريان (Artery)',
   vein: 'وريد (Vein)',
   nerve: 'عصب (Nerve)',
@@ -953,10 +953,13 @@ export async function loadAnatomicalModelAsync(
   customGlbUrl?: string
 ): Promise<LoadedAnatomyResult> {
   const manifest = ANATOMY_ASSET_MANIFESTS[modelType];
-  const urlToLoad = customGlbUrl || manifest.glbPath;
+  const urlToLoad = customGlbUrl || manifest?.glbPath;
   const structures = MODEL_STRUCTURES[modelType] || [];
 
   try {
+    if (!urlToLoad) {
+      throw new Error(`No GLB asset registered for model "${modelType}"`);
+    }
     const loader = new GLTFLoader();
     let dracoLoader: DRACOLoader | null = null;
     try {
@@ -1049,10 +1052,10 @@ export async function loadAnatomicalModelAsync(
   }
 }
 
-export const MODEL_STRUCTURES: Record<
+export const MODEL_STRUCTURES: Partial<Record<
   Exclude<Anatomy3DModelType, 'none'>,
   AnatomicalStructureDef[]
-> = {
+>> = {
   // 1. طب الأسنان — الفك والأسنان والأعصاب
   dental_jaw: [
     {

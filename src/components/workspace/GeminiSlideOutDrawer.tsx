@@ -137,6 +137,7 @@ export function GeminiSlideOutDrawer({
           phone,
           allergies,
           chronicDiseases: [],
+          pastSurgeries: [],
           currentMedications: [],
           createdAt: nowIso,
           updatedAt: nowIso,

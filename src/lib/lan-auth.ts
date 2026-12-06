@@ -104,6 +104,13 @@ export function verifyRolePin(role: PlatformRole, pin: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+const ANONYMOUS_USER_ID = 'anonymous';
+
+/** True when the request carried no valid staff session (outside single-station mode). */
+export function isAnonymousSession(session: Pick<LanSessionPayload, 'userId'> | null | undefined): boolean {
+  return !session || session.userId === ANONYMOUS_USER_ID;
+}
+
 /**
  * Reads active signed session cookie on the server.
  * Falls back to a default doctor local session ONLY when running in single-station
@@ -119,7 +126,7 @@ export async function getServerLanSession(): Promise<LanSessionPayload> {
 
   if (!isSingleStationMode()) {
     return {
-      userId: 'anonymous',
+      userId: ANONYMOUS_USER_ID,
       clinicId: 'clinic-default',
       displayName: 'Unauthenticated',
       role: 'secretary',

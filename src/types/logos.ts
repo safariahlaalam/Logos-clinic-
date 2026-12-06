@@ -222,7 +222,17 @@ export type Anatomy3DModelType =
   | 'surgical_visceral'
   | 'ent_airway'
   | 'urology_renal'
-  | 'obgyn_pelvic';
+  | 'obgyn_pelvic'
+  | 'dental_facial'
+  | 'cardiac_coronary'
+  | 'eye_globe'
+  | 'brain_nerves'
+  | 'spine_cord'
+  | 'general_surgery'
+  | 'orthopedic_joints'
+  | 'ent_head_neck'
+  | 'obgyn_pelvis'
+  | 'plastic_facial';
 
 export type AnatomicalStructureCategory =
   | 'muscle'
@@ -234,30 +244,53 @@ export type AnatomicalStructureCategory =
   | 'organ_part'
   | 'nerve'
   | 'bone'
-  | 'ligament';
+  | 'ligament'
+  | 'tooth'
+  | 'organ'
+  | 'vertebra'
+  | 'disc'
+  | 'ocular'
+  | 'tissue'
+  | 'other';
 
 export interface AnatomicalPinMark {
   id: string;
-  modelType: Exclude<Anatomy3DModelType, 'none'>;
+  modelType: Anatomy3DModelType;
   structureId: string;
   structureNameAr: string;
   structureNameEn: string;
   category: AnatomicalStructureCategory;
-  position: [number, number, number];
+  position?: [number, number, number];
   coordinates3D?: [number, number, number];
-  severity?: 'normal' | 'finding' | 'critical';
+  severity?: 'normal' | 'finding' | 'critical' | 'lesion' | 'target';
   note?: string;
   color?: string;
   createdAt: string;
+  // Restored optional fields still read by existing screens
+  partId?: string;
+  partNameEn?: string;
+  partNameAr?: string;
+  side?: 'left' | 'right' | 'bilateral' | 'midline';
+  notes?: string;
+  addedToReport?: boolean;
 }
 
 export interface AnatomySnapshot {
   id: string;
-  modelType: Exclude<Anatomy3DModelType, 'none'>;
+  modelType: Anatomy3DModelType;
   imageDataUrl: string;
   pins: AnatomicalPinMark[];
-  layerVisibility: Record<string, boolean>;
+  layerVisibility?: Record<string, boolean>;
   createdAt: string;
+  // Restored optional fields still read by existing screens
+  viewPreset?: string;
+  caption?: string;
+  mediaAssetId?: string;
+  isEducationalModelOnly?: boolean;
+  modelTitleAr?: string;
+  annotatedCanvasDataUrl?: string;
+  summaryNotes?: string;
+  attachToReport?: boolean;
 }
 
 export interface PrescriptionItem {
@@ -266,7 +299,18 @@ export interface PrescriptionItem {
   dosage: string;
   frequency: string;
   duration: string;
-  instructions: string;
+  instructions?: string;
+  // Restored optional fields still read by existing screens
+  genericName?: string;
+  brandName?: string;
+  form?: string;
+  dosageValue?: number;
+  dosageUnit?: string;
+  route?: string;
+  quantity?: string;
+  refills?: number;
+  isWeightBased?: boolean;
+  concentrationLabel?: string;
 }
 
 export interface VitalSigns {
@@ -295,18 +339,40 @@ export interface ConsultationRecord {
   anatomySnapshot?: AnatomySnapshot | null;
 }
 
+/**
+ * Patient master record. Allergies, chronic diseases and medications are lists so
+ * the medication safety engine can match each entry deterministically.
+ */
 export interface PatientRecord {
   id: string;
+  fileNumber: string;
   fullName: string;
-  age: string;
+  age: number;
+  ageUnit?: 'years' | 'months';
   gender: PatientGender;
   phone: string;
+  address?: string;
   bloodGroup?: string;
-  allergies: string;
-  chronicConditions: string;
-  visitsCount: number;
-  lastVisitDate: string;
+  isPregnant?: boolean;
+  isBreastfeeding?: boolean;
+  latestWeightKg?: number;
+  latestEgfr?: number;
+  hasHepaticImpairment?: boolean;
+  allergies: string[];
+  chronicDiseases: string[];
+  pastSurgeries: string[];
+  currentMedications: string[];
+  createdAt: string;
+  updatedAt: string;
+  visitsCount?: number;
+  lastVisitDate?: string;
   notes?: string;
+  importedFromLegacy?: boolean;
+  preferredLanguage?: UiLanguage;
+  emergencyContact?: string;
+  beforeAfterGallery?: BeforeAfterPhotoPair[];
+  sessionTrackers?: SessionTrackerState[];
+  schemaVersion?: number;
 }
 
 export interface FinancialEntry {
@@ -363,6 +429,37 @@ export interface ClinicSettings {
   customDrugTemplates?: DoctorDrugTemplate[];
   /** Quick-access lab shortcuts displayed in the top bar. */
   frequentLabShortcuts?: string[];
+  // Restored optional fields still read by existing screens
+  doctorTitle?: string;
+  doctorTitleEn?: string;
+  subSpecialty?: string;
+  licenseNumber?: string;
+  whatsappPhone?: string;
+  address?: string;
+  city?: string;
+  autoAttach3DToReport?: boolean;
+  showHeaderOnPrint?: boolean;
+  whatsappBookingEnabled?: boolean;
+  workingDays?: number[];
+  shiftStart?: string;
+  shiftEnd?: string;
+  slotDurationMinutes?: number;
+  themeMode?: ThemeMode;
+  doctorStampDataUrl?: string;
+  doctorSignatureDataUrl?: string;
+  splashEnabled?: boolean;
+  copilotEnabled?: boolean;
+  defaultPrintMode?: PrintDocumentMode;
+  printDesign?: PrintDocumentDesignConfig;
+  reducedMotion?: boolean;
+  keyboardShortcutsEnabled?: boolean;
+  copilotAutoSuggest?: boolean;
+  copilotSeverityThreshold?: CopilotAlertSeverity;
+  enablePediatricVisualEducation?: boolean;
+  clinicId?: string;
+  receptionInviteCode?: string;
+  staffMembers?: ClinicStaffMember[];
+  licenseRecord?: LicenseActivationRecord;
 }
 
 export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
@@ -491,6 +588,21 @@ export interface ClinicBookingSettings {
   shiftStart?: string;
   shiftEnd?: string;
   locationMapUrl?: string;
+  // Restored optional fields still read by existing screens
+  doctorTitle?: string;
+  clinicAddress?: string;
+  clinicPhone?: string;
+  licenseNumber?: string;
+  // كشفية موحدة واحدة (مع الإبقاء على الحقلين القديمين متزامنين للتوافق الخلفي)
+  consultationFee?: number;
+  specialtyId?: string;
+  stampImageUrl?: string;
+  clinicLogoUrl?: string;
+  customAccentHex?: string;
+  showAnatomicalWatermark?: boolean;
+  // مفتاح اختياري في الإعدادات: هل النقر على المجسم ثلاثي الأبعاد يضيفه تلقائياً للتقرير أم يدوياً فقط
+  autoAttach3DToReport?: boolean;
+  onboardingCompleted?: boolean;
 }
 
 export interface OutboundWhatsAppAction {
@@ -541,6 +653,26 @@ export interface QueueItem {
   confirmationDeadline?: string;
   labOrderSummary?: string;
   notes?: string;
+  // Restored optional fields still read by existing screens
+  estimatedCallTime?: string;
+  reminderSent?: boolean;
+  confirmedByPatient?: boolean;
+  gender?: 'male' | 'female';
+  totalAgreedFee?: number;
+  paidAmount?: number;
+  remainingAmount?: number;
+  paymentStatus?: 'paid' | 'partial' | 'unpaid' | 'exempt';
+  hasPriority?: boolean;
+  sentDestination?: ExternalDestination;
+  completedAt?: string;
+  sentToLabsAt?: string;
+  vitals?: PatientVitals;
+  procedureSummary?: string;
+  initialNotes?: string;
+  initialPrescription?: StructuredPrescription;
+  feeIqd?: number;
+  isPaid?: boolean;
+  createdAt?: string;
 }
 
 export interface ClinicalVisit {
@@ -585,6 +717,16 @@ export interface ClinicalVisit {
   dentalChart?: DentalToothRecord[];
   createdAt: string;
   updatedAt: string;
+  // Restored optional fields still read by existing screens
+  pediatricsData?: PediatricsVisitData;
+  referralLetter?: ReferralLetterData;
+  copilotOverrides?: CopilotOverrideRecord[];
+  printHistory?: VisitPrintLogItem[];
+  paymentStatus?: 'paid' | 'unpaid' | 'partial' | 'exempt';
+  assignedDoctorName?: string;
+  structuredHistory?: StructuredHistoryNotes;
+  structuredExamination?: StructuredExaminationNotes;
+  schemaVersion?: number;
 }
 
 export type ClinicalFieldKey =
@@ -598,7 +740,15 @@ export type ClinicalFieldKey =
   | 'radiology'
   | 'diagnostic'
   | 'procedure'
-  | 'advice';
+  | 'advice'
+  | 'chiefComplaint'
+  | 'historyOfPresentIllness'
+  | 'examinationFindings'
+  | 'procedures'
+  | 'labs'
+  | 'pathology'
+  | 'medications'
+  | 'clinicalAdvice';
 
 export interface ClinicalSignal {
   id: string;
@@ -624,17 +774,39 @@ export interface ClinicalSignal {
     name: string;
     category: 'lab' | 'radiology' | 'histopathology';
   }>;
+  // Restored optional fields still read by existing screens
+  acknowledgedAt?: string;
+  specialtyId?: SpecialtyId;
+  summaryAr?: string;
+  summaryEn?: string;
+  recommendedActionAr?: string;
+  recommendedActionEn?: string;
+  safeAlternativeAr?: string;
+  safeAlternativeEn?: string;
+  evidenceSource?: string;
+  source?: 'deterministic_rule' | 'medication_safety_engine' | 'ai_clinical_review';
+  requiresAcknowledgment?: boolean;
+  acknowledgmentNote?: string;
 }
 
 export interface DiagnosticOrderItem {
   id: string;
-  type: 'lab' | 'radiology' | 'pathology';
+  type: 'lab' | 'radiology' | 'pathology' | 'histopathology' | 'procedure' | 'other';
   name: string;
   code?: string;
   urgency: 'routine' | 'urgent';
   notes?: string;
   resultSummary?: string;
   isAbnormal?: boolean;
+  // Restored optional fields still read by existing screens
+  extendedCategory?: 'lab' | 'radiology' | 'histopathology' | 'other';
+  clinicalIndication?: string;
+  priority?: 'routine' | 'urgent' | 'stat';
+  status?: DiagnosticOrderStatus;
+  orderSetName?: string;
+  attachmentAssetIds?: string[];
+  orderedAt?: string;
+  completedAt?: string;
 }
 
 export type QueueStatus =
@@ -651,7 +823,10 @@ export type VisitKind =
   | 'procedure'
   | 'lab_radiology_only';
 
-export type QueueVisitType = 'new' | 'follow-up' | 'lab-return' | 'waitlist';
+export type QueueVisitType = 'new' | 'follow-up' | 'lab-return' | 'waitlist'
+  | 'emergency'
+  | 'radiology-return'
+  | 'med-explanation';
 
 export interface ClinicExpenseRecord {
   id: string;
@@ -659,6 +834,9 @@ export interface ClinicExpenseRecord {
   category: 'rent' | 'salaries' | 'consumables' | 'devices' | 'utilities' | 'other';
   amount: number;
   date: string;
+  // Restored optional fields still read by existing screens
+  amountIqd?: number;
+  notes?: string;
 }
 
 export type DentalToothCondition =
@@ -697,6 +875,8 @@ export interface MedicationItem {
   duration?: string;
   route?: string;
   instructions?: string;
+  // Restored optional fields still read by existing screens
+  notes?: string;
 }
 
 export interface PediatricMilestoneCheck {
@@ -755,6 +935,21 @@ export interface PediatricsVisitData {
     rangeMinCm: number;
     rangeMaxCm: number;
   };
+  // Restored optional fields still read by existing screens
+  growthPercentileNote?: string;
+  counselingNotes?: string;
+  growth?: PediatricsGrowthMeasurement;
+  vaccines?: PediatricsVaccineStatusItem[];
+  selectedAgeStageMonths?: number;
+  milestoneNotes?: string;
+  feedingPlanNotes?: string;
+  includeRedFlagsCardInPrint?: boolean;
+  calculatedSyrupDoses?: Array<{
+    drugName: string;
+    concentration: string;
+    doseMl: number;
+    frequencyAr: string;
+  }>;
 }
 
 export interface PediatricVaccineRecord {
@@ -800,13 +995,30 @@ export interface PrintDocumentDesignConfig {
   footerPhoneLine?: string;
   footerDisclaimerAr?: string;
   footerDisclaimerEn?: string;
+  // Restored optional fields still read by existing screens
+  showPatientBarcode?: boolean;
+  marginPreset?: PrintMarginPreset;
+  qrCodeValue?: string;
+  qrCodeLabel?: string;
+  clinicLogoAssetId?: string;
+  doctorSignatureAssetId?: string;
+  doctorStampAssetId?: string;
+  clinicLogoDataUrl?: string;
+  doctorSignatureDataUrl?: string;
+  doctorStampDataUrl?: string;
 }
 
 export type PrintDocumentMode =
   | 'prescription_only'
   | 'full_report_without_rx'
   | 'full_report_with_rx'
-  | 'referral_letter';
+  | 'referral_letter'
+  | 'full_report_no_rx'
+  | 'combined_report_and_rx'
+  | 'orders_sheet'
+  | 'pre_op'
+  | 'post_op'
+  | 'pediatrics_care_card';
 
 export type PrintPaperSize = 'A5' | 'A4';
 
@@ -822,7 +1034,16 @@ export type AestheticProcedureCategory =
   | 'surgical_aesthetic'
   | 'dental_procedure'
   | 'skin_therapy'
-  | 'general_procedure';
+  | 'general_procedure'
+  | 'injectable'
+  | 'skin_booster'
+  | 'threads'
+  | 'energy_device'
+  | 'peeling_facial'
+  | 'dental_cosmetic'
+  | 'dental_laser'
+  | 'surgical_minor'
+  | 'other';
 
 export interface BeforeAfterPhotoPair {
   id: string;
@@ -850,6 +1071,29 @@ export interface ProcedureEntry {
   totalSessions?: number;
   fee?: number;
   notes?: string;
+  // Restored optional fields still read by existing screens
+  catalogItemId?: string;
+  procedureCode?: string;
+  status?: ProcedureStatus;
+  indication?: string;
+  anatomicalSite?: string;
+  laterality?: ProcedureLaterality;
+  technique?: string;
+  anesthesia?: string;
+  findings?: string;
+  complications?: string;
+  consentStatus?: ProcedureConsentStatus;
+  operatorName?: string;
+  performedAt?: string;
+  followUpInstructions?: string;
+  includeInReport?: boolean;
+  includeInBilling?: boolean;
+  nameAr?: string;
+  deviceOrBrand?: string;
+  anatomicalArea?: string;
+  parametersOrUnits?: string; // e.g., Fluence 14 J/cm2, 50 Units, 1 ml
+  lotOrBatch?: string;
+  feeIqd?: number;
 }
 
 export interface SessionTrackerState {
@@ -913,6 +1157,8 @@ export interface ManagedLicenseRecord {
   remoteWipeTriggeredAt?: string;
   wipeReason?: string;
   notes?: string;
+  // Restored optional fields still read by existing screens
+  specialtyId?: string;
 }
 
 export interface AuditLogEntry {
@@ -929,11 +1175,17 @@ export interface AuditLogEntry {
     | 'copilot_alert_acknowledged'
     | 'copilot_alert_overridden'
     | 'backup_exported'
-    | 'backup_restored';
+    | 'backup_restored'
+    | 'legacy_import_dry_run'
+    | 'legacy_import_committed'
+    | 'legacy_import_rolled_back'
+    | 'role_access_denied';
   actorName: string;
   targetLabel: string;
   details?: string;
   createdAt: string;
+  // Restored optional fields still read by existing screens
+  actorRole?: UserRole;
 }
 
 export interface CopilotOverrideRecord {
@@ -947,18 +1199,34 @@ export interface CopilotOverrideRecord {
 }
 
 export interface ReferralLetterData {
-  id: string;
-  referredToDoctorName: string;
-  referredToSpecialty: string;
+  id?: string;
+  referredToDoctorName?: string;
+  referredToSpecialty?: string;
   referredToHospitalOrClinic?: string;
   urgency?: 'routine' | 'urgent' | 'emergency';
-  openingGreeting: string;
+  openingGreeting?: string;
   clinicalSummary: string;
   reasonForReferral: string;
   attachedDiagnostics?: string[];
   includeDoctorSignature?: boolean;
   includeDoctorStamp?: boolean;
-  createdAt: string;
+  createdAt?: string;
+  // Restored optional fields still read by existing screens
+  referredTo?: string;
+  targetSpecialty?: string;
+  referralDate?: string;
+  language?: UiLanguage | 'bilingual';
+  additionalComments?: string;
+  detachedFromVisitRecord?: boolean;
+  recipientDoctorName?: string;
+  recipientSpecialty?: string;
+  recipientInstitution?: string;
+  greetingLine?: string;
+  patientHistorySummary?: string;
+  examinationFindings?: string;
+  investigationsSummary?: string;
+  currentTreatment?: string;
+  referralReason?: string;
 }
 
 export interface AutocompleteItem {
@@ -979,6 +1247,33 @@ export interface AutocompleteItem {
   priority?: number;
   source?: 'template' | 'catalog' | 'ai';
   isAiSuggested?: boolean;
+  // Restored optional fields still read by existing screens
+  fieldType?: ClinicalFieldKey;
+  keywords?: string[];
+  specialtyIds?: SpecialtyId[];
+  crossSpecialtyIds?: SpecialtyId[];
+  maxSingleDoseMg?: number;
+  maxDailyDoseMg?: number;
+  lethalDoseMg?: number;
+  pediatricMgPerKg?: number;
+  pregnancyRisk?: 'safe' | 'caution' | 'contraindicated';
+  renalAdjustmentRequired?: boolean;
+  lactationRisk?: 'safe' | 'caution' | 'contraindicated' | 'unknown';
+  safetyReferenceStatus?: 'verified' | 'partial' | 'unknown';
+  doseLimitSource?: string;
+  extendedFieldType?: ExtendedClinicalFieldKey;
+  canonicalId?: string;
+  snomedCode?: string;
+  genericDrugId?: string;
+  synonyms?: string[];
+  abbreviations?: string[];
+  isTemplate?: boolean;
+  templateBody?: string;
+  sourceAttribution?: string;
+  reviewStatus?: ClinicalReviewStatus;
+  renalAdjustmentNote?: string;
+  hepaticAdjustmentRequired?: boolean;
+  hepaticAdjustmentNote?: string;
 }
 
 export interface SpecialtyConfig {
@@ -987,6 +1282,13 @@ export interface SpecialtyConfig {
   nameAr: string;
   nameEn: string;
   anatomyModel: Anatomy3DModelType;
+  /** Legacy per-specialty 3D model hints (fall back to anatomyModel). */
+  primary3DModel?: Anatomy3DModelType;
+  secondary3DModel?: Anatomy3DModelType;
+  enablePediatricsTools?: boolean;
+  enableBeforeAfterGallery?: boolean;
+  /** Accent color used by the specialty's anatomical watermark. */
+  accentColor?: string;
   supportsProcedures?: boolean;
   supportsBeforeAfter?: boolean;
   supportsSessionTracker?: boolean;
@@ -1005,6 +1307,8 @@ export interface SpecialtyConfig {
     medications?: SpecialtyMedicationPreset[];
     advice?: string[];
   };
+  // Restored optional fields still read by existing screens
+  iconName?: string;
 }
 
 export interface WhatsAppConversationSession {
@@ -1113,7 +1417,8 @@ export type MediaAssetKind =
   | 'doctor_stamp'
   | 'before_after'
   | 'anatomy_snapshot'
-  | 'attachment';
+  | 'attachment'
+  | 'imported_source_file';
 
 export interface MediaAssetRecord {
   id: string;
@@ -1138,6 +1443,37 @@ export interface StructuredPrescription {
   procedures?: ProcedureEntry[];
   clinicalAdvice?: string;
   followUpDate?: string;
+  // Restored optional fields still read by existing screens
+  patientName?: string;
+  patientPhone?: string;
+  age?: string;
+  gender?: 'male' | 'female';
+  physicalExam?: string;
+  clinicalNotes?: string;
+  allergies?: string[];
+  vitals?: PatientVitals;
+  labs?: string[];
+  labOrders?: string[];
+  radiologyOrders?: string[];
+  histopathologyOrders?: string[];
+  beforeAfterPhotos?: BeforeAfterPhotoPair[];
+  sessionTracker?: SessionTrackerState;
+  anatomySnapshots?: AnatomySnapshot[];
+  anatomicalPins?: AnatomicalPinMark[];
+  referralLetter?: ReferralLetterData;
+  pediatricsData?: PediatricsVisitData;
+  voiceFilteredTranscript?: string;
+  patientInstructions?: string;
+  suggestedFollowUpDays?: number;
+  followUpDays?: number;
+  followUpAdvice?: string;
+  followUpDateFormatted?: string;
+  redFlags?: string[];
+  createdAt?: string;
+  dentalChart?: DentalToothRecord[];
+  nextSessionPlan?: NextSessionPlan;
+  surgicalMarks?: SurgicalSiteMark[];
+  specialtyNotes?: Record<string, string>;
 }
 
 export interface PlanQuotaConfig {
@@ -1179,6 +1515,17 @@ export interface CopilotClinicalAlert {
   offendingItems: string[];
   safeAlternativeAr?: string;
   safeAlternativeEn?: string;
+  // Restored optional fields still read by existing screens
+  evidenceSource?: string;
+  requiresOverride?: boolean;
+  acknowledgedBy?: string;
+  acknowledgedAt?: string;
+  overrideReason?: string;
+  riskClassification?: MedicationRiskClassification;
+  recommendedActionAr?: string;
+  recommendedActionEn?: string;
+  ruleId?: string;
+  isDeterministicRule?: boolean;
 }
 
 /**
@@ -1377,7 +1724,15 @@ export type CopilotAlertCategory =
   | 'pediatric_dose_error'
   | 'clinical_red_flag'
   | 'pregnancy_lactation_risk'
-  | 'duplicate_therapy';
+  | 'duplicate_therapy'
+  | 'lethal_dose'
+  | 'renal_hepatic_adjustment'
+  | 'guideline_gap'
+  | 'unknown_safety_reference'
+  | 'missing_clinical_data'
+  | 'clinical_contradiction'
+  | 'duplicate_investigation'
+  | 'concentration_mismatch';
 
 export type SpecialtyCategoryId =
   | 'internal_medical'
@@ -1434,3 +1789,143 @@ export type ProcedureConditionalFieldKey =
   | 'consentStatus'
   | 'sessionTracker'
   | 'followUpInstructions';
+
+// Supporting types for restored optional fields
+
+export interface ClinicStaffMember {
+  id: string;
+  fullName: string;
+  role: UserRole;
+  specialtyId?: SpecialtyId;
+  subSpecialty?: string;
+  phone?: string;
+  email?: string;
+  isActive: boolean;
+  invitationCode?: string;
+  invitedAt?: string;
+  joinedAt?: string;
+}
+
+export interface LicenseActivationRecord {
+  licenseId: string;
+  clinicId: string;
+  planId: SubscriptionPlanId;
+  status: 'active' | 'expired' | 'revoked' | 'trial' | 'mock_dev';
+  issuedAt: string;
+  expiresAt: string;
+  maxAuthorizedUsers: number;
+  activeDevicesCount?: number;
+  signatureVerifiedServerSide: boolean;
+  isMockCredential: boolean;
+  credentialFingerprint: string;
+  renewalUrl?: string;
+}
+
+export type ExternalDestination = 'lab' | 'radiology' | 'pharmacy';
+
+export interface PatientVitals {
+  bp?: string;
+  hr?: string;
+  temp?: string;
+  spo2?: string;
+  weightKg?: string;
+  heightCm?: string;
+  bloodSugar?: string;
+  notes?: string;
+  recordedAt?: string;
+}
+
+export interface VisitPrintLogItem {
+  mode: PrintDocumentMode;
+  paperSize: PrintPaperSize;
+  printedAt: string;
+}
+
+export interface StructuredHistoryNotes {
+  pastMedicalHistory?: string;
+  pastSurgicalHistory?: string;
+  medicationHistory?: string;
+  drugAllergiesNotes?: string;
+  familyHistory?: string;
+  socialHistory?: string;
+  specialtySpecificHistory?: string;
+}
+
+export interface StructuredExaminationNotes {
+  generalExamination?: string;
+  systemSpecificExamination?: string;
+  specialtySpecificExamination?: string;
+  scoringResults?: ClinicalScoringEntry[];
+}
+
+export interface NextSessionPlan {
+  procedureSummary: string;
+  needsMedication: boolean;
+  medicationNotes?: string;
+  suggestedDays?: number;
+}
+
+export interface SurgicalSiteMark {
+  id: string;
+  label: string;
+  xPercent: number;
+  yPercent: number;
+  anesthesiaType?: 'local' | 'regional' | 'general';
+  notes?: string;
+}
+
+export type UserRole = 'doctor' | 'receptionist' | 'clinic_admin';
+
+export interface ClinicalScoringEntry {
+  id: string;
+  scaleName: string;
+  scoreValue: string | number;
+  interpretation: string;
+  recordedAt: string;
+}
+
+// Supporting types for restored clinical fields
+
+export type DiagnosticOrderStatus = 'requested' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface PediatricsGrowthMeasurement {
+  sex: 'male' | 'female';
+  ageMonths: number;
+  weightKg?: number;
+  heightCm?: number;
+  headCircumferenceCm?: number;
+  weightPercentile?: number;
+  heightPercentile?: number;
+  headPercentile?: number;
+  weightZScore?: number;
+  heightZScore?: number;
+  interpretationAr?: string;
+  recordedAt: string;
+}
+
+export interface PediatricsVaccineStatusItem {
+  vaccineId: string;
+  ageStageAr: string;
+  nameEn: string;
+  nameAr: string;
+  completed: boolean;
+  givenDate?: string;
+  notes?: string;
+}
+
+export type PrintMarginPreset = 'compact' | 'standard' | 'spacious';
+
+export type ProcedureStatus = 'planned' | 'performed' | 'cancelled';
+
+export type ProcedureLaterality =
+  | 'left'
+  | 'right'
+  | 'bilateral'
+  | 'midline'
+  | 'not_applicable';
+
+export type ProcedureConsentStatus =
+  | 'obtained'
+  | 'pending'
+  | 'waived'
+  | 'not_required';

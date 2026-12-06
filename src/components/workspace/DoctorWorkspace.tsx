@@ -61,21 +61,8 @@ import {
 import { ConsultationWorkflowPanel } from '@/components/consultation/ConsultationWorkflowPanel';
 import { WhatsAppReminderCenter } from '@/components/whatsapp/WhatsAppReminderCenter';
 import { useWhatsAppReminders } from '@/hooks/useWhatsAppReminders';
-// Inside the Doctor Room main clinical workspace column:
-<ConsultationWorkflowPanel
-  clinicSettings={clinicSettings}
-  patient={activePatient}
-  visit={activeVisit}
-  onChangeVisit={(updatedVisit) => {
-    setActiveVisit(updatedVisit);
-    // Persist to local-sync encounter draft without losing session on room switch
-    saveEncounterDraft(updatedVisit);
-  }}
-  onActiveFieldChange={(stage, field) => {
-    setActiveClinicalContext({ stage, field });
-  }}
-  lang={clinicSettings.language || 'ar'}
-/>
+import type { SchedulableAppointment } from '@/lib/whatsapp-reminder-engine';
+
 type WorkspaceSection =
   | 'workspace'
   | 'anatomical_models'
@@ -153,19 +140,29 @@ export function DoctorReceptionWorkspace() {
 
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
   const [darkMode, setDarkMode] = useState<boolean>(false);
+  // Live appointments feed the WhatsApp reminder scheduler and event notifications.
+  const schedulableAppointments = useMemo<SchedulableAppointment[]>(() => {
+    if (!snapshot) return [];
+    const consentByPatient = new Map(snapshot.patients.map((p) => [p.id, p]));
+    return snapshot.appointments.map((a) => {
+      const patient = consentByPatient.get(a.patientId);
+      return {
+        id: a.id,
+        patientId: a.patientId,
+        patientName: a.patientName,
+        patientPhone: a.patientPhone,
+        appointmentDate: a.appointmentDate,
+        appointmentTime: a.scheduledTime,
+        status: a.status,
+        visitKind: a.visitKind,
+        queueNumber: a.queueNumber,
+        whatsappConsent: patient?.whatsappConsent,
+        preferredLanguage: patient?.preferredLanguage,
+      };
+    });
+  }, [snapshot]);
   const { notifyAppointmentChange } = useWhatsAppReminders(schedulableAppointments);
 
-    // Call immediately after postponing or rescheduling an appointment:
-    await notifyAppointmentChange({
-       appointmentId: apt.id,
-       patientId: apt.patientId,
-       patientName: apt.patientName,
-       patientPhone: apt.patientPhone,
-       appointmentDate: newDate,
-       appointmentTime: newTime,
-       trigger: 'appointment_postponed', // or 'appointment_rescheduled' | 'queue_update'
-       reason,
-});
   const [roomMode, setRoomMode] = useState<RoomMode>('doctor');
   const [section, setSection] = useState<WorkspaceSection>('workspace');
   const [activeStep, setActiveStep] = useState<ClinicalWorkflowStepId>('history');
@@ -406,6 +403,24 @@ export function DoctorReceptionWorkspace() {
       postponedTo: postponeDate || undefined,
       postponeReason: postponeReason || undefined,
     });
+    // Notify the patient over WhatsApp. The server enforces consent, duplicate
+    // prevention and staff permissions; a failed send never blocks the postponement.
+    if (postponeTarget.patientPhone) {
+      try {
+        await notifyAppointmentChange({
+          appointmentId: postponeTarget.id,
+          patientId: postponeTarget.patientId,
+          patientName: postponeTarget.patientName,
+          patientPhone: postponeTarget.patientPhone,
+          appointmentDate: postponeDate || postponeTarget.appointmentDate,
+          appointmentTime: postponeTarget.scheduledTime,
+          trigger: 'appointment_postponed',
+          reason: postponeReason || undefined,
+        });
+      } catch {
+        // Delivery failures are recorded in the WhatsApp delivery log.
+      }
+    }
     setPostponeTarget(null);
     setPostponeDate('');
     setPostponeReason('');

@@ -212,24 +212,23 @@ export function AestheticBeforeAfterPanel({
             label="اسم الإجراء / الجلسة (إكمال تلقائي فوري)"
             value={procName}
             onChange={setProcName}
-            onSelectSuggestion={(item) => {
-              if (item.defaultDoseOrDetail && !deviceOrMaterial) {
-                setDeviceOrMaterial(item.defaultDoseOrDetail);
-              }
-            }}
-            fieldType="procedure"
+            field="procedure_request"
             specialtyId={specialtyId}
             placeholder="اكتب أول حرفين: جنتل ماكس، فيلر، بوتوكس، زيركون، فينير..."
           />
 
-          <SmartAutocompleteInput
-            label="الجهاز أو المادة المستخدمة (Device / Brand)"
-            value={deviceOrMaterial}
-            onChange={setDeviceOrMaterial}
-            fieldType="device"
-            specialtyId={specialtyId}
-            placeholder="مثل: Candela GentleMax Pro, Juvederm Volift, Straumann..."
-          />
+          <label className="block">
+            <span className="mb-1 block text-xs font-bold text-slate-700">
+              الجهاز أو المادة المستخدمة (Device / Brand)
+            </span>
+            <input
+              type="text"
+              value={deviceOrMaterial}
+              onChange={(e) => setDeviceOrMaterial(e.target.value)}
+              placeholder="مثل: Candela GentleMax Pro, Juvederm Volift, Straumann..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+            />
+          </label>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">

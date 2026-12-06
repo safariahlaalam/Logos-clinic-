@@ -22,7 +22,7 @@ export type PrintTriggerContext =
 
 export interface PrintableOrderItem {
   id: string;
-  type: 'lab' | 'radiology' | 'histopathology' | 'procedure' | 'other';
+  type: 'lab' | 'radiology' | 'pathology' | 'histopathology' | 'procedure' | 'other';
   name: string;
   urgency?: 'routine' | 'urgent';
   indication?: string;

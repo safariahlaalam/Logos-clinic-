@@ -477,7 +477,7 @@ export default function PatientContextDrawer({
                               <span className="flex items-center gap-1 font-semibold text-zinc-700 dark:text-zinc-300">
                                 <Pill className="h-3 w-3" style={{ color: accentHex }} />
                                 <span>
-                                  {visit.prescription.medications.map((m) => m.name).join('، ')}
+                                  {visit.prescription.medications.map((m) => m.drugName).join('، ')}
                                 </span>
                               </span>
 
@@ -485,7 +485,19 @@ export default function PatientContextDrawer({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    onRepeatMedications(visit.prescription.medications);
+                                    onRepeatMedications(
+                                      visit.prescription.medications.map((m) => ({
+                                        id: m.id,
+                                        name: m.drugName,
+                                        drugName: m.drugName,
+                                        genericName: m.genericName,
+                                        dosage: m.dosage,
+                                        frequency: m.frequency,
+                                        duration: m.duration,
+                                        route: m.route,
+                                        instructions: m.instructions,
+                                      }))
+                                    );
                                     setIsDrawerOpen(false);
                                   }}
                                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-white transition hover:opacity-90"

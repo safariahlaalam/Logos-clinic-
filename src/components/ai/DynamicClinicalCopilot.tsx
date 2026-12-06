@@ -313,10 +313,10 @@ export function DynamicClinicalCopilot({
   const [audioLevel, setAudioLevel] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
-  const audioStreamRef = useRef<MediaStream null |>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
   const audioRafRef = useRef<number>(0);
 
-  const messagesEndRef = useRef<HTMLDivElement null |>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const sleepTimerRef = useRef<number | null>(null);
 
   // Live deterministic safety evaluation on current draft prescriptions
@@ -815,7 +815,14 @@ export function DynamicClinicalCopilot({
 
       {/* 2. Animated 3D Robot Mascot Stage Bay (Dedicated Horizontal Space — Never Obstructs Text) */}
       <div className="border-b border-clinic-border px-3 py-2.5">
-        <LogosRobotMascot3D !isOpen} audioLevel="{audioLevel}" darkMode="{darkMode}" lookAtX="{lookAt.x}" lookAtY="{lookAt.y}" onPoke="{()" paused="{animationPaused" state="{robotState}" ||> {
+        <LogosRobotMascot3D
+          state={robotState}
+          audioLevel={audioLevel}
+          darkMode={darkMode}
+          lookAtX={lookAt.x}
+          lookAtY={lookAt.y}
+          paused={animationPaused || !isOpen}
+          onPoke={() => {
             resetSleepTimer();
             if (robotState === 'sleeping') {
               setRobotState('waking');
@@ -953,7 +960,13 @@ export function DynamicClinicalCopilot({
 
               {/* Structured Clinical Decision Support Output */}
               {msg.structured && (
-                <StructuredClinicalCards data="{msg.structured}" isAr="{isAr}" onStageDiagnosis="{onStageDiagnosis}" onStageInvestigation="{onStageInvestigation}" onStagePrescription="{onStagePrescription}"/>
+                <StructuredClinicalCards
+                  data={msg.structured}
+                  isAr={isAr}
+                  onStageDiagnosis={onStageDiagnosis}
+                  onStageInvestigation={onStageInvestigation}
+                  onStagePrescription={onStagePrescription}
+                />
               )}
             </div>
           </div>

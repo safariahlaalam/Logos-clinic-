@@ -12,7 +12,7 @@ import {
   SafetyGateReport,
   evaluatePrescriptionSafetyGate,
 } from '@/lib/clinical-safety-gate';
-import { getServerLanSession } from '@/lib/lan-auth';
+import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { MedicalCitation, runMedicalEvidenceRag } from '@/lib/medical-rag';
 import { hasClinicPermission } from '@/lib/rbac';
@@ -194,7 +194,7 @@ function makeFindingSignature(finding: {
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerLanSession();
-    if (!session || !session.role || session.role === 'guest') {
+    if (!session || !session.role || isAnonymousSession(session)) {
       return NextResponse.json(
         { ok: false, error: 'Unauthorized: authentication required.' },
         { status: 401 }

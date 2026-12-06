@@ -37,10 +37,10 @@ export function ReferralSheetModal({
     if (!isOpen) return;
 
     if (initialReferral) {
-      setReferredToDoctorName(initialReferral.referredToDoctorName);
-      setReferredToSpecialty(initialReferral.referredToSpecialty);
+      setReferredToDoctorName(initialReferral.referredToDoctorName || '');
+      setReferredToSpecialty(initialReferral.referredToSpecialty || '');
       setReferredToHospitalOrClinic(initialReferral.referredToHospitalOrClinic || '');
-      setOpeningGreeting(initialReferral.openingGreeting);
+      setOpeningGreeting(initialReferral.openingGreeting || '');
       setClinicalSummary(initialReferral.clinicalSummary);
       setReasonForReferral(initialReferral.reasonForReferral);
     } else {

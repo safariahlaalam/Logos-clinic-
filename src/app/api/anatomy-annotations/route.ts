@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getServerLanSession } from '@/lib/lan-auth';
+import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
 
@@ -90,7 +90,7 @@ function resolveClinicId(session: Record<string, unknown>): string {
 
 export async function GET(req: NextRequest) {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -111,7 +111,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const session = await getServerLanSession();
-  if (!session || !session.role || session.role === 'guest') {
+  if (!session || !session.role || isAnonymousSession(session)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 

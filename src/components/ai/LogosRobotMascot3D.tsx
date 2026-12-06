@@ -68,7 +68,7 @@ export function LogosRobotMascot3D({
   onPoke,
   className = '',
 }: LogosRobotMascot3DProps) {
-  const hostRef = useRef<HTMLDivElement null |>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 

@@ -226,7 +226,8 @@ export async function POST(req: NextRequest) {
                   patientName: updatedRecord.patientName,
                   googleMapsUrl:
                     updatedRecord.googleMapsUrl ||
-                    bucket.settings.googleReviewUrl,
+                    bucket.settings.googleReviewUrl ||
+                    '',
                 });
                 await dispatchWhatsAppCloudText({
                   toPhone: phone,
