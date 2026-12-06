@@ -1,7 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getServerLanSession } from '@/lib/lan-auth';
-import { ClinicSyncSnapshot, lanSyncStore } from '@/lib/lan-sync-store';
-import { hasClinicPermission } from '@/lib/rbac';
+import { ClinicSyncSnapshot, lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,14 +9,9 @@ export async function GET(req: NextRequest) {
   const session = await getServerLanSession();
   const encoder = new TextEncoder();
 
-  const sanitizeForRole = (snap: ClinicSyncSnapshot): ClinicSyncSnapshot => {
-    const canReadClinical = hasClinicPermission(
-      session.role,
-      'read_clinical_records',
-      snap.accessPolicy
-    );
-    return canReadClinical ? snap : { ...snap, encounters: {} };
-  };
+  const sanitizeForRole = (snap: ClinicSyncSnapshot): ClinicSyncSnapshot =>
+    sanitizeSnapshotForRole(session.role, snap);
+
 
   let unsubscribe: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;

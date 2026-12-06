@@ -7,7 +7,12 @@ import {
 } from '@/lib/lan-auth';
 import {
   ClinicalEncounterDraft,
+  ClinicExpenseEntry,
+  ClinicStaffPayrollRecord,
   lanSyncStore,
+  normalizeExpenseInput,
+  normalizeStaffInput,
+  sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
@@ -103,25 +108,26 @@ type SyncMutationBody =
         specialty?: string;
         accessPolicy?: Partial<ClinicAccessPolicy>;
       };
+    }
+  | { action: 'add_expense'; expectedVersion?: number; payload: unknown }
+  | { action: 'delete_expense'; expectedVersion?: number; payload: { id: string } }
+  | { action: 'upsert_staff'; expectedVersion?: number; payload: unknown }
+  | { action: 'delete_staff'; expectedVersion?: number; payload: { id: string } }
+  | {
+      action: 'import_finance';
+      expectedVersion?: number;
+      payload: { expenses?: unknown[]; staff?: unknown[] };
     };
 
-function sanitizeSnapshotForRole(
-  role: PlatformRole,
-  snapshot: ReturnType<typeof lanSyncStore.getSnapshot>
-) {
-  const canReadClinical = hasClinicPermission(
-    role,
-    'read_clinical_records',
-    snapshot.accessPolicy
-  );
+const FINANCE_ACTIONS = new Set([
+  'add_expense',
+  'delete_expense',
+  'upsert_staff',
+  'delete_staff',
+  'import_finance',
+]);
+const MAX_IMPORT_RECORDS = 5000;
 
-  return canReadClinical
-    ? snapshot
-    : {
-        ...snapshot,
-        encounters: {},
-      };
-}
 
 export async function GET() {
   const session = await getServerLanSession();
@@ -346,6 +352,80 @@ export async function POST(req: NextRequest) {
         session: currentSession,
         snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
+    }
+
+    if (FINANCE_ACTIONS.has(body.action)) {
+      if (
+        !hasClinicPermission(currentSession.role, 'manage_finances', currentSnapshot.accessPolicy)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'Only doctors or administrators can change clinic finances.' },
+          { status: 403 }
+        );
+      }
+
+      const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>, extra = {}) =>
+        NextResponse.json({
+          ok: true,
+          session: currentSession,
+          snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot),
+          ...extra,
+        });
+
+      if (body.action === 'add_expense') {
+        const entry = normalizeExpenseInput(body.payload, `exp-${Date.now()}`);
+        if (!entry) {
+          return NextResponse.json(
+            { ok: false, error: 'Expense needs a title, a valid category, a non-negative amount and a date.' },
+            { status: 400 }
+          );
+        }
+        return respond(lanSyncStore.addExpense(entry));
+      }
+
+      if (body.action === 'upsert_staff') {
+        const record = normalizeStaffInput(body.payload, `staff-${Date.now()}`);
+        if (!record) {
+          return NextResponse.json(
+            { ok: false, error: 'Staff record needs a name, a valid role and a non-negative salary.' },
+            { status: 400 }
+          );
+        }
+        return respond(lanSyncStore.upsertStaff(record));
+      }
+
+      if (body.action === 'delete_expense' || body.action === 'delete_staff') {
+        const id = String(body.payload?.id || '').trim();
+        if (!id) {
+          return NextResponse.json({ ok: false, error: 'id is required.' }, { status: 400 });
+        }
+        return respond(
+          body.action === 'delete_expense'
+            ? lanSyncStore.deleteExpense(id)
+            : lanSyncStore.deleteStaff(id)
+        );
+      }
+
+      if (body.action === 'import_finance') {
+        const rawExpenses = Array.isArray(body.payload?.expenses) ? body.payload.expenses : [];
+        const rawStaff = Array.isArray(body.payload?.staff) ? body.payload.staff : [];
+        if (rawExpenses.length + rawStaff.length > MAX_IMPORT_RECORDS) {
+          return NextResponse.json({ ok: false, error: 'Too many records to import.' }, { status: 400 });
+        }
+        // Invalid records are skipped (and counted) rather than failing the import.
+        const expenses = rawExpenses
+          .map((e) => normalizeExpenseInput(e))
+          .filter((e): e is ClinicExpenseEntry => e !== null);
+        const staff = rawStaff
+          .map((s) => normalizeStaffInput(s))
+          .filter((s): s is ClinicStaffPayrollRecord => s !== null);
+        const result = lanSyncStore.importFinanceRecords({ expenses, staff });
+        return respond(result.snapshot, {
+          importedExpenses: result.importedExpenses,
+          importedStaff: result.importedStaff,
+          skippedInvalid: rawExpenses.length + rawStaff.length - expenses.length - staff.length,
+        });
+      }
     }
 
     return NextResponse.json({ ok: false, error: 'Unknown action.' }, { status: 400 });

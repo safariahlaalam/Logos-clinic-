@@ -6,7 +6,8 @@ import {
   UnifiedAppointment,
   UnifiedPatient,
 } from '@/types/clinic-platform';
-import { ClinicAccessPolicy, DEFAULT_ACCESS_POLICY } from '@/lib/rbac';
+import { ClinicAccessPolicy, DEFAULT_ACCESS_POLICY, hasClinicPermission } from '@/lib/rbac';
+import type { PlatformRole } from '@/types/clinic-platform';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -52,6 +53,115 @@ export interface ClinicalEncounterDraft {
   updatedAt: string;
 }
 
+export type ExpenseCategory =
+  | 'rent'
+  | 'salaries'
+  | 'consumables'
+  | 'devices'
+  | 'utilities'
+  | 'other';
+
+export interface ClinicExpenseEntry {
+  id: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  notes?: string;
+  createdAt?: string;
+}
+
+export type StaffPayrollRole = 'secretary' | 'nurse' | 'lab_tech' | 'support';
+
+export interface ClinicStaffPayrollRecord {
+  id: string;
+  name: string;
+  role: StaffPayrollRole;
+  roleLabelAr: string;
+  baseSalary: number;
+  bonusOrDeduction: number;
+  paymentStatus: 'paid' | 'pending';
+  lastPaidDate?: string;
+  updatedAt?: string;
+}
+
+const EXPENSE_CATEGORIES: ReadonlySet<string> = new Set([
+  'rent',
+  'salaries',
+  'consumables',
+  'devices',
+  'utilities',
+  'other',
+]);
+const STAFF_ROLES: ReadonlySet<string> = new Set(['secretary', 'nurse', 'lab_tech', 'support']);
+const MAX_MONEY = 1_000_000_000_000; // sanity ceiling (1 trillion IQD)
+
+function cleanText(value: unknown, max: number): string {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001f]+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+function cleanMoney(value: unknown, allowNegative = false): number | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || Math.abs(n) > MAX_MONEY) return null;
+  if (!allowNegative && n < 0) return null;
+  return Math.round(n);
+}
+
+/** Validates an expense coming from a client. Returns null when invalid. */
+export function normalizeExpenseInput(
+  raw: unknown,
+  fallbackId?: string
+): ClinicExpenseEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const title = cleanText(r.title, 160);
+  const amount = cleanMoney(r.amount);
+  const category = String(r.category || 'other');
+  const date = String(r.date || '').slice(0, 10);
+  if (!title || amount === null || !EXPENSE_CATEGORIES.has(category)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const id = cleanText(r.id, 80) || fallbackId;
+  if (!id) return null;
+  return {
+    id,
+    title,
+    category: category as ExpenseCategory,
+    amount,
+    date,
+    notes: cleanText(r.notes, 500) || undefined,
+  };
+}
+
+/** Validates a staff payroll record coming from a client. Returns null when invalid. */
+export function normalizeStaffInput(
+  raw: unknown,
+  fallbackId?: string
+): ClinicStaffPayrollRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const name = cleanText(r.name, 120);
+  const role = String(r.role || '');
+  const baseSalary = cleanMoney(r.baseSalary);
+  const bonus = cleanMoney(r.bonusOrDeduction ?? 0, true);
+  if (!name || !STAFF_ROLES.has(role) || baseSalary === null || bonus === null) return null;
+  const id = cleanText(r.id, 80) || fallbackId;
+  if (!id) return null;
+  const lastPaid = String(r.lastPaidDate || '').slice(0, 10);
+  return {
+    id,
+    name,
+    role: role as StaffPayrollRole,
+    roleLabelAr: cleanText(r.roleLabelAr, 80),
+    baseSalary,
+    bonusOrDeduction: bonus,
+    paymentStatus: r.paymentStatus === 'paid' ? 'paid' : 'pending',
+    lastPaidDate: /^\d{4}-\d{2}-\d{2}$/.test(lastPaid) ? lastPaid : undefined,
+  };
+}
+
 export interface ActivityFeedItem {
   id: string;
   type: 'queue' | 'patient' | 'whatsapp' | 'system';
@@ -72,6 +182,29 @@ export interface ClinicSyncSnapshot {
   appointments: UnifiedAppointment[];
   encounters: Record<string, ClinicalEncounterDraft>;
   activityFeed: ActivityFeedItem[];
+  /** Clinic operating expenses (visible only to roles with view_finances). */
+  expenses: ClinicExpenseEntry[];
+  /** Staff payroll records (visible only to roles with view_finances). */
+  staffPayroll: ClinicStaffPayrollRecord[];
+}
+
+/**
+ * Strips data a role is not allowed to see. Used by every endpoint that sends
+ * a snapshot (REST and the SSE stream) so the rules live in one place.
+ */
+export function sanitizeSnapshotForRole(
+  role: PlatformRole,
+  snapshot: ClinicSyncSnapshot
+): ClinicSyncSnapshot {
+  const canReadClinical = hasClinicPermission(role, 'read_clinical_records', snapshot.accessPolicy);
+  const canViewFinances = hasClinicPermission(role, 'view_finances', snapshot.accessPolicy);
+  if (canReadClinical && canViewFinances) return snapshot;
+  return {
+    ...snapshot,
+    encounters: canReadClinical ? snapshot.encounters : {},
+    expenses: canViewFinances ? snapshot.expenses : [],
+    staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
+  };
 }
 
 const DATA_DIR = path.join(process.cwd(), '.logos-data');
@@ -274,6 +407,9 @@ function createInitialSnapshot(clinicId = 'clinic-default'): ClinicSyncSnapshot 
     patients: [p1, p2, p3],
     appointments,
     encounters,
+    // Finance starts empty: only real entries made by the clinic are stored.
+    expenses: [],
+    staffPayroll: [],
     activityFeed: [
       {
         id: 'act-init-1',
@@ -308,6 +444,9 @@ class LanSyncStoreManager {
               ...DEFAULT_ACCESS_POLICY,
               ...(parsed.accessPolicy || {}),
             },
+            // Data files written before finance moved server-side lack these lists.
+            expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+            staffPayroll: Array.isArray(parsed.staffPayroll) ? parsed.staffPayroll : [],
           };
         }
       }
@@ -553,6 +692,69 @@ class LanSyncStoreManager {
         },
       },
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Finance (expenses & staff payroll). Inputs must already be validated with
+  // normalizeExpenseInput / normalizeStaffInput.
+  // ---------------------------------------------------------------------------
+  public addExpense(entry: ClinicExpenseEntry): ClinicSyncSnapshot {
+    const now = new Date().toISOString();
+    const rest = this.snapshot.expenses.filter((e) => e.id !== entry.id);
+    return this.commit({
+      ...this.snapshot,
+      expenses: [{ ...entry, createdAt: entry.createdAt ?? now }, ...rest],
+    });
+  }
+
+  public deleteExpense(expenseId: string): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      expenses: this.snapshot.expenses.filter((e) => e.id !== expenseId),
+    });
+  }
+
+  public upsertStaff(record: ClinicStaffPayrollRecord): ClinicSyncSnapshot {
+    const now = new Date().toISOString();
+    const exists = this.snapshot.staffPayroll.some((s) => s.id === record.id);
+    const next = { ...record, updatedAt: now };
+    return this.commit({
+      ...this.snapshot,
+      staffPayroll: exists
+        ? this.snapshot.staffPayroll.map((s) => (s.id === record.id ? next : s))
+        : [next, ...this.snapshot.staffPayroll],
+    });
+  }
+
+  public deleteStaff(staffId: string): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      staffPayroll: this.snapshot.staffPayroll.filter((s) => s.id !== staffId),
+    });
+  }
+
+  /**
+   * One-time import of finance records a browser kept locally before they
+   * moved to the server. Records whose id already exists are left untouched,
+   * so running the import twice never duplicates or overwrites anything.
+   */
+  public importFinanceRecords(input: {
+    expenses: ClinicExpenseEntry[];
+    staff: ClinicStaffPayrollRecord[];
+  }): { snapshot: ClinicSyncSnapshot; importedExpenses: number; importedStaff: number } {
+    const expenseIds = new Set(this.snapshot.expenses.map((e) => e.id));
+    const staffIds = new Set(this.snapshot.staffPayroll.map((s) => s.id));
+    const newExpenses = input.expenses.filter((e) => !expenseIds.has(e.id));
+    const newStaff = input.staff.filter((s) => !staffIds.has(s.id));
+    if (newExpenses.length === 0 && newStaff.length === 0) {
+      return { snapshot: this.snapshot, importedExpenses: 0, importedStaff: 0 };
+    }
+    const snapshot = this.commit({
+      ...this.snapshot,
+      expenses: [...newExpenses, ...this.snapshot.expenses],
+      staffPayroll: [...newStaff, ...this.snapshot.staffPayroll],
+    });
+    return { snapshot, importedExpenses: newExpenses.length, importedStaff: newStaff.length };
   }
 
   public updateClinicSettings(input: {

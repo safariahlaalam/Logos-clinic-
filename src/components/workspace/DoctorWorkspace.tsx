@@ -71,7 +71,9 @@ import type { ClinicExpenseRecord, ClinicalVisit, QueueItem } from '@/types/logo
 import { Anatomy3DLoader } from '@/components/anatomy/Anatomy3DLoader';
 import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard';
 
-const EXPENSES_STORAGE_KEY = 'logos_clinic_expenses_v1';
+// Keys used by older builds that kept finance data in the browser only.
+const LEGACY_EXPENSES_KEY = 'logos_clinic_expenses_v1';
+const LEGACY_STAFF_KEY = 'logos_clinic_staff_payroll_v2';
 import { WhatsAppReminderCenter } from '@/components/whatsapp/WhatsAppReminderCenter';
 import { useWhatsAppReminders } from '@/hooks/useWhatsAppReminders';
 import type { SchedulableAppointment } from '@/lib/whatsapp-reminder-engine';
@@ -134,6 +136,11 @@ export function DoctorReceptionWorkspace() {
     updateAppointmentStatus,
     saveEncounter,
     updateClinicSettings,
+    addExpense,
+    deleteExpense,
+    upsertStaff,
+    deleteStaff,
+    importFinance,
     switchRole,
   } = useClinicRealtimeSync();
 
@@ -390,30 +397,64 @@ export function DoctorReceptionWorkspace() {
     [snapshot?.appointments]
   );
 
-  // Expenses are stored in this browser only (no server-side ledger exists yet).
-  const [clinicExpenses, setClinicExpenses] = useState<ClinicExpenseRecord[]>([]);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(EXPENSES_STORAGE_KEY);
-      if (raw) setClinicExpenses(JSON.parse(raw) as ClinicExpenseRecord[]);
-    } catch {
-      // ignore corrupt or unavailable storage
-    }
-  }, []);
-  const persistExpenses = (next: ClinicExpenseRecord[]) => {
-    setClinicExpenses(next);
-    try {
-      localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
-  };
+  // Expenses and staff payroll live on the clinic server so every station
+  // (doctor + reception) sees the same ledger. The server enforces
+  // manage_finances on writes and strips both lists for roles without
+  // view_finances.
+  const clinicExpenses: ClinicExpenseRecord[] = snapshot?.expenses ?? [];
+  const clinicStaffPayroll = snapshot?.staffPayroll ?? [];
   const handleAddExpense = (expense: Omit<ClinicExpenseRecord, 'id'>) => {
-    persistExpenses([{ ...expense, id: `exp-${Date.now()}` }, ...clinicExpenses]);
+    void addExpense({
+      title: expense.title,
+      category: expense.category,
+      amount: expense.amount,
+      date: expense.date,
+      notes: expense.notes,
+    });
   };
   const handleDeleteExpense = (expenseId: string) => {
-    persistExpenses(clinicExpenses.filter((e) => e.id !== expenseId));
+    void deleteExpense(expenseId);
   };
+
+  // One-time import of finance records kept in this browser by older builds.
+  // The local copies are renamed (not deleted) only after the server confirms.
+  const canManageFinance = hasClinicPermission(session.role, 'manage_finances', policy);
+  const financeMigrationStartedRef = useRef(false);
+  useEffect(() => {
+    if (!snapshot || !canManageFinance || connectionState !== 'connected') return;
+    if (financeMigrationStartedRef.current) return;
+    let legacyExpenses: unknown[] = [];
+    let legacyStaff: unknown[] = [];
+    try {
+      const rawExp = localStorage.getItem(LEGACY_EXPENSES_KEY);
+      const rawStaff = localStorage.getItem(LEGACY_STAFF_KEY);
+      const parsedExp: unknown = rawExp ? JSON.parse(rawExp) : [];
+      const parsedStaff: unknown = rawStaff ? JSON.parse(rawStaff) : [];
+      if (Array.isArray(parsedExp)) legacyExpenses = parsedExp;
+      if (Array.isArray(parsedStaff)) legacyStaff = parsedStaff;
+    } catch {
+      return; // unreadable storage: leave it untouched
+    }
+    if (legacyExpenses.length === 0 && legacyStaff.length === 0) return;
+    financeMigrationStartedRef.current = true;
+    void importFinance({ expenses: legacyExpenses, staff: legacyStaff }).then((result) => {
+      if (!result.ok) {
+        financeMigrationStartedRef.current = false;
+        return;
+      }
+      try {
+        for (const key of [LEGACY_EXPENSES_KEY, LEGACY_STAFF_KEY]) {
+          const value = localStorage.getItem(key);
+          if (value !== null) {
+            localStorage.setItem(`${key}_migrated_backup`, value);
+            localStorage.removeItem(key);
+          }
+        }
+      } catch {
+        // storage unavailable; the server import is idempotent by id
+      }
+    });
+  }, [snapshot, canManageFinance, connectionState, importFinance]);
 
   const handleAskCopilot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1190,6 +1231,10 @@ export function DoctorReceptionWorkspace() {
                 expenses={clinicExpenses}
                 onAddExpense={handleAddExpense}
                 onDeleteExpense={handleDeleteExpense}
+                staff={clinicStaffPayroll}
+                onUpsertStaff={(record) => void upsertStaff(record)}
+                onDeleteStaff={(id) => void deleteStaff(id)}
+                canManage={canManageFinance}
                 currency="IQD"
                 defaultConsultationFee={0}
               />

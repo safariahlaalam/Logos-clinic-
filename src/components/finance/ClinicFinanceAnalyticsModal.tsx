@@ -38,11 +38,16 @@ export interface ClinicFinanceDashboardProps {
   expenses: ClinicExpenseRecord[];
   onAddExpense: (expense: Omit<ClinicExpenseRecord, 'id'>) => void;
   onDeleteExpense: (expenseId: string) => void;
+  /** Staff payroll records (owned by the caller, e.g. the clinic server). */
+  staff: StaffMemberPayroll[];
+  /** Create (no id) or update (with id) a staff payroll record. */
+  onUpsertStaff: (record: Omit<StaffMemberPayroll, 'id'> & { id?: string }) => void;
+  onDeleteStaff: (staffId: string) => void;
+  /** When false, the dashboard is read-only (view_finances without manage_finances). */
+  canManage?: boolean;
   currency?: 'IQD' | 'USD';
   defaultConsultationFee?: number;
 }
-
-const STAFF_STORAGE_KEY = 'logos_clinic_staff_payroll_v2';
 
 const ROLE_LABELS: Record<StaffMemberPayroll['role'], string> = {
   secretary: 'سكرتير / استقبال',
@@ -66,15 +71,18 @@ export default function ClinicFinanceDashboard({
   expenses,
   onAddExpense,
   onDeleteExpense,
+  staff: staffList,
+  onUpsertStaff,
+  onDeleteStaff,
+  canManage = true,
   currency = 'IQD',
-  defaultConsultationFee = 25000,
+  defaultConsultationFee = 0,
 }: ClinicFinanceDashboardProps) {
   const [activeSubView, setActiveSubView] = useState<
     'overview' | 'payroll' | 'expenses' | 'ledger'
   >('overview');
 
-  // Staff & Secretary Payroll State
-  const [staffList, setStaffList] = useState<StaffMemberPayroll[]>([]);
+  // Staff & Secretary Payroll form state
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState<StaffMemberPayroll['role']>('secretary');
   const [staffSalary, setStaffSalary] = useState('');
@@ -89,25 +97,7 @@ export default function ClinicFinanceDashboard({
 
   useEffect(() => {
     setExpDate(new Date().toISOString().slice(0, 10));
-    try {
-      const raw = localStorage.getItem(STAFF_STORAGE_KEY);
-      // Payroll starts empty: staff and salaries are only what the clinic enters.
-      if (raw) {
-        setStaffList(JSON.parse(raw));
-      }
-    } catch {
-      // ignore storage errors
-    }
   }, []);
-
-  const persistStaff = (next: StaffMemberPayroll[]) => {
-    setStaffList(next);
-    try {
-      localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  };
 
   const formatMoney = (val: number) => {
     const rounded = Math.round(val);
@@ -242,32 +232,27 @@ export default function ClinicFinanceDashboard({
 
   const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!staffName.trim()) return;
-    const newMember: StaffMemberPayroll = {
-      id: `staff-${Date.now()}`,
+    if (!canManage || !staffName.trim() || staffSalary.trim() === '') return;
+    onUpsertStaff({
       name: staffName.trim(),
       role: staffRole,
       roleLabelAr: ROLE_LABELS[staffRole],
       baseSalary: Math.max(0, Number(staffSalary) || 0),
       bonusOrDeduction: Number(staffBonus) || 0,
       paymentStatus: 'pending',
-    };
-    persistStaff([newMember, ...staffList]);
+    });
     setStaffName('');
+    setStaffSalary('');
     setStaffBonus('0');
   };
 
   const handlePayStaffSalary = (member: StaffMemberPayroll) => {
     const netAmount =
       (Number(member.baseSalary) || 0) + (Number(member.bonusOrDeduction) || 0);
+    if (!canManage) return;
     const today = new Date().toISOString().slice(0, 10);
 
-    const updated = staffList.map((s) =>
-      s.id === member.id
-        ? { ...s, paymentStatus: 'paid' as const, lastPaidDate: today }
-        : s
-    );
-    persistStaff(updated);
+    onUpsertStaff({ ...member, paymentStatus: 'paid', lastPaidDate: today });
 
     onAddExpense({
       title: `راتب: ${member.name} (${member.roleLabelAr})`,
@@ -278,17 +263,16 @@ export default function ClinicFinanceDashboard({
   };
 
   const handleResetMonthlyPayroll = () => {
-    const updated = staffList.map((s) => ({
-      ...s,
-      paymentStatus: 'pending' as const,
-    }));
-    persistStaff(updated);
+    if (!canManage) return;
+    staffList
+      .filter((s) => s.paymentStatus !== 'pending')
+      .forEach((s) => onUpsertStaff({ ...s, paymentStatus: 'pending' }));
   };
 
   const handleCreateExpense = (e: React.FormEvent) => {
     e.preventDefault();
     const amountNum = Number(expAmount);
-    if (!expTitle.trim() || !amountNum || amountNum <= 0) return;
+    if (!canManage || !expTitle.trim() || !amountNum || amountNum <= 0) return;
 
     onAddExpense({
       title: expTitle.trim(),
@@ -588,6 +572,7 @@ export default function ClinicFinanceDashboard({
       {/* VIEW 2: Staff & Secretary Payroll Management */}
       {activeSubView === 'payroll' && (
         <div className="space-y-4">
+          {canManage && (
           <form
             onSubmit={handleAddStaff}
             className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical"
@@ -652,6 +637,7 @@ export default function ClinicFinanceDashboard({
               </button>
             </div>
           </form>
+          )}
 
           <div className="overflow-hidden rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
             <div className="overflow-x-auto">
@@ -703,6 +689,7 @@ export default function ClinicFinanceDashboard({
                           )}
                         </td>
                         <td className="py-3 pl-2">
+                          {canManage && (
                           <div className="flex items-center justify-end gap-2">
                             {member.paymentStatus !== 'paid' && (
                               <button
@@ -715,17 +702,14 @@ export default function ClinicFinanceDashboard({
                             )}
                             <button
                               type="button"
-                              onClick={() =>
-                                persistStaff(
-                                  staffList.filter((s) => s.id !== member.id)
-                                )
-                              }
+                              onClick={() => onDeleteStaff(member.id)}
                               className="rounded-lg border border-clinic-border p-1.5 text-rose-600 hover:bg-rose-500/10"
                               title="حذف من الكشف"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -740,6 +724,7 @@ export default function ClinicFinanceDashboard({
       {/* VIEW 3: Operating Expenses */}
       {activeSubView === 'expenses' && (
         <div className="space-y-4">
+          {canManage && (
           <form
             onSubmit={handleCreateExpense}
             className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical"
@@ -792,6 +777,7 @@ export default function ClinicFinanceDashboard({
               </button>
             </div>
           </form>
+          )}
 
           <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
             {expenses.length === 0 ? (
@@ -815,13 +801,16 @@ export default function ClinicFinanceDashboard({
                       <span className="font-extrabold text-rose-600">
                         -{formatMoney(exp.amount)}
                       </span>
+                      {canManage && (
                       <button
                         type="button"
                         onClick={() => onDeleteExpense(exp.id)}
                         className="rounded-lg p-1.5 text-clinic-muted hover:bg-rose-500/10 hover:text-rose-600"
+                        title="حذف المصروف"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
+                      )}
                     </div>
                   </div>
                 ))}

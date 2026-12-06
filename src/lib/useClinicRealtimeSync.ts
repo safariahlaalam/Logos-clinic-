@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
+import type {
   ClinicalEncounterDraft,
+  ClinicExpenseEntry,
+  ClinicStaffPayrollRecord,
   ClinicSyncSnapshot,
 } from '@/lib/lan-sync-store';
 import { ClinicAccessPolicy } from '@/lib/rbac';
@@ -285,6 +287,36 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Finance (server-validated; requires manage_finances)
+  const addExpense = useCallback(
+    (payload: Omit<ClinicExpenseEntry, 'id' | 'createdAt'>) =>
+      sendMutation({ action: 'add_expense', payload }),
+    [sendMutation]
+  );
+
+  const deleteExpense = useCallback(
+    (id: string) => sendMutation({ action: 'delete_expense', payload: { id } }),
+    [sendMutation]
+  );
+
+  const upsertStaff = useCallback(
+    (payload: Omit<ClinicStaffPayrollRecord, 'id' | 'updatedAt'> & { id?: string }) =>
+      sendMutation({ action: 'upsert_staff', payload }),
+    [sendMutation]
+  );
+
+  const deleteStaff = useCallback(
+    (id: string) => sendMutation({ action: 'delete_staff', payload: { id } }),
+    [sendMutation]
+  );
+
+  /** Not queued offline: the caller keeps its local copy until the server confirms. */
+  const importFinance = useCallback(
+    (payload: { expenses: unknown[]; staff: unknown[] }) =>
+      sendMutation({ action: 'import_finance', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
   const switchRole = useCallback(
     (role: PlatformRole, pin: string, displayName?: string) =>
       sendMutation(
@@ -306,6 +338,11 @@ export function useClinicRealtimeSync() {
     updateAppointmentStatus,
     saveEncounter,
     updateClinicSettings,
+    addExpense,
+    deleteExpense,
+    upsertStaff,
+    deleteStaff,
+    importFinance,
     switchRole,
   };
 }
