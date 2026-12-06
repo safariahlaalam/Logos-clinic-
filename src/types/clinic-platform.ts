@@ -5,6 +5,13 @@
  * Safety Gate (PASS/WARN/BLOCK), Interactive 3D Anatomy, and Financial Management.
  */
 
+import type {
+  FinancialEntry,
+  PaperSize,
+  PatientGender,
+  UiLanguage,
+} from './logos';
+
 export type PlatformRole = 'doctor' | 'secretary' | 'admin';
 
 export type RoomMode = 'doctor' | 'reception';
@@ -46,14 +53,19 @@ export interface UnifiedPatient {
   fullName: string;
   phone: string;
   whatsappConsent: boolean;
-  preferredLanguage: 'ar' | 'en';
+  preferredLanguage: UiLanguage;
   age?: number;
   ageUnit?: 'years' | 'months' | 'days';
-  gender?: 'male' | 'female';
+  gender?: PatientGender;
   weightKg?: number;
   bloodGroup?: string;
   pregnancyStatus?: 'not_applicable' | 'pregnant' | 'lactating' | 'unknown';
-  renalStatus?: 'normal' | 'mild_impairment' | 'moderate_impairment' | 'severe_impairment' | 'unknown';
+  renalStatus?:
+    | 'normal'
+    | 'mild_impairment'
+    | 'moderate_impairment'
+    | 'severe_impairment'
+    | 'unknown';
   hepaticStatus?: 'normal' | 'impaired' | 'unknown';
   allergies: string[];
   chronicConditions: string[];
@@ -108,7 +120,7 @@ export interface ContextualPrintSelection {
   includePrescription: boolean;
   includeAdditionalNotes: boolean;
   outputMode: 'combined' | 'separate';
-  paperSize: 'A5' | 'A4';
+  paperSize: PaperSize;
 }
 
 /* ---------- WhatsApp Multi-Rule Reminders & Templates ---------- */
@@ -130,7 +142,7 @@ export interface WhatsAppReminderRule {
 export interface WhatsAppTemplate {
   id: string;
   name: string;
-  language: 'ar' | 'en';
+  language: UiLanguage;
   category:
     | 'appointment_reminder'
     | 'postponed'
@@ -259,6 +271,8 @@ export interface AnatomicalPathway {
 }
 
 /* ---------- Financial Management ---------- */
+export type PaymentMethod = 'cash' | 'qicard' | 'zaincash' | 'bank_transfer';
+
 export interface FinanceTransaction {
   id: string;
   clinicId: string;
@@ -267,7 +281,28 @@ export interface FinanceTransaction {
   category: string;
   description: string;
   amountIqd: number;
-  paymentMethod: 'cash' | 'qicard' | 'zaincash' | 'bank_transfer';
+  paymentMethod: PaymentMethod;
   patientCode?: string;
   createdAt: string;
+}
+
+/**
+ * Maps legacy `FinancialEntry` rows into the unified `FinanceTransaction` shape.
+ */
+export function financialEntryToTransaction(
+  entry: FinancialEntry,
+  clinicId: string,
+  paymentMethod: PaymentMethod = 'cash'
+): FinanceTransaction {
+  return {
+    id: entry.id,
+    clinicId,
+    date: entry.date,
+    type: entry.type === 'income' ? 'revenue' : 'expense',
+    category: entry.category,
+    description: entry.description,
+    amountIqd: entry.amountIqd,
+    paymentMethod,
+    createdAt: entry.date,
+  };
 }
