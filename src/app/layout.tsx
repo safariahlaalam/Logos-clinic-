@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { IBM_Plex_Sans_Arabic, Inter } from 'next/font/google';
 import './globals.css';
 import { LicenseGate } from '@/components/LicenseGate';
 import ClinicShell from '@/components/ClinicShell';
@@ -8,13 +9,28 @@ import {
   MedicalThemeSync,
 } from '@/components/LogosSplashAndTheme';
 
+const ibmArabic = IBM_Plex_Sans_Arabic({
+  subsets: ['arabic', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-ibm-arabic',
+  display: 'swap',
+});
+
+const inter = Inter({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-inter',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'logos clinic | From logos software services',
+  title: 'LOGOS Clinic | From logos software services',
   description:
-    'منصة logos clinic السريرية المتكاملة لإدارة العيادات والمراكز الطبية — From logos software services',
+    'منصة LOGOS Clinic السريرية المتكاملة لإدارة العيادات والمراكز الطبية — From logos software services',
   manifest: '/manifest.json',
   icons: {
-    icon: '/icon.svg',
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
+    shortcut: '/icon.svg',
     apple: '/icon.svg',
   },
 };
@@ -31,7 +47,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ar" dir="rtl" suppressHydrationWarning>
+    <html
+      lang="ar"
+      dir="rtl"
+      className={`${ibmArabic.variable} ${inter.variable}`}
+      suppressHydrationWarning
+    >
       <body className="antialiased selection:bg-teal-600 selection:text-white">
         <PwaRegistrar />
         <MedicalThemeSync />
