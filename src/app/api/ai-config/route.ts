@@ -15,23 +15,57 @@ import { hasClinicPermission } from '@/lib/rbac';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-async function requireAiConfigPermission(): Promise<boolean> {
-  const session = await getServerLanSession();
-  const snapshot = lanSyncStore.getSnapshot();
-  return hasClinicPermission(
-    session.role,
-    'manage_users_permissions',
-    snapshot.accessPolicy
-  );
-}
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-export async function GET() {
-  if (!(await requireAiConfigPermission())) {
+async function checkAiConfigAuth(): Promise<NextResponse | null> {
+  const session = await getServerLanSession();
+  if (!session || !session.role || session.role === 'guest') {
     return NextResponse.json(
-      { ok: false, error: 'Forbidden: authorized doctor or admin access required.' },
+      { ok: false, error: 'Unauthorized: authentication required.' },
+      { status: 401 }
+    );
+  }
+
+  const snapshot = lanSyncStore.getSnapshot();
+  if (
+    !hasClinicPermission(
+      session.role,
+      'manage_users_permissions',
+      snapshot.accessPolicy
+    )
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'Forbidden: authorized doctor or admin access required.',
+      },
       { status: 403 }
     );
   }
+
+  return null;
+}
+
+function isValidProviderEndpoint(endpoint: string): boolean {
+  if (!endpoint) return true;
+  try {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol === 'https:') return true;
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function GET() {
+  const authError = await checkAiConfigAuth();
+  if (authError) return authError;
 
   return NextResponse.json({
     ok: true,
@@ -41,34 +75,58 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    if (!(await requireAiConfigPermission())) {
+    const authError = await checkAiConfigAuth();
+    if (authError) return authError;
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
-        { ok: false, error: 'Forbidden: authorized doctor or admin access required.' },
-        { status: 403 }
+        { ok: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
       );
     }
 
-    const body = await req.json();
     const current = loadAiSettings();
 
     // Update or add a provider (keeps old encrypted key if apiKey is omitted)
-    if (body.action === 'upsert_provider' && body.provider) {
-      const incoming = body.provider;
-      const existing = current.providers.find((p) => p.id === incoming.id);
+    if (
+      body.action === 'upsert_provider' &&
+      body.provider &&
+      typeof body.provider === 'object' &&
+      !Array.isArray(body.provider)
+    ) {
+      const incoming = body.provider as Record<string, unknown>;
+      const incomingId = String(incoming.id || `prov_${Date.now()}`).trim();
+      const endpoint = String(incoming.endpoint || '').trim();
+
+      if (!isValidProviderEndpoint(endpoint)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              'Invalid provider endpoint. Use an HTTPS URL or localhost for local models.',
+          },
+          { status: 400 }
+        );
+      }
+
+      const existing = current.providers.find((p) => p.id === incomingId);
 
       const nextProvider: AiProviderConfig = {
-        id: String(incoming.id || `prov_${Date.now()}`),
-        name: String(incoming.name || 'Custom AI Provider'),
-        kind: incoming.kind || 'openai_compatible',
-        endpoint: String(incoming.endpoint || ''),
+        id: incomingId,
+        name: String(incoming.name || existing?.name || 'Custom AI Provider').trim(),
+        kind: (incoming.kind ||
+          existing?.kind ||
+          'openai_compatible') as AiProviderConfig['kind'],
+        endpoint,
         models: Array.isArray(incoming.models)
           ? incoming.models.map((m: unknown) => String(m).trim()).filter(Boolean)
-          : [],
+          : existing?.models || [],
         isFreeTier: Boolean(incoming.isFreeTier),
         enabled: incoming.enabled !== false,
         apiKeyEncrypted:
           typeof incoming.apiKey === 'string' && incoming.apiKey.trim().length > 0
-            ? encryptApiKey(incoming.apiKey)
+            ? encryptApiKey(incoming.apiKey.trim())
             : existing?.apiKeyEncrypted || '',
       };
 
@@ -80,22 +138,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, settings: getSanitizedAiSettings() });
     }
 
-    if (body.action === 'delete_provider' && body.providerId) {
-      const providers = current.providers.filter((p) => p.id !== body.providerId);
+    if (
+      body.action === 'delete_provider' &&
+      typeof body.providerId === 'string' &&
+      body.providerId.trim().length > 0
+    ) {
+      const targetId = body.providerId.trim();
+      const providers = current.providers.filter((p) => p.id !== targetId);
       saveAiSettings({ ...current, providers });
       return NextResponse.json({ ok: true, settings: getSanitizedAiSettings() });
     }
 
-    if (body.action === 'update_routing' && body.routing) {
+    if (
+      body.action === 'update_routing' &&
+      body.routing &&
+      typeof body.routing === 'object' &&
+      !Array.isArray(body.routing)
+    ) {
       const nextRouting = { ...current.routing };
-      for (const [task, rule] of Object.entries(body.routing)) {
+      for (const [task, rule] of Object.entries(
+        body.routing as Record<string, unknown>
+      )) {
+        if (FORBIDDEN_KEYS.has(task)) continue;
+        if (!rule || typeof rule !== 'object' || Array.isArray(rule)) continue;
         nextRouting[task as AiTaskType] = rule as TaskRoutingRule;
       }
       saveAiSettings({ ...current, routing: nextRouting });
       return NextResponse.json({ ok: true, settings: getSanitizedAiSettings() });
     }
 
-    return NextResponse.json({ ok: false, error: 'Unsupported action' }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: 'Unsupported action or invalid parameters.' },
+      { status: 400 }
+    );
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : 'Server error' },
