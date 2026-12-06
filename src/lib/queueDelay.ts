@@ -1,336 +1,320 @@
-export type DelayInitiator = 'doctor' | 'secretary';
+export type DelayInitiator =
+  | 'doctor'
+  | 'secretary'
+  | 'reception'
+  | 'clinic'
+  | 'emergency'
+  | 'system';
 
 export interface QueueAppointmentItem {
   id: string;
+  patientId?: string;
   patientName: string;
   phone?: string;
+  whatsappPhone?: string;
+  appointmentDate?: string;
+  scheduledDate?: string;
+  scheduledTime: string;
+  originalTime?: string;
+  estimatedTime?: string;
   queueNumber?: number;
   status?: string;
-  appointmentDate?: string;
-  date?: string;
-  scheduledTime?: string;
-  estimatedTime?: string;
   delayMinutes?: number;
-  delayDays?: number;
-  delayReason?: string;
-  updatedDateLabel?: string;
+  visitKind?: string;
+  notes?: string;
   [key: string]: unknown;
-}
-
-export interface ShiftDurationInput {
-  days: number;
-  hours: number;
-  minutes: number;
 }
 
 export interface QueueDelayRecord {
   id: string;
-  days: number;
-  hours: number;
-  minutes: number;
-  totalMinutes: number;
-  humanLabelAr: string;
-  reason: string;
-  initiatedBy: DelayInitiator;
-  appliedAt: string;
+  clinicId?: string;
+  initiator: DelayInitiator;
+  shiftMinutes: number;
+  shiftDays?: number;
+  reason?: string;
+  targetDate?: string;
   affectedCount: number;
+  notifiedCount?: number;
+  createdAt: string;
+  appliedAt?: string;
 }
 
-const ACTIVE_WAITING_STATUSES = new Set([
-  'waiting',
-  'checked_in',
-  'confirmed',
-  'pending',
-  'scheduled',
+export interface ShiftedDateTime {
+  date: string;
+  time: string;
+  crossedMidnight: boolean;
+}
+
+export interface ApplyShiftOptions {
+  shiftDays?: number;
+  targetDate?: string;
+  includeStatuses?: string[];
+}
+
+export interface DelayMessageOptions {
+  clinicName?: string;
+  doctorName?: string;
+  reason?: string;
+  newDate?: string;
+  newTime?: string;
+  lang?: 'ar' | 'en';
+}
+
+const ARABIC_INDIC_DIGITS: Record<string, string> = {
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
+};
+
+const TERMINAL_STATUSES = new Set([
+  'completed',
+  'done',
+  'cancelled',
+  'canceled',
+  'no_show',
+  'no-show',
 ]);
 
-const ARABIC_WEEKDAYS = [
-  'الأحد',
-  'الإثنين',
-  'الثلاثاء',
-  'الأربعاء',
-  'الخميس',
-  'الجمعة',
-  'السبت',
-];
-
-export function getLocalTodayISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+function normalizeDigits(input: string): string {
+  return input.replace(/[٠-٩۰-۹]/g, (d) => ARABIC_INDIC_DIGITS[d] ?? d);
 }
 
-export function formatShiftDurationAr(
-  days: number,
-  hours: number,
-  minutes: number
-): string {
-  const d = Math.abs(Math.trunc(days));
-  const h = Math.abs(Math.trunc(hours));
-  const m = Math.abs(Math.trunc(minutes));
-
-  const parts: string[] = [];
-  if (d > 0) {
-    parts.push(d === 1 ? 'يوم واحد' : d === 2 ? 'يومين' : `${d} أيام`);
-  }
-  if (h > 0) {
-    parts.push(h === 1 ? 'ساعة واحدة' : h === 2 ? 'ساعتين' : `${h} ساعات`);
-  }
-  if (m > 0) {
-    parts.push(m === 1 ? 'دقيقة واحدة' : m === 2 ? 'دقيقتين' : `${m} دقيقة`);
-  }
-
-  return parts.length > 0 ? parts.join(' و ') : '0 دقيقة';
+function pad2(n: number): string {
+  return String(Math.trunc(n)).padStart(2, '0');
 }
 
 /**
- * تحويل إجمالي الدقائق التراكمية (موجب أو سالب) إلى نص عربي مقروء بالأيام والساعات والدقائق
+ * Returns local calendar date as YYYY-MM-DD.
  */
-export function formatSignedMinutesAr(totalMinutes: number): string {
-  const absTotal = Math.abs(Math.round(totalMinutes || 0));
-  if (absTotal === 0) return '0 دقيقة';
-  const days = Math.floor(absTotal / 1440);
-  const remAfterDays = absTotal % 1440;
-  const hours = Math.floor(remAfterDays / 60);
-  const minutes = remAfterDays % 60;
-  return formatShiftDurationAr(days, hours, minutes);
+export function getLocalTodayISO(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = pad2(date.getMonth() + 1);
+  const day = pad2(date.getDate());
+  return `${year}-${month}-${day}`;
 }
 
-export function shiftDateAndTime(params: {
-  dateStr?: string;
-  timeStr?: string;
-  deltaMinutes: number;
-}): {
-  newDateISO: string;
-  newTimeStr: string;
-  arabicDayName: string;
-  fullFormattedAr: string;
-} {
-  const { dateStr, timeStr, deltaMinutes } = params;
-
-  const cleanDate = (dateStr || '').trim().slice(0, 10);
-  const dateMatch = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const baseNow = new Date();
-
-  const year = dateMatch ? parseInt(dateMatch[1], 10) : baseNow.getFullYear();
-  const month = dateMatch ? parseInt(dateMatch[2], 10) - 1 : baseNow.getMonth();
-  const day = dateMatch ? parseInt(dateMatch[3], 10) : baseNow.getDate();
-
-  const cleanTime = (timeStr || '').trim();
-  let hours = 16;
-  let mins = 0;
-  let use12Hour = false;
-  let hasExplicitTime = false;
-
-  const match12 = cleanTime.match(/^(\d{1,2}):(\d{2})\s*(AM|PM|ص|م)$/i);
-  const match24 = cleanTime.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
-
-  if (match12) {
-    hasExplicitTime = true;
-    use12Hour = true;
-    hours = parseInt(match12[1], 10);
-    mins = parseInt(match12[2], 10);
-    const period = match12[3].toUpperCase();
-    const isPM = period === 'PM' || period === 'م';
-    if (hours === 12) hours = isPM ? 12 : 0;
-    else if (isPM) hours += 12;
-  } else if (match24) {
-    hasExplicitTime = true;
-    hours = parseInt(match24[1], 10);
-    mins = parseInt(match24[2], 10);
-  }
-
-  const dt = new Date(year, month, day, hours, mins, 0, 0);
-  dt.setMinutes(dt.getMinutes() + deltaMinutes);
-
-  const newY = dt.getFullYear();
-  const newM = String(dt.getMonth() + 1).padStart(2, '0');
-  const newD = String(dt.getDate()).padStart(2, '0');
-  const newDateISO = `${newY}-${newM}-${newD}`;
-  const arabicDayName = ARABIC_WEEKDAYS[dt.getDay()] || '';
-
-  let newTimeStr = '';
-  if (hasExplicitTime) {
-    const outH24 = dt.getHours();
-    const outM = String(dt.getMinutes()).padStart(2, '0');
-    if (use12Hour) {
-      const period = outH24 >= 12 ? 'PM' : 'AM';
-      const outH12 = outH24 % 12 === 0 ? 12 : outH24 % 12;
-      newTimeStr = `${String(outH12).padStart(2, '0')}:${outM} ${period}`;
-    } else {
-      newTimeStr = `${String(outH24).padStart(2, '0')}:${outM}`;
-    }
-  }
-
-  const fullFormattedAr = newTimeStr
-    ? `${arabicDayName} ${newDateISO} • ${newTimeStr}`
-    : `${arabicDayName} ${newDateISO}`;
-
-  return {
-    newDateISO,
-    newTimeStr,
-    arabicDayName,
-    fullFormattedAr,
-  };
-}
-
-export function applyCustomShiftToQueue<T extends QueueAppointmentItem>(
-  appointments: T[],
-  options: {
-    days: number;
-    hours: number;
-    minutes: number;
-    direction: 'delay' | 'advance';
-    reason?: string;
-    initiatedBy: DelayInitiator;
-    targetDateFilter?: string;
-  }
-): {
-  updatedAppointments: T[];
-  record: QueueDelayRecord;
-} {
-  const absDays = Math.max(0, Math.round(options.days || 0));
-  const absHours = Math.max(0, Math.round(options.hours || 0));
-  const absMinutes = Math.max(0, Math.round(options.minutes || 0));
-
-  const magnitudeMinutes = absDays * 1440 + absHours * 60 + absMinutes;
-  const signedTotalMinutes =
-    options.direction === 'delay' ? magnitudeMinutes : -magnitudeMinutes;
-
-  const sign = options.direction === 'delay' ? 1 : -1;
-  const reasonText = (options.reason || '').trim();
-  const filterDate =
-    options.targetDateFilter && options.targetDateFilter !== 'all'
-      ? options.targetDateFilter
-      : null;
-
-  let affectedCount = 0;
-
-  const updatedAppointments = appointments.map((item) => {
-    const status = (item.status || 'waiting').toLowerCase();
-    const isEligibleStatus = ACTIVE_WAITING_STATUSES.has(status);
-    const currentItemDate =
-      (item.appointmentDate || item.date || '').trim() || getLocalTodayISO();
-
-    const matchesDateFilter = !filterDate || currentItemDate === filterDate;
-
-    if (!isEligibleStatus || !matchesDateFilter || signedTotalMinutes === 0) {
-      return item;
-    }
-
-    affectedCount += 1;
-
-    const baseTime = item.estimatedTime || item.scheduledTime;
-    const shifted = shiftDateAndTime({
-      dateStr: currentItemDate,
-      timeStr: baseTime,
-      deltaMinutes: signedTotalMinutes,
-    });
-
-    const shiftedScheduled = item.scheduledTime
-      ? shiftDateAndTime({
-          dateStr: currentItemDate,
-          timeStr: item.scheduledTime,
-          deltaMinutes: signedTotalMinutes,
-        }).newTimeStr
-      : item.scheduledTime;
-
-    return {
-      ...item,
-      appointmentDate: shifted.newDateISO,
-      date: item.date !== undefined ? shifted.newDateISO : item.date,
-      estimatedTime: shifted.newTimeStr || item.estimatedTime,
-      scheduledTime: shiftedScheduled,
-      updatedDateLabel: `${shifted.arabicDayName} ${shifted.newDateISO}`,
-      delayMinutes: (Number(item.delayMinutes) || 0) + signedTotalMinutes,
-      delayDays: (Number(item.delayDays) || 0) + sign * absDays,
-      delayReason: reasonText || item.delayReason,
-    };
-  });
-
-  const humanLabelAr = formatShiftDurationAr(absDays, absHours, absMinutes);
-
-  const record: QueueDelayRecord = {
-    id: `SHIFT-${Date.now()}`,
-    days: sign * absDays,
-    hours: sign * absHours,
-    minutes: sign * absMinutes,
-    totalMinutes: signedTotalMinutes,
-    humanLabelAr,
-    reason: reasonText,
-    initiatedBy: options.initiatedBy,
-    appliedAt: new Date().toISOString(),
-    affectedCount,
-  };
-
-  if (typeof window !== 'undefined') {
-    try {
-      window.dispatchEvent(
-        new CustomEvent('logos:queue-delayed', {
-          detail: { record, updatedAppointments },
-        })
-      );
-      if ('BroadcastChannel' in window) {
-        const channel = new BroadcastChannel('logos_clinic_queue_sync');
-        channel.postMessage({
-          type: 'QUEUE_DELAYED',
-          record,
-          updatedAppointments,
-        });
-        channel.close();
-      }
-    } catch {
-      // تجاهل
-    }
-  }
-
-  return { updatedAppointments, record };
-}
-
-export function formatIraqiWhatsAppPhone(rawPhone?: string): string {
+/**
+ * Normalizes Iraqi phone numbers to international WhatsApp digit format (9647XXXXXXXXX).
+ */
+export function formatIraqiWhatsAppPhone(rawPhone: string): string {
   if (!rawPhone) return '';
-  const digits = rawPhone.replace(/\D/g, '');
+  const digits = normalizeDigits(rawPhone).replace(/\D/g, '');
   if (!digits) return '';
-  if (digits.startsWith('964')) return digits;
-  if (digits.startsWith('07')) return `964${digits.slice(1)}`;
-  if (digits.startsWith('7')) return `964${digits}`;
+
+  if (digits.startsWith('00964')) {
+    return digits.slice(2);
+  }
+  if (digits.startsWith('9640') && digits.length === 14) {
+    return `964${digits.slice(4)}`;
+  }
+  if (digits.startsWith('964')) {
+    return digits;
+  }
+  if (digits.startsWith('07') && digits.length === 11) {
+    return `964${digits.slice(1)}`;
+  }
+  if (digits.startsWith('7') && digits.length === 10) {
+    return `964${digits}`;
+  }
   return digits;
 }
 
-export function buildDelayWhatsAppMessage(params: {
-  patientName: string;
-  clinicName?: string;
-  totalMinutes: number;
-  humanLabelAr: string;
-  newDateLabel?: string;
-  newTime?: string;
-  reason?: string;
-}): string {
-  const clinic = params.clinicName || 'العيادة';
-  const actionText =
-    params.totalMinutes >= 0
-      ? `تأجيل موعدكم بمقدار ${params.humanLabelAr}`
-      : `تقديم موعدكم بمقدار ${params.humanLabelAr}`;
+/**
+ * Formats signed minute offsets in Arabic (e.g. "+15 دقيقة", "-10 دقائق", "في الموعد").
+ */
+export function formatSignedMinutesAr(minutes: number): string {
+  const rounded = Math.round(minutes);
+  if (rounded === 0) return 'في الموعد';
+  const sign = rounded > 0 ? '+' : '-';
+  const abs = Math.abs(rounded);
+  const unit = abs >= 3 && abs <= 10 ? 'دقائق' : 'دقيقة';
+  return `${sign}${abs} ${unit}`;
+}
 
+/**
+ * Formats a shift duration (minutes and optional days) into readable Arabic.
+ */
+export function formatShiftDurationAr(minutes: number, days = 0): string {
+  const totalMinutes = Math.abs(Math.round(days * 1440 + minutes));
+  if (totalMinutes === 0) return 'بدون تغيير';
+
+  const wholeDays = Math.floor(totalMinutes / 1440);
+  const remAfterDays = totalMinutes % 1440;
+  const hours = Math.floor(remAfterDays / 60);
+  const mins = remAfterDays % 60;
+
+  const parts: string[] = [];
+
+  if (wholeDays > 0) {
+    if (wholeDays === 1) parts.push('يوم واحد');
+    else if (wholeDays === 2) parts.push('يومان');
+    else if (wholeDays <= 10) parts.push(`${wholeDays} أيام`);
+    else parts.push(`${wholeDays} يوماً`);
+  }
+
+  if (hours > 0) {
+    if (hours === 1) parts.push('ساعة');
+    else if (hours === 2) parts.push('ساعتان');
+    else if (hours <= 10) parts.push(`${hours} ساعات`);
+    else parts.push(`${hours} ساعة`);
+  }
+
+  if (mins > 0) {
+    if (mins === 1) parts.push('دقيقة');
+    else if (mins === 2) parts.push('دقيقتان');
+    else if (mins <= 10) parts.push(`${mins} دقائق`);
+    else parts.push(`${mins} دقيقة`);
+  }
+
+  return parts.join(' و');
+}
+
+/**
+ * Pure date+time shifter using UTC arithmetic to prevent DST drift.
+ */
+export function shiftDateAndTime(
+  dateISO: string,
+  timeHHMM: string,
+  deltaMinutes: number,
+  deltaDays = 0,
+): ShiftedDateTime {
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateISO)
+    ? dateISO
+    : getLocalTodayISO();
+  const [yStr, mStr, dStr] = safeDate.split('-');
+
+  const cleanTime = normalizeDigits(timeHHMM || '09:00').trim();
+  const timeMatch = cleanTime.match(/^(\d{1,2}):(\d{2})/);
+  const hours = timeMatch ? Math.min(23, Math.max(0, Number(timeMatch[1]))) : 9;
+  const mins = timeMatch ? Math.min(59, Math.max(0, Number(timeMatch[2]))) : 0;
+
+  const baseUtcMs = Date.UTC(
+    Number(yStr),
+    Number(mStr) - 1,
+    Number(dStr),
+    hours,
+    mins,
+    0,
+    0,
+  );
+  const totalDeltaMs = (Math.round(deltaDays) * 1440 + Math.round(deltaMinutes)) * 60_000;
+  const shifted = new Date(baseUtcMs + totalDeltaMs);
+
+  const nextDate = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+  const nextTime = `${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())}`;
+
+  return {
+    date: nextDate,
+    time: nextTime,
+    crossedMidnight: nextDate !== safeDate,
+  };
+}
+
+/**
+ * Applies a time/day shift to all active queue items (optionally filtered by date or status).
+ */
+export function applyCustomShiftToQueue<T extends QueueAppointmentItem>(
+  items: T[],
+  shiftMinutes: number,
+  options: ApplyShiftOptions = {},
+): T[] {
+  const { shiftDays = 0, targetDate, includeStatuses } = options;
+  const allowedStatuses = includeStatuses
+    ? new Set(includeStatuses.map((s) => s.toLowerCase()))
+    : null;
+
+  return items.map((item) => {
+    const status = String(item.status ?? 'waiting').toLowerCase();
+    if (allowedStatuses) {
+      if (!allowedStatuses.has(status)) return item;
+    } else if (TERMINAL_STATUSES.has(status)) {
+      return item;
+    }
+
+    const itemDate = item.appointmentDate || item.scheduledDate || getLocalTodayISO();
+    if (targetDate && itemDate !== targetDate) {
+      return item;
+    }
+
+    const currentTime = item.estimatedTime || item.scheduledTime || '09:00';
+    const shifted = shiftDateAndTime(itemDate, currentTime, shiftMinutes, shiftDays);
+    const totalAddedMinutes = Math.round(shiftDays * 1440 + shiftMinutes);
+
+    return {
+      ...item,
+      originalTime: item.originalTime ?? item.scheduledTime,
+      appointmentDate: shifted.date,
+      scheduledDate: shifted.date,
+      scheduledTime: shifted.time,
+      estimatedTime: shifted.time,
+      delayMinutes: (item.delayMinutes ?? 0) + totalAddedMinutes,
+    };
+  });
+}
+
+/**
+ * Builds a polite WhatsApp delay/reschedule notification for a single patient.
+ */
+export function buildDelayWhatsAppMessage(
+  item: QueueAppointmentItem,
+  shiftMinutes: number,
+  options: DelayMessageOptions = {},
+): string {
+  const {
+    clinicName = 'عيادة LOGOS',
+    doctorName,
+    reason,
+    newDate,
+    newTime,
+    lang = 'ar',
+  } = options;
+
+  const baseDate = item.appointmentDate || item.scheduledDate || getLocalTodayISO();
+  const baseTime = item.estimatedTime || item.scheduledTime || '09:00';
+  const computed = shiftDateAndTime(baseDate, baseTime, shiftMinutes);
+  const resolvedDate = newDate || computed.date;
+  const resolvedTime = newTime || computed.time;
+
+  if (lang === 'en') {
+    const direction = shiftMinutes >= 0 ? 'delayed' : 'moved earlier';
+    const absMins = Math.abs(Math.round(shiftMinutes));
+    const lines = [
+      `Hello ${item.patientName},`,
+      `Your appointment at ${clinicName}${doctorName ? ` (${doctorName})` : ''} has been ${direction} by ${absMins} minutes.`,
+      `Updated schedule: ${resolvedDate} at ${resolvedTime}.`,
+    ];
+    if (reason) lines.push(`Reason: ${reason}`);
+    lines.push('Thank you for your patience.');
+    return lines.join('\n');
+  }
+
+  const directionAr = shiftMinutes >= 0 ? 'تأجيل' : 'تقديم';
+  const durationAr = formatShiftDurationAr(shiftMinutes);
   const lines = [
-    `مرحباً ${params.patientName}،`,
-    `نود إعلامكم من ${clinic} بأنه تم ${actionText}.`,
+    `مرحباً ${item.patientName}،`,
+    `نود إبلاغكم بأنه تم ${directionAr} موعدكم في ${clinicName}${doctorName ? ` (${doctorName})` : ''} بمقدار ${durationAr}.`,
+    `الموعد المحدّث: ${resolvedDate} الساعة ${resolvedTime}.`,
   ];
-
-  if (params.newDateLabel && params.newTime) {
-    lines.push(`الموعد المحدّث: ${params.newDateLabel} — الساعة ${params.newTime}`);
-  } else if (params.newDateLabel) {
-    lines.push(`التاريخ المحدّث للموعد: ${params.newDateLabel}`);
-  } else if (params.newTime) {
-    lines.push(`الوقت المحدّث المتوقع: ${params.newTime}`);
+  if (reason) {
+    lines.push(`السبب: ${reason}`);
   }
-
-  if (params.reason) {
-    lines.push(`السبب: ${params.reason}`);
-  }
-  lines.push('شكراً لتفهمكم.');
-
+  lines.push('نعتذر عن أي إزعاج ونشكركم على تفهمكم.');
   return lines.join('\n');
 }
