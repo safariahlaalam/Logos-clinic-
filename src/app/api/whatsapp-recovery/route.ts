@@ -4,14 +4,63 @@ import {
   buildRecoveryFollowUpMessage,
   buildGoogleReviewRewardMessage,
 } from '@/lib/clinical-calculators';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { lanSyncStore } from '@/lib/lan-sync-store';
+import { hasClinicPermission } from '@/lib/rbac';
 import {
   upsertServerRecoveryEntry,
   getAllServerRecoveries,
   dispatchWhatsAppCloudText,
 } from '@/lib/recovery-store';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+function sanitizeHttpsUrl(rawUrl: unknown): string {
+  const candidate = String(
+    rawUrl || process.env.NEXT_PUBLIC_CLINIC_REVIEW_URL || ''
+  ).trim();
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'https:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function GET() {
-  const items = getAllServerRecoveries();
+  const session = await getServerLanSession();
+  const lanSnap = lanSyncStore.getSnapshot();
+
+  const canReadClinical = hasClinicPermission(
+    session.role,
+    'read_clinical_records',
+    lanSnap.accessPolicy
+  );
+  const canManageAppointments = hasClinicPermission(
+    session.role,
+    'manage_appointments',
+    lanSnap.accessPolicy
+  );
+
+  if (!canReadClinical && !canManageAppointments) {
+    return NextResponse.json(
+      { ok: false, error: 'Forbidden: authorized clinic access required.' },
+      { status: 403 }
+    );
+  }
+
+  // Mask clinical diagnosis for reception/non-clinical roles
+  const items = getAllServerRecoveries().map((item) =>
+    canReadClinical
+      ? item
+      : {
+          ...item,
+          diagnosis: '',
+        }
+  );
+
   return NextResponse.json({
     ok: true,
     cloudConfigured: Boolean(
@@ -23,6 +72,28 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getServerLanSession();
+    const lanSnap = lanSyncStore.getSnapshot();
+
+    const canDispatch =
+      hasClinicPermission(
+        session.role,
+        'manage_appointments',
+        lanSnap.accessPolicy
+      ) ||
+      hasClinicPermission(
+        session.role,
+        'write_clinical_records',
+        lanSnap.accessPolicy
+      );
+
+    if (!canDispatch) {
+      return NextResponse.json(
+        { ok: false, error: 'Forbidden: insufficient permissions.' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json(
@@ -32,27 +103,24 @@ export async function POST(req: NextRequest) {
     }
 
     const action = String(body.action || 'send_followup');
+    const patientPhone = String(body.patientPhone || '').trim();
+    if (!patientPhone) {
+      return NextResponse.json(
+        { ok: false, error: 'رقم هاتف المريض مطلوب لإرسال الرسالة.' },
+        { status: 400 }
+      );
+    }
+
+    const visitId = String(body.visitId || `vis_${Date.now()}`).slice(0, 80);
+    const clinicName = String(body.clinicName || 'العيادة الطبية').slice(0, 120);
+    const patientName = String(body.patientName || 'المراجع الكريم').slice(0, 120);
+    const diagnosis = String(body.diagnosis || 'الاستشارة الطبية').slice(0, 200);
+    const followUpDate = String(
+      body.followUpDate || new Date().toISOString().split('T')[0]
+    ).slice(0, 32);
+    const googleMapsUrl = sanitizeHttpsUrl(body.googleMapsUrl);
 
     if (action === 'send_followup') {
-      const visitId = String(body.visitId || `vis_${Date.now()}`);
-      const clinicName = String(body.clinicName || 'العيادة الطبية');
-      const patientName = String(body.patientName || 'المراجع الكريم');
-      const patientPhone = String(body.patientPhone || '');
-      const diagnosis = String(body.diagnosis || 'الاستشارة الطبية');
-      const followUpDate = String(
-        body.followUpDate || new Date().toISOString().split('T')[0]
-      );
-      const googleMapsUrl = String(
-        body.googleMapsUrl || 'https://g.page/r/your-clinic-review'
-      );
-
-      if (!patientPhone.trim()) {
-        return NextResponse.json(
-          { ok: false, error: 'رقم هاتف المريض مطلوب لإرسال الرسالة.' },
-          { status: 400 }
-        );
-      }
-
       const messageText = buildRecoveryFollowUpMessage({
         clinicName,
         patientName,
@@ -88,17 +156,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'send_review_reward') {
-      const visitId = String(body.visitId || `vis_${Date.now()}`);
-      const clinicName = String(body.clinicName || 'العيادة الطبية');
-      const patientName = String(body.patientName || 'المراجع الكريم');
-      const patientPhone = String(body.patientPhone || '');
-      const diagnosis = String(body.diagnosis || 'الاستشارة الطبية');
-      const followUpDate = String(
-        body.followUpDate || new Date().toISOString().split('T')[0]
-      );
-      const googleMapsUrl = String(
-        body.googleMapsUrl || 'https://g.page/r/your-clinic-review'
-      );
+      if (!googleMapsUrl) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'رابط تقييم Google Maps بصيغة HTTPS مطلوب قبل الإرسال.',
+          },
+          { status: 400 }
+        );
+      }
 
       const messageText = buildGoogleReviewRewardMessage({
         clinicName,
