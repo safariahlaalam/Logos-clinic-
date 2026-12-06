@@ -1,0 +1,311 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ClinicalEncounterDraft,
+  ClinicSyncSnapshot,
+} from '@/lib/lan-sync-store';
+import { ClinicAccessPolicy } from '@/lib/rbac';
+import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
+
+export type SyncConnectionState = 'connected' | 'reconnecting' | 'offline';
+
+export interface ActiveSessionInfo {
+  userId: string;
+  clinicId: string;
+  displayName: string;
+  role: PlatformRole;
+}
+
+interface QueuedMutation {
+  id: string;
+  body: Record<string, unknown>;
+  createdAt: number;
+}
+
+const SNAPSHOT_CACHE_KEY = 'logos_realtime_snapshot_cache_v2';
+const OFFLINE_QUEUE_KEY = 'logos_realtime_offline_queue_v2';
+
+export function useClinicRealtimeSync() {
+  const [snapshot, setSnapshot] = useState<ClinicSyncSnapshot | null>(null);
+  const [session, setSession] = useState<ActiveSessionInfo>({
+    userId: 'local-doctor-1',
+    clinicId: 'clinic-default',
+    displayName: 'Dr. Ali Al-Mansoor',
+    role: 'doctor',
+  });
+  const [connectionState, setConnectionState] =
+    useState<SyncConnectionState>('reconnecting');
+  const [pendingCount, setPendingCount] = useState<number>(0);
+  const [lastError, setLastError] = useState<string | null>(null);
+  const versionRef = useRef<number | undefined>(undefined);
+
+  const persistSnapshotLocally = useCallback((snap: ClinicSyncSnapshot) => {
+    versionRef.current = snap.version;
+    setSnapshot(snap);
+    try {
+      localStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify(snap));
+    } catch {
+      // Ignore quota errors
+    }
+  }, []);
+
+  const readOfflineQueue = useCallback((): QueuedMutation[] => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      return raw ? (JSON.parse(raw) as QueuedMutation[]) : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const writeOfflineQueue = useCallback((items: QueuedMutation[]) => {
+    setPendingCount(items.length);
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items));
+    } catch {
+      // Ignore quota errors
+    }
+  }, []);
+
+  const fetchInitialState = useCallback(async () => {
+    try {
+      const res = await fetch('/api/local-sync', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Sync fetch failed');
+      const data = await res.json();
+      if (data.session) setSession(data.session);
+      if (data.snapshot) persistSnapshotLocally(data.snapshot);
+      setConnectionState('connected');
+      setLastError(null);
+    } catch {
+      // Fall back to cached snapshot when offline
+      try {
+        const cached = localStorage.getItem(SNAPSHOT_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached) as ClinicSyncSnapshot;
+          versionRef.current = parsed.version;
+          setSnapshot(parsed);
+        }
+      } catch {
+        // Ignore
+      }
+      setConnectionState('offline');
+    }
+  }, [persistSnapshotLocally]);
+
+  const flushOfflineQueue = useCallback(async () => {
+    const queue = readOfflineQueue();
+    if (queue.length === 0) return;
+
+    const remaining: QueuedMutation[] = [];
+    for (const item of queue) {
+      try {
+        const res = await fetch('/api/local-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item.body),
+        });
+        if (!res.ok && res.status !== 409) {
+          remaining.push(item);
+        } else {
+          const data = await res.json();
+          if (data.snapshot) persistSnapshotLocally(data.snapshot);
+        }
+      } catch {
+        remaining.push(item);
+      }
+    }
+    writeOfflineQueue(remaining);
+  }, [persistSnapshotLocally, readOfflineQueue, writeOfflineQueue]);
+
+  // Initial load + SSE real-time subscription
+  useEffect(() => {
+    setPendingCount(readOfflineQueue().length);
+    void fetchInitialState();
+
+    let eventSource: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+
+    const connectSse = () => {
+      if (disposed) return;
+      try {
+        eventSource = new EventSource('/api/local-sync/stream');
+        eventSource.addEventListener('open', () => {
+          setConnectionState('connected');
+          void flushOfflineQueue();
+        });
+        eventSource.addEventListener('snapshot', (evt) => {
+          try {
+            const nextSnap = JSON.parse((evt as MessageEvent).data) as ClinicSyncSnapshot;
+            persistSnapshotLocally(nextSnap);
+            setConnectionState('connected');
+          } catch {
+            // Ignore malformed SSE payload
+          }
+        });
+        eventSource.onerror = () => {
+          eventSource?.close();
+          setConnectionState(navigator.onLine ? 'reconnecting' : 'offline');
+          if (!disposed) {
+            reconnectTimer = setTimeout(connectSse, 3000);
+          }
+        };
+      } catch {
+        setConnectionState('offline');
+      }
+    };
+
+    connectSse();
+
+    const onOnline = () => {
+      setConnectionState('reconnecting');
+      void flushOfflineQueue();
+      void fetchInitialState();
+    };
+    const onOffline = () => setConnectionState('offline');
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    return () => {
+      disposed = true;
+      eventSource?.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [fetchInitialState, flushOfflineQueue, persistSnapshotLocally, readOfflineQueue]);
+
+  const sendMutation = useCallback(
+    async (
+      body: Record<string, unknown>,
+      options?: { queueIfOffline?: boolean }
+    ): Promise<{ ok: boolean; error?: string; snapshot?: ClinicSyncSnapshot }> => {
+      try {
+        const res = await fetch('/api/local-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...body,
+            expectedVersion: versionRef.current,
+          }),
+        });
+        const data = await res.json();
+
+        if (res.status === 409 && data.snapshot) {
+          // Conflict resolution: sync latest snapshot and retry once cleanly
+          persistSnapshotLocally(data.snapshot);
+          const retryRes = await fetch('/api/local-sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...body,
+              expectedVersion: data.snapshot.version,
+            }),
+          });
+          const retryData = await retryRes.json();
+          if (retryData.snapshot) persistSnapshotLocally(retryData.snapshot);
+          if (retryData.session) setSession(retryData.session);
+          if (!retryRes.ok) {
+            setLastError(retryData.error || 'Sync conflict could not be resolved');
+            return { ok: false, error: retryData.error };
+          }
+          setLastError(null);
+          return { ok: true, snapshot: retryData.snapshot };
+        }
+
+        if (!res.ok) {
+          setLastError(data.error || 'Action failed');
+          return { ok: false, error: data.error };
+        }
+
+        if (data.snapshot) persistSnapshotLocally(data.snapshot);
+        if (data.session) setSession(data.session);
+        setLastError(null);
+        return { ok: true, snapshot: data.snapshot };
+      } catch {
+        setConnectionState('offline');
+        if (options?.queueIfOffline !== false) {
+          const existing = readOfflineQueue();
+          writeOfflineQueue([
+            ...existing,
+            { id: `q-${Date.now()}`, body, createdAt: Date.now() },
+          ]);
+          return { ok: true };
+        }
+        return { ok: false, error: 'Offline' };
+      }
+    },
+    [persistSnapshotLocally, readOfflineQueue, writeOfflineQueue]
+  );
+
+  const registerAndBook = useCallback(
+    (payload: {
+      fullName: string;
+      phone: string;
+      age?: number;
+      gender?: 'male' | 'female';
+      allergies?: string[];
+      whatsappConsent?: boolean;
+      visitKind?: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
+      feeIqd?: number;
+      scheduledTime?: string;
+      appointmentDate?: string;
+      notes?: string;
+    }) => sendMutation({ action: 'register_and_book', payload }),
+    [sendMutation]
+  );
+
+  const updateAppointmentStatus = useCallback(
+    (payload: {
+      appointmentId: string;
+      status: AppointmentQueueStatus;
+      delayMinutes?: number;
+      postponedTo?: string;
+      postponeReason?: string;
+      notifyDoctor?: boolean;
+    }) => sendMutation({ action: 'update_appointment_status', payload }),
+    [sendMutation]
+  );
+
+  const saveEncounter = useCallback(
+    (payload: ClinicalEncounterDraft) =>
+      sendMutation({ action: 'save_encounter', payload }),
+    [sendMutation]
+  );
+
+  const updateClinicSettings = useCallback(
+    (payload: {
+      clinicNameAr?: string;
+      clinicNameEn?: string;
+      specialty?: string;
+      accessPolicy?: Partial<ClinicAccessPolicy>;
+    }) => sendMutation({ action: 'update_settings', payload }),
+    [sendMutation]
+  );
+
+  const switchRole = useCallback(
+    (role: PlatformRole, pin: string, displayName?: string) =>
+      sendMutation(
+        { action: 'switch_role', role, pin, displayName },
+        { queueIfOffline: false }
+      ),
+    [sendMutation]
+  );
+
+  return {
+    snapshot,
+    session,
+    connectionState,
+    pendingCount,
+    lastError,
+    clearError: () => setLastError(null),
+    refresh: fetchInitialState,
+    registerAndBook,
+    updateAppointmentStatus,
+    saveEncounter,
+    updateClinicSettings,
+    switchRole,
+  };
+}
