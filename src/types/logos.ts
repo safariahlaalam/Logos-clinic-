@@ -462,3 +462,975 @@ export function calculatePediatricDose(params: {
     singleDoseMl,
   };
 }
+
+// ==============================================================================
+// Restored shared contracts (dropped in 4870323 but still imported across the app)
+// ==============================================================================
+
+export type LicenseTier = SubscriptionPlanId;
+
+export interface ClinicBookingSettings {
+  clinicId: string;
+  clinicName: string;
+  doctorName: string;
+  whatsappNumber: string;
+  phoneNumberId: string;
+  googleReviewUrl?: string;
+  workStartTime: string;
+  avgConsultMinutes: number;
+  reminderLeadMinutes: number;
+  confirmationGraceMinutes: number;
+  delayOffsetMinutes: number;
+  autoReplacementEnabled: boolean;
+  newVisitFee: number;
+  followUpFee: number;
+  whatsappEnabled?: boolean;
+  autoReminderHoursBefore?: number;
+  autoReplaceNoShowMinutes?: number;
+  slotDurationMinutes?: number;
+  shiftStart?: string;
+  shiftEnd?: string;
+  locationMapUrl?: string;
+}
+
+export interface OutboundWhatsAppAction {
+  toPhone: string;
+  patientName: string;
+  text: string;
+  messageText?: string;
+  waMeUrl: string;
+  reason:
+    | 'booking-prompt'
+    | 'booking-confirmed'
+    | 'status-check'
+    | 'arrival-reminder'
+    | 'waitlist-offer'
+    | 'moved-to-latecomers'
+    | 'delay-shift'
+    | 'bulk-postponement';
+}
+
+export interface QueueItem {
+  id: string;
+  clinicId: string;
+  ticketNumber: number;
+  queueNumber?: number;
+  patientId?: string;
+  patientName: string;
+  patientPhone: string;
+  age?: string;
+  patientAge?: number;
+  patientGender?: 'male' | 'female';
+  visitType: QueueVisitType;
+  visitKind?: VisitKind;
+  status: QueueItemStatus;
+  feeAmount: number;
+  isFreeReentry?: boolean;
+  bookedAt: string;
+  scheduledTime?: string;
+  expectedStartTime: string;
+  expectedTimeFormatted: string;
+  estimatedWaitMinutes: number;
+  source:
+    | 'reception'
+    | 'whatsapp-bot'
+    | 'waitlist-promoted'
+    | 'doctor-lab-return';
+  confirmedAt?: string;
+  reminderSentAt?: string;
+  confirmationDeadline?: string;
+  labOrderSummary?: string;
+  notes?: string;
+}
+
+export interface ClinicalVisit {
+  id: string;
+  patientId: string;
+  patientName: string;
+  patientAge: number;
+  patientGender: 'male' | 'female';
+  patientPhone: string;
+  specialtyId: SpecialtyId;
+  visitKind: VisitKind;
+  queueNumber: number;
+  status: QueueStatus;
+  visitDate: string;
+  feeCharged?: number;
+  consultationStep?: ConsultationStepId;
+  chiefComplaint: string;
+  historyOfPresentIllness: string;
+  vitalSigns?: {
+    bp?: string;
+    hr?: string;
+    temp?: string;
+    rr?: string;
+    spo2?: string;
+    weight?: string;
+    height?: string;
+    rbs?: string;
+  };
+  examinationFindings: string;
+  preliminaryDiagnosis?: string;
+  differentialDiagnoses?: string[];
+  diagnosis: string;
+  icdCode?: string;
+  procedures: ProcedureEntry[];
+  diagnostics: DiagnosticOrderItem[];
+  prescriptions: PrescriptionItem[];
+  clinicalAdvice: string;
+  nextFollowUpDate?: string;
+  referralNote?: ReferralLetterRecord;
+  anatomyPins?: AnatomicalPinMark[];
+  anatomySnapshots?: AnatomySnapshot[];
+  dentalChart?: DentalToothRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ClinicalFieldKey =
+  | 'complaint'
+  | 'history'
+  | 'examination'
+  | 'preliminary_diagnosis'
+  | 'diagnosis'
+  | 'medication'
+  | 'lab'
+  | 'radiology'
+  | 'diagnostic'
+  | 'procedure'
+  | 'advice';
+
+export interface ClinicalSignal {
+  id: string;
+  domain:
+    | 'allergy'
+    | 'allergy_conflict'
+    | 'ddx_workup'
+    | 'diagnostic_gap'
+    | 'drug_interaction'
+    | 'medication_dose'
+    | 'pregnancy_lactation'
+    | 'renal_hepatic'
+    | 'vital_red_flag'
+    | 'general';
+  severity: 'info' | 'caution' | 'high' | 'critical';
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+  involvedItems?: string[];
+  safeAlternative?: string;
+  suggestedOrders?: Array<{
+    name: string;
+    category: 'lab' | 'radiology' | 'histopathology';
+  }>;
+}
+
+export interface DiagnosticOrderItem {
+  id: string;
+  type: 'lab' | 'radiology' | 'pathology';
+  name: string;
+  code?: string;
+  urgency: 'routine' | 'urgent';
+  notes?: string;
+  resultSummary?: string;
+  isAbnormal?: boolean;
+}
+
+export type QueueStatus =
+  | 'waiting'
+  | 'in_consultation'
+  | 'awaiting_diagnostics'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show';
+
+export type VisitKind =
+  | 'consultation'
+  | 'follow_up'
+  | 'procedure'
+  | 'lab_radiology_only';
+
+export type QueueVisitType = 'new' | 'follow-up' | 'lab-return' | 'waitlist';
+
+export interface ClinicExpenseRecord {
+  id: string;
+  title: string;
+  category: 'rent' | 'salaries' | 'consumables' | 'devices' | 'utilities' | 'other';
+  amount: number;
+  date: string;
+}
+
+export type DentalToothCondition =
+  | 'healthy'
+  | 'caries'
+  | 'filling'
+  | 'filled'
+  | 'crown'
+  | 'root_canal'
+  | 'rct'
+  | 'implant'
+  | 'missing'
+  | 'extraction_planned'
+  | 'fracture';
+
+export interface DentalToothRecord {
+  fdiNumber: string;
+  condition: DentalToothCondition;
+  surfaces?: ('M' | 'O' | 'D' | 'B' | 'L' | 'I')[];
+  note?: string;
+  updatedAt?: string;
+}
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export interface MedicationItem {
+  id?: string;
+  name: string;
+  drugName?: string;
+  genericName?: string;
+  brandName?: string;
+  dosage: string;
+  dosageValue?: number;
+  dosageUnit?: 'mg' | 'g' | 'mcg' | 'iu' | 'ml' | string;
+  frequency?: string;
+  duration?: string;
+  route?: string;
+  instructions?: string;
+}
+
+export interface PediatricMilestoneCheck {
+  id: string;
+  domain: 'gross_motor' | 'fine_motor' | 'language' | 'social';
+  ageMonths: number;
+  labelAr: string;
+  labelEn: string;
+  achieved: boolean;
+}
+
+export interface PediatricsVisitData {
+  sex?: 'male' | 'female';
+  ageMonths: number;
+  weightKg: number;
+  heightCm: number;
+  headCircumferenceCm?: number;
+  weightPercentile?: string;
+  heightPercentile?: string;
+  headPercentile?: string;
+  bmiPercentile?: string;
+  weightZScore?: number;
+  heightZScore?: number;
+  feedingType?: 'exclusive_breastfeeding' | 'formula' | 'mixed' | 'solid_family';
+  vaccinesDueOrGiven: string[];
+  vaccineRecords?: PediatricVaccineRecord[];
+  developmentalMilestonesStatus: 'on_track' | 'monitor' | 'delayed';
+  developmentalNotes?: string;
+  milestoneChecks?: PediatricMilestoneCheck[];
+  redFlagsChecked: string[];
+  calculatedDoses: PediatricCalculatedDose[];
+  growthHistory?: PediatricGrowthPoint[];
+  vitalCentiles?: PediatricVitalCentiles;
+  visualEducationShared?: PediatricVisualEducationCard[];
+  dehydrationAssessment?: {
+    level: 'none' | 'mild_moderate' | 'severe';
+    score: number;
+    signs: string[];
+  };
+  painAssessment?: {
+    scale: 'wong_baker' | 'flacc';
+    score: number; // 0-10
+    interpretation: string;
+  };
+  bilirubinAssessment?: {
+    ageHours: number;
+    totalBilirubinMgDl: number;
+    gestationalAgeWeeks?: number;
+    riskZone: 'low' | 'low_intermediate' | 'high_intermediate' | 'high';
+    phototherapyIndicated: boolean;
+  };
+  midParentalHeight?: {
+    fatherHeightCm: number;
+    motherHeightCm: number;
+    targetHeightCm: number;
+    rangeMinCm: number;
+    rangeMaxCm: number;
+  };
+}
+
+export interface PediatricVaccineRecord {
+  id: string;
+  name: string;
+  nameAr: string;
+  recommendedAgeMonths: number;
+  status: 'given' | 'due_now' | 'upcoming' | 'overdue';
+  dateGiven?: string;
+  batchNumber?: string;
+}
+
+export interface PediatricVisualEducationCard {
+  id: string;
+  category: PediatricVisualTopicCategory;
+  titleAr: string;
+  titleEn: string;
+  keyStepsAr: string[];
+  keyStepsEn?: string[];
+  includedInPrint?: boolean;
+  sharedViaWhatsapp?: boolean;
+}
+
+export interface PrintDocumentDesignConfig {
+  templateStyle: PrintTemplateStyle;
+  primaryColor: string;
+  accentColor: string;
+  arabicFont: 'IBM Plex Sans Arabic' | 'Cairo' | 'Tajawal';
+  englishFont: 'Inter' | 'Plus Jakarta Sans' | 'Georgia';
+  prescriptionPaperSize: PrintPaperSize;
+  reportPaperSize: PrintPaperSize;
+  headerLayout: 'split_bilingual' | 'centered_emblem' | 'minimal_bar';
+  showLogo: boolean;
+  showWatermark: boolean;
+  watermarkOpacity?: number;
+  showDoctorSignature: boolean;
+  showDoctorStamp: boolean;
+  showQrCode: boolean;
+  showClinicalSafetyBar?: boolean;
+  includeAnatomySnapshotOnReport?: boolean;
+  bilingualHeaders?: boolean;
+  footerAddressLine?: string;
+  footerPhoneLine?: string;
+  footerDisclaimerAr?: string;
+  footerDisclaimerEn?: string;
+}
+
+export type PrintDocumentMode =
+  | 'prescription_only'
+  | 'full_report_without_rx'
+  | 'full_report_with_rx'
+  | 'referral_letter';
+
+export type PrintPaperSize = 'A5' | 'A4';
+
+export type PrintTemplateStyle =
+  | 'executive_teal'
+  | 'modern_minimal'
+  | 'classic_medical'
+  | 'royal_slate';
+
+export type AestheticProcedureCategory =
+  | 'laser'
+  | 'injection'
+  | 'surgical_aesthetic'
+  | 'dental_procedure'
+  | 'skin_therapy'
+  | 'general_procedure';
+
+export interface BeforeAfterPhotoPair {
+  id: string;
+  patientId: string;
+  visitId: string;
+  procedureTitle: string;
+  beforeImageUrl: string;
+  afterImageUrl: string;
+  beforeAssetId?: string;
+  afterAssetId?: string;
+  dateBefore: string;
+  dateAfter: string;
+  notes?: string;
+}
+
+export interface ProcedureEntry {
+  id: string;
+  name: string;
+  nameEn?: string;
+  category: AestheticProcedureCategory;
+  deviceOrMaterial?: string;
+  targetArea?: string;
+  parameters?: string;
+  sessionNumber?: number;
+  totalSessions?: number;
+  fee?: number;
+  notes?: string;
+}
+
+export interface SessionTrackerState {
+  packageName: string;
+  currentSession: number;
+  totalSessions: number;
+  nextRecommendedDate?: string;
+  completedDates: string[];
+}
+
+export function calculatePlanQuotas(
+  tier: SubscriptionTier | string = 'pro_ai',
+  doctorsCount = 1
+): PlanQuotaConfig {
+  const normalizedId: SubscriptionPlanId =
+    tier === 'polyclinic'
+      ? 'enterprise'
+      : (tier as SubscriptionPlanId);
+
+  const basePlan =
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === normalizedId) ||
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === 'pro_ai')!;
+
+  const effectiveDoctors = Math.max(1, doctorsCount);
+  if (effectiveDoctors <= basePlan.maxDoctors) {
+    return basePlan;
+  }
+
+  const extraDoctors = effectiveDoctors - basePlan.maxDoctors;
+  return {
+    ...basePlan,
+    maxDoctors: effectiveDoctors,
+    maxDevices: basePlan.maxDevices + extraDoctors * 2,
+    maxDailyBookings: basePlan.maxDailyBookings + extraDoctors * 40,
+    aiScribeMonthlyLimit: basePlan.aiScribeMonthlyLimit + extraDoctors * 250,
+    monthlyWhatsAppMessages: basePlan.monthlyWhatsAppMessages + extraDoctors * 600,
+    monthlyVoiceMinutes: basePlan.monthlyVoiceMinutes + extraDoctors * 300,
+  };
+}
+
+export interface ManagedLicenseRecord {
+  id: string;
+  licenseKey: string;
+  clinicName: string;
+  doctorName: string;
+  doctorPhone: string;
+  governorate?: string;
+  tier: LicenseTier;
+  status: 'active' | 'suspended' | 'expired' | 'wiped';
+  quotas: PlanQuotaConfig;
+  usage: {
+    aiScribesUsed: number;
+    whatsappMessagesUsed: number;
+    activeStaffSeats: number;
+  };
+  maxDevices: number;
+  boundDeviceIds: string[];
+  issuedAt: string;
+  expiresAt: string;
+  lastHeartbeatAt?: string;
+  remoteWipeTriggeredAt?: string;
+  wipeReason?: string;
+  notes?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action:
+    | 'visit_saved'
+    | 'visit_deleted'
+    | 'prescription_printed'
+    | 'report_printed'
+    | 'pediatric_handout_printed'
+    | 'referral_created'
+    | 'patient_created'
+    | 'settings_updated'
+    | 'copilot_alert_acknowledged'
+    | 'copilot_alert_overridden'
+    | 'backup_exported'
+    | 'backup_restored';
+  actorName: string;
+  targetLabel: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface CopilotOverrideRecord {
+  alertId: string;
+  category: CopilotAlertCategory;
+  severity: CopilotAlertSeverity;
+  offendingItems: string[];
+  reason: string;
+  doctorName: string;
+  overriddenAt: string;
+}
+
+export interface ReferralLetterData {
+  id: string;
+  referredToDoctorName: string;
+  referredToSpecialty: string;
+  referredToHospitalOrClinic?: string;
+  urgency?: 'routine' | 'urgent' | 'emergency';
+  openingGreeting: string;
+  clinicalSummary: string;
+  reasonForReferral: string;
+  attachedDiagnostics?: string[];
+  includeDoctorSignature?: boolean;
+  includeDoctorStamp?: boolean;
+  createdAt: string;
+}
+
+export interface AutocompleteItem {
+  id: string;
+  value: string;
+  labelAr?: string;
+  labelEn?: string;
+  icdCode?: string;
+  category?: string;
+  defaultDoseOrDetail?: string;
+  dosage?: string;
+  frequency?: string;
+  duration?: string;
+  instructions?: string;
+  diagnosticType?: 'lab' | 'radiology' | 'pathology';
+  procedureCategory?: AestheticProcedureCategory;
+  defaultFee?: number;
+  priority?: number;
+  source?: 'template' | 'catalog' | 'ai';
+  isAiSuggested?: boolean;
+}
+
+export interface SpecialtyConfig {
+  id: SpecialtyId;
+  category: SpecialtyCategoryId;
+  nameAr: string;
+  nameEn: string;
+  anatomyModel: Anatomy3DModelType;
+  supportsProcedures?: boolean;
+  supportsBeforeAfter?: boolean;
+  supportsSessionTracker?: boolean;
+  defaultProcedures?: SpecialtyDefaultProcedure[];
+  examinationTemplates?: string[];
+  diagnosesTemplates?: string[];
+  commonMedications?: SpecialtyMedicationPreset[];
+  commonDiagnostics?: SpecialtyDiagnosticPreset[];
+  redFlags?: SpecialtyRedFlagRule[];
+  quickTemplates?: {
+    chiefComplaints?: string[];
+    examinations?: string[];
+    diagnoses?: string[];
+    labs?: string[];
+    radiology?: string[];
+    medications?: SpecialtyMedicationPreset[];
+    advice?: string[];
+  };
+}
+
+export interface WhatsAppConversationSession {
+  phone: string;
+  clinicId: string;
+  state:
+    | 'IDLE'
+    | 'BOOKING_AWAITING_NAME'
+    | 'BOOKING_AWAITING_TYPE'
+    | 'AWAITING_ARRIVAL_CONFIRM'
+    | 'WAITLIST_OFFER_SENT'
+    | 'CONFIRMED';
+  activeQueueItemId?: string;
+  tempPatientName?: string;
+  offeredTicketNumber?: number;
+  updatedAt: string;
+}
+
+export interface ClinicalFieldCoverageReportItem {
+  specialtyId: SpecialtyId;
+  fieldKey: ExtendedClinicalFieldKey;
+  autocompleteCount: number;
+  templateCount: number;
+  hasAutocomplete: boolean;
+  hasPhraseTemplates: boolean;
+  hasContextualAiValidation: boolean;
+  hasMedicationSafetyEngine: boolean;
+  status: 'covered' | 'partial' | 'missing';
+}
+
+export interface ClinicalPhraseTemplate {
+  id: string;
+  fieldType: ExtendedClinicalFieldKey;
+  specialtyIds: (SpecialtyId | 'shared')[];
+  titleAr: string;
+  titleEn: string;
+  category: string;
+  bodyAr: string;
+  bodyEn: string;
+  tags?: string[];
+  keywords?: string[];
+  isStructuredSoap?: boolean;
+  sourceAttribution?: string;
+  reviewStatus?: ClinicalReviewStatus;
+}
+
+export type ExtendedClinicalFieldKey =
+  | ClinicalFieldKey
+  | 'pastMedicalHistory'
+  | 'pastSurgicalHistory'
+  | 'medicationHistory'
+  | 'drugAllergies'
+  | 'familyHistory'
+  | 'socialHistory'
+  | 'specialtyHistory'
+  | 'differentialDiagnosis'
+  | 'otherInvestigations'
+  | 'treatmentPlan'
+  | 'followUpPlan'
+  | 'referralReason'
+  | 'procedureNotes';
+
+export interface SpecialtyProcedureCatalogItem {
+  id: string;
+  specialtyId: SpecialtyId;
+  subSpecialtyTag?: string;
+  nameAr: string;
+  nameEn: string;
+  category: AestheticProcedureCategory;
+  procedureCode?: string;
+  defaultDeviceOrMaterial?: string;
+  defaultTargetArea?: string;
+  defaultParameters?: string;
+  defaultAnesthesia?: string;
+  defaultTechnique?: string;
+  defaultFollowUpAr?: string;
+  defaultFollowUpEn?: string;
+  defaultFee?: number;
+  requiresConsent?: boolean;
+  relevantFields: ProcedureConditionalFieldKey[];
+  keywords?: string[];
+}
+
+export interface TerminologyCatalogMetadata {
+  catalogId: string;
+  specialtyId: SpecialtyId | 'shared';
+  version: string;
+  sourceAttribution: string;
+  licenseInfo: string;
+  lastUpdated: string;
+  reviewStatus: ClinicalReviewStatus;
+  entryCount: number;
+}
+
+export interface ClinicalDraftSnapshot {
+  draftKey: string; // visitId أو patientId
+  visitId: string;
+  patientId: string;
+  payload: Partial<ClinicalVisit>;
+  savedAt: string;
+}
+
+export type MediaAssetKind =
+  | 'clinic_logo'
+  | 'doctor_signature'
+  | 'doctor_stamp'
+  | 'before_after'
+  | 'anatomy_snapshot'
+  | 'attachment';
+
+export interface MediaAssetRecord {
+  id: string;
+  kind: MediaAssetKind;
+  ownerId: string; // clinic | patientId | visitId
+  mimeType: string;
+  dataUrl: string;
+  sizeBytes: number;
+  label?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** نوع متوافق عكسياً مع سجل EMR القديم في src/lib/emr-db.ts */
+export interface StructuredPrescription {
+  chiefComplaint?: string;
+  historyOfPresentIllness?: string;
+  examinationFindings?: string;
+  diagnosis?: string;
+  medications: PrescriptionItem[];
+  diagnostics?: DiagnosticOrderItem[];
+  procedures?: ProcedureEntry[];
+  clinicalAdvice?: string;
+  followUpDate?: string;
+}
+
+export interface PlanQuotaConfig {
+  id: SubscriptionPlanId;
+  planName: string;
+  nameAr: string;
+  nameEn: string;
+  monthlyPriceUsd: number;
+  monthlyPriceIqd: number;
+  maxDoctors: number;
+  maxDevices: number;
+  maxDailyBookings: number;
+  aiScribeMonthlyLimit: number;
+  monthlyWhatsAppMessages: number;
+  monthlyVoiceMinutes: number;
+  whatsappAutoEnabled: boolean;
+  anatomy3DEnabled: boolean;
+  financeAnalyticsEnabled: boolean;
+  customBrandingEnabled: boolean;
+}
+
+export type SubscriptionTier = SubscriptionPlanId | 'polyclinic';
+
+export type CopilotAlertSeverity =
+  | 'info'
+  | 'caution'
+  | 'warning'
+  | 'high_risk'
+  | 'critical_red';
+
+export interface CopilotClinicalAlert {
+  id: string;
+  category: CopilotAlertCategory;
+  severity: CopilotAlertSeverity;
+  titleAr: string;
+  titleEn: string;
+  messageAr: string;
+  messageEn: string;
+  offendingItems: string[];
+  safeAlternativeAr?: string;
+  safeAlternativeEn?: string;
+}
+
+/**
+ * تصنيف المخاطر الدوائية الحتمية (Medication Safety Engine v2.4+)
+ */
+export type MedicationRiskClassification =
+  | 'known_contraindication'
+  | 'major_interaction'
+  | 'potential_interaction_review'
+  | 'allergy_match'
+  | 'dose_related_toxicity'
+  | 'duplicate_active_ingredient'
+  | 'unknown_or_insufficient_data';
+
+export interface MedicationSafetyValidationSummary {
+  checkedAt: string;
+  engineVersion: string;
+  hasCriticalAlerts: boolean;
+  hasHighRiskAlerts: boolean;
+  hasUnknownReferences: boolean;
+  alerts: CopilotClinicalAlert[];
+  checkedDrugCount: number;
+  unknownDrugs: string[];
+}
+
+export type RecoveryStatus =
+  | 'pending'
+  | 'improved'
+  | 'slight'
+  | 'same'
+  | 'no_response';
+
+export interface SuperAdminAuditLog {
+  id: string;
+  timestamp: string;
+  action:
+    | 'ISSUE_LICENSE'
+    | 'SUSPEND_LICENSE'
+    | 'ACTIVATE_LICENSE'
+    | 'EXTEND_LICENSE'
+    | 'RESET_QUOTA'
+    | 'REMOTE_WIPE'
+    | 'UNBIND_DEVICES';
+  licenseKey: string;
+  clinicName: string;
+  details: string;
+}
+
+export type QueueItemStatus =
+  | 'waiting'
+  | 'awaiting-confirmation'
+  | 'confirmed'
+  | 'in-progress'
+  | 'in_consultation'
+  | 'awaiting-labs'
+  | 'completed'
+  | 'cancelled'
+  | 'waitlist'
+  | 'latecomer';
+
+export type ConsultationStepId =
+  | 'hx_exam'
+  | 'preliminary_dx'
+  | 'diagnostics'
+  | 'final_dx_rx';
+
+export interface ReferralLetterRecord {
+  targetSpecialtyOrHospital: string;
+  reasonForReferral: string;
+  clinicalSummary: string;
+  urgency: 'routine' | 'urgent' | 'emergency';
+  createdAt: string;
+}
+
+export interface PediatricCalculatedDose {
+  drugName: string;
+  doseMgPerKg: string;
+  concentrationLabel?: string; // مثل: 120 mg / 5 mL
+  calculatedMgPerDose?: number;
+  calculatedMlPerDose?: number;
+  calculatedVolumeOrDose: string;
+  frequency: string;
+  maxDailyLimitExceeded?: boolean;
+}
+
+export interface PediatricGrowthPoint {
+  date: string;
+  ageMonths: number;
+  weightKg: number;
+  heightCm: number;
+  headCircumferenceCm?: number;
+  bmi?: number;
+  weightPercentile?: number;
+  weightZScore?: number;
+  heightPercentile?: number;
+  heightZScore?: number;
+  headPercentile?: number;
+  bmiPercentile?: number;
+}
+
+export interface PediatricVitalCentiles {
+  hrStatus?: 'low' | 'normal' | 'high';
+  rrStatus?: 'low' | 'normal' | 'high';
+  bpStatus?: 'normal' | 'elevated' | 'hypertensive';
+}
+
+export type PediatricVisualTopicCategory =
+  | 'fever_care'
+  | 'ors_hydration'
+  | 'inhaler_spacer'
+  | 'ear_eye_drops'
+  | 'danger_signs'
+  | 'nutrition_feeding'
+  | 'vaccination_aftercare';
+
+/** Quota limits per plan. IQD prices mirror SUBSCRIPTION_PLANS_CATALOG (the pricing source of truth). */
+export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
+  {
+    id: 'starter',
+    planName: 'Starter Clinic',
+    nameAr: 'الباقة الأساسية للعيادات',
+    nameEn: 'Starter Clinic',
+    monthlyPriceUsd: 39,
+    monthlyPriceIqd: 35000,
+    maxDoctors: 1,
+    maxDevices: 2,
+    maxDailyBookings: 35,
+    aiScribeMonthlyLimit: 150,
+    monthlyWhatsAppMessages: 300,
+    monthlyVoiceMinutes: 180,
+    whatsappAutoEnabled: false,
+    anatomy3DEnabled: true,
+    financeAnalyticsEnabled: false,
+    customBrandingEnabled: false,
+  },
+  {
+    id: 'pro',
+    planName: 'Pro Clinic',
+    nameAr: 'الباقة الاحترافية',
+    nameEn: 'Pro Clinic',
+    monthlyPriceUsd: 79,
+    monthlyPriceIqd: 60000,
+    maxDoctors: 3,
+    maxDevices: 3,
+    maxDailyBookings: 100,
+    aiScribeMonthlyLimit: 400,
+    monthlyWhatsAppMessages: 1000,
+    monthlyVoiceMinutes: 600,
+    whatsappAutoEnabled: true,
+    anatomy3DEnabled: true,
+    financeAnalyticsEnabled: true,
+    customBrandingEnabled: true,
+  },
+  {
+    id: 'pro_ai',
+    planName: 'Pro AI Clinical',
+    nameAr: 'باقة الذكاء السريري المتكاملة',
+    nameEn: 'Pro AI Clinical',
+    monthlyPriceUsd: 119,
+    monthlyPriceIqd: 85000,
+    maxDoctors: 5,
+    maxDevices: 5,
+    maxDailyBookings: 200,
+    aiScribeMonthlyLimit: 1000,
+    monthlyWhatsAppMessages: 2500,
+    monthlyVoiceMinutes: 1500,
+    whatsappAutoEnabled: true,
+    anatomy3DEnabled: true,
+    financeAnalyticsEnabled: true,
+    customBrandingEnabled: true,
+  },
+  {
+    id: 'enterprise',
+    planName: 'Enterprise Center',
+    nameAr: 'باقة المراكز الطبية التخصصية',
+    nameEn: 'Enterprise Center',
+    monthlyPriceUsd: 199,
+    monthlyPriceIqd: 150000,
+    maxDoctors: 15,
+    maxDevices: 10,
+    maxDailyBookings: 500,
+    aiScribeMonthlyLimit: 3000,
+    monthlyWhatsAppMessages: 6000,
+    monthlyVoiceMinutes: 3600,
+    whatsappAutoEnabled: true,
+    anatomy3DEnabled: true,
+    financeAnalyticsEnabled: true,
+    customBrandingEnabled: true,
+  },
+];
+
+export type CopilotAlertCategory =
+  | 'drug_interaction'
+  | 'overdose'
+  | 'allergy_conflict'
+  | 'pediatric_dose_error'
+  | 'clinical_red_flag'
+  | 'pregnancy_lactation_risk'
+  | 'duplicate_therapy';
+
+export type SpecialtyCategoryId =
+  | 'internal_medical'
+  | 'surgical'
+  | 'dental'
+  | 'pediatrics_women'
+  | 'diagnostics_support';
+
+export interface SpecialtyDefaultProcedure {
+  name: string;
+  nameEn?: string;
+  category: AestheticProcedureCategory;
+  defaultFee?: number;
+}
+
+export interface SpecialtyDiagnosticPreset {
+  type: 'lab' | 'radiology' | 'procedure' | 'other';
+  name: string;
+  urgency?: 'routine' | 'urgent';
+}
+
+export interface SpecialtyMedicationPreset {
+  drugName: string;
+  genericName?: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions?: string;
+  route?: string;
+}
+
+export interface SpecialtyRedFlagRule {
+  keywords: string[];
+  alertAr: string;
+  alertEn: string;
+  actionAr: string;
+  actionEn: string;
+}
+
+export type ClinicalReviewStatus =
+  | 'clinically_reviewed'
+  | 'draft_reference'
+  | 'local_clinic_custom';
+
+export type ProcedureConditionalFieldKey =
+  | 'anatomicalSite'
+  | 'laterality'
+  | 'technique'
+  | 'anesthesia'
+  | 'deviceOrMaterial'
+  | 'parameters'
+  | 'findings'
+  | 'complications'
+  | 'consentStatus'
+  | 'sessionTracker'
+  | 'followUpInstructions';

@@ -1,611 +1,756 @@
 import {
-  buildDelayWhatsAppMessage,
-  formatIraqiWhatsAppPhone,
-  getLocalTodayISO,
-  QueueAppointmentItem,
-  shiftDateAndTime,
-} from './queueDelay';
-
-export interface ClinicBookingSettings {
-  clinicId?: string;
-  clinicName: string;
-  doctorName: string;
-  slotDurationMinutes: number;
-  bufferMinutes: number;
-  workingHoursStart: string;
-  workingHoursEnd: string;
-  /** 0 = Sunday ... 6 = Saturday */
-  workingDays: number[];
-  maxDailyBookings: number;
-  autoConfirmBookings: boolean;
-  reminderBeforeMinutes: number;
-  noShowGraceMinutes: number;
-  whatsappAutoReply: boolean;
-  timezone: string;
-  defaultLang: 'ar' | 'en';
-}
-
-export interface OutboundWhatsAppAction {
-  id: string;
-  to: string;
-  phone: string;
-  patientName?: string;
-  appointmentId?: string;
-  type: 'reply' | 'confirmation' | 'reminder' | 'delay_notice' | 'postponement' | 'cancellation';
-  message: string;
-  createdAt: string;
-}
-
-export type WhatsAppBookingStep =
-  | 'idle'
-  | 'awaiting_name'
-  | 'awaiting_date'
-  | 'awaiting_time'
-  | 'awaiting_confirmation'
-  | 'completed';
-
-export interface WhatsAppConversationSession {
-  phone: string;
-  step: WhatsAppBookingStep;
-  patientName?: string;
-  requestedDate?: string;
-  requestedTime?: string;
-  notes?: string;
-  lang: 'ar' | 'en';
-  updatedAt: string;
-}
-
-export interface DynamicQueueItem extends QueueAppointmentItem {
-  priority?: 'emergency' | 'urgent' | 'normal';
-  estimatedWaitMinutes?: number;
-  remindedAt?: string;
-}
-
-export interface IncomingWhatsAppMessageInput {
-  from: string;
-  body: string;
-  session?: WhatsAppConversationSession | null;
-  settings?: Partial<ClinicBookingSettings>;
-  existingAppointments?: DynamicQueueItem[];
-  now?: Date;
-}
-
-export interface IncomingWhatsAppBookingResult {
-  session: WhatsAppConversationSession;
-  replyText: string;
-  outboundActions: OutboundWhatsAppAction[];
-  action: 'none' | 'create_booking' | 'cancel_booking' | 'status_inquiry';
-  createdBooking?: DynamicQueueItem;
-  cancelledBookingId?: string;
-}
-
-export interface BookingAutomationSweepResult {
-  updatedItems: DynamicQueueItem[];
-  outboundActions: OutboundWhatsAppAction[];
-  remindedIds: string[];
-  overdueIds: string[];
-  ranAt: string;
-}
+  ClinicBookingSettings,
+  OutboundWhatsAppAction,
+  QueueItem,
+  QueueVisitType,
+  WhatsAppConversationSession,
+} from '@/types/logos';
+import { buildWhatsAppLink } from '@/lib/clinical-calculators';
+import { normalizeIraqWhatsAppPhone } from '@/lib/recovery-store';
 
 export const DEFAULT_CLINIC_SETTINGS: ClinicBookingSettings = {
-  clinicName: 'LOGOS Clinic',
-  doctorName: '',
-  slotDurationMinutes: 15,
-  bufferMinutes: 5,
-  workingHoursStart: '09:00',
-  workingHoursEnd: '21:00',
-  workingDays: [0, 1, 2, 3, 4, 6],
-  maxDailyBookings: 40,
-  autoConfirmBookings: true,
-  reminderBeforeMinutes: 60,
-  noShowGraceMinutes: 25,
-  whatsappAutoReply: true,
-  timezone: 'Asia/Baghdad',
-  defaultLang: 'ar',
+  clinicId: 'clinic-main-01',
+  clinicName: 'عيادة لوغوس التخصصية',
+  doctorName: 'د. حيدر الكاظمي',
+  whatsappNumber: '9647700000000',
+  phoneNumberId: 'DEFAULT_PHONE_ID',
+  googleReviewUrl: 'https://g.page/r/your-clinic-review/review',
+  workStartTime: '16:00',
+  avgConsultMinutes: 10,
+  reminderLeadMinutes: 180,
+  confirmationGraceMinutes: 40,
+  delayOffsetMinutes: 0,
+  autoReplacementEnabled: true,
+  newVisitFee: 25000,
+  followUpFee: 10000,
 };
 
-const TERMINAL_STATUSES = new Set([
-  'completed',
-  'done',
-  'cancelled',
-  'canceled',
-  'no_show',
-  'no-show',
-]);
-
-function makeActionId(prefix: string): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+export function normalizeArabicDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .trim();
 }
 
-function parseTimeToMinutes(timeHHMM: string): number {
-  const match = (timeHHMM || '09:00').match(/^(\d{1,2}):(\d{2})/);
-  if (!match) return 9 * 60;
-  return Number(match[1]) * 60 + Number(match[2]);
+export function hhmmToMinutes(hhmm: string): number {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = parseInt(hStr || '16', 10);
+  const m = parseInt(mStr || '0', 10);
+  return (isNaN(h) ? 16 : h) * 60 + (isNaN(m) ? 0 : m);
 }
 
-function minutesToHHMM(totalMinutes: number): string {
-  const clamped = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
+export function minutesToHHMM(totalMinutes: number): string {
+  const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-function normalizeArabicDigits(text: string): string {
-  return text.replace(/[٠-٩۰-۹]/g, (ch) => {
-    const code = ch.charCodeAt(0);
-    if (code >= 0x0660 && code <= 0x0669) return String(code - 0x0660);
-    if (code >= 0x06f0 && code <= 0x06f9) return String(code - 0x06f0);
-    return ch;
-  });
+export function formatArabicTime12H(totalMinutes: number): string {
+  const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h24 = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  const period = h24 >= 12 ? 'مساءً' : 'صباحاً';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
-function detectLanguage(text: string, fallback: 'ar' | 'en' = 'ar'): 'ar' | 'en' {
-  if (/[\u0600-\u06FF]/.test(text)) return 'ar';
-  if (/[A-Za-z]/.test(text)) return 'en';
-  return fallback;
+export function getNextBaseTicketNumber(queue: QueueItem[]): number {
+  if (queue.length === 0) return 1;
+  return Math.max(...queue.map((q) => q.ticketNumber)) + 1;
 }
 
-function priorityRank(priority?: string): number {
-  if (priority === 'emergency') return 0;
-  if (priority === 'urgent') return 1;
-  return 2;
-}
+export function recalculateDynamicQueue(
+  queue: QueueItem[],
+  settings: ClinicBookingSettings,
+  referenceNow: Date = new Date()
+): QueueItem[] {
+  const nowMinutes = referenceNow.getHours() * 60 + referenceNow.getMinutes();
+  const startMinutes = hhmmToMinutes(settings.workStartTime);
+  const baseStart = Math.max(nowMinutes, startMinutes) + (settings.delayOffsetMinutes || 0);
 
-/**
- * Recalculates queue numbers, estimated start times, and wait times for active appointments.
- */
-export function recalculateDynamicQueue<T extends DynamicQueueItem>(
-  items: T[],
-  settings: Partial<ClinicBookingSettings> = {},
-  options: { currentDelayMinutes?: number; startTimeOverride?: string } = {},
-): T[] {
-  const merged = { ...DEFAULT_CLINIC_SETTINGS, ...settings };
-  const slotStep = Math.max(5, merged.slotDurationMinutes + merged.bufferMinutes);
-  const baseStartMins = parseTimeToMinutes(
-    options.startTimeOverride || merged.workingHoursStart,
-  );
-  const globalDelay = Math.round(options.currentDelayMinutes ?? 0);
+  const inProgressItem = queue.find((q) => q.status === 'in-progress');
+  let rollingCursor =
+    baseStart + (inProgressItem ? Math.max(4, Math.round(settings.avgConsultMinutes * 0.5)) : 0);
 
-  const active: T[] = [];
-  const terminal: T[] = [];
+  const activeStatuses = new Set(['waiting', 'awaiting-confirmation', 'confirmed']);
+  const activeQueue = queue
+    .filter((q) => activeStatuses.has(q.status))
+    .sort((a, b) => {
+      if (a.visitType === 'lab-return' && b.visitType !== 'lab-return') return -1;
+      if (b.visitType === 'lab-return' && a.visitType !== 'lab-return') return 1;
+      return a.ticketNumber - b.ticketNumber;
+    });
 
-  for (const item of items) {
-    const status = String(item.status ?? 'waiting').toLowerCase();
-    if (TERMINAL_STATUSES.has(status)) {
-      terminal.push(item);
-    } else {
-      active.push(item);
-    }
+  const computedMap = new Map<
+    string,
+    { expectedStartTime: string; expectedTimeFormatted: string; estimatedWaitMinutes: number }
+  >();
+
+  for (const item of activeQueue) {
+    const slotDuration =
+      item.visitType === 'lab-return'
+        ? Math.max(5, Math.round(settings.avgConsultMinutes * 0.6))
+        : settings.avgConsultMinutes;
+
+    computedMap.set(item.id, {
+      expectedStartTime: minutesToHHMM(rollingCursor),
+      expectedTimeFormatted: formatArabicTime12H(rollingCursor),
+      estimatedWaitMinutes: Math.max(0, rollingCursor - nowMinutes),
+    });
+
+    rollingCursor += slotDuration;
   }
 
-  active.sort((a, b) => {
-    const pDiff = priorityRank(a.priority) - priorityRank(b.priority);
-    if (pDiff !== 0) return pDiff;
-    const tDiff =
-      parseTimeToMinutes(a.scheduledTime) - parseTimeToMinutes(b.scheduledTime);
-    if (tDiff !== 0) return tDiff;
-    return (a.queueNumber ?? Number.MAX_SAFE_INTEGER) - (b.queueNumber ?? Number.MAX_SAFE_INTEGER);
-  });
-
-  let cursorMins = baseStartMins + globalDelay;
-
-  const recalculatedActive = active.map((item, idx) => {
-    const scheduledMins = parseTimeToMinutes(item.scheduledTime) + globalDelay;
-    const estimatedMins = idx === 0 ? Math.max(cursorMins, scheduledMins) : Math.max(cursorMins, scheduledMins);
-    cursorMins = estimatedMins + slotStep;
-
-    const waitMinutes = Math.max(0, estimatedMins - parseTimeToMinutes(item.scheduledTime));
-
-    return {
-      ...item,
-      queueNumber: idx + 1,
-      estimatedTime: minutesToHHMM(estimatedMins),
-      estimatedWaitMinutes: waitMinutes,
-    };
-  });
-
-  return [...recalculatedActive, ...terminal];
-}
-
-/**
- * Deterministic Arabic/English conversational booking state machine for WhatsApp webhooks.
- */
-export function processIncomingWhatsAppBookingMessage(
-  input: IncomingWhatsAppMessageInput,
-): IncomingWhatsAppBookingResult {
-  const now = input.now ?? new Date();
-  const nowIso = now.toISOString();
-  const settings = { ...DEFAULT_CLINIC_SETTINGS, ...(input.settings ?? {}) };
-  const normalizedPhone = formatIraqiWhatsAppPhone(input.from);
-  const text = normalizeArabicDigits(input.body || '').trim();
-  const lower = text.toLowerCase();
-  const lang = detectLanguage(text, input.session?.lang ?? settings.defaultLang);
-
-  const baseSession: WhatsAppConversationSession = input.session ?? {
-    phone: normalizedPhone,
-    step: 'idle',
-    lang,
-    updatedAt: nowIso,
-  };
-
-  const makeReply = (
-    replyText: string,
-    nextSession: WhatsAppConversationSession,
-    extra: Partial<IncomingWhatsAppBookingResult> = {},
-  ): IncomingWhatsAppBookingResult => {
-    const outbound: OutboundWhatsAppAction = {
-      id: makeActionId('wa_reply'),
-      to: normalizedPhone,
-      phone: normalizedPhone,
-      patientName: nextSession.patientName,
-      appointmentId: extra.createdBooking?.id ?? extra.cancelledBookingId,
-      type: extra.action === 'create_booking' ? 'confirmation' : extra.action === 'cancel_booking' ? 'cancellation' : 'reply',
-      message: replyText,
-      createdAt: nowIso,
-    };
-
-    return {
-      session: { ...nextSession, lang, updatedAt: nowIso },
-      replyText,
-      outboundActions: [outbound],
-      action: extra.action ?? 'none',
-      createdBooking: extra.createdBooking,
-      cancelledBookingId: extra.cancelledBookingId,
-    };
-  };
-
-  // Global cancel command
-  if (/^(الغاء|إلغاء|cancel|stop|reset)$/i.test(lower)) {
-    const existing = (input.existingAppointments ?? []).find(
-      (a) =>
-        formatIraqiWhatsAppPhone(a.whatsappPhone || a.phone || '') === normalizedPhone &&
-        !TERMINAL_STATUSES.has(String(a.status ?? '').toLowerCase()),
-    );
-
-    const resetSession: WhatsAppConversationSession = {
-      phone: normalizedPhone,
-      step: 'idle',
-      lang,
-      updatedAt: nowIso,
-    };
-
-    if (existing) {
-      return makeReply(
-        lang === 'ar'
-          ? `تم إلغاء موعدكم (${existing.appointmentDate || getLocalTodayISO(now)} الساعة ${existing.scheduledTime}). للحجز مجدداً أرسل كلمة "حجز".`
-          : `Your appointment (${existing.appointmentDate || getLocalTodayISO(now)} at ${existing.scheduledTime}) has been cancelled. Reply "book" to schedule again.`,
-        resetSession,
-        { action: 'cancel_booking', cancelledBookingId: existing.id },
-      );
-    }
-
-    return makeReply(
-      lang === 'ar'
-        ? 'تم إلغاء العملية الحالية. أرسل كلمة "حجز" للبدء من جديد.'
-        : 'Current booking flow cancelled. Send "book" to start over.',
-      resetSession,
-    );
-  }
-
-  // Step 1: Idle -> start booking
-  if (baseSession.step === 'idle' || baseSession.step === 'completed') {
-    if (/(حجز|موعد|احجز|book|appointment|schedule)/i.test(lower)) {
-      return makeReply(
-        lang === 'ar'
-          ? `أهلاً بكم في ${settings.clinicName}. يرجى إرسال الاسم الكامل للمريض لإتمام الحجز:`
-          : `Welcome to ${settings.clinicName}. Please reply with the patient's full name:`,
-        { ...baseSession, step: 'awaiting_name' },
-      );
-    }
-
-    return makeReply(
-      lang === 'ar'
-        ? `مرحباً بكم في ${settings.clinicName}. لحجز موعد جديد أرسل "حجز"، ولإلغاء موعد أرسل "إلغاء".`
-        : `Welcome to ${settings.clinicName}. Send "book" to schedule an appointment, or "cancel" to cancel an existing one.`,
-      { ...baseSession, step: 'idle' },
-    );
-  }
-
-  // Step 2: Capture patient name
-  if (baseSession.step === 'awaiting_name') {
-    if (text.length < 2) {
-      return makeReply(
-        lang === 'ar'
-          ? 'يرجى كتابة الاسم الكامل بشكل واضح.'
-          : 'Please enter a valid full name.',
-        baseSession,
-      );
-    }
-
-    return makeReply(
-      lang === 'ar'
-        ? `شكراً ${text}. يرجى اختيار التاريخ المطلوب (مثال: ${getLocalTodayISO(now)} أو اكتب "اليوم" أو "غداً"):`
-        : `Thank you, ${text}. Please provide the preferred date (e.g., ${getLocalTodayISO(now)}, "today", or "tomorrow"):`,
-      { ...baseSession, patientName: text, step: 'awaiting_date' },
-    );
-  }
-
-  // Step 3: Capture date
-  if (baseSession.step === 'awaiting_date') {
-    let resolvedDate: string | null = null;
-    if (/^(اليوم|today)$/i.test(lower)) {
-      resolvedDate = getLocalTodayISO(now);
-    } else if (/^(غدا|غداً|باجر|بكرة|tomorrow)$/i.test(lower)) {
-      const tomorrow = new Date(now.getTime() + 86_400_000);
-      resolvedDate = getLocalTodayISO(tomorrow);
-    } else {
-      const isoMatch = text.match(/(\d{4}-\d{2}-\d{2})/);
-      if (isoMatch) resolvedDate = isoMatch[1];
-    }
-
-    if (!resolvedDate) {
-      return makeReply(
-        lang === 'ar'
-          ? `لم يتم التعرف على التاريخ. يرجى إرساله بصيغة YYYY-MM-DD (مثال ${getLocalTodayISO(now)}) أو كتابة "اليوم" / "غداً".`
-          : `Could not recognize the date. Please send YYYY-MM-DD (e.g. ${getLocalTodayISO(now)}) or "today" / "tomorrow".`,
-        baseSession,
-      );
-    }
-
-    return makeReply(
-      lang === 'ar'
-        ? `ممتاز (${resolvedDate}). يرجى إرسال الوقت المناسب بين ${settings.workingHoursStart} و ${settings.workingHoursEnd} (مثال: 10:30 أو 17:00):`
-        : `Great (${resolvedDate}). Please send your preferred time between ${settings.workingHoursStart} and ${settings.workingHoursEnd} (e.g., 10:30 or 17:00):`,
-      { ...baseSession, requestedDate: resolvedDate, step: 'awaiting_time' },
-    );
-  }
-
-  // Step 4: Capture time
-  if (baseSession.step === 'awaiting_time') {
-    const timeMatch = text.match(/(\d{1,2}):(\d{2})/);
-    const hourOnlyMatch = !timeMatch ? text.match(/\b(\d{1,2})\b/) : null;
-
-    let resolvedTime: string | null = null;
-    if (timeMatch) {
-      const h = Number(timeMatch[1]);
-      const m = Number(timeMatch[2]);
-      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
-        resolvedTime = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-      }
-    } else if (hourOnlyMatch) {
-      const h = Number(hourOnlyMatch[1]);
-      if (h >= 0 && h <= 23) {
-        resolvedTime = `${String(h).padStart(2, '0')}:00`;
-      }
-    }
-
-    if (!resolvedTime) {
-      return makeReply(
-        lang === 'ar'
-          ? 'يرجى إرسال الوقت بصيغة HH:MM مثل 11:00 أو 16:30.'
-          : 'Please send the time in HH:MM format, e.g. 11:00 or 16:30.',
-        baseSession,
-      );
-    }
-
-    return makeReply(
-      lang === 'ar'
-        ? `تأكيد تفاصيل الحجز:\n• الاسم: ${baseSession.patientName}\n• التاريخ: ${baseSession.requestedDate}\n• الوقت: ${resolvedTime}\nأرسل "تأكيد" للحفظ أو "إلغاء" للتراجع.`
-        : `Please confirm your booking:\n• Name: ${baseSession.patientName}\n• Date: ${baseSession.requestedDate}\n• Time: ${resolvedTime}\nReply "confirm" to save or "cancel" to abort.`,
-      { ...baseSession, requestedTime: resolvedTime, step: 'awaiting_confirmation' },
-    );
-  }
-
-  // Step 5: Confirmation
-  if (baseSession.step === 'awaiting_confirmation') {
-    if (/^(نعم|تأكيد|تاكيد|موافق|yes|confirm|ok|y)$/i.test(lower)) {
-      const createdBooking: DynamicQueueItem = {
-        id: makeActionId('bk'),
-        patientName: baseSession.patientName || 'مريض واتساب',
-        phone: normalizedPhone,
-        whatsappPhone: normalizedPhone,
-        appointmentDate: baseSession.requestedDate || getLocalTodayISO(now),
-        scheduledDate: baseSession.requestedDate || getLocalTodayISO(now),
-        scheduledTime: baseSession.requestedTime || settings.workingHoursStart,
-        estimatedTime: baseSession.requestedTime || settings.workingHoursStart,
-        status: settings.autoConfirmBookings ? 'confirmed' : 'pending',
-        delayMinutes: 0,
-        visitKind: 'whatsapp_booking',
+  return queue.map((item) => {
+    if (item.status === 'in-progress') {
+      return {
+        ...item,
+        expectedStartTime: minutesToHHMM(nowMinutes),
+        expectedTimeFormatted: 'داخل الغرفة الآن',
+        estimatedWaitMinutes: 0,
       };
+    }
 
-      return makeReply(
-        lang === 'ar'
-          ? `تم تثبيت حجزكم في ${settings.clinicName} بتاريخ ${createdBooking.appointmentDate} الساعة ${createdBooking.scheduledTime}. ننتظر زيارتكم.`
-          : `Your booking at ${settings.clinicName} is confirmed for ${createdBooking.appointmentDate} at ${createdBooking.scheduledTime}. We look forward to seeing you.`,
-        { ...baseSession, step: 'completed' },
-        { action: 'create_booking', createdBooking },
+    const updated = computedMap.get(item.id);
+    if (updated) {
+      return { ...item, ...updated };
+    }
+
+    if (item.status === 'waitlist') {
+      return {
+        ...item,
+        expectedStartTime: minutesToHHMM(rollingCursor),
+        expectedTimeFormatted: `تقديري ${formatArabicTime12H(rollingCursor)}`,
+        estimatedWaitMinutes: Math.max(0, rollingCursor - nowMinutes),
+      };
+    }
+
+    return item;
+  });
+}
+
+function createOutboundAction(
+  toPhone: string,
+  patientName: string,
+  text: string,
+  reason: OutboundWhatsAppAction['reason']
+): OutboundWhatsAppAction {
+  const normalized = normalizeIraqWhatsAppPhone(toPhone);
+  return {
+    toPhone: normalized,
+    patientName,
+    text,
+    waMeUrl: buildWhatsAppLink(normalized, text),
+    reason,
+  };
+}
+
+export function processIncomingWhatsAppBookingMessage(params: {
+  rawPhone: string;
+  rawText: string;
+  profileName?: string;
+  settings: ClinicBookingSettings;
+  queue: QueueItem[];
+  session?: WhatsAppConversationSession;
+  now?: Date;
+}): {
+  handled: boolean;
+  updatedQueue: QueueItem[];
+  updatedSession: WhatsAppConversationSession;
+  outboundActions: OutboundWhatsAppAction[];
+} {
+  const now = params.now || new Date();
+  const phone = normalizeIraqWhatsAppPhone(params.rawPhone);
+  const text = normalizeArabicDigits(params.rawText);
+  const lower = text.toLowerCase();
+
+  let queue = recalculateDynamicQueue([...params.queue], params.settings, now);
+  const outboundActions: OutboundWhatsAppAction[] = [];
+
+  const session: WhatsAppConversationSession = params.session || {
+    phone,
+    clinicId: params.settings.clinicId,
+    state: 'IDLE',
+    updatedAt: now.toISOString(),
+  };
+
+  const activeItem = queue.find(
+    (q) =>
+      normalizeIraqWhatsAppPhone(q.patientPhone) === phone &&
+      ['waiting', 'awaiting-confirmation', 'confirmed', 'waitlist', 'latecomer'].includes(q.status)
+  );
+
+  // 1) الاستعلام السريع عن الدور
+  if (['دوري', 'موعدي', 'حالتي', 'الوقت', 'متى دوري'].some((kw) => lower.includes(kw))) {
+    if (activeItem) {
+      const aheadCount = queue.filter(
+        (q) =>
+          ['waiting', 'awaiting-confirmation', 'confirmed'].includes(q.status) &&
+          q.ticketNumber < activeItem.ticketNumber
+      ).length;
+
+      const msg =
+        activeItem.status === 'waitlist'
+          ? `أهلاً ${activeItem.patientName}، أنت مسجّل في *قائمة الانتظار السريعة* لدى ${params.settings.clinicName}.\nسنراسلك فوراً بمجرد توفر شاغر لتثبيته برقم 1.`
+          : `أهلاً *${activeItem.patientName}*، تفاصيل دورك المحدّثة في *${params.settings.clinicName}*:\n` +
+            `• رقم دورك الأساسي: *#${activeItem.ticketNumber}*\n` +
+            `• المراجعون قبلك حالياً: *${aheadCount}*\n` +
+            `• ساعة الدخول التقديرية الآن: *${activeItem.expectedTimeFormatted}*\n\n` +
+            `_(ملاحظة: التوقيت تقديري مرن ويتحدّث آلياً حسب سرعة الفحص)_`;
+
+      outboundActions.push(createOutboundAction(phone, activeItem.patientName, msg, 'status-check'));
+      return {
+        handled: true,
+        updatedQueue: queue,
+        updatedSession: { ...session, updatedAt: now.toISOString() },
+        outboundActions,
+      };
+    }
+  }
+
+  // 2) أمر إلغاء الموعد
+  if (['الغاء', 'إلغاء', 'الغي', 'ألغي'].some((kw) => lower === kw || lower.startsWith(`${kw} `))) {
+    if (activeItem) {
+      queue = queue.map((q) => (q.id === activeItem.id ? { ...q, status: 'cancelled' } : q));
+      queue = recalculateDynamicQueue(queue, params.settings, now);
+
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          activeItem.patientName,
+          `تم إلغاء حجزك رقم *#${activeItem.ticketNumber}* في ${params.settings.clinicName} بنجاح. نتمنى لك دوام الصحة والعافية.`,
+          'moved-to-latecomers'
+        )
+      );
+
+      const offerAction = offerVacancyToTopWaitlist(queue, params.settings, activeItem);
+      if (offerAction) {
+        queue = offerAction.updatedQueue;
+        outboundActions.push(offerAction.action);
+      }
+
+      return {
+        handled: true,
+        updatedQueue: queue,
+        updatedSession: {
+          phone,
+          clinicId: params.settings.clinicId,
+          state: 'IDLE',
+          updatedAt: now.toISOString(),
+        },
+        outboundActions,
+      };
+    }
+  }
+
+  // 3) بوابة التأكيد المبكر
+  if (
+    session.state === 'AWAITING_ARRIVAL_CONFIRM' ||
+    activeItem?.status === 'awaiting-confirmation'
+  ) {
+    const targetItem = activeItem || queue.find((q) => q.id === session.activeQueueItemId);
+    if (targetItem) {
+      if (text === '1' || lower.includes('مؤكد') || lower.includes('نعم') || lower.includes('احضر')) {
+        queue = queue.map((q) =>
+          q.id === targetItem.id
+            ? { ...q, status: 'confirmed', confirmedAt: now.toISOString() }
+            : q
+        );
+        queue = recalculateDynamicQueue(queue, params.settings, now);
+        const refreshed = queue.find((q) => q.id === targetItem.id)!;
+
+        outboundActions.push(
+          createOutboundAction(
+            phone,
+            targetItem.patientName,
+            `✅ تم تأكيد حضورك بنجاح في *${params.settings.clinicName}*.\n` +
+              `• رقم دورك الأساسي: *#${refreshed.ticketNumber}*\n` +
+              `• ساعة الدخول التقديرية: *${refreshed.expectedTimeFormatted}*\n\n` +
+              `يرجى التواجد في صالة الانتظار قبل الموعد بـ 5 إلى 10 دقائق فقط.`,
+            'booking-confirmed'
+          )
+        );
+
+        return {
+          handled: true,
+          updatedQueue: queue,
+          updatedSession: {
+            phone,
+            clinicId: params.settings.clinicId,
+            state: 'IDLE',
+            updatedAt: now.toISOString(),
+          },
+          outboundActions,
+        };
+      }
+
+      if (text === '2' || lower.includes('اعتذار') || lower.includes('تأجيل') || lower.includes('تاجيل')) {
+        queue = queue.map((q) => (q.id === targetItem.id ? { ...q, status: 'latecomer' } : q));
+        queue = recalculateDynamicQueue(queue, params.settings, now);
+
+        outboundActions.push(
+          createOutboundAction(
+            phone,
+            targetItem.patientName,
+            `تم استلام اعتذارك ونقل حجزك (#${targetItem.ticketNumber}) إلى *قائمة المتأخرين المرنة* دون إلغائه بالكامل.\nعند حضورك للعيادة أبلغ الاستقبال لإدراجك في أقرب فاصل زمني متاح.`,
+            'moved-to-latecomers'
+          )
+        );
+
+        if (params.settings.autoReplacementEnabled) {
+          const offer = offerVacancyToTopWaitlist(queue, params.settings, targetItem);
+          if (offer) {
+            queue = offer.updatedQueue;
+            outboundActions.push(offer.action);
+          }
+        }
+
+        return {
+          handled: true,
+          updatedQueue: queue,
+          updatedSession: {
+            phone,
+            clinicId: params.settings.clinicId,
+            state: 'IDLE',
+            updatedAt: now.toISOString(),
+          },
+          outboundActions,
+        };
+      }
+    }
+  }
+
+  // 4) عرض شاغر لقائمة الانتظار السريعة
+  if (session.state === 'WAITLIST_OFFER_SENT' && activeItem?.status === 'waitlist') {
+    if (text === '1' || lower.includes('نعم') || lower.includes('موافق') || lower.includes('احجز')) {
+      const assignedTicket = session.offeredTicketNumber || getNextBaseTicketNumber(queue);
+      queue = queue.map((q) =>
+        q.id === activeItem.id
+          ? {
+              ...q,
+              ticketNumber: assignedTicket,
+              status: 'confirmed',
+              source: 'waitlist-promoted',
+              confirmedAt: now.toISOString(),
+            }
+          : q
+      );
+      queue = recalculateDynamicQueue(queue, params.settings, now);
+      const promoted = queue.find((q) => q.id === activeItem.id)!;
+
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          promoted.patientName,
+          `🎉 تم تثبيت الشاغر لك بنجاح في *${params.settings.clinicName}*!\n` +
+            `• رقم دورك: *#${promoted.ticketNumber}*\n` +
+            `• ساعة الدخول التقديرية: *${promoted.expectedTimeFormatted}*\n` +
+            `يرجى التوجه للعيادة قبل الموعد بـ 10 دقائق.`,
+          'booking-confirmed'
+        )
+      );
+
+      return {
+        handled: true,
+        updatedQueue: queue,
+        updatedSession: {
+          phone,
+          clinicId: params.settings.clinicId,
+          state: 'IDLE',
+          updatedAt: now.toISOString(),
+        },
+        outboundActions,
+      };
+    }
+
+    if (text === '2' || lower.includes('لا')) {
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          activeItem.patientName,
+          `لا بأس، ستبقى في *قائمة الانتظار السريعة* وسنبلغك عند توفر فرصة أخرى مناسبة.`,
+          'status-check'
+        )
+      );
+      return {
+        handled: true,
+        updatedQueue: queue,
+        updatedSession: {
+          phone,
+          clinicId: params.settings.clinicId,
+          state: 'IDLE',
+          updatedAt: now.toISOString(),
+        },
+        outboundActions,
+      };
+    }
+  }
+
+  // 5) استلام الاسم الثلاثي
+  if (session.state === 'BOOKING_AWAITING_NAME') {
+    const phoneMatch = text.match(/(07\d{9}|9647\d{9})/);
+    const cleanName = text
+      .replace(/(07\d{9}|9647\d{9})/g, '')
+      .replace(/[-–:،]/g, ' ')
+      .trim();
+    const words = cleanName.split(/\s+/).filter(Boolean);
+
+    if (words.length < 2) {
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          params.profileName || 'مراجعنا الكريم',
+          `يرجى كتابة *الاسم الثلاثي الكامل* للمريض لتثبيت الحجز بدقة (مثال: علي حسين محمد).`,
+          'booking-prompt'
+        )
+      );
+      return {
+        handled: true,
+        updatedQueue: queue,
+        updatedSession: { ...session, updatedAt: now.toISOString() },
+        outboundActions,
+      };
+    }
+
+    const fullName = words.slice(0, 4).join(' ');
+    outboundActions.push(
+      createOutboundAction(
+        phone,
+        fullName,
+        `أهلاً *${fullName}*، تم تسجيل رقمك تلقائياً (${
+          phoneMatch ? normalizeIraqWhatsAppPhone(phoneMatch[0]) : phone
+        }).\n\n` +
+          `يرجى اختيار نوع الزيارة بإرسال الرقم فقط:\n` +
+          `*1* — كشف جديد\n` +
+          `*2* — مراجعة\n` +
+          `*3* — قائمة الانتظار السريعة (إبلاغي فور توفر شاغر مبكر)`,
+        'booking-prompt'
+      )
+    );
+
+    return {
+      handled: true,
+      updatedQueue: queue,
+      updatedSession: {
+        phone,
+        clinicId: params.settings.clinicId,
+        state: 'BOOKING_AWAITING_TYPE',
+        tempPatientName: fullName,
+        updatedAt: now.toISOString(),
+      },
+      outboundActions,
+    };
+  }
+
+  // 6) اختيار نوع الزيارة
+  if (session.state === 'BOOKING_AWAITING_TYPE') {
+    const patientName = session.tempPatientName || params.profileName || 'مراجع كريم';
+    let visitType: QueueVisitType | null = null;
+
+    if (text === '1' || lower.includes('كشف')) visitType = 'new';
+    else if (text === '2' || lower.includes('مراجع')) visitType = 'follow-up';
+    else if (text === '3' || lower.includes('انتظار') || lower.includes('سريع'))
+      visitType = 'waitlist';
+
+    if (!visitType) {
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          patientName,
+          `يرجى إرسال رقم الخيار الصحيح:\n*1* كشف جديد\n*2* مراجعة\n*3* قائمة الانتظار السريعة`,
+          'booking-prompt'
+        )
+      );
+      return {
+        handled: true,
+        updatedQueue: queue,
+        updatedSession: { ...session, updatedAt: now.toISOString() },
+        outboundActions,
+      };
+    }
+
+    const ticketNumber = getNextBaseTicketNumber(queue);
+    const newItem: QueueItem = {
+      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      clinicId: params.settings.clinicId,
+      ticketNumber,
+      patientName,
+      patientPhone: phone,
+      visitType,
+      status: visitType === 'waitlist' ? 'waitlist' : 'waiting',
+      feeAmount:
+        visitType === 'new'
+          ? params.settings.newVisitFee
+          : visitType === 'follow-up'
+          ? params.settings.followUpFee
+          : 0,
+      bookedAt: now.toISOString(),
+      expectedStartTime: params.settings.workStartTime,
+      expectedTimeFormatted: '',
+      estimatedWaitMinutes: 0,
+      source: 'whatsapp-bot',
+    };
+
+    queue = recalculateDynamicQueue([...queue, newItem], params.settings, now);
+    const saved = queue.find((q) => q.id === newItem.id)!;
+    const reminderHours = Math.round(params.settings.reminderLeadMinutes / 60);
+
+    if (visitType === 'waitlist') {
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          patientName,
+          `⚡ تم إدراجك بنجاح في *قائمة الانتظار السريعة* لدى ${params.settings.clinicName}.\n` +
+            `سنرسل لك تنبيهاً فورياً بمجرد اعتذار أو تأخر أي مراجع لتثبيت مكانه بالرد برقم *1*.`,
+          'booking-confirmed'
+        )
+      );
+    } else {
+      const visitLabel = visitType === 'new' ? 'كشف جديد' : 'مراجعة';
+      outboundActions.push(
+        createOutboundAction(
+          phone,
+          patientName,
+          `✅ تم تثبيت حجزك بنجاح في *${params.settings.clinicName}* (${params.settings.doctorName}):\n\n` +
+            `• الاسم: *${patientName}*\n` +
+            `• رقم دورك الأساسي في الصف: *#${saved.ticketNumber}*\n` +
+            `• نوع الزيارة: *${visitLabel}*\n` +
+            `• ساعة الدخول المتوقعة: *${saved.expectedTimeFormatted}*\n\n` +
+            `⏳ سيصلك تذكير لتأكيد الحضور قبل موعدك بـ *${reminderHours} ساعات*.\n` +
+            `⚠️ _تنويه: الوقت المذكور تقديري مرن وليس قطعياً، فقد يتقدّم أو يتأخر قليلاً حسب سرعة الفحص والحالات الطارئة. أرسل كلمة (دوري) في أي وقت لمعرفة الوقت المحدّث._`,
+          'booking-confirmed'
+        )
       );
     }
 
-    return makeReply(
-      lang === 'ar'
-        ? 'يرجى إرسال "تأكيد" لإتمام الحجز أو "إلغاء" لإلغائه.'
-        : 'Please reply "confirm" to finalize or "cancel" to abort.',
-      baseSession,
-    );
+    return {
+      handled: true,
+      updatedQueue: queue,
+      updatedSession: {
+        phone,
+        clinicId: params.settings.clinicId,
+        state: 'IDLE',
+        updatedAt: now.toISOString(),
+      },
+      outboundActions,
+    };
   }
 
-  return makeReply(
-    lang === 'ar'
-      ? 'أرسل كلمة "حجز" لبدء حجز جديد.'
-      : 'Send "book" to start a new booking.',
-    { ...baseSession, step: 'idle' },
+  // 7) تمرير الردود الرقمية 1/2/3 لمحرك المتابعة العلاجية عند IDLE
+  if (['1', '2', '3'].includes(text)) {
+    return {
+      handled: false,
+      updatedQueue: queue,
+      updatedSession: session,
+      outboundActions: [],
+    };
+  }
+
+  if (activeItem && ['waiting', 'confirmed'].includes(activeItem.status)) {
+    outboundActions.push(
+      createOutboundAction(
+        phone,
+        activeItem.patientName,
+        `أهلاً *${activeItem.patientName}* في *${params.settings.clinicName}*.\n` +
+          `لديك حجز فعّال برقم الدور الأساسي *#${activeItem.ticketNumber}* (الدخول التقديري: *${activeItem.expectedTimeFormatted}*).\n\n` +
+          `• أرسل *دوري* لمعرفة الوقت المحدّث الآن\n` +
+          `• أرسل *إلغاء* لإلغاء الموعد\n` +
+          `• أو أرسل *حجز* لتسجيل مراجع آخر`,
+        'status-check'
+      )
+    );
+    return {
+      handled: true,
+      updatedQueue: queue,
+      updatedSession: { ...session, updatedAt: now.toISOString() },
+      outboundActions,
+    };
+  }
+
+  outboundActions.push(
+    createOutboundAction(
+      phone,
+      params.profileName || 'مراجعنا الكريم',
+      `أهلاً بك في *${params.settings.clinicName}* — ${params.settings.doctorName} 🩺\n\n` +
+        `لتثبيت دورك في الطابور الذكي وتقليل وقت انتظارك، يرجى إرسال *الاسم الثلاثي الكامل* للمريض الآن:`,
+      'booking-prompt'
+    )
   );
+
+  return {
+    handled: true,
+    updatedQueue: queue,
+    updatedSession: {
+      phone,
+      clinicId: params.settings.clinicId,
+      state: 'BOOKING_AWAITING_NAME',
+      updatedAt: now.toISOString(),
+    },
+    outboundActions,
+  };
 }
 
-/**
- * Scans appointments to trigger automated WhatsApp reminders and detect overdue no-shows.
- */
-export function runBookingAutomationSweep(
-  items: DynamicQueueItem[],
-  settings: Partial<ClinicBookingSettings> = {},
-  now: Date = new Date(),
-): BookingAutomationSweepResult {
-  const merged = { ...DEFAULT_CLINIC_SETTINGS, ...settings };
-  const todayIso = getLocalTodayISO(now);
+export function offerVacancyToTopWaitlist(
+  queue: QueueItem[],
+  settings: ClinicBookingSettings,
+  vacatedItem: QueueItem
+): { updatedQueue: QueueItem[]; action: OutboundWhatsAppAction } | null {
+  const firstWaitlist = queue.find((q) => q.status === 'waitlist');
+  if (!firstWaitlist) return null;
+
+  const text =
+    `⚡ *فرصة شاغر عاجل في ${settings.clinicName}!*\n` +
+    `أهلاً *${firstWaitlist.patientName}*، توفر الآن موعد شاغر برقم *#${vacatedItem.ticketNumber}* (الساعة التقديرية: *${vacatedItem.expectedTimeFormatted}*).\n\n` +
+    `لتثبيت الموعد باسمك فوراً أرسل الرقم *1* الآن (أو *2* للاعتذار).`;
+
+  return {
+    updatedQueue: queue,
+    action: createOutboundAction(
+      firstWaitlist.patientPhone,
+      firstWaitlist.patientName,
+      text,
+      'waitlist-offer'
+    ),
+  };
+}
+
+export function runBookingAutomationSweep(params: {
+  queue: QueueItem[];
+  settings: ClinicBookingSettings;
+  now?: Date;
+}): {
+  updatedQueue: QueueItem[];
+  outboundActions: OutboundWhatsAppAction[];
+  remindedCount: number;
+  autoReplacedCount: number;
+} {
+  const now = params.now || new Date();
+  const nowMs = now.getTime();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  const nowIso = now.toISOString();
 
+  let queue = recalculateDynamicQueue([...params.queue], params.settings, now);
   const outboundActions: OutboundWhatsAppAction[] = [];
-  const remindedIds: string[] = [];
-  const overdueIds: string[] = [];
+  let remindedCount = 0;
+  let autoReplacedCount = 0;
 
-  const updatedItems = items.map((item) => {
-    const status = String(item.status ?? 'waiting').toLowerCase();
-    if (TERMINAL_STATUSES.has(status) || status === 'in_consultation') {
-      return item;
+  if (params.settings.autoReplacementEnabled) {
+    const expiredItems = queue.filter(
+      (q) =>
+        q.status === 'awaiting-confirmation' &&
+        q.confirmationDeadline &&
+        nowMs > new Date(q.confirmationDeadline).getTime()
+    );
+
+    for (const expired of expiredItems) {
+      queue = queue.map((q) => (q.id === expired.id ? { ...q, status: 'latecomer' } : q));
+      autoReplacedCount++;
+
+      outboundActions.push(
+        createOutboundAction(
+          expired.patientPhone,
+          expired.patientName,
+          `تنبيه من *${params.settings.clinicName}*: انتهت مهلة تأكيد الحضور (${params.settings.confirmationGraceMinutes} دقيقة) للموعد رقم *#${expired.ticketNumber}*.\nتم نقل حجزك إلى *قائمة المتأخرين المرنة*، وعند حضورك للعيادة سيتم إدراجك في أقرب وقت متاح.`,
+          'moved-to-latecomers'
+        )
+      );
+
+      const offer = offerVacancyToTopWaitlist(queue, params.settings, expired);
+      if (offer) {
+        queue = offer.updatedQueue;
+        outboundActions.push(offer.action);
+      }
+    }
+  }
+
+  queue = recalculateDynamicQueue(queue, params.settings, now);
+
+  queue = queue.map((item) => {
+    if (item.status !== 'waiting') return item;
+    const slotMinutes = hhmmToMinutes(item.expectedStartTime);
+    const diffMinutes = slotMinutes - nowMinutes;
+
+    if (diffMinutes > 0 && diffMinutes <= params.settings.reminderLeadMinutes) {
+      const deadline = new Date(
+        nowMs + params.settings.confirmationGraceMinutes * 60 * 1000
+      ).toISOString();
+      remindedCount++;
+
+      outboundActions.push(
+        createOutboundAction(
+          item.patientPhone,
+          item.patientName,
+          `⏰ *تذكير تأكيد الحضور — ${params.settings.clinicName}*\n` +
+            `أهلاً *${item.patientName}*، موعدك التقديري اليوم الساعة *${item.expectedTimeFormatted}* (رقم دورك الأساسي: *#${item.ticketNumber}*).\n\n` +
+            `يرجى الرد خلال *${params.settings.confirmationGraceMinutes} دقيقة* لتثبيت دورك:\n` +
+            `*1* — مؤكد (سأحضر في الموعد)\n` +
+            `*2* — اعتذار / تأجيل`,
+          'arrival-reminder'
+        )
+      );
+
+      return {
+        ...item,
+        status: 'awaiting-confirmation',
+        reminderSentAt: now.toISOString(),
+        confirmationDeadline: deadline,
+      };
     }
 
-    const itemDate = item.appointmentDate || item.scheduledDate || todayIso;
-    if (itemDate !== todayIso) return item;
-
-    const targetMins = parseTimeToMinutes(item.estimatedTime || item.scheduledTime);
-    const minutesUntil = targetMins - nowMinutes;
-    const phone = formatIraqiWhatsAppPhone(item.whatsappPhone || item.phone || '');
-
-    let nextItem = item;
-
-    if (
-      !item.remindedAt &&
-      phone &&
-      minutesUntil > 0 &&
-      minutesUntil <= merged.reminderBeforeMinutes
-    ) {
-      remindedIds.push(item.id);
-      const message =
-        merged.defaultLang === 'en'
-          ? `Reminder from ${merged.clinicName}: Hello ${item.patientName}, your appointment is today at ${item.estimatedTime || item.scheduledTime}.`
-          : `تذكير من ${merged.clinicName}: مرحباً ${item.patientName}، موعدكم اليوم الساعة ${item.estimatedTime || item.scheduledTime}.`;
-
-      outboundActions.push({
-        id: makeActionId('wa_rem'),
-        to: phone,
-        phone,
-        patientName: item.patientName,
-        appointmentId: item.id,
-        type: 'reminder',
-        message,
-        createdAt: nowIso,
-      });
-
-      nextItem = { ...nextItem, remindedAt: nowIso };
-    }
-
-    if (minutesUntil < -merged.noShowGraceMinutes && status !== 'checked_in') {
-      overdueIds.push(item.id);
-    }
-
-    return nextItem;
+    return item;
   });
 
   return {
-    updatedItems,
+    updatedQueue: queue,
     outboundActions,
-    remindedIds,
-    overdueIds,
-    ranAt: nowIso,
+    remindedCount,
+    autoReplacedCount,
   };
 }
 
-/**
- * Generates outbound WhatsApp delay notifications for all affected active appointments.
- */
-export function buildDelayShiftMessages(
-  items: QueueAppointmentItem[],
-  shiftMinutes: number,
-  settings: Partial<ClinicBookingSettings> = {},
-  reason?: string,
-): OutboundWhatsAppAction[] {
-  const merged = { ...DEFAULT_CLINIC_SETTINGS, ...settings };
-  const nowIso = new Date().toISOString();
-  const actions: OutboundWhatsAppAction[] = [];
+export function buildBulkPostponementMessages(params: {
+  queue: QueueItem[];
+  settings: ClinicBookingSettings;
+  newDayLabel: string;
+  reasonNote?: string;
+}): OutboundWhatsAppAction[] {
+  const activeStatuses = new Set([
+    'waiting',
+    'awaiting-confirmation',
+    'confirmed',
+    'waitlist',
+    'latecomer',
+  ]);
+  const targets = params.queue.filter((q) => activeStatuses.has(q.status));
 
-  for (const item of items) {
-    const status = String(item.status ?? 'waiting').toLowerCase();
-    if (TERMINAL_STATUSES.has(status)) continue;
+  return targets.map((item) => {
+    const reasonLine = params.reasonNote?.trim() ? ` (${params.reasonNote.trim()})` : '';
+    const text =
+      `السلام عليكم *${item.patientName}*،\n` +
+      `نعتذر منكم أشد الاعتذار من *${params.settings.clinicName}* — ${params.settings.doctorName}.\n\n` +
+      `نظراً لظرف طارئ${reasonLine}، تقرر *تأجيل مواعيد اليوم* إلى يوم *${params.newDayLabel}* مع احتفاظكم الكامل بنفس رقم دوركم الأساسي (*#${item.ticketNumber}*) وأولوية الدخول.\n\n` +
+      `نشكر تفهمكم وتقديركم، ونتمنى لكم دوام الصحة والعافية.`;
 
-    const phone = formatIraqiWhatsAppPhone(item.whatsappPhone || item.phone || '');
-    if (!phone) continue;
-
-    const message = buildDelayWhatsAppMessage(item, shiftMinutes, {
-      clinicName: merged.clinicName,
-      doctorName: merged.doctorName || undefined,
-      reason,
-      lang: merged.defaultLang,
-    });
-
-    actions.push({
-      id: makeActionId('wa_delay'),
-      to: phone,
-      phone,
-      patientName: item.patientName,
-      appointmentId: item.id,
-      type: 'delay_notice',
-      message,
-      createdAt: nowIso,
-    });
-  }
-
-  return actions;
+    return createOutboundAction(item.patientPhone, item.patientName, text, 'bulk-postponement');
+  });
 }
 
-/**
- * Generates outbound WhatsApp messages when postponing an entire clinic day to a new date.
- */
-export function buildBulkPostponementMessages(
-  items: QueueAppointmentItem[],
-  newDateISO: string,
-  settings: Partial<ClinicBookingSettings> = {},
-  options: { reason?: string; timeShiftMinutes?: number } = {},
-): OutboundWhatsAppAction[] {
-  const merged = { ...DEFAULT_CLINIC_SETTINGS, ...settings };
-  const nowIso = new Date().toISOString();
-  const actions: OutboundWhatsAppAction[] = [];
-  const timeShift = Math.round(options.timeShiftMinutes ?? 0);
+export function buildDelayShiftMessages(params: {
+  queue: QueueItem[];
+  settings: ClinicBookingSettings;
+  shiftMinutes: number;
+}): OutboundWhatsAppAction[] {
+  const activeStatuses = new Set(['waiting', 'awaiting-confirmation', 'confirmed']);
+  const targets = params.queue.filter((q) => activeStatuses.has(q.status));
 
-  for (const item of items) {
-    const status = String(item.status ?? 'waiting').toLowerCase();
-    if (TERMINAL_STATUSES.has(status)) continue;
+  return targets.map((item) => {
+    const text =
+      `تنبيه من *${params.settings.clinicName}*:\n` +
+      `أهلاً *${item.patientName}*، نظراً لوجود حالة طارئة في غرفة الفحص، طرأ تأخير بمقدار *${params.shiftMinutes} دقيقة* على جدول اليوم.\n` +
+      `• رقم دورك الأساسي: *#${item.ticketNumber}*\n` +
+      `• ساعة الدخول التقديرية المحدّثة: *${item.expectedTimeFormatted}*\n\n` +
+      `نعتذر عن هذا التأخير ونقدر تفهمكم.`;
 
-    const phone = formatIraqiWhatsAppPhone(item.whatsappPhone || item.phone || '');
-    if (!phone) continue;
-
-    const shifted = shiftDateAndTime(
-      newDateISO,
-      item.estimatedTime || item.scheduledTime || merged.workingHoursStart,
-      timeShift,
-    );
-
-    const message =
-      merged.defaultLang === 'en'
-        ? [
-            `Hello ${item.patientName},`,
-            `Your appointment at ${merged.clinicName} has been rescheduled to ${shifted.date} at ${shifted.time}.`,
-            options.reason ? `Reason: ${options.reason}` : null,
-            'Please reply if you prefer a different time.',
-          ]
-            .filter(Boolean)
-            .join('\n')
-        : [
-            `مرحباً ${item.patientName}،`,
-            `نود إبلاغكم بأنه تم تأجيل موعدكم في ${merged.clinicName} إلى تاريخ ${shifted.date} الساعة ${shifted.time}.`,
-            options.reason ? `السبب: ${options.reason}` : null,
-            'يرجى الرد في حال رغبتم بتعديل الموعد.',
-          ]
-            .filter(Boolean)
-            .join('\n');
-
-    actions.push({
-      id: makeActionId('wa_postpone'),
-      to: phone,
-      phone,
-      patientName: item.patientName,
-      appointmentId: item.id,
-      type: 'postponement',
-      message,
-      createdAt: nowIso,
-    });
-  }
-
-  return actions;
+    return createOutboundAction(item.patientPhone, item.patientName, text, 'delay-shift');
+  });
 }

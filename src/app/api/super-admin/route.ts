@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getAllManagedLicenses,
@@ -8,10 +9,16 @@ import {
 import { LicenseTier } from '@/types/logos';
 
 function isAuthorizedOwner(req: NextRequest): boolean {
-  const expectedKey = process.env.SUPER_ADMIN_MASTER_KEY || 'LOGOS-OWNER-2026';
-  const providedKey =
-    req.headers.get('x-owner-key') || req.nextUrl.searchParams.get('ownerKey') || '';
-  return providedKey.trim() === expectedKey;
+  // The owner key must be configured; a hard-coded fallback is only tolerated in development.
+  const configured = process.env.SUPER_ADMIN_MASTER_KEY?.trim();
+  const expectedKey =
+    configured || (process.env.NODE_ENV === 'production' ? '' : 'LOGOS-OWNER-2026');
+  if (!expectedKey) return false;
+  // Header only: query-string secrets leak into logs and browser history.
+  const providedKey = (req.headers.get('x-owner-key') || '').trim();
+  const a = Buffer.from(providedKey);
+  const b = Buffer.from(expectedKey);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export async function GET(req: NextRequest) {

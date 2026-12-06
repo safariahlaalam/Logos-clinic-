@@ -67,10 +67,13 @@ const CONFIG_FILE = path.join(DATA_DIR, 'ai-providers.json');
  * In production, always set AI_CONFIG_SECRET in .env.local!
  */
 function getMasterKey(): Buffer {
-  const secret =
-    process.env.AI_CONFIG_SECRET ||
-    process.env.SUPER_ADMIN_MASTER_KEY ||
-    'logos-clinic-local-encryption-key-change-me';
+  const configured =
+    process.env.AI_CONFIG_SECRET?.trim() || process.env.SUPER_ADMIN_MASTER_KEY?.trim();
+  if (!configured && process.env.NODE_ENV === 'production') {
+    // A public fallback key would make every stored provider API key decryptable.
+    throw new Error('AI_CONFIG_SECRET must be set in production to encrypt AI provider keys.');
+  }
+  const secret = configured || 'logos-clinic-local-encryption-key-change-me';
   return crypto.createHash('sha256').update(secret).digest();
 }
 

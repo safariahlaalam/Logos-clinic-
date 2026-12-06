@@ -59,6 +59,9 @@ function appendAudit(
 function ensureSeeded() {
   if (adminState.seeded) return;
   adminState.seeded = true;
+  // Sample clinics are development fixtures only: in production they would be
+  // fake records and their keys would unlock real installations.
+  if (process.env.NODE_ENV === 'production') return;
 
   const now = Date.now();
   const sampleClinics: ManagedLicenseRecord[] = [

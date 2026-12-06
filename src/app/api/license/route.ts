@@ -2,10 +2,14 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerLanSession } from '@/lib/lan-auth';
+import { hasClinicPermission } from '@/lib/rbac';
+import { findManagedLicenseByKey } from '@/lib/super-admin-store';
+import { SubscriptionPlanId, calculateSubscriptionPrice } from '@/types/logos';
 
 export const runtime = 'nodejs';
 
-type LicenseTier = 'trial' | 'starter' | 'pro' | 'enterprise';
+type LicenseTier = 'trial' | SubscriptionPlanId;
 
 interface StoredLicenseRecord {
   keyHash: string;
@@ -132,8 +136,22 @@ function validateLicenseKey(rawKey: string, secret: string): ParsedLicenseValida
     }
   }
 
-  // 2. Check signed key format: LOGOS-<TIER>-<YYYYMMDD>-<HMAC12>
-  const match = key.match(/^LOGOS-(TRIAL|STARTER|PRO|ENTERPRISE)-(\d{8})-([A-F0-9]{12})$/);
+  // 2. Keys issued from the owner panel (super-admin registry)
+  const managed = findManagedLicenseByKey(key);
+  if (managed) {
+    if (managed.status !== 'active') {
+      return {
+        valid: false,
+        tier: managed.tier,
+        expiresAt: managed.expiresAt,
+        reason: `License is ${managed.status}.`,
+      };
+    }
+    return { valid: true, tier: managed.tier, expiresAt: managed.expiresAt };
+  }
+
+  // 3. Check signed key format: LOGOS-<TIER>-<YYYYMMDD>-<HMAC12>
+  const match = key.match(/^LOGOS-(TRIAL|STARTER|PRO_AI|PRO|ENTERPRISE)-(\d{8})-([A-F0-9]{12})$/);
   if (!match) {
     return {
       valid: false,
@@ -275,13 +293,21 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (body.action === 'request_payment') {
+    return handlePaymentRequest(body);
+  }
+
   const rawKey = String(body.licenseKey ?? body.key ?? body.code ?? '').trim();
-  const clinicName = String(body.clinicName ?? 'LOGOS Clinic').trim() || 'LOGOS Clinic';
-  const deviceId = String(body.deviceId ?? 'clinic-server').trim() || 'clinic-server';
+  const managed = rawKey ? findManagedLicenseByKey(rawKey) : null;
+  const clinicName =
+    String(body.clinicName ?? managed?.clinicName ?? 'LOGOS Clinic').trim() || 'LOGOS Clinic';
+  const bodyDevice = (body.device ?? {}) as Record<string, unknown>;
+  const deviceId =
+    String(body.deviceId ?? bodyDevice.deviceId ?? 'clinic-server').trim() || 'clinic-server';
 
   if (!rawKey) {
     return NextResponse.json(
-      { ok: false, activated: false, error: 'License key is required.' },
+      { ok: false, valid: false, activated: false, error: 'License key is required.' },
       { status: 400 },
     );
   }
@@ -289,7 +315,7 @@ export async function POST(request: NextRequest) {
   const check = validateLicenseKey(rawKey, secret);
   if (!check.valid) {
     return NextResponse.json(
-      { ok: false, activated: false, error: check.reason || 'Invalid license key.' },
+      { ok: false, valid: false, activated: false, error: check.reason || 'Invalid license key.' },
       { status: 403 },
     );
   }
@@ -308,11 +334,13 @@ export async function POST(request: NextRequest) {
 
   const response = NextResponse.json({
     ok: true,
+    valid: true,
     activated: true,
     status: 'active',
     license: {
       tier: record.tier,
       clinicName: record.clinicName,
+      doctorName: managed?.doctorName,
       maskedKey: record.maskedKey,
       activatedAt: record.activatedAt,
       expiresAt: record.expiresAt,
@@ -330,7 +358,60 @@ export async function POST(request: NextRequest) {
   return response;
 }
 
+/**
+ * Records a subscription/payment request. No money is moved here: the clinic pays
+ * through its own channel and the developer issues a key from the owner panel.
+ */
+function handlePaymentRequest(body: Record<string, unknown>) {
+  const clinicName = String(body.clinicName ?? '').trim().slice(0, 200);
+  const doctorName = String(body.doctorName ?? '').trim().slice(0, 200);
+  const phone = String(body.phone ?? '').trim().slice(0, 40);
+  const allowedTiers: SubscriptionPlanId[] = ['starter', 'pro', 'pro_ai', 'enterprise'];
+  const tier = allowedTiers.includes(body.tier as SubscriptionPlanId)
+    ? (body.tier as SubscriptionPlanId)
+    : 'pro_ai';
+  const doctorsCount = Math.min(100, Math.max(1, Math.round(Number(body.doctorsCount) || 1)));
+  const billingCycle = body.billingCycle === 'monthly' ? 'monthly' : 'yearly';
+
+  if (!clinicName || !doctorName || !phone) {
+    return NextResponse.json(
+      { ok: false, error: 'بيانات العيادة والطبيب ورقم الهاتف مطلوبة لإصدار الطلب.' },
+      { status: 400 },
+    );
+  }
+
+  const pricing = calculateSubscriptionPrice(tier, doctorsCount);
+  const amountIqd = billingCycle === 'yearly' ? pricing.yearlyIqd : pricing.monthlyIqd;
+
+  return NextResponse.json({
+    ok: true,
+    request: {
+      id: `REQ-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      clinicName,
+      doctorName,
+      phone,
+      tier,
+      doctorsCount,
+      billingCycle,
+      amountIqd,
+      createdAt: new Date().toISOString(),
+    },
+    developerQiCard: {
+      supportWhatsApp: process.env.DEVELOPER_WHATSAPP || '',
+    },
+  });
+}
+
 export async function DELETE() {
+  // Deactivation locks the whole clinic out, so only clinic administrators may do it.
+  const session = await getServerLanSession();
+  if (!hasClinicPermission(session.role, 'manage_users_permissions')) {
+    return NextResponse.json(
+      { ok: false, error: 'Only clinic administrators can deactivate the license.' },
+      { status: 403 },
+    );
+  }
+
   await clearStoredLicense();
   const response = NextResponse.json({
     ok: true,

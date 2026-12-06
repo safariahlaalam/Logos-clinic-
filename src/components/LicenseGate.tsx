@@ -23,18 +23,10 @@ import {
 import { SPECIALTIES } from '@/data/specialties';
 import { LogosVisualIdentity } from '@/components/ui/LogosVisualIdentity';
 
-const LICENSE_SESSION_KEY = 'logos_license_session_v2';
+/** Pre-server-validation builds kept the raw key here; it is now cleared on load. */
+const LEGACY_LICENSE_SESSION_KEY = 'logos_license_session_v2';
 
 type PaymentMethodId = 'qicard' | 'zaincash' | 'direct';
-
-interface StoredLicenseState {
-  clinicId: string;
-  licenseKey: string;
-  clinicName: string;
-  doctorName: string;
-  tier: SubscriptionPlanId;
-  expiresAt: string;
-}
 
 const PLANS_UI: Array<{
   id: SubscriptionPlanId;
@@ -139,19 +131,35 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(LICENSE_SESSION_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as StoredLicenseState;
-        if (parsed?.licenseKey) {
-          setUnlocked(true);
-        }
+    // Activation is validated and persisted server-side (/api/license + httpOnly cookie),
+    // so the client never trusts or stores the raw license key.
+    let cancelled = false;
+    (async () => {
+      try {
+        localStorage.removeItem(LEGACY_LICENSE_SESSION_KEY);
+      } catch {
+        // storage unavailable
       }
-    } catch {
-      // ignore
-    } finally {
-      setChecking(false);
-    }
+      try {
+        const res = await fetch('/api/license', { cache: 'no-store' });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.activated) {
+          setUnlocked(true);
+        } else if (data?.status === 'expired') {
+          setActivateError('انتهت صلاحية ترخيص العيادة. يرجى تجديد الاشتراك أو إدخال رمز جديد.');
+        }
+      } catch {
+        if (!cancelled) {
+          setActivateError('تعذر التحقق من الترخيص لدى الخادم. تحقق من الاتصال وحاول مرة أخرى.');
+        }
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const pricing = useMemo(
@@ -197,22 +205,13 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
       });
 
       const data = await res.json();
-      if (!data?.valid || !data?.license) {
+      if (!res.ok || !data?.activated) {
         setActivateError(
           data?.error || 'رمز التفعيل غير صالح. تأكد من الرمز وحاول مرة أخرى.'
         );
         return;
       }
 
-      const sessionObj: StoredLicenseState = {
-        clinicId: data.license.clinicId || 'CLN-MAIN-01',
-        licenseKey: data.license.licenseKey,
-        clinicName: data.license.clinicName,
-        doctorName: data.license.doctorName,
-        tier: data.license.tier,
-        expiresAt: data.license.expiresAt,
-      };
-      localStorage.setItem(LICENSE_SESSION_KEY, JSON.stringify(sessionObj));
       setUnlocked(true);
     } catch {
       setActivateError('تعذر الاتصال بخادم التراخيص. تحقق من اتصال الإنترنت.');

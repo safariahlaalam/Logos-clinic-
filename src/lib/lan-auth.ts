@@ -14,9 +14,27 @@ export interface LanSessionPayload {
 }
 
 const DEFAULT_DEV_SECRET = 'logos-clinic-local-lan-secret-change-in-prod';
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 function getSigningSecret(): string {
-  return process.env.LOGOS_SESSION_SECRET || DEFAULT_DEV_SECRET;
+  const configured = process.env.LOGOS_SESSION_SECRET?.trim();
+  if (configured && configured.length >= 16) return configured;
+  if (IS_PRODUCTION) {
+    // Never sign production sessions with a publicly known secret.
+    throw new Error('LOGOS_SESSION_SECRET must be set (16+ chars) in production.');
+  }
+  return DEFAULT_DEV_SECRET;
+}
+
+/**
+ * Single-station mode lets an unauthenticated request act as the local doctor.
+ * Enabled by default only in development; production requires explicit opt-in.
+ */
+function isSingleStationMode(): boolean {
+  const flag = process.env.LOGOS_SINGLE_STATION_MODE?.trim().toLowerCase();
+  if (flag === 'true') return true;
+  if (flag === 'false') return false;
+  return !IS_PRODUCTION;
 }
 
 function base64UrlEncode(input: string): string {
@@ -69,14 +87,16 @@ export function verifySignedSessionToken(token?: string | null): LanSessionPaylo
 
 export function verifyRolePin(role: PlatformRole, pin: string): boolean {
   const normalized = pin.trim();
-  const configuredPins: Record<PlatformRole, string> = {
-    doctor: process.env.LOGOS_DOCTOR_PIN || '1234',
-    secretary: process.env.LOGOS_SECRETARY_PIN || '0000',
-    admin: process.env.LOGOS_ADMIN_PIN || '9999',
+  // Development-only fallback PINs; production requires configured PINs.
+  const devPins: Record<PlatformRole, string> = { doctor: '1234', secretary: '0000', admin: '9999' };
+  const configuredPins: Record<PlatformRole, string | undefined> = {
+    doctor: process.env.LOGOS_DOCTOR_PIN,
+    secretary: process.env.LOGOS_SECRETARY_PIN,
+    admin: process.env.LOGOS_ADMIN_PIN,
   };
 
-  const expected = configuredPins[role];
-  if (!expected) return false;
+  const expected = configuredPins[role]?.trim() || (IS_PRODUCTION ? '' : devPins[role]);
+  if (!expected || !normalized) return false;
 
   const a = Buffer.from(normalized);
   const b = Buffer.from(expected);
@@ -87,7 +107,9 @@ export function verifyRolePin(role: PlatformRole, pin: string): boolean {
 /**
  * Reads active signed session cookie on the server.
  * Falls back to a default doctor local session ONLY when running in single-station
- * local mode and no cookie has been established yet.
+ * local mode and no cookie has been established yet. Otherwise an unauthenticated
+ * caller receives the least-privileged role (secretary), which cannot read
+ * clinical records, prescribe, or view finances.
  */
 export async function getServerLanSession(): Promise<LanSessionPayload> {
   const cookieStore = await cookies();
@@ -95,10 +117,21 @@ export async function getServerLanSession(): Promise<LanSessionPayload> {
   const verified = verifySignedSessionToken(token);
   if (verified) return verified;
 
+  if (!isSingleStationMode()) {
+    return {
+      userId: 'anonymous',
+      clinicId: 'clinic-default',
+      displayName: 'Unauthenticated',
+      role: 'secretary',
+      issuedAt: Date.now(),
+      expiresAt: Date.now(),
+    };
+  }
+
   return {
     userId: 'local-doctor-1',
     clinicId: 'clinic-default',
-    displayName: 'Dr. Ali Al-Mansoor',
+    displayName: 'Local Doctor',
     role: 'doctor',
     issuedAt: Date.now(),
     expiresAt: Date.now() + 1000 * 60 * 60 * 12,
