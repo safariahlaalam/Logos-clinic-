@@ -63,13 +63,15 @@ import {
   ConsultationStageId,
   ConsultationWorkflowPanel,
 } from '@/components/consultation/ConsultationWorkflowPanel';
+import { DynamicClinicalCopilot } from '@/components/ai/DynamicClinicalCopilot';
+import type { CandidatePrescriptionItem, ClinicalInputSnapshot } from '@/lib/clinical-safety-gate';
 import {
   applyVisitToEncounter,
   clinicSettingsFromSnapshot,
   encounterToVisit,
   unifiedPatientToRecord,
 } from '@/lib/encounter-visit-adapter';
-import type { ClinicExpenseRecord, ClinicalVisit, QueueItem } from '@/types/logos';
+import type { ClinicExpenseRecord, ClinicalVisit, QueueItem, SpecialtyId } from '@/types/logos';
 import { Anatomy3DLoader } from '@/components/anatomy/Anatomy3DLoader';
 import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard';
 
@@ -212,25 +214,6 @@ export function DoctorReceptionWorkspace() {
   const [targetRole, setTargetRole] = useState<PlatformRole>('secretary');
   const [rolePin, setRolePin] = useState('');
   const [roleError, setRoleError] = useState<string | null>(null);
-
-  // Copilot chat (answers come from /api/ai-copilot; it never edits the record)
-  const [copilotPrompt, setCopilotPrompt] = useState('');
-  const [copilotLoading, setCopilotLoading] = useState(false);
-  const [copilotMessages, setCopilotMessages] = useState<
-    Array<{
-      id: string;
-      role: 'assistant' | 'user';
-      text: string;
-      warnings?: string[];
-      isError?: boolean;
-    }>
-  >([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text: 'مرحباً دكتور. أنا مساعد LOGOS السريري — سياق المريض النشط مُزامَن معي لحظياً.',
-    },
-  ]);
 
   const isAr = language === 'ar';
   const policy = snapshot?.accessPolicy ?? DEFAULT_ACCESS_POLICY;
@@ -461,86 +444,65 @@ export function DoctorReceptionWorkspace() {
     });
   }, [snapshot, canManageFinance, connectionState, importFinance]);
 
-  const handleAskCopilot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const prompt = copilotPrompt.trim();
-    if (!prompt || copilotLoading) return;
+  // Patient context for the AI copilot (de-identified on the server before any AI provider sees it)
+  const copilotSnapshot: ClinicalInputSnapshot | undefined = useMemo(() => {
+    if (!activePatient) return undefined;
+    const ageYears =
+      activePatient.age === undefined
+        ? undefined
+        : activePatient.ageUnit === 'months'
+        ? activePatient.age / 12
+        : activePatient.ageUnit === 'days'
+        ? activePatient.age / 365
+        : activePatient.age;
+    return {
+      patientId: activePatient.id,
+      ageYears,
+      ageMonths: ageYears !== undefined && ageYears < 2 ? Math.round(ageYears * 12) : undefined,
+      sex: activePatient.gender === 'male' || activePatient.gender === 'female' ? activePatient.gender : undefined,
+      weightKg: activePatient.weightKg,
+      allergies: activePatient.allergies ?? [],
+      chronicConditions: activePatient.chronicConditions ?? [],
+      currentMedications: activePatient.currentMedications ?? [],
+      pregnant:
+        activePatient.pregnancyStatus === 'pregnant'
+          ? true
+          : activePatient.pregnancyStatus === 'unknown'
+          ? 'unknown'
+          : undefined,
+      lactating: activePatient.pregnancyStatus === 'lactating' ? true : undefined,
+      vitals: draftEncounter
+        ? {
+            bp: draftEncounter.vitals.bp,
+            hr: draftEncounter.vitals.hr,
+            temp: draftEncounter.vitals.temp,
+            spo2: draftEncounter.vitals.spo2,
+            rbs: draftEncounter.vitals.rbs,
+            weight: draftEncounter.vitals.weightKg,
+          }
+        : undefined,
+      hx: draftEncounter
+        ? [draftEncounter.chiefComplaint, draftEncounter.historyOfPresentIllness, draftEncounter.pastMedicalHistory]
+            .filter(Boolean)
+            .join('\n')
+        : undefined,
+      examination: draftEncounter?.examinationNotes,
+      diagnosis: draftEncounter?.diagnosisPrimary,
+    };
+  }, [activePatient, draftEncounter]);
 
-    setCopilotMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, role: 'user', text: prompt },
-    ]);
-    setCopilotPrompt('');
-    setCopilotLoading(true);
-
-    try {
-      // The server de-identifies this context before any AI provider sees it.
-      const res = await fetch('/api/ai-copilot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: prompt,
-          language,
-          specialtyId: snapshot?.specialty || 'internal_medicine',
-          activeSection: panelStage,
-          clinicalSnapshot: {
-            ageYears: activePatient?.age,
-            sex: activePatient?.gender,
-            weightKg: activePatient?.weightKg,
-            allergies: activePatient?.allergies ?? [],
-            chronicConditions: activePatient?.chronicConditions ?? [],
-            currentMedications: activePatient?.currentMedications ?? [],
-            vitals: consultationVisit?.vitalSigns,
-            hx: [draftEncounter?.chiefComplaint, draftEncounter?.historyOfPresentIllness]
-              .filter(Boolean)
-              .join('\n'),
-            examination: draftEncounter?.examinationNotes,
-            diagnosis: draftEncounter?.diagnosisPrimary,
-          },
-          currentPrescriptions: (draftEncounter?.prescriptionItems ?? []).map((rx) => ({
-            drugName: rx.drugName,
-            genericName: rx.genericName || rx.drugName,
-            dose: rx.dosage,
-            frequency: rx.frequency,
-            duration: rx.duration,
-          })),
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        data?: { reply: string; clinicalWarnings?: string[] };
-      };
-      if (!res.ok || !json.ok || !json.data) {
-        throw new Error(
-          json.error ||
-            (isAr ? 'تعذر الاتصال بالمساعد السريري.' : 'Could not reach the clinical copilot.')
-        );
-      }
-      const data = json.data;
-      setCopilotMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: data.reply,
-          warnings: data.clinicalWarnings,
-        },
-      ]);
-    } catch (err) {
-      setCopilotMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'assistant',
-          text: err instanceof Error ? err.message : isAr ? 'حدث خطأ غير متوقع.' : 'Unexpected error.',
-          isError: true,
-        },
-      ]);
-    } finally {
-      setCopilotLoading(false);
-    }
-  };
+  const copilotPrescriptions: CandidatePrescriptionItem[] = useMemo(
+    () =>
+      (draftEncounter?.prescriptionItems ?? []).map((rx) => ({
+        drugName: rx.drugName,
+        genericName: rx.genericName || rx.drugName,
+        dose: rx.dosage,
+        frequency: rx.frequency,
+        duration: rx.duration,
+        instructions: rx.instructions,
+      })),
+    [draftEncounter]
+  );
 
   // Queue KPIs for Reception Room
   const kpiCounts = useMemo(() => {
@@ -1516,103 +1478,61 @@ export function DoctorReceptionWorkspace() {
 
               {/* Right Column: LOGOS AI Copilot + 3D Robot Chat Island (4 cols on XL) */}
               <aside className="xl:col-span-4">
-                <div className="logos-copilot-island sticky top-16 flex h-[calc(100vh-5.5rem)] flex-col overflow-hidden rounded-2xl shadow-lg">
-                  {/* Chat Island Header with 3D Robot Stage */}
-                  <div className="border-b border-[var(--clinic-border)] p-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-teal-500/15 text-[var(--clinic-accent)]">
-                          <Sparkles className="h-4 w-4" />
-                        </span>
-                        <div>
-                          <div className="text-xs font-black text-[var(--clinic-ink)]">
-                            LOGOS AI Copilot
-                          </div>
-                          <div className="text-[10px] font-semibold text-emerald-500">
-                            ● {isAr ? 'جاهز • سياق المريض نشط' : 'Ready • Patient Context Synced'}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-bold text-cyan-600 dark:text-cyan-300">
-                        3D Robot
-                      </span>
-                    </div>
-
-                    {/* Robot Mascot Island Stage (Upgraded to Live Three.js 3D Robot in Phase 5) */}
-                    <div className="mt-3 flex h-28 flex-col items-center justify-center rounded-xl border border-teal-500/20 bg-gradient-to-b from-teal-500/10 to-transparent">
-                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-400 to-cyan-600 text-white shadow-lg shadow-teal-500/25">
-                        <Bot className="h-8 w-8" />
-                      </div>
-                      <span className="mt-2 text-[10px] font-bold text-[var(--clinic-secondary)]">
-                        {activePatient
-                          ? `${isAr ? 'المريض النشط:' : 'Active:'} ${activePatient.patientCode}`
-                          : isAr
-                          ? 'بانتظار اختيار مريض'
-                          : 'Awaiting active patient'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Copilot Messages */}
-                  <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                    {copilotMessages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`whitespace-pre-wrap rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
-                          m.role === 'user'
-                            ? 'ms-6 bg-[var(--clinic-accent)] text-white'
-                            : m.isError
-                            ? 'border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                            : 'border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-ink)]'
-                        }`}
-                      >
-                        {m.text}
-                        {m.warnings && m.warnings.length > 0 && (
-                          <ul className="mt-2 space-y-1 border-t border-amber-500/30 pt-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                            {m.warnings.map((w, i) => (
-                              <li key={i} className="flex gap-1">
-                                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                                <span>{w}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ))}
-                    {copilotLoading && (
-                      <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2.5 text-xs text-[var(--clinic-secondary)]">
-                        {isAr ? 'جارٍ التحليل...' : 'Thinking...'}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Copilot Input */}
-                  <form
-                    onSubmit={(e) => void handleAskCopilot(e)}
-                    className="border-t border-[var(--clinic-border)] p-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={copilotPrompt}
-                        onChange={(e) => setCopilotPrompt(e.target.value)}
-                        placeholder={
-                          isAr
-                            ? 'اسأل المساعد السريري...'
-                            : 'Ask LOGOS AI Copilot...'
+                {/* LOGOS AI Copilot with the animated 3D robot. It only suggests:
+                    every diagnosis, order or drug is staged by the doctor's click. */}
+                <div className="sticky top-16 h-[calc(100vh-5.5rem)]">
+                  <DynamicClinicalCopilot
+                    embedded
+                    darkMode={darkMode}
+                    language={language}
+                    specialtyId={(snapshot?.specialty as SpecialtyId) || 'internal_medicine'}
+                    activeSection={panelStage}
+                    patientLabel={
+                      activePatient
+                        ? `${activePatient.fullName} (${activePatient.patientCode})`
+                        : isAr
+                        ? 'لا يوجد مريض نشط'
+                        : 'No active patient'
+                    }
+                    clinicalSnapshot={copilotSnapshot}
+                    currentPrescriptions={copilotPrescriptions}
+                    onStageDiagnosis={(diagnosis) => {
+                      if (!draftEncounter) return;
+                      if (!draftEncounter.diagnosisPrimary.trim()) {
+                        updateDraft({ diagnosisPrimary: diagnosis });
+                      } else {
+                        const ddx = draftEncounter.differentialDiagnosis.trim();
+                        if (!ddx.split(/\n|،|,/).map((x) => x.trim()).includes(diagnosis)) {
+                          updateDraft({ differentialDiagnosis: ddx ? `${ddx}\n${diagnosis}` : diagnosis });
                         }
-                        className="logos-input flex-1 text-xs"
-                      />
-                      <button
-                        type="submit"
-                        disabled={copilotLoading || !copilotPrompt.trim()}
-                        className="logos-btn-primary rounded-xl p-2.5 disabled:opacity-50"
-                        aria-label="Send prompt"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </form>
+                      }
+                    }}
+                    onStageInvestigation={(testName) => {
+                      if (!draftEncounter) return;
+                      const inv = draftEncounter.investigations;
+                      const all = [...inv.lab, ...inv.radiology, ...inv.histopathology, ...inv.procedures];
+                      if (all.includes(testName)) return;
+                      updateDraft({ investigations: { ...inv, lab: [...inv.lab, testName] } });
+                    }}
+                    onStagePrescription={(alt) => {
+                      if (!draftEncounter) return;
+                      updateDraft({
+                        prescriptionItems: [
+                          ...draftEncounter.prescriptionItems,
+                          {
+                            id: `rx-${Date.now()}`,
+                            drugName: alt.iraqiBrandNote ? `${alt.genericName} (${alt.iraqiBrandNote})` : alt.genericName,
+                            genericName: alt.genericName,
+                            dosage: [alt.strength, alt.dose, alt.route].filter(Boolean).join(' '),
+                            frequency: alt.frequency,
+                            duration: alt.duration,
+                            instructions: alt.instructions,
+                          },
+                        ],
+                      });
+                    }}
+                    className="h-full"
+                  />
                 </div>
               </aside>
             </div>

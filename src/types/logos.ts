@@ -124,17 +124,19 @@ export interface SubscriptionPlanConfig {
 
 /**
  * Single source of truth for subscription pricing across catalog UI and
- * `calculateSubscriptionPrice`. Enterprise is standardized at 150,000 IQD/mo
- * (1,440,000 IQD/yr with the 20% annual discount).
+ * `calculateSubscriptionPrice`. Monthly: Starter 70,000 / Pro 250,000 /
+ * Pro AI 350,000 / Enterprise 600,000 IQD; yearly = 12 months with a 20% discount.
+ * Paid AI providers (e.g. Whisper, copilot models) are set in AI settings with
+ * the clinic's own keys and are not part of these plans.
  */
 export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
   {
     id: 'starter',
     nameAr: 'الباقة الأساسية (Starter)',
     nameEn: 'Starter Clinic',
-    monthlyIqd: 35000,
-    yearlyIqd: 336000,
-    extraDoctorMonthlyIqd: 15000,
+    monthlyIqd: 70000,
+    yearlyIqd: 672000,
+    extraDoctorMonthlyIqd: 30000,
     featuresAr: [
       'سجل مرضى إلكتروني غير محدود (EMR)',
       'طباعة الوصفات A5 والتقارير A4 مع الشعار والختم',
@@ -145,9 +147,9 @@ export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
     id: 'pro',
     nameAr: 'الباقة الاحترافية (Pro)',
     nameEn: 'Pro Specialty',
-    monthlyIqd: 60000,
-    yearlyIqd: 576000,
-    extraDoctorMonthlyIqd: 25000,
+    monthlyIqd: 250000,
+    yearlyIqd: 2400000,
+    extraDoctorMonthlyIqd: 100000,
     featuresAr: [
       'جميع ميزات الباقة الأساسية',
       'استوديو التشريح 3D فائق الدقة والتقطيع الداخلي',
@@ -158,9 +160,9 @@ export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
     id: 'pro_ai',
     nameAr: 'الباقة الذكية المتكاملة (Pro AI)',
     nameEn: 'Pro AI Suite',
-    monthlyIqd: 85000,
-    yearlyIqd: 816000,
-    extraDoctorMonthlyIqd: 35000,
+    monthlyIqd: 350000,
+    yearlyIqd: 3360000,
+    extraDoctorMonthlyIqd: 140000,
     badgeAr: 'الأكثر اختياراً',
     featuresAr: [
       'الإدخال الصوتي الشامل بالذكاء الاصطناعي (AI Scribe)',
@@ -172,9 +174,9 @@ export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
     id: 'enterprise',
     nameAr: 'باقة المراكز والمجمعات الطبية (Enterprise)',
     nameEn: 'Medical Center Enterprise',
-    monthlyIqd: 150000,
-    yearlyIqd: 1440000,
-    extraDoctorMonthlyIqd: 30000,
+    monthlyIqd: 600000,
+    yearlyIqd: 5760000,
+    extraDoctorMonthlyIqd: 120000,
     featuresAr: [
       'تعدد العيادات والاختصاصات والأطباء',
       'التحليل المالي المتقدم وتقارير الأرباح',
@@ -1648,8 +1650,8 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     planName: 'Starter Clinic',
     nameAr: 'الباقة الأساسية للعيادات',
     nameEn: 'Starter Clinic',
-    monthlyPriceUsd: 39,
-    monthlyPriceIqd: 35000,
+    monthlyPriceUsd: 53,
+    monthlyPriceIqd: 70000,
     maxDoctors: 1,
     maxDevices: 2,
     maxDailyBookings: 35,
@@ -1666,8 +1668,8 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     planName: 'Pro Clinic',
     nameAr: 'الباقة الاحترافية',
     nameEn: 'Pro Clinic',
-    monthlyPriceUsd: 79,
-    monthlyPriceIqd: 60000,
+    monthlyPriceUsd: 191,
+    monthlyPriceIqd: 250000,
     maxDoctors: 3,
     maxDevices: 3,
     maxDailyBookings: 100,
@@ -1684,8 +1686,8 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     planName: 'Pro AI Clinical',
     nameAr: 'باقة الذكاء السريري المتكاملة',
     nameEn: 'Pro AI Clinical',
-    monthlyPriceUsd: 119,
-    monthlyPriceIqd: 85000,
+    monthlyPriceUsd: 267,
+    monthlyPriceIqd: 350000,
     maxDoctors: 5,
     maxDevices: 5,
     maxDailyBookings: 200,
@@ -1702,8 +1704,8 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     planName: 'Enterprise Center',
     nameAr: 'باقة المراكز الطبية التخصصية',
     nameEn: 'Enterprise Center',
-    monthlyPriceUsd: 199,
-    monthlyPriceIqd: 150000,
+    monthlyPriceUsd: 458,
+    monthlyPriceIqd: 600000,
     maxDoctors: 15,
     maxDevices: 10,
     maxDailyBookings: 500,
