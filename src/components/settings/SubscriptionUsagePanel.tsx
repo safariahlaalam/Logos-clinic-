@@ -23,13 +23,11 @@ interface Summary {
   expiresAt?: string;
   trialDaysLeft?: number;
   features: FeatureId[];
-  quota?: { monthlyAiRequests: number; monthlyAiTokens: number; monthlyWhatsAppMessages: number };
+  quota?: { monthlyAiRequests: number; monthlyWhatsAppMessages: number };
   month?: string;
   usage: {
     aiRequests?: number;
     aiFailed?: number;
-    aiInputTokens?: number;
-    aiOutputTokens?: number;
     aiPercent: number;
     whatsappSent?: number;
     whatsappFailed?: number;
@@ -148,8 +146,6 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
         <Meter label={isAr ? 'رسائل واتساب' : 'WhatsApp messages'} used={data.usage.whatsappSent} limit={data.quota?.monthlyWhatsAppMessages} percent={data.usage.whatsappPercent} alertPercent={data.alertPercent} />
         {isAdmin && (
           <div className="flex flex-wrap gap-4 text-[11px] text-[var(--clinic-secondary)]" dir="ltr">
-            <span>{isAr ? 'رموز مُدخلة' : 'Input tokens'}: {(data.usage.aiInputTokens ?? 0).toLocaleString('en-US')}</span>
-            <span>{isAr ? 'رموز مُخرجة' : 'Output tokens'}: {(data.usage.aiOutputTokens ?? 0).toLocaleString('en-US')}</span>
             <span>{isAr ? 'طلبات فاشلة' : 'Failed requests'}: {data.usage.aiFailed ?? 0}</span>
           </div>
         )}

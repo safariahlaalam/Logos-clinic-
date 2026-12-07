@@ -1,0 +1,101 @@
+# LOGOS Clinic — Stage 0 audit and technical plan
+
+Date: 2026-12-07. Base commit: `b98e7e8` (main).
+Scope: the "Master Unified Development Prompt" (autonomous clinic intelligence ecosystem).
+This document is the mandatory Stage 0 deliverable: what exists, what is missing, what must be
+decided, and the order of work. No feature code is written in Stage 0. The only code change was
+removing AI token counts from the clinic-facing usage panel, which the new rules forbid.
+
+---
+
+## 1. What the repository is today
+
+| Area | Current implementation |
+|---|---|
+| Framework | Next.js 15.5 (App Router), React 19, TypeScript strict, Tailwind 3 with CSS variables, lucide-react, three.js. No chart library, no test runner, no ESLint config. ~60k lines. |
+| Deployment model | **One clinic per installation.** A LAN "station" server holds the clinic; other devices sync over SSE (`/api/local-sync`, `/stream`). `LOGOS_CLINIC_ID` names the clinic. |
+| Storage | Versioned JSON documents (`src/lib/persistence/document-store.ts`): local files in `.logos-data/` and/or Supabase tables `logos_documents`, `logos_document_history` (200 back-versions of clinic data), `logos_audit_events`. RLS on, service role only. **No relational schema, no pgvector.** |
+| Auth / RBAC | PIN-based station sessions (`lan-auth.ts`). Roles `admin`, `doctor`, `secretary` with a configurable permission policy (`rbac.ts`, 12 actions). Super Admin = vendor owner via `SUPER_ADMIN_MASTER_KEY` on `/super-admin` and `/master-control`. |
+| Subscriptions | Commit `d2b9239`: central catalog (`src/lib/subscription/catalog.ts`) with **4 plans** (Basic 60k, Pro 259k, Ultra 399k, Enterprise 799k + 100k per extra doctor), annual = 10 months, 15-day trial, server-side `requireFeature`, monthly AI-request and WhatsApp quotas, AI metering in `ai-provider-router.ts`, owner price editor. |
+| Payments | **No payment gateway integration.** The licence screen lists QiCard / ZainCash / direct transfer; the clinic pays manually and the owner issues a licence key. |
+| Clinical records | `UnifiedPatient`, `UnifiedAppointment` (has `feeIqd`, no payment/invoice record), `ClinicalEncounterDraft` (history, exam, investigations, diagnosis, prescription items, referral). |
+| Clinical safety | `medication-safety-engine.ts` (1.4k lines), `clinical-safety-gate.ts` (1.1k), `clinicalSafetyEngine.ts`, `clinical-calculators.ts`, terminology catalog, `medical-rag.ts` (PubMed / ClinicalTrials.gov / OpenFDA citations with evidence tiers). |
+| AI | Provider router (Gemini, Anthropic, OpenAI, Groq) with metering; routes: autocomplete, scribe, copilot, ai-config. Components: `DynamicClinicalCopilot`, `LiveClinicalCopilotWidget`, `LogosRobotMascot3D` (three.js), `MedicalAiChatbot` (**not mounted on any live page**). |
+| Pediatrics | WHO LMS growth charts, growth storyteller, milestone explorer, "why this works" explainers, pediatric care tools. |
+| Finance | Expenses and staff payroll in the clinic document; `ClinicFinanceAnalyticsModal` computes revenue from appointment fees minus expenses and paid payroll. No invoices, collections, receivables, commissions, refunds or forecasting. |
+| WhatsApp | Meta Cloud API (`WHATSAPP_*` env), reminder engine, booking flow, recovery store, webhook. Metered for quota display, not yet billed against a wallet. |
+| Import | Commit `b98e7e8`: Legacy Import Center (CSV/TSV/text, XLSX, XLS, ODS, JSON, XML, SpreadsheetML, HTML, vCard, SQL), mapping, preview, duplicates, chunked import, undo. |
+
+## 2. Spec module → status
+
+Legend: **Built** usable now · **Partial** foundation exists, must be extended · **Missing** not started.
+
+| Spec item | Status | Reuse / gap |
+|---|---|---|
+| §5.1 Plan entitlements, server-enforced | **Partial** | Reuse catalog + `requireFeature`. Feature matrix must be re-cut to the spec's tier rules (see decision D1). |
+| §5.2 Per-clinic wallet, LOGOS Units | **Missing** | Current model is a monthly request quota. Needs a ledger (D2). |
+| §5.3 Zero-balance cutoff, non-disruption | **Partial** | AI already returns 429 at quota and autocomplete degrades offline. WhatsApp sending not yet gated. |
+| §5.4 Top-up packages, receipts, alerts, contribution margin | **Missing** | Blocked on payment verification (D3). |
+| §5.5 Reserve–settle–release, idempotency | **Missing** | Requires atomic DB operations (D2). |
+| §5.6 Super Admin control room | **Partial** | Pricing editor, licences, audit exist. Missing packages, unit rates, margins, wallet monitor, manual credits, MFA. |
+| M1 True net profit, debt, profitability, leakage, forecast, break-even, Digital Twin | **Missing** (basic P&L only) | Needs an invoice/payment/commission data model first; everything else is deterministic math on it. |
+| M2 AI Executive Consultant | **Missing** | Depends on M1 data. |
+| M3 Copilot 6 states, universal voice, scribe→SOAP, timeline, report reader/OCR, 11-point pre-Rx review | **Partial** | Copilot, scribe, safety engines exist. Missing: unified state model, global voice component, longitudinal timeline, OCR, formal pre-Rx summary. |
+| M4 Pediatric workflow | **Partial** | Growth and milestones built. Missing: vaccinations, age-based vital ranges, deterministic weight-based dosing with versioned references. |
+| M5 Scheduling, bulk postponement, queue intelligence, inventory | **Partial** | Queue, delay control and postponement exist. Missing: multi-shift/overnight, capacity, smart slots, inventory (none). |
+| M6 Retention CRM, WhatsApp center, patient portal | **Partial** | WhatsApp reminders exist. CRM and portal missing. |
+| M7 Branding, Rx templates, AI config center, import | **Partial** | Print studio and branding partial. Import built, but PDF/OCR and DICOM are missing and original creation timestamps are not yet kept. |
+| M8 Executive dashboard, market intelligence, offline-first | **Partial** | Offline queue + LAN station exist. Market intelligence needs many opted-in clinics (D5). |
+| §3 Orchestrator, 6 agents, memory, pgvector RAG, background workers | **Missing** | Router + RAG exist; no orchestrator, no vector store, no job runner (D4). |
+| §6 Design system, shell, charts | **Partial** | Theme variables, light/dark, RTL exist. No chart library; component set not formalised. |
+
+## 3. Problems found during the audit
+
+1. **Fixed now:** the clinic usage panel showed AI input/output token counts and the API sent the token quota. Both removed; the server still records them for owner reporting.
+2. Placeholder payment details on the licence screen (sample card number, `9647700000000` support number). Must be replaced with real details or hidden.
+3. A hard-coded development owner-key fallback exists; the real key overrides it, but it should be removed before production.
+4. `MedicalAiChatbot` is not mounted anywhere (dead code until wired or removed).
+5. No automated test runner. The acceptance gate in §7 requires automated tests, so a runner (Vitest) is a Phase 1 prerequisite.
+6. Revenue is taken from appointment fees: a booked visit counts as revenue even if never paid. This contradicts §M1 ("never count unpaid invoices as collected cash").
+
+## 4. Decisions needed before building
+
+**D1. Tier structure.** The spec says "extend the existing 3-tier" BASIC / PRO / PREMIUM. The code now has 4 plans (Basic, Pro, Ultra, Enterprise) from the previous instruction. Options: (a) keep 4 plans and map PREMIUM's features to Ultra + Enterprise; (b) collapse to 3. Recommendation: **(a)** — keep the 4 priced plans, apply the spec's PRO exclusions to Pro, and give Ultra the PREMIUM AI set with Enterprise adding multi-doctor, financial intelligence and market intelligence.
+
+**D2. Where the wallet ledger lives.** Clinic records are JSON documents that can be edited offline; a credit ledger must be atomic, idempotent and never negative across devices. Recommendation: **Postgres tables in the existing Supabase project** (`clinic_wallets`, `wallet_ledger`, `wallet_reservations`, `credit_packages`, `credit_purchases`) with SQL functions `reserve_units`, `settle_reservation`, `release_reservation` running in single transactions with idempotency keys and a `CHECK (balance >= 0)`. AI and WhatsApp are online-only, so requiring the cloud for metering does not hurt offline clinical work. Clinic records stay in the current store for now.
+
+**D3. Payment verification.** The spec forbids crediting from a front-end success message. No gateway is integrated. Options: (a) integrate ZainCash and/or QiCard merchant APIs (needs merchant accounts and credentials from you); (b) interim: clinic submits a purchase → it stays *pending* → the owner confirms receipt of the transfer in the control room (audited, with reason) → the wallet is credited server-side. Recommendation: **build (b) now, design for (a)**.
+
+**D4. Agent orchestration.** LangGraph.js is a large new dependency. Recommendation: a small in-house orchestrator over the existing provider router (typed tools, RBAC guards, confirmation gates, wallet reservation, audit) and pgvector in Supabase for retrieval. Revisit LangGraph only if graphs become complex.
+
+**D5. Market intelligence.** Real Iraqi benchmarks need many opted-in clinics on a shared cloud tenant. Until then the module must show "insufficient data" — no seeded or invented averages.
+
+**D6. External costs to confirm:** Supabase plan with pgvector, ZainCash/QiCard merchant accounts, WhatsApp Business per-conversation pricing for Iraq, AI provider spend, and an OCR engine for scanned PDFs (cloud OCR sends PHI out and needs your authorization; tesseract.js runs locally and is weaker on Arabic).
+
+## 5. Data model additions (backward compatible)
+
+- **Supabase migration `…_logos_wallet_ledger.sql`:** the five tables above plus `wallet_policies` (consumption order, rollover, expiry), `unit_conversion_rates` (owner-only), `admin_audit` (append-only, `admin_id`, `reason`, `clinic_id`). RLS on, service role only.
+- **Clinic document (optional fields, no data rewrite):** `invoices[]` (lines, discount, total, status), `payments[]` (amount, method, invoice link, refund flag), `doctorCommissionRules[]`, `services[]` (price, direct material cost), `inventoryItems[]` / `inventoryMovements[]`, `vaccinations` on pediatric profile, `originalCreatedAt` on imported patients.
+- **Later (Phase 3):** `clinic_memory` and `knowledge_chunks` with `vector` columns, scoped by `clinic_id`.
+
+## 6. Build order (each slice ships working, tested, with no mock data)
+
+**Phase 1** (in this order):
+1. Test runner (Vitest) + wallet ledger migration + reserve/settle/release functions + concurrency tests.
+2. Wire AI routes and WhatsApp sending through reservations; zero-balance cutoff UI; 80/90/100% alerts.
+3. "Usage & Credits" page (LOGOS Units only) + owner package/rate/margin/policy editor + pending-purchase confirmation + receipts + contribution report.
+4. Invoices and payments in the clinic document; migrate revenue to *collected* payments; receivables.
+5. True net profit, doctor/service profitability, commissions, leakage flags, 30/60/90-day forecast, break-even, Digital Twin (deterministic, with drill-downs).
+6. Settings: clinic and doctor branding, Rx templates, AI configuration centre. Import: original timestamps, PDF and DICOM metadata.
+7. Design-system pass: shell, stat cards, charts (Recharts), consistent light/dark RTL/LTR.
+
+**Phase 2:** multi-shift scheduling, bulk postponement, queue intelligence, inventory, retention CRM, WhatsApp centre on the wallet.
+**Phase 3:** orchestrator and agents, pgvector memory/RAG, proactive workers, executive consultant, universal voice, scribe→SOAP, copilot states, timeline, report reader, 11-point pre-Rx review, pediatric dosing and vaccinations.
+**Phase 4:** executive dashboard, patient portal, offline sync hardening, market intelligence, owner telemetry.
+
+## 7. What "done" means for each slice
+
+- Typecheck clean, automated tests for the slice's invariants (for slice 1: no overspend under parallel reservations, idempotent settle, expired-reservation recovery, non-negative balance).
+- Live test on a backup of real data with restore and verification afterwards.
+- No provider names, token counts or internal costs in any clinic-facing response (checked by a test over API payloads).
+- Committed locally; pushed only with your approval.
