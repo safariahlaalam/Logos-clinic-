@@ -60,6 +60,10 @@ Legend: **Built** usable now · **Partial** foundation exists, must be extended 
 
 ## 4. Decisions needed before building
 
+**Decided 2026-12-07 by the owner:** D1 = keep 4 plans (recommended mapping below).
+D2 = wallet ledger in Supabase Postgres. D3 = owner-confirmed top-ups for now, with the design
+ready for a gateway later. D4–D6 follow the recommendations unless changed.
+
 **D1. Tier structure.** The spec says "extend the existing 3-tier" BASIC / PRO / PREMIUM. The code now has 4 plans (Basic, Pro, Ultra, Enterprise) from the previous instruction. Options: (a) keep 4 plans and map PREMIUM's features to Ultra + Enterprise; (b) collapse to 3. Recommendation: **(a)** — keep the 4 priced plans, apply the spec's PRO exclusions to Pro, and give Ultra the PREMIUM AI set with Enterprise adding multi-doctor, financial intelligence and market intelligence.
 
 **D2. Where the wallet ledger lives.** Clinic records are JSON documents that can be edited offline; a credit ledger must be atomic, idempotent and never negative across devices. Recommendation: **Postgres tables in the existing Supabase project** (`clinic_wallets`, `wallet_ledger`, `wallet_reservations`, `credit_packages`, `credit_purchases`) with SQL functions `reserve_units`, `settle_reservation`, `release_reservation` running in single transactions with idempotency keys and a `CHECK (balance >= 0)`. AI and WhatsApp are online-only, so requiring the cloud for metering does not hurt offline clinical work. Clinic records stay in the current store for now.
