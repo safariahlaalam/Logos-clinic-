@@ -8,6 +8,7 @@ import type { SubscriptionPlanId } from '@/types/logos';
 import {
   FEATURES,
   PLAN_ORDER,
+  clinicPricingView,
   featuresForPlan,
   planHasFeature,
   quotaForPlan,
@@ -18,6 +19,7 @@ import {
 } from '@/lib/subscription/catalog';
 import { getPricingConfig } from '@/lib/super-admin-store';
 import { getMonthUsage, getSubscriptionState, markUsageAlert, monthKey } from '@/lib/subscription/usage-store';
+import { walletModeEnabled } from '@/lib/wallet/mode';
 
 const LICENSE_STORE_PATH = path.join(process.cwd(), 'data', 'license-state.json');
 
@@ -91,7 +93,8 @@ export function checkFeature(feature: FeatureId, sub = resolveSubscription()): E
     const neededName = needed ? sub.pricing.plans[needed].nameAr : '';
     return { code: 'PLAN_EXCLUDES_FEATURE', status: 403, feature, error: `هذه الميزة (${def?.nameAr ?? feature}) غير مشمولة في باقتك. متاحة ابتداءً من باقة ${neededName}.`, errorEn: `${def?.nameEn ?? feature} is not included in your plan.` };
   }
-  if (def?.usesAi) {
+  // Wallet mode: the LOGOS Unit reservation made right before the AI call decides.
+  if (def?.usesAi && !walletModeEnabled()) {
     const used = getMonthUsage(monthKey()).ai;
     if (used.requests >= sub.quota.monthlyAiRequests) {
       return { code: 'AI_QUOTA_EXCEEDED', status: 429, feature, error: 'انتهت حصة الذكاء الاصطناعي لهذا الشهر. تواصل مع مدير العيادة لزيادة الحصة أو الترقية.', errorEn: 'Monthly AI allowance used up.' };
@@ -138,6 +141,6 @@ export function subscriptionSummary() {
       whatsappPercent: pct(usage.whatsappSent, sub.quota.monthlyWhatsAppMessages),
     },
     alertPercent: sub.pricing.usageAlertPercent,
-    pricing: sub.pricing,
+    pricing: clinicPricingView(sub.pricing),
   };
 }

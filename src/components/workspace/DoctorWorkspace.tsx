@@ -56,6 +56,7 @@ import {
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
+import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
 import {
   AppointmentQueueStatus,
@@ -1154,6 +1155,9 @@ export function DoctorReceptionWorkspace() {
 
         {/* MAIN WORKSPACE BODY */}
         <main className="flex-1 p-4 lg:p-5">
+          <div className="mb-3 empty:hidden">
+            <UsageAlertBanner isAr={isAr} onOpenUsage={section === 'settings' ? undefined : () => setSection('settings')} />
+          </div>
           {section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
               <SubscriptionUsagePanel isAr={isAr} />

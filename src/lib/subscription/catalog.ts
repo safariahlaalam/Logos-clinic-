@@ -84,6 +84,20 @@ export interface PricingConfig {
 
 export const PLAN_ORDER: SubscriptionPlanId[] = ['starter', 'pro', 'pro_ai', 'enterprise'];
 
+export type ClinicPlanPricing = Omit<PlanPricing, 'monthlyAiTokens'>;
+export type ClinicPricingConfig = Omit<PricingConfig, 'plans'> & { plans: Record<SubscriptionPlanId, ClinicPlanPricing> };
+
+/** Pricing as clinics may see it: no internal token caps (owner-only detail). */
+export function clinicPricingView(config: PricingConfig): ClinicPricingConfig {
+  const plans = {} as Record<SubscriptionPlanId, ClinicPlanPricing>;
+  for (const id of Object.keys(config.plans) as SubscriptionPlanId[]) {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { monthlyAiTokens, ...rest } = config.plans[id];
+    plans[id] = rest;
+  }
+  return { ...config, plans };
+}
+
 export const DEFAULT_PRICING: PricingConfig = {
   plans: {
     starter: { id: 'starter', nameAr: 'الأساسية', nameEn: 'Basic', monthlyIqd: 60000, includedDoctors: 1, extraDoctorMonthlyIqd: null, monthlyAiRequests: 0, monthlyAiTokens: 0, monthlyWhatsAppMessages: 300, enabled: true },

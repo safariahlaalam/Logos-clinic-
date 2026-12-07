@@ -1087,6 +1087,20 @@ function StructuredClinicalCards({
 
   return (
     <div className="mt-3 space-y-2.5 border-t border-clinic-border pt-2.5">
+      {/* AI balance exhausted / unreachable: the deterministic checks below still ran */}
+      {data.aiUnavailable && (
+        <div role="status" className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] font-bold leading-relaxed text-rose-700 dark:text-rose-300">
+          <div className="flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{isAr ? 'الذكاء الاصطناعي متوقف' : 'AI paused'}</span>
+          </div>
+          <p className="mt-1 font-semibold">{isAr ? data.aiUnavailable.message : data.aiUnavailable.messageEn}</p>
+          {data.aiUnavailable.purchased !== null && data.aiUnavailable.purchased > 0 && (
+            <p className="mt-1 font-semibold">{isAr ? `الرصيد المشترى المتبقي: ${data.aiUnavailable.purchased} وحدة` : `Purchased balance left: ${data.aiUnavailable.purchased} units`}</p>
+          )}
+        </div>
+      )}
+
       {/* Missing Clinical Data Notice */}
       {data.missingInformation.length > 0 && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px]">

@@ -16,6 +16,7 @@ import {
   type PricingConfig,
 } from '@/lib/subscription/catalog';
 import type { SubscriptionPlanId } from '@/types/logos';
+import { UsageWalletCards, type WalletView } from '@/components/settings/UsageWalletCards';
 
 interface Summary {
   status: 'active' | 'trial' | 'trial_expired' | 'expired' | 'none';
@@ -35,6 +36,8 @@ interface Summary {
   };
   alertPercent: number;
   pricing?: PricingConfig;
+  usageMode?: 'wallet' | 'quota';
+  wallet?: { mode: 'wallet'; ai: WalletView | null; whatsapp: WalletView | null; error?: string } | null;
 }
 
 function Meter({ label, used, limit, percent, alertPercent }: { label: string; used?: number; limit?: number; percent: number; alertPercent: number }) {
@@ -140,6 +143,12 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
         </div>
       </div>
 
+      {data.usageMode === 'wallet' && isAdmin ? (
+        <div className="space-y-2">
+          <div className="text-xs font-black text-[var(--clinic-secondary)]">{isAr ? 'الرصيد والاستخدام (بوحدات LOGOS)' : 'Usage & credits (LOGOS Units)'}</div>
+          <UsageWalletCards ai={data.wallet?.ai ?? null} whatsapp={data.wallet?.whatsapp ?? null} unavailable={Boolean(data.wallet?.error)} isAr={isAr} />
+        </div>
+      ) : (
       <div className="space-y-3">
         <div className="text-xs font-black text-[var(--clinic-secondary)]">{isAr ? `استهلاك هذا الشهر ${data.month ?? ''}` : `This month's usage ${data.month ?? ''}`}</div>
         <Meter label={isAr ? 'طلبات الذكاء الاصطناعي' : 'AI requests'} used={data.usage.aiRequests} limit={data.quota?.monthlyAiRequests} percent={data.usage.aiPercent} alertPercent={data.alertPercent} />
@@ -155,6 +164,7 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
           </p>
         )}
       </div>
+      )}
 
       <div>
         <div className="mb-2 text-xs font-black text-[var(--clinic-secondary)]">{isAr ? 'الميزات المشمولة' : 'Included features'}</div>

@@ -11,6 +11,8 @@ import {
 } from '@/lib/whatsapp-reminder-engine';
 import { withStores } from '@/lib/persistence/with-stores';
 import { whatsappReminderStore as __waStore } from '@/lib/whatsapp-reminder-engine';
+import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -315,10 +317,10 @@ async function handlePOST(req: NextRequest) {
 
 // Load stores before each request and save them before responding (Vercel-safe).
 export async function GET() {
-  return withStores([__waStore], () => handleGET());
+  return withStores([__waStore, __subStore, __adminStore], () => handleGET());
 }
 export async function POST(req: NextRequest) {
-  return withStores([__waStore], () => handlePOST(req), {
+  return withStores([__waStore, __subStore, __adminStore], () => handlePOST(req), {
     blockWhenReadOnly: true,
   });
 }

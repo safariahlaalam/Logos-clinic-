@@ -19,6 +19,8 @@ export interface MonthUsage {
   whatsappFailed: number;
   /** Set when the usage alert for this month was raised (once per resource). */
   alertRaisedAt?: { ai?: string; whatsapp?: string };
+  /** First time each usage level (80 / 90 / 100 %) was reached this month. */
+  alertLevels?: { ai?: Partial<Record<'80' | '90' | '100', string>>; whatsapp?: Partial<Record<'80' | '90' | '100', string>> };
 }
 
 export interface SubscriptionState {
@@ -106,6 +108,18 @@ export function recordWhatsAppUsage(e: { sent: number; failed?: number }) {
 export function markUsageAlert(resource: 'ai' | 'whatsapp') {
   const m = mutableMonth();
   m.alertRaisedAt = { ...(m.alertRaisedAt ?? {}), [resource]: new Date().toISOString() };
+  doc.markDirty();
+}
+
+/** Records the first time a usage level was reached this month (in-app alert history). */
+export function markUsageLevel(resource: 'ai' | 'whatsapp', level: 80 | 90 | 100) {
+  const m = mutableMonth();
+  const levels = (m.alertLevels ??= {});
+  const forRes = (levels[resource] ??= {});
+  const k = String(level) as '80' | '90' | '100';
+  if (forRes[k]) return;
+  forRes[k] = new Date().toISOString();
+  if (!m.alertRaisedAt?.[resource]) m.alertRaisedAt = { ...(m.alertRaisedAt ?? {}), [resource]: forRes[k] };
   doc.markDirty();
 }
 

@@ -3,6 +3,9 @@ import {
   PersistentDocument,
   isLocalStorage,
 } from '@/lib/persistence/document-store';
+import { UsageExhaustedError, beginWhatsAppTemplateCharge } from '@/lib/wallet/usage-gate';
+import { whatsappTemplateUnits } from '@/lib/wallet/unit-rates';
+import type { Charge } from '@/lib/wallet/gate-core';
 
 export type ReminderUnit = 'minutes' | 'hours' | 'days';
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun ... 6 = Sat
@@ -1031,6 +1034,26 @@ class WhatsAppReminderStore {
           },
         };
 
+    // Template messages are billable: hold WhatsApp units first. With no units left the
+    // message is not sent (history is kept; manual wa.me sending still works).
+    let charge: Charge | null = null;
+    if (useTemplate) {
+      try {
+        charge = await beginWhatsAppTemplateCharge(`wa-${baseRecord.id}-${attempts}`, 'utility');
+      } catch (err) {
+        if (!(err instanceof UsageExhaustedError)) throw err;
+        return {
+          ...baseRecord,
+          deliveryMode: 'fallback_manual',
+          status: 'failed',
+          attempts: attempts - 1, // not a delivery attempt
+          errorCode: err.denial.code,
+          errorMessage: err.denial.error,
+          nextRetryAt: undefined,
+        };
+      }
+    }
+
     try {
       const res = await fetch(
         `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
@@ -1046,6 +1069,7 @@ class WhatsAppReminderStore {
 
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.messages?.[0]?.id) {
+        await charge?.finish(whatsappTemplateUnits('utility'), { wamid: String(data.messages[0].id) });
         return {
           ...baseRecord,
           wamid: String(data.messages[0].id),
@@ -1057,6 +1081,7 @@ class WhatsAppReminderStore {
         };
       }
 
+      await charge?.finish(null, { reason: `meta http ${res.status}` });
       const errCode = String(data?.error?.code || res.status);
       const errMsg =
         data?.error?.message || `WhatsApp Cloud API error (HTTP ${res.status})`;
@@ -1073,6 +1098,7 @@ class WhatsAppReminderStore {
             : undefined,
       };
     } catch (err) {
+      await charge?.finish(null, { reason: 'network error' });
       return {
         ...baseRecord,
         deliveryMode: useTemplate ? 'cloud_template' : 'cloud_text',
@@ -1106,7 +1132,10 @@ class WhatsAppReminderStore {
             d.status === 'failed' &&
             d.attempts < d.maxAttempts &&
             d.errorCode !== 'INVALID_PHONE' &&
-            d.errorCode !== 'CLINIC_PROFILE_INCOMPLETE'
+            d.errorCode !== 'CLINIC_PROFILE_INCOMPLETE' &&
+            // retried by hand once the clinic has units again
+            d.errorCode !== 'WHATSAPP_UNITS_EXHAUSTED' &&
+            d.errorCode !== 'WALLET_UNAVAILABLE'
         );
 
     let succeeded = 0;

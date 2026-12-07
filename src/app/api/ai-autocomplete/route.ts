@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import { UsageExhaustedError, type UsageDenial } from '@/lib/wallet/usage-gate';
+
 import { checkFeature } from '@/lib/subscription/entitlements';
 import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
@@ -178,7 +180,7 @@ ${candidateBlock}De-identified Context: ${JSON.stringify(safeContext)}`;
       return NextResponse.json({
         ok: true,
         fallback: true,
-        providerUsed: `${result.providerName} (${result.model})`,
+        providerUsed: 'LOGOS AI',
         suggestions: [],
       });
     }
@@ -211,10 +213,14 @@ ${candidateBlock}De-identified Context: ${JSON.stringify(safeContext)}`;
 
     return NextResponse.json({
       ok: true,
-      providerUsed: `${result.providerName} (${result.model})`,
+      providerUsed: 'LOGOS AI',
       suggestions: normalizedList,
     });
   } catch (err) {
+    // No units left: say so; the offline suggestion library keeps working on the client.
+    if (err instanceof UsageExhaustedError) {
+      return NextResponse.json({ ok: true, suggestions: [], aiUnavailable: err.denial.code, aiUnavailableReason: err.denial.error });
+    }
     return NextResponse.json({
       ok: true,
       fallback: true,

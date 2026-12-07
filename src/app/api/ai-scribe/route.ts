@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import { UsageExhaustedError, type UsageDenial } from '@/lib/wallet/usage-gate';
+
 import { requireFeature } from '@/lib/subscription/entitlements';
 import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
@@ -255,6 +257,7 @@ ${safeTranscript}`;
     let report: StructuredScribePayload;
     let mode: 'ai_cloud' | 'offline_safe' = 'ai_cloud';
     let providerUsed = '';
+    let aiUnavailable: { code: string; message: string; messageEn: string; available: number | null; purchased: number | null; renewsAt: string | null } | undefined;
 
     try {
       const result = await executeAiTask({
@@ -265,11 +268,12 @@ ${safeTranscript}`;
         expectJson: true,
       });
       report = extractCleanJson<StructuredScribePayload>(result.text);
-      providerUsed = `${result.providerName} (${result.model})${
-        result.usedFallback ? ' [fallback]' : ''
-      }`;
+      providerUsed = result.usedFallback ? 'LOGOS AI (backup)' : 'LOGOS AI';
     } catch (aiErr) {
-      console.warn('[AI-Scribe Safe Fallback]:', aiErr);
+      if (aiErr instanceof UsageExhaustedError) {
+        const d: UsageDenial = aiErr.denial;
+        aiUnavailable = { code: d.code, message: d.error, messageEn: d.errorEn, available: d.available, purchased: d.purchased, renewsAt: d.renewsAt };
+      } else console.warn('[AI-Scribe Safe Fallback]:', aiErr);
       report = buildSafeOfflineFallback(rawTranscript);
       mode = 'offline_safe';
     }
@@ -278,6 +282,7 @@ ${safeTranscript}`;
       ok: true,
       mode,
       providerUsed,
+      ...(aiUnavailable ? { aiUnavailable } : {}),
       report: {
         ...report,
         specialClinicalNotes: report.specialClinicalNotes || '',

@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import { UsageExhaustedError, type UsageDenial } from '@/lib/wallet/usage-gate';
+
 import { requireFeature } from '@/lib/subscription/entitlements';
 import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
@@ -86,7 +88,14 @@ export interface CopilotStructuredResponse {
   evidenceSummaryNote: string;
   robotState: 'ready' | 'caution' | 'critical' | 'success';
   providerUsed: string;
+  /** Set when the AI part was skipped because the clinic's AI balance is exhausted or unreachable. */
+  aiUnavailable?: ReturnType<typeof aiUnavailableView>;
 }
+
+function aiUnavailableView(d: UsageDenial) {
+  return { code: d.code, message: d.error, messageEn: d.errorEn, available: d.available, purchased: d.purchased, renewsAt: d.renewsAt };
+}
+
 
 function normalizeArabicForMatching(input: string): string {
   return input
@@ -463,6 +472,7 @@ ${safeMessage}`;
 
     let parsedAi: Partial<CopilotStructuredResponse> | null = null;
     let providerUsed = 'Deterministic Local Clinical Engine';
+    let aiUnavailable: ReturnType<typeof aiUnavailableView> | undefined;
 
     try {
       const aiResult = await executeAiTask({
@@ -472,9 +482,7 @@ ${safeMessage}`;
         userPrompt,
         expectJson: true,
       });
-      providerUsed = `${aiResult.providerName} (${aiResult.model})${
-        aiResult.usedFallback ? ' [fallback]' : ''
-      }`;
+      providerUsed = aiResult.usedFallback ? 'LOGOS AI (backup)' : 'LOGOS AI';
       parsedAi = parseJsonSafely<Partial<CopilotStructuredResponse>>(aiResult.text);
       if (!parsedAi) {
         parsedAi = {
@@ -487,8 +495,20 @@ ${safeMessage}`;
         };
       }
     } catch (aiErr) {
-      console.warn('[LOGOS Copilot AI Fallback]:', aiErr);
-      parsedAi = {
+      if (aiErr instanceof UsageExhaustedError) aiUnavailable = aiUnavailableView(aiErr.denial);
+      else console.warn('[LOGOS Copilot AI Fallback]:', aiErr);
+      parsedAi = aiUnavailable ? {
+        reply:
+          (language === 'ar' ? aiUnavailable.message : aiUnavailable.messageEn) +
+          (language === 'ar'
+            ? ' بوابة الأمان الدوائي الحتمية وبحث الأدلة الطبية تعمل كالمعتاد أدناه.'
+            : ' The deterministic safety gate and evidence search still ran below.'),
+        clinicalReasoning: '',
+        uncertaintyNote:
+          language === 'ar'
+            ? 'لم يُستخدم الذكاء الاصطناعي في هذا الرد — يلزم التقييم السريري المباشر من الطبيب.'
+            : 'AI was not used for this reply — direct physician clinical judgment required.',
+      } : {
         reply:
           language === 'ar'
             ? 'مزوّد الذكاء الاصطناعي السحابي غير متاح حالياً، لكن تم تشغيل بوابة الأمان الدوائي الحتمية وبحث الأدلة الطبية بنجاح. راجع التنبيهات والأدلة أدناه.'
@@ -638,6 +658,7 @@ ${safeMessage}`;
       evidenceSummaryNote: ragResult.evidenceSummaryNote,
       robotState,
       providerUsed,
+      ...(aiUnavailable ? { aiUnavailable } : {}),
     };
 
     return NextResponse.json({ ok: true, data: responsePayload });

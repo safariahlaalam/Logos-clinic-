@@ -7,6 +7,8 @@ import {
 } from '@/lib/persistence/document-store';
 import type { FeatureId } from '@/lib/subscription/catalog';
 import { recordAiUsage } from '@/lib/subscription/usage-store';
+import { beginAiCharge } from '@/lib/wallet/usage-gate';
+import { estimatePromptTokens } from '@/lib/wallet/unit-rates';
 
 export type AiTaskType =
   | 'medical_copilot'
@@ -67,6 +69,8 @@ export interface AiCompletionResult {
   providerName: string;
   model: string;
   usedFallback: boolean;
+  /** Internal: tokens of the successful call (never sent to clinics). */
+  usageTokens?: number;
 }
 
 // Local file location kept from earlier versions (clinic PC mode).
@@ -385,11 +389,32 @@ function meter(req: AiCompletionRequest, provider: AiProviderConfig, model: stri
   }
 }
 
+/**
+ * Runs an AI task. Metered calls (req.feature set) first reserve LOGOS Units
+ * (wallet mode); only the successful call is charged, and everything is returned
+ * if every provider fails. Throws UsageExhaustedError when no units are left.
+ */
 export async function executeAiTask(req: AiCompletionRequest): Promise<AiCompletionResult> {
   const settings = loadAiSettings();
   const rule = settings.routing[req.task];
   if (!rule) throw new Error(`No routing rule found for task: ${req.task}`);
+  const maxTokens = req.maxTokensOverride ?? rule.maxTokens;
+  const promptTokens = estimatePromptTokens(req.systemPrompt, req.userPrompt);
 
+  const charge = await beginAiCharge(req.feature, promptTokens, maxTokens);
+  let result: AiCompletionResult;
+  try {
+    result = await runProviders(req, settings, rule);
+  } catch (err) {
+    await charge.finish(null, { reason: 'all providers failed' });
+    throw err;
+  }
+  const tokens = result.usageTokens && result.usageTokens > 0 ? result.usageTokens : promptTokens + estimatePromptTokens(result.text);
+  await charge.finish(tokens, { task: req.task, fallback: result.usedFallback });
+  return result;
+}
+
+async function runProviders(req: AiCompletionRequest, settings: UnifiedAiSettings, rule: TaskRoutingRule): Promise<AiCompletionResult> {
   const temperature = req.temperatureOverride ?? rule.temperature;
   const maxTokens = req.maxTokensOverride ?? rule.maxTokens;
 
@@ -418,6 +443,7 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
         providerName: primary.name,
         model: rule.primaryModel,
         usedFallback: false,
+        usageTokens: reply.inputTokens + reply.outputTokens,
       };
     } catch (err) {
       primaryError = err;
@@ -449,6 +475,7 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
       providerName: fallback.name,
       model: rule.fallbackModel,
       usedFallback: true,
+      usageTokens: reply.inputTokens + reply.outputTokens,
     };
   }
 

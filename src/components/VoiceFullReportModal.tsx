@@ -81,6 +81,7 @@ export function VoiceFullReportModal({
   const [reviewDraft, setReviewDraft] = useState<StructuredScribePayload | null>(null);
   const [rxVerified, setRxVerified] = useState<Record<number, boolean>>({});
   const [providerUsed, setProviderUsed] = useState<string>('');
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
@@ -166,7 +167,8 @@ export function VoiceFullReportModal({
         setErrorMsg(json?.error || 'تعذر تحليل الإملاء الصوتي.');
         return;
       }
-      setProviderUsed(json.providerUsed || json.mode || '');
+      setProviderUsed(json.providerUsed || (json.mode === 'offline_safe' ? 'وضع محلي بدون ذكاء اصطناعي' : ''));
+      setAiNotice(json.aiUnavailable?.message ?? null);
       setReviewDraft(json.report as StructuredScribePayload);
       setRxVerified({});
     } catch {
@@ -335,6 +337,11 @@ export function VoiceFullReportModal({
           ) : (
             /* Step 2: Mandatory Physician Review & Verification */
             <div className="space-y-4">
+              {aiNotice && (
+                <p role="status" className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs font-bold leading-relaxed text-rose-700 dark:text-rose-300">
+                  {aiNotice} تم تجهيز مسودة أولية من النص المُملى دون ذكاء اصطناعي؛ راجعها وأكملها يدوياً.
+                </p>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-clinic-accent/30 bg-clinic-accentSoft px-4 py-2.5 text-xs">
                 <div className="flex items-center gap-2 font-bold text-clinic-ink">
                   <CheckCircle2 className="h-4 w-4 text-clinic-accent" />
