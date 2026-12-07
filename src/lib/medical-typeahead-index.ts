@@ -340,7 +340,7 @@ const FIELD_VOCABULARY: Record<TypeaheadField, RawVocabEntry[]> = {
   ],
 };
 
-function readUsageCounts(): Record<string, number> {
+export function readUsageCounts(): Record<string, number> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = localStorage.getItem(USAGE_STORAGE_KEY);

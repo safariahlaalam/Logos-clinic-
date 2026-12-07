@@ -117,6 +117,15 @@ async function handlePOST(req: NextRequest) {
         : {};
     const safeContext = deidentifyClinicalContext(rawContext);
 
+    // Nearest matches the client already found in its offline library; the AI re-ranks them.
+    const candidates: string[] = Array.isArray(body.candidates)
+      ? (body.candidates as unknown[])
+          .filter((c): c is string => typeof c === 'string')
+          .map((c) => c.trim().slice(0, 200))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+
     if (normalizeMedicalText(prefix).length < 2) {
       return NextResponse.json({ ok: true, suggestions: [] });
     }
@@ -132,11 +141,15 @@ Strict rules:
 2. Return 5 concise completions strictly scoped to "${field}" — NEVER mix unrelated categories.
 3. Respect documented patient allergies in clinicalContext and NEVER suggest contraindicated drugs.
 4. Keep responses compact for low latency (< 400 ms).
+5. When a candidate list is given, it comes from the clinic's offline terminology library. Pick the candidates that best fit what the physician is typing (the prefix may contain typos or Iraqi Arabic), best first, and copy their text EXACTLY. Add your own wording only if no candidate fits.
 Return ONLY valid JSON:
 { "suggestions": [{ "text": "string", "secondaryText": "string", "badge": "string" }] }`;
 
+    const candidateBlock = candidates.length
+      ? `Candidates:\n${candidates.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n`
+      : '';
     const userPrompt = `Prefix: "${prefix}"
-De-identified Context: ${JSON.stringify(safeContext)}`;
+${candidateBlock}De-identified Context: ${JSON.stringify(safeContext)}`;
 
     const result = await executeAiTask({
       task: 'clinical_documentation',

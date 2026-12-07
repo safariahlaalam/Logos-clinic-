@@ -13,8 +13,14 @@ import {
   TypeaheadSuggestion,
   computeGhostCompletion,
   queryLocalTypeahead,
+  readUsageCounts,
   recordTypeaheadSelection,
 } from '@/lib/medical-typeahead-index';
+import {
+  hasTerminologyLibrary,
+  loadTerminologyLibrary,
+  searchTerminologyLibrary,
+} from '@/lib/terminology/library';
 import { SpecialtyId } from '@/types/logos';
 
 export interface SmartAutocompleteInputProps {
@@ -30,7 +36,6 @@ export interface SmartAutocompleteInputProps {
   rows?: number;
   dir?: 'rtl' | 'ltr' | 'auto';
   enableServerAi?: boolean;
-  showQuickChips?: boolean;
   appendMode?: boolean;
   className?: string;
   disabled?: boolean;
@@ -49,7 +54,6 @@ export function SmartAutocompleteInput({
   rows = 3,
   dir = 'auto',
   enableServerAi = true,
-  showQuickChips = false,
   appendMode = false,
   className = '',
   disabled = false,
@@ -71,16 +75,47 @@ export function SmartAutocompleteInput({
     return lines[lines.length - 1] || '';
   }, [value, multiline, appendMode]);
 
-  // 1. Instant local index lookup (< 150 ms target; typically < 3 ms)
+  // Large offline library for this field (thousands of entries), loaded on first focus.
+  const [libraryReady, setLibraryReady] = useState(false);
+  useEffect(() => {
+    if (!isFocused || libraryReady || !hasTerminologyLibrary(field)) return;
+    let cancelled = false;
+    loadTerminologyLibrary(field).then((idx) => {
+      if (!cancelled && idx) setLibraryReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFocused, field, libraryReady]);
+
+  // 1. Instant local lookup: curated favourites + nearest matches from the big library
+  const libraryMatches = useMemo(() => {
+    if (isComposing || !libraryReady) return [];
+    return searchTerminologyLibrary({
+      field,
+      query: activeQuery,
+      limit: 15,
+      usage: readUsageCounts(),
+    });
+  }, [field, activeQuery, isComposing, libraryReady]);
+
   const localSuggestions = useMemo(() => {
     if (isComposing) return [];
-    return queryLocalTypeahead({
+    const curated = queryLocalTypeahead({
       field,
       query: activeQuery,
       specialtyId,
       limit: 6,
     });
-  }, [field, activeQuery, specialtyId, isComposing]);
+    if (!activeQuery.trim()) return curated;
+    return [...curated, ...libraryMatches].sort((a, b) => b.score - a.score);
+  }, [field, activeQuery, specialtyId, isComposing, libraryMatches]);
+
+  // The AI re-ranks these nearest matches (typos, Iraqi Arabic, word order).
+  const candidateTexts = useMemo(
+    () => libraryMatches.map((s) => s.text),
+    [libraryMatches]
+  );
 
   // 2. Debounced (150 ms) server-backed AI suggestions with AbortController cancellation
   useEffect(() => {
@@ -115,6 +150,7 @@ export function SmartAutocompleteInput({
             field,
             specialtyId,
             clinicalContext: clinicalContext || {},
+            candidates: candidateTexts,
           }),
         });
         if (!res.ok) return;
@@ -137,19 +173,25 @@ export function SmartAutocompleteInput({
       if (debounceRef.current) clearTimeout(debounceRef.current);
       if (abortRef.current) abortRef.current.abort();
     };
-  }, [activeQuery, field, specialtyId, clinicalContext, enableServerAi, isFocused, isComposing]);
+  }, [activeQuery, field, specialtyId, clinicalContext, enableServerAi, isFocused, isComposing, candidateTexts]);
 
-  // Merge & deduplicate local + server suggestions
+  // Merge: the AI's picks come first (keeping the library's Arabic/code when it picked
+  // a library entry), then the remaining local nearest matches.
   const mergedSuggestions = useMemo(() => {
+    const localByKey = new Map(localSuggestions.map((s) => [s.text.toLowerCase(), s]));
     const seen = new Set<string>();
     const combined: TypeaheadSuggestion[] = [];
-    for (const item of [...localSuggestions, ...aiSuggestions]) {
+    const aiFirst = aiSuggestions.map((ai) => {
+      const lib = localByKey.get(ai.text.toLowerCase());
+      return lib ? { ...lib, source: 'ai' as const } : ai;
+    });
+    for (const item of [...aiFirst, ...localSuggestions]) {
       const key = item.text.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       combined.push(item);
     }
-    return combined.slice(0, 7);
+    return combined.slice(0, 8);
   }, [localSuggestions, aiSuggestions]);
 
   useEffect(() => {
@@ -216,12 +258,6 @@ export function SmartAutocompleteInput({
       setIsFocused(false);
     }
   };
-
-  // Top 4 quick chips when requested
-  const quickChips = useMemo(() => {
-    if (!showQuickChips) return [];
-    return queryLocalTypeahead({ field, query: '', specialtyId, limit: 4 });
-  }, [showQuickChips, field, specialtyId]);
 
   const showDropdown =
     isFocused && !disabled && (mergedSuggestions.length > 0 || aiLoading);
@@ -348,21 +384,6 @@ export function SmartAutocompleteInput({
         </div>
       )}
 
-      {/* Optional Selectable Quick Chips */}
-      {showQuickChips && quickChips.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {quickChips.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => applySuggestion(chip)}
-              className="rounded-full border border-clinic-border bg-clinic-subtle px-2.5 py-1 text-[11px] font-semibold text-clinic-secondary transition hover:border-clinic-accent hover:text-clinic-ink"
-            >
-              + {chip.text.length > 42 ? `${chip.text.slice(0, 42)}…` : chip.text}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

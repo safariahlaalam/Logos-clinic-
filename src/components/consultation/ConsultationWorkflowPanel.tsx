@@ -685,7 +685,6 @@ export function ConsultationWorkflowPanel({
               }}
               specialtyId={clinicSettings.specialtyId}
               clinicalContext={clinicalContext}
-              showQuickChips
               placeholder={
                 isAr
                   ? 'اكتب الشكوى بالعربية أو الإنكليزية (Tab لإكمال النص)...'
@@ -779,7 +778,6 @@ export function ConsultationWorkflowPanel({
               multiline
               appendMode
               rows={5}
-              showQuickChips
               label={
                 isAr
                   ? 'نتائج الفحص السريري (Physical Examination Findings)'
@@ -924,7 +922,7 @@ export function ConsultationWorkflowPanel({
               </div>
             </form>
 
-            {/* Ordered Items with Individual Formal Printable Request Trigger */}
+            {/* Ordered items (printed together per category with the button above) */}
             <div className="space-y-2">
               {printableOrders.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-clinic-border p-5 text-center text-xs text-clinic-muted">
@@ -958,26 +956,6 @@ export function ConsultationWorkflowPanel({
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openPrint(
-                            ord.type === 'lab'
-                              ? 'lab_request'
-                              : ord.type === 'radiology'
-                                ? 'radiology_request'
-                                : ord.type === 'histopathology'
-                                  ? 'histopathology_request'
-                                  : 'procedure_request',
-                            ord.id
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-clinic-border bg-clinic-card px-2.5 py-1 text-[11px] font-bold text-clinic-ink hover:border-clinic-accent"
-                        title={isAr ? 'طباعة هذا الطلب' : 'Print this request'}
-                      >
-                        <Printer className="h-3 w-3 text-clinic-accent" />
-                        <span>{isAr ? 'طباعة الطلب' : 'Print'}</span>
-                      </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteOrder(ord.id)}
@@ -1027,7 +1005,6 @@ export function ConsultationWorkflowPanel({
 
             <SmartAutocompleteInput
               field="diagnosis"
-              showQuickChips
               label={
                 isAr
                   ? 'التشخيص الرئيسي / التفريقي (ICD-10)'

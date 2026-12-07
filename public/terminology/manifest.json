@@ -1,0 +1,60 @@
+{
+  "files": {
+    "hx": {
+      "file": "hx.json",
+      "count": 6603,
+      "bytes": 620131
+    },
+    "examination": {
+      "file": "examination.json",
+      "count": 1053,
+      "bytes": 85936
+    },
+    "lab_request": {
+      "file": "lab_request.json",
+      "count": 392,
+      "bytes": 32718
+    },
+    "radiology_request": {
+      "file": "radiology_request.json",
+      "count": 285,
+      "bytes": 26444
+    },
+    "histopathology_request": {
+      "file": "histopathology_request.json",
+      "count": 299,
+      "bytes": 26249
+    },
+    "procedure_request": {
+      "file": "procedure_request.json",
+      "count": 250,
+      "bytes": 20230
+    },
+    "medication": {
+      "file": "medication.json",
+      "count": 1249,
+      "bytes": 123378
+    },
+    "referral_specialty": {
+      "file": "referral_specialty.json",
+      "count": 68,
+      "bytes": 4237
+    },
+    "referral_reason": {
+      "file": "referral_reason.json",
+      "count": 15,
+      "bytes": 1324
+    },
+    "report": {
+      "file": "report.json",
+      "count": 31,
+      "bytes": 3019
+    },
+    "diagnosis": {
+      "file": "diagnosis.json",
+      "count": 39465,
+      "bytes": 3807017
+    }
+  },
+  "version": "2026-12-07"
+}
