@@ -113,7 +113,7 @@ function filePathFor(fileName: string) {
   return path.isAbsolute(fileName) ? fileName : path.join(DATA_DIR, fileName);
 }
 
-function clinicNamespace(): string {
+export function clinicNamespace(): string {
   const raw = (process.env.LOGOS_CLINIC_ID || 'default').trim();
   return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'default';
 }
