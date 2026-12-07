@@ -41,6 +41,7 @@ import {
   WifiOff,
   X,
   XCircle,
+  Baby,
 } from 'lucide-react';
 import { LogosVisualIdentity } from '@/components/LogosVisualIdentity';
 import {
@@ -52,6 +53,7 @@ import {
   hasClinicPermission,
 } from '@/lib/rbac';
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
+import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
 import {
   AppointmentQueueStatus,
   PlatformRole,
@@ -85,6 +87,7 @@ import type { SchedulableAppointment } from '@/lib/whatsapp-reminder-engine';
 type WorkspaceSection =
   | 'workspace'
   | 'anatomical_models'
+  | 'pediatrics'
   | 'financial_overview'
   | 'whatsapp_automation'
   | 'settings';
@@ -146,6 +149,7 @@ export function DoctorReceptionWorkspace() {
     upsertStaff,
     deleteStaff,
     importFinance,
+    updatePatientPediatrics,
     switchRole,
   } = useClinicRealtimeSync();
 
@@ -682,6 +686,17 @@ export function DoctorReceptionWorkspace() {
     policy
   );
   const isPediatrics = snapshot?.specialty === 'pediatrics';
+  const activePatientIsChild = (() => {
+    if (!activePatient) return false;
+    if (activePatient.dateOfBirth) {
+      const years = (Date.now() - new Date(`${activePatient.dateOfBirth}T00:00:00Z`).getTime()) / (365.25 * 86_400_000);
+      return years < 18;
+    }
+    if (activePatient.age === undefined) return false;
+    return activePatient.ageUnit === 'months' || activePatient.ageUnit === 'days' || activePatient.age < 18;
+  })();
+  const showPediatrics = isPediatrics || activePatientIsChild;
+  const canWritePediatrics = hasClinicPermission(session.role, 'write_clinical_records', policy);
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4">
@@ -783,6 +798,24 @@ export function DoctorReceptionWorkspace() {
                   {isAr ? 'أطفال' : 'Peds'}
                 </span>
               )}
+            </button>
+          )}
+
+          {roomMode === 'doctor' && showPediatrics && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('pediatrics');
+                setMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'pediatrics'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <Baby className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'طب الأطفال: النمو والتطور' : 'Pediatrics: growth & development'}</span>
             </button>
           )}
 
@@ -1199,6 +1232,13 @@ export function DoctorReceptionWorkspace() {
                 </div>
               </div>
             </div>
+          ) : section === 'pediatrics' ? (
+            <PediatricWorkspace
+              patient={activePatient}
+              language={language}
+              canEdit={canWritePediatrics}
+              onUpdate={updatePatientPediatrics}
+            />
           ) : section === 'anatomical_models' ? (
             <div className="space-y-3">
               <div className="logos-card flex flex-wrap items-center justify-between gap-3 p-4">

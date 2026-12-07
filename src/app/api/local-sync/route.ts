@@ -14,6 +14,7 @@ import {
   normalizeStaffInput,
   sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
+import { normalizePediatricUpdate } from '@/lib/pediatrics/validate';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
@@ -115,6 +116,7 @@ type SyncMutationBody =
   | { action: 'delete_expense'; expectedVersion?: number; payload: { id: string } }
   | { action: 'upsert_staff'; expectedVersion?: number; payload: unknown }
   | { action: 'delete_staff'; expectedVersion?: number; payload: { id: string } }
+  | { action: 'update_patient_pediatrics'; expectedVersion?: number; payload: unknown }
   | {
       action: 'import_finance';
       expectedVersion?: number;
@@ -344,6 +346,41 @@ export async function POST(req: NextRequest) {
       const payload = body.payload;
       const updated = await lanSyncStore.transaction(() =>
         lanSyncStore.saveEncounterDraft(payload)
+      );
+      return NextResponse.json({
+        ok: true,
+        session: currentSession,
+        snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
+      });
+    }
+
+    if (body.action === 'update_patient_pediatrics') {
+      if (
+        !hasClinicPermission(
+          currentSession.role,
+          'write_clinical_records',
+          currentSnapshot.accessPolicy
+        )
+      ) {
+        return NextResponse.json(
+          { ok: false, error: 'Only authorized doctors can update growth and development records.' },
+          { status: 403 }
+        );
+      }
+      let input;
+      try {
+        input = normalizePediatricUpdate(body.payload, currentSession.displayName || currentSession.role);
+      } catch (err) {
+        return NextResponse.json(
+          { ok: false, error: err instanceof Error ? err.message : 'Invalid pediatric data.' },
+          { status: 400 }
+        );
+      }
+      if (!currentSnapshot.patients.some((p) => p.id === input.patientId)) {
+        return NextResponse.json({ ok: false, error: 'Patient not found.' }, { status: 404 });
+      }
+      const updated = await lanSyncStore.transaction(() =>
+        lanSyncStore.updatePatientPediatrics(input)
       );
       return NextResponse.json({
         ok: true,

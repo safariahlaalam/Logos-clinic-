@@ -4,6 +4,7 @@ import {
   AppointmentQueueStatus,
   UnifiedAppointment,
   UnifiedPatient,
+  PediatricProfile,
 } from '@/types/clinic-platform';
 import { ClinicAccessPolicy, DEFAULT_ACCESS_POLICY, hasClinicPermission } from '@/lib/rbac';
 import type { PlatformRole } from '@/types/clinic-platform';
@@ -200,6 +201,9 @@ export function sanitizeSnapshotForRole(
   if (canReadClinical && canViewFinances) return snapshot;
   return {
     ...snapshot,
+    patients: canReadClinical
+      ? snapshot.patients
+      : snapshot.patients.map(({ pediatric: _clinical, ...rest }) => rest),
     encounters: canReadClinical ? snapshot.encounters : {},
     expenses: canViewFinances ? snapshot.expenses : [],
     staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
@@ -522,6 +526,30 @@ class LanSyncStoreManager {
       ...this.snapshot,
       appointments: nextAppointments,
       activityFeed: nextFeed,
+    });
+  }
+
+  /** Sets date of birth and/or replaces the pediatric profile. Input must be validated by the caller. */
+  public updatePatientPediatrics(input: {
+    patientId: string;
+    dateOfBirth?: string | null;
+    gender?: 'male' | 'female';
+    pediatric?: PediatricProfile;
+  }): ClinicSyncSnapshot {
+    const now = new Date().toISOString();
+    const exists = this.snapshot.patients.some((p) => p.id === input.patientId);
+    if (!exists) throw new Error('Patient not found.');
+    return this.commit({
+      ...this.snapshot,
+      patients: this.snapshot.patients.map((p) => {
+        if (p.id !== input.patientId) return p;
+        const next: UnifiedPatient = { ...p, updatedAt: now };
+        if (input.dateOfBirth === null) delete next.dateOfBirth;
+        else if (input.dateOfBirth) next.dateOfBirth = input.dateOfBirth;
+        if (input.gender) next.gender = input.gender;
+        if (input.pediatric) next.pediatric = { ...input.pediatric, updatedAt: now };
+        return next;
+      }),
     });
   }
 

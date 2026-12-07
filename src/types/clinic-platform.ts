@@ -70,7 +70,42 @@ export interface UnifiedPatient {
   allergies: string[];
   chronicConditions: string[];
   currentMedications: string[];
+  /** YYYY-MM-DD. When set, exact age is computed from it instead of `age`. */
+  dateOfBirth?: string;
+  /** Longitudinal pediatric record (growth and development across visits). Clinical data. */
+  pediatric?: PediatricProfile;
   createdAt: string;
+  updatedAt: string;
+}
+
+export type GrowthIndicator = 'weight' | 'length' | 'height' | 'head';
+
+/** One visit's measurements. Age is derived from dateOfBirth and measuredOn. */
+export interface GrowthMeasurement {
+  id: string;
+  measuredOn: string; // YYYY-MM-DD
+  weightKg?: number;
+  /** Recumbent length (under 2 years) or standing height (2 years and over), cm. */
+  lengthOrHeightCm?: number;
+  lengthOrHeightMethod?: 'length' | 'height';
+  headCircumferenceCm?: number;
+  note?: string;
+  recordedBy?: string;
+}
+
+export interface MilestoneObservation {
+  milestoneId: string;
+  status: 'achieved' | 'not_yet';
+  /** Age in months when the parent reports it was first achieved, if known. */
+  achievedAtMonths?: number;
+  observedOn: string; // YYYY-MM-DD
+}
+
+export interface PediatricProfile {
+  measurements: GrowthMeasurement[];
+  milestones: MilestoneObservation[];
+  gestationalAgeWeeks?: number;
+  birthWeightKg?: number;
   updatedAt: string;
 }
 

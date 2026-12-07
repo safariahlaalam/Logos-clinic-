@@ -9,7 +9,7 @@ import type {
 } from '@/lib/lan-sync-store';
 import type { StorageStatus } from '@/lib/persistence/document-store';
 import { ClinicAccessPolicy } from '@/lib/rbac';
-import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
+import { AppointmentQueueStatus, PediatricProfile, PlatformRole } from '@/types/clinic-platform';
 
 export type SyncConnectionState = 'connected' | 'reconnecting' | 'offline';
 
@@ -331,6 +331,18 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  /** Not queued offline: it replaces the whole pediatric profile, so a stale replay could undo newer entries. */
+  const updatePatientPediatrics = useCallback(
+    (payload: {
+      patientId: string;
+      dateOfBirth?: string | null;
+      gender?: 'male' | 'female';
+      pediatric?: PediatricProfile;
+    }) =>
+      sendMutation({ action: 'update_patient_pediatrics', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
   const switchRole = useCallback(
     (role: PlatformRole, pin: string, displayName?: string) =>
       sendMutation(
@@ -358,6 +370,7 @@ export function useClinicRealtimeSync() {
     upsertStaff,
     deleteStaff,
     importFinance,
+    updatePatientPediatrics,
     switchRole,
   };
 }
