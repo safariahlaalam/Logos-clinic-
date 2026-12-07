@@ -54,6 +54,7 @@ import {
 } from '@/lib/rbac';
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
+import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
 import {
   AppointmentQueueStatus,
   PlatformRole,
@@ -1132,6 +1133,7 @@ export function DoctorReceptionWorkspace() {
         <main className="flex-1 p-4 lg:p-5">
           {section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
+              <SubscriptionUsagePanel isAr={isAr} />
               <div className="logos-card p-5">
                 <h2 className="text-base font-black text-[var(--clinic-ink)]">
                   {isAr ? 'إعدادات العيادة والتخصص والصلاحيات' : 'Clinic Profile, Specialty & RBAC'}

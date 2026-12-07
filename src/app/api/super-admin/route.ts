@@ -5,6 +5,8 @@ import {
   issueNewManagedLicense,
   performLicenseAdminAction,
   verifyClinicDeviceHeartbeat,
+  getPricingConfig,
+  setPricingConfig,
 } from '@/lib/super-admin-store';
 import { LicenseTier } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
@@ -39,7 +41,7 @@ async function handleGET(req: NextRequest) {
   }
 
   const data = getAllManagedLicenses();
-  return NextResponse.json({ ok: true, ...data });
+  return NextResponse.json({ ok: true, ...data, pricing: getPricingConfig() });
 }
 
 async function handlePOST(req: NextRequest) {
@@ -63,6 +65,11 @@ async function handlePOST(req: NextRequest) {
 
     if (body.action === 'verify-login') {
       return NextResponse.json({ ok: true });
+    }
+
+    if (body.action === 'set-pricing') {
+      const pricing = setPricingConfig(body.pricing);
+      return NextResponse.json({ ok: true, pricing });
     }
 
     if (body.action === 'issue') {

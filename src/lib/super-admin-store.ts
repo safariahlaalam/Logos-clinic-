@@ -5,7 +5,9 @@ import {
   SuperAdminAuditLog,
   calculatePlanQuotas,
 } from '@/types/logos';
+import crypto from 'node:crypto';
 import { normalizeIraqWhatsAppPhone } from '@/lib/recovery-store';
+import { normalizePricingConfig, type PricingConfig } from '@/lib/subscription/catalog';
 import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
 
 interface SuperAdminState {
@@ -13,6 +15,8 @@ interface SuperAdminState {
   licenses: Record<string, ManagedLicenseRecord>;
   auditLogs: SuperAdminAuditLog[];
   seeded: boolean;
+  /** Owner-edited prices and quotas; absent = catalog defaults. */
+  pricingConfig?: PricingConfig;
 }
 
 const globalAdmin = globalThis as unknown as {
@@ -31,6 +35,7 @@ const adminDoc: PersistentDocument<SuperAdminState> =
         licenses: r.licenses && typeof r.licenses === 'object' ? r.licenses : {},
         auditLogs: Array.isArray(r.auditLogs) ? r.auditLogs : [],
         seeded: Boolean(r.seeded),
+        pricingConfig: r.pricingConfig ? normalizePricingConfig(r.pricingConfig) : undefined,
       };
     },
   }));
@@ -55,7 +60,7 @@ export function generateFormattedLicenseKey(tier: LicenseTier): string {
       : 'STR';
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const block = (len: number) =>
-    Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    Array.from({ length: len }, () => chars[crypto.randomInt(chars.length)]).join('');
   return `LOGOS-${tierCode}-${block(4)}-${block(4)}`;
 }
 
@@ -383,4 +388,26 @@ export function verifyClinicDeviceHeartbeat(params: {
     quotas: record.quotas,
     record,
   };
+}
+
+/** Current pricing/quota configuration (owner overrides or catalog defaults). */
+export function getPricingConfig(): PricingConfig {
+  return normalizePricingConfig(state().pricingConfig ?? {});
+}
+
+/** Owner-only: replace the pricing/quota configuration. Audited. */
+export function setPricingConfig(raw: unknown): PricingConfig {
+  const next = { ...normalizePricingConfig(raw), updatedAt: new Date().toISOString() };
+  state().pricingConfig = next;
+  state().auditLogs.unshift({
+    id: `log-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    timestamp: next.updatedAt!,
+    action: 'UPDATE_PRICING',
+    licenseKey: '-',
+    clinicName: '-',
+    details: 'تعديل الأسعار والحصص: ' + Object.values(next.plans).map((p) => `${p.nameEn} ${p.monthlyIqd}`).join(' / ') + ` · شهران مجاناً=${next.annualFreeMonths} · تجربة ${next.trialDays} يوم`,
+  });
+  if (state().auditLogs.length > 200) state().auditLogs.length = 200;
+  adminDoc.markDirty();
+  return next;
 }

@@ -1,3 +1,4 @@
+import { DEFAULT_PRICING, quotePrice, type PricingConfig } from '@/lib/subscription/catalog';
 export type UiLanguage = 'ar' | 'en';
 
 export type PatientGender = 'male' | 'female';
@@ -123,66 +124,47 @@ export interface SubscriptionPlanConfig {
 }
 
 /**
- * Single source of truth for subscription pricing across catalog UI and
- * `calculateSubscriptionPrice`. Monthly: Starter 70,000 / Pro 250,000 /
- * Pro AI 350,000 / Enterprise 600,000 IQD; yearly = 12 months with a 20% discount.
+ * Plan cards for the activation screen. Prices come from the central catalog
+ * (src/lib/subscription/catalog.ts); the owner can override them at runtime.
  */
-export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
-  {
-    id: 'starter',
-    nameAr: 'الباقة الأساسية (Starter)',
-    nameEn: 'Starter Clinic',
-    monthlyIqd: 70000,
-    yearlyIqd: 672000,
-    extraDoctorMonthlyIqd: 30000,
-    featuresAr: [
-      'سجل مرضى إلكتروني غير محدود (EMR)',
-      'طباعة الوصفات A5 والتقارير A4 مع الشعار والختم',
-      'إدارة الطابور والمواعيد اليومية',
-    ],
-  },
-  {
-    id: 'pro',
-    nameAr: 'الباقة الاحترافية (Pro)',
-    nameEn: 'Pro Specialty',
-    monthlyIqd: 250000,
-    yearlyIqd: 2400000,
-    extraDoctorMonthlyIqd: 100000,
-    featuresAr: [
-      'جميع ميزات الباقة الأساسية',
-      'استوديو التشريح 3D فائق الدقة والتقطيع الداخلي',
-      'ربط حاسبة الاستقبال والسكرتير المباشر',
-    ],
-  },
-  {
-    id: 'pro_ai',
-    nameAr: 'الباقة الذكية المتكاملة (Pro AI)',
-    nameEn: 'Pro AI Suite',
-    monthlyIqd: 350000,
-    yearlyIqd: 3360000,
-    extraDoctorMonthlyIqd: 140000,
-    badgeAr: 'الأكثر اختياراً',
-    featuresAr: [
-      'الإدخال الصوتي الشامل بالذكاء الاصطناعي (AI Scribe)',
-      'مساعد القرار السريري والتنبيهات الدوائية (AI Copilot)',
-      'أتمتة رسائل وتذكيرات واتساب للمراجعين',
-    ],
-  },
-  {
-    id: 'enterprise',
-    nameAr: 'باقة المراكز والمجمعات الطبية (Enterprise)',
-    nameEn: 'Medical Center Enterprise',
-    monthlyIqd: 600000,
-    yearlyIqd: 5760000,
-    extraDoctorMonthlyIqd: 120000,
-    featuresAr: [
-      'تعدد العيادات والاختصاصات والأطباء',
-      'التحليل المالي المتقدم وتقارير الأرباح',
-      'دعم فني مخصص ونسخ احتياطي سحابي',
+export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = (
+  [
+    ['starter', [
+      'إدارة المرضى والأطباء والمواعيد',
+      'السجلات الطبية والتوثيق السريري والوصفات',
+      'إعدادات العيادة والتقارير الأساسية وإدارة المستخدمين',
+    ]],
+    ['pro', [
+      'كل ميزات الباقة الأساسية',
+      'الكتابة التلقائية بالذكاء الاصطناعي',
+      'المحادثة مع المساعد الذكي',
+    ]],
+    ['pro_ai', [
+      'كل ميزات برو',
+      'المساعد السريري الذكي ودعم القرار',
+      'الإملاء الصوتي إلى توثيق منظم',
+      'ذكاء الوصفات والتحاليل والأشعة والتقارير',
+    ]],
+    ['enterprise', [
+      'كل ميزات ألترا',
+      'المستشار المالي الذكي والذكاء المالي للمؤسسة',
+      'إدارة متعددة الأطباء: 5 أطباء ضمن الاشتراك',
       'أفضل نماذج الذكاء الاصطناعي المتاحة',
-    ],
-  },
-];
+    ]],
+  ] as Array<[SubscriptionPlanId, string[]]>
+).map(([id, featuresAr]) => {
+  const p = DEFAULT_PRICING.plans[id];
+  return {
+    id,
+    nameAr: `باقة ${p.nameAr}`,
+    nameEn: p.nameEn,
+    monthlyIqd: p.monthlyIqd,
+    yearlyIqd: quotePrice(id, p.includedDoctors).annualIqd,
+    extraDoctorMonthlyIqd: p.extraDoctorMonthlyIqd ?? 0,
+    badgeAr: id === 'pro_ai' ? 'الأكثر اختياراً' : undefined,
+    featuresAr,
+  };
+});
 
 export interface SubscriptionPricingResult {
   monthlyIqd: number;
@@ -190,24 +172,17 @@ export interface SubscriptionPricingResult {
   perExtraDoctorMonthlyIqd: number;
 }
 
+/** Legacy wrapper over the central catalog's quotePrice (annual = 2 months free). */
 export function calculateSubscriptionPrice(
   tier: SubscriptionPlanId,
-  doctorsCount = 1
+  doctorsCount = 1,
+  config: PricingConfig = DEFAULT_PRICING
 ): SubscriptionPricingResult {
-  const safeDoctors = Math.max(1, Math.round(doctorsCount || 1));
-  const fallbackPlan = SUBSCRIPTION_PLANS_CATALOG[2]; // pro_ai
-  const plan =
-    SUBSCRIPTION_PLANS_CATALOG.find((item) => item.id === tier) ?? fallbackPlan;
-
-  const extraDoctors = Math.max(0, safeDoctors - 1);
-  const monthlyIqd = plan.monthlyIqd + extraDoctors * plan.extraDoctorMonthlyIqd;
-  const rawYearly = monthlyIqd * 12 * 0.8;
-  const yearlyIqd = Math.round(rawYearly / 1000) * 1000;
-
+  const q = quotePrice(tier, doctorsCount, config);
   return {
-    monthlyIqd,
-    yearlyIqd,
-    perExtraDoctorMonthlyIqd: plan.extraDoctorMonthlyIqd,
+    monthlyIqd: q.monthlyIqd,
+    yearlyIqd: q.annualIqd,
+    perExtraDoctorMonthlyIqd: config.plans[q.planId].extraDoctorMonthlyIqd ?? 0,
   };
 }
 
@@ -1569,7 +1544,8 @@ export interface SuperAdminAuditLog {
     | 'EXTEND_LICENSE'
     | 'RESET_QUOTA'
     | 'REMOTE_WIPE'
-    | 'UNBIND_DEVICES';
+    | 'UNBIND_DEVICES'
+    | 'UPDATE_PRICING';
   licenseKey: string;
   clinicName: string;
   details: string;
@@ -1650,7 +1626,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'الباقة الأساسية للعيادات',
     nameEn: 'Starter Clinic',
     monthlyPriceUsd: 53,
-    monthlyPriceIqd: 70000,
+    monthlyPriceIqd: 60000,
     maxDoctors: 1,
     maxDevices: 2,
     maxDailyBookings: 35,
@@ -1668,7 +1644,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'الباقة الاحترافية',
     nameEn: 'Pro Clinic',
     monthlyPriceUsd: 191,
-    monthlyPriceIqd: 250000,
+    monthlyPriceIqd: 259000,
     maxDoctors: 3,
     maxDevices: 3,
     maxDailyBookings: 100,
@@ -1686,7 +1662,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'باقة الذكاء السريري المتكاملة',
     nameEn: 'Pro AI Clinical',
     monthlyPriceUsd: 267,
-    monthlyPriceIqd: 350000,
+    monthlyPriceIqd: 399000,
     maxDoctors: 5,
     maxDevices: 5,
     maxDailyBookings: 200,
@@ -1704,7 +1680,7 @@ export const SUBSCRIPTION_PLANS: PlanQuotaConfig[] = [
     nameAr: 'باقة المراكز الطبية التخصصية',
     nameEn: 'Enterprise Center',
     monthlyPriceUsd: 458,
-    monthlyPriceIqd: 600000,
+    monthlyPriceIqd: 799000,
     maxDoctors: 15,
     maxDevices: 10,
     maxDailyBookings: 500,

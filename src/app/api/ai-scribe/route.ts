@@ -2,6 +2,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import { requireFeature } from '@/lib/subscription/entitlements';
+import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 import {
   IRAQI_CLINICAL_GLOSSARY,
   deidentifyClinicalContext,
@@ -144,6 +147,10 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
+    // Subscription: voice-to-structured documentation is an Ultra feature (plan + monthly quota).
+    const planGate = requireFeature('ai_voice_documentation');
+    if (planGate) return planGate;
+
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json(
@@ -252,6 +259,7 @@ ${safeTranscript}`;
     try {
       const result = await executeAiTask({
         task: 'clinical_documentation',
+        feature: 'ai_voice_documentation',
         systemPrompt,
         userPrompt,
         expectJson: true,
@@ -299,5 +307,5 @@ ${safeTranscript}`;
 
 // Load stores before each request and save them before responding (Vercel-safe).
 export async function POST(req: NextRequest) {
-  return withStores([__aiStore], () => handlePOST(req));
+  return withStores([__aiStore, __subStore, __adminStore], () => handlePOST(req));
 }

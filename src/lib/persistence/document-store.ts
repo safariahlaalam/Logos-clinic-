@@ -56,6 +56,8 @@ export const DOCUMENTS = {
     fileName: path.join(process.cwd(), 'data', 'ai-providers.json'),
     keepHistory: 20,
   },
+  // Trial start and monthly AI/WhatsApp consumption of this clinic.
+  subscriptionState: { id: 'subscription-state', fileName: 'subscription-state.json', keepHistory: 10 },
   // The owner's licence list belongs to the vendor, not to a clinic: it is
   // edited in the cloud panel and never pushed from (or overwritten by) a PC.
   superAdminLicenses: {

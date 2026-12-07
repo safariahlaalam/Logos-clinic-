@@ -2,6 +2,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import { checkFeature } from '@/lib/subscription/entitlements';
+import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 import {
   deidentifyClinicalContext,
   normalizeMedicalText,
@@ -151,8 +154,15 @@ Return ONLY valid JSON:
     const userPrompt = `Prefix: "${prefix}"
 ${candidateBlock}De-identified Context: ${JSON.stringify(safeContext)}`;
 
+    // Plan + monthly quota (server-side). Without AI the client's offline library still answers.
+    const denied = checkFeature('ai_autotyping');
+    if (denied) {
+      return NextResponse.json({ ok: true, suggestions: [], aiUnavailable: denied.code, aiUnavailableReason: denied.error });
+    }
+
     const result = await executeAiTask({
       task: 'clinical_documentation',
+      feature: 'ai_autotyping',
       systemPrompt,
       userPrompt,
       expectJson: true,
@@ -217,5 +227,5 @@ ${candidateBlock}De-identified Context: ${JSON.stringify(safeContext)}`;
 
 // Load stores before each request and save them before responding (Vercel-safe).
 export async function POST(req: NextRequest) {
-  return withStores([__aiStore], () => handlePOST(req));
+  return withStores([__aiStore, __subStore, __adminStore], () => handlePOST(req));
 }

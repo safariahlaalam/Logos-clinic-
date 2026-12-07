@@ -19,7 +19,9 @@ import {
 import {
   SubscriptionPlanId,
   calculateSubscriptionPrice,
+  SUBSCRIPTION_PLANS_CATALOG,
 } from '@/types/logos';
+import { DEFAULT_PRICING, freeMonthsAr, normalizePricingConfig, type PricingConfig } from '@/lib/subscription/catalog';
 import { SPECIALTIES } from '@/data/specialties';
 import { LogosVisualIdentity } from '@/components/ui/LogosVisualIdentity';
 
@@ -28,55 +30,20 @@ const LEGACY_LICENSE_SESSION_KEY = 'logos_license_session_v2';
 
 type PaymentMethodId = 'qicard' | 'zaincash' | 'direct';
 
-const PLANS_UI: Array<{
-  id: SubscriptionPlanId;
-  nameAr: string;
-  badgeAr?: string;
-  descAr: string;
-  featuresAr: string[];
-}> = [
-  {
-    id: 'starter',
-    nameAr: 'الباقة الأساسية (Starter)',
-    descAr: 'للعيادات الفردية وإدارة الطابور والوصفات',
-    featuresAr: [
-      'سجل مرضى غير محدود (EMR)',
-      'طباعة وصفات A5 وتقارير A4',
-      'الحاسبات السريرية التخصصية',
-    ],
-  },
-  {
-    id: 'pro',
-    nameAr: 'الباقة الاحترافية (Pro)',
-    descAr: 'تشمل التشريح ثلاثي الأبعاد ونظام الاستقبال',
-    featuresAr: [
-      'جميع ميزات الباقة الأساسية',
-      'استوديو التشريح 3D فائق الدقة',
-      'ربط حاسبة السكرتير والطابور المباشر',
-    ],
-  },
-  {
-    id: 'pro_ai',
-    nameAr: 'الباقة الذكية (Pro AI)',
-    badgeAr: 'الأكثر طلباً',
-    descAr: 'مدعومة بالمدوّن الصوتي الذكي وأتمتة واتساب',
-    featuresAr: [
-      'المدوّن الصوتي الذكي (AI Scribe)',
-      'مساعد القرار السريري والتنبيهات الدوائية',
-      'تذكيرات واتساب التلقائية للمراجعين',
-    ],
-  },
-  {
-    id: 'enterprise',
-    nameAr: 'باقة المراكز الطبية (Enterprise)',
-    descAr: 'للمجمعات الطبية متعددة الأطباء والاختصاصات',
-    featuresAr: [
-      'دعم متعدد الأطباء والعيادات',
-      'تقارير مالية وتحليلات متقدمة',
-      'أولوية الدعم الفني والتخصيص الكامل',
-    ],
-  },
-];
+const PLAN_DESCRIPTIONS_AR: Record<SubscriptionPlanId, string> = {
+  starter: 'إدارة العيادة الأساسية بدون ذكاء اصطناعي',
+  pro: 'الكتابة التلقائية والمحادثة بالذكاء الاصطناعي',
+  pro_ai: 'المنظومة السريرية الذكية الكاملة لعيادة واحدة',
+  enterprise: 'للمراكز متعددة الأطباء مع المستشار المالي الذكي',
+};
+
+const PLANS_UI = SUBSCRIPTION_PLANS_CATALOG.map((p) => ({
+  id: p.id,
+  nameAr: p.nameAr,
+  badgeAr: p.badgeAr,
+  descAr: PLAN_DESCRIPTIONS_AR[p.id],
+  featuresAr: p.featuresAr,
+}));
 
 export function LicenseGate({ children }: { children: React.ReactNode }) {
   const [unlocked, setUnlocked] = useState(false);
@@ -92,6 +59,9 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
   const [selectedTier, setSelectedTier] = useState<SubscriptionPlanId>('pro_ai');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('yearly');
   const [doctorsCount, setDoctorsCount] = useState<number>(1);
+  const [pricingConfig, setPricingConfig] = useState<PricingConfig>(DEFAULT_PRICING);
+  const [trialAvailable, setTrialAvailable] = useState(false);
+  const [trialLoading, setTrialLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('qicard');
 
   const [clinicName, setClinicName] = useState('');
@@ -141,11 +111,21 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
         // storage unavailable
       }
       try {
+        void fetch('/api/subscription?mode=public', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((p) => {
+            if (cancelled || !p?.ok) return;
+            setPricingConfig(normalizePricingConfig(p.pricing));
+            setTrialAvailable(Boolean(p.trialAvailable));
+          })
+          .catch(() => {});
         const res = await fetch('/api/license', { cache: 'no-store' });
         const data = await res.json();
         if (cancelled) return;
         if (data?.activated) {
           setUnlocked(true);
+        } else if (data?.status === 'trial_expired') {
+          setActivateError('انتهت فترة التجربة المجانية. فعّل اشتراكاً للمتابعة؛ بياناتك محفوظة.');
         } else if (data?.status === 'expired') {
           setActivateError('انتهت صلاحية ترخيص العيادة. يرجى تجديد الاشتراك أو إدخال رمز جديد.');
         }
@@ -163,8 +143,8 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pricing = useMemo(
-    () => calculateSubscriptionPrice(selectedTier, doctorsCount),
-    [selectedTier, doctorsCount]
+    () => calculateSubscriptionPrice(selectedTier, doctorsCount, pricingConfig),
+    [selectedTier, doctorsCount, pricingConfig]
   );
 
   const activeAmountIqd =
@@ -267,6 +247,26 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const startTrial = async () => {
+    setTrialLoading(true);
+    setActivateError(null);
+    try {
+      const res = await fetch('/api/subscription', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'start_trial' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.error || 'تعذر بدء التجربة المجانية.');
+      setUnlocked(true);
+    } catch (err) {
+      setActivateError(err instanceof Error ? err.message : 'تعذر بدء التجربة المجانية.');
+      setTrialAvailable(false);
+    } finally {
+      setTrialLoading(false);
+    }
+  };
+
   if (checking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#070B12] text-xs font-bold text-slate-400">
@@ -335,6 +335,25 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
+            {trialAvailable && (
+              <div className="mb-5 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4">
+                <div className="text-sm font-extrabold text-amber-200">
+                  {`جرّب LOGOS مجاناً لمدة ${pricingConfig.trialDays} يوماً`}
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+                  بدون مفتاح ترخيص وبدون دفع. تشمل ميزات باقة ألترا مع حصة تجريبية من الذكاء الاصطناعي. التجربة مرة واحدة لكل جهاز، وبياناتك تبقى محفوظة عند الاشتراك.
+                </p>
+                <button
+                  type="button"
+                  disabled={trialLoading}
+                  onClick={() => void startTrial()}
+                  className="mt-3 w-full rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
+                >
+                  {trialLoading ? 'جاري التفعيل...' : 'ابدأ التجربة المجانية'}
+                </button>
+              </div>
+            )}
+
             <form onSubmit={handleActivateSubmit} className="space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-slate-300">
@@ -395,7 +414,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                     1. اختر الباقة وفترة الاشتراك
                   </h2>
                   <p className="text-xs text-slate-400">
-                    أسعار مرنة بالدينار العراقي مع خصم 20% للاشتراك السنوي
+                    {`أسعار بالدينار العراقي · الاشتراك السنوي: ${freeMonthsAr(pricingConfig.annualFreeMonths)}`}
                   </p>
                 </div>
 
@@ -421,7 +440,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    سنوي (توفير 20%)
+                    {`سنوي (${freeMonthsAr(pricingConfig.annualFreeMonths)})`}
                   </button>
                 </div>
               </div>
@@ -432,7 +451,8 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                   const selected = selectedTier === plan.id;
                   const planPrice = calculateSubscriptionPrice(
                     plan.id,
-                    doctorsCount
+                    doctorsCount,
+                    pricingConfig
                   );
                   const displayPrice =
                     billingCycle === 'yearly'
@@ -497,6 +517,9 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                   <Users className="h-4 w-4 text-teal-400" />
                   <span>عدد الأطباء / الحسابات في العيادة:</span>
                 </div>
+                <p className="w-full text-[11px] text-slate-400">
+                  {`باقة المؤسسات تشمل ${pricingConfig.plans.enterprise.includedDoctors} أطباء، وكل طبيب إضافي ${(pricingConfig.plans.enterprise.extraDoctorMonthlyIqd ?? 0).toLocaleString('en-US')} د.ع شهرياً. الباقات الأخرى لطبيب واحد.`}
+                </p>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

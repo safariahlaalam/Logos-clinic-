@@ -5,6 +5,8 @@
 // this browser tab (sessionStorage) and sent in the x-owner-key header.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PricingEditor } from '@/components/super-admin/PricingEditor';
+import type { PricingConfig } from '@/lib/subscription/catalog';
 import Link from 'next/link';
 import {
   ShieldCheck,
@@ -26,10 +28,10 @@ const KEY_STORAGE = 'logos_owner_key';
 type Lang = 'ar' | 'en';
 
 const TIERS: { id: LicenseTier; ar: string; en: string }[] = [
-  { id: 'starter', ar: 'أساسي', en: 'Starter' },
-  { id: 'pro', ar: 'احترافي', en: 'Pro' },
-  { id: 'pro_ai', ar: 'احترافي + ذكاء', en: 'Pro + AI' },
-  { id: 'enterprise', ar: 'مؤسسات', en: 'Enterprise' },
+  { id: 'starter', ar: 'الأساسية', en: 'Basic' },
+  { id: 'pro', ar: 'برو', en: 'Pro' },
+  { id: 'pro_ai', ar: 'ألترا', en: 'Ultra' },
+  { id: 'enterprise', ar: 'المؤسسات بريميوم', en: 'Enterprise Premium' },
 ];
 
 const STATUS_STYLE: Record<ManagedLicenseRecord['status'], string> = {
@@ -81,6 +83,7 @@ export default function OwnerRoomPage() {
 
   const [licenses, setLicenses] = useState<ManagedLicenseRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<SuperAdminAuditLog[]>([]);
+  const [pricing, setPricing] = useState<PricingConfig | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [query, setQuery] = useState('');
@@ -150,6 +153,7 @@ export default function OwnerRoomPage() {
         }
         setLicenses(r.data.licenses || []);
         setAuditLogs(r.data.auditLogs || []);
+        if (r.data.pricing) setPricing(r.data.pricing as PricingConfig);
       } catch {
         setMessage({ kind: 'error', text: t('لا يوجد اتصال بالخادم', 'Cannot reach the server') });
       } finally {
@@ -599,6 +603,20 @@ export default function OwnerRoomPage() {
             );
           })}
         </section>
+
+        {pricing && ownerKey && (
+          <PricingEditor
+            pricing={pricing}
+            t={t}
+            onSave={async (next) => {
+              const r = await api(ownerKey, { method: 'POST', body: { action: 'set-pricing', pricing: next } });
+              if (!r.ok) return r.data.error || t('تعذر الحفظ', 'Could not save');
+              setPricing(r.data.pricing as PricingConfig);
+              void load(ownerKey);
+              return null;
+            }}
+          />
+        )}
 
         {/* Audit log */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">

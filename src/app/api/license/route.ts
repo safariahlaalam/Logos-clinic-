@@ -8,6 +8,20 @@ import { findManagedLicenseByKey } from '@/lib/super-admin-store';
 import { SubscriptionPlanId, calculateSubscriptionPrice } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
+import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
+import { resolveSubscription } from '@/lib/subscription/entitlements';
+
+/** An active free trial unlocks the app the same way an activated license does. */
+function activeTrialResponse() {
+  const sub = resolveSubscription();
+  if (sub.status !== 'trial') return null;
+  return NextResponse.json({
+    ok: true,
+    activated: true,
+    status: 'trial',
+    license: { tier: 'trial', clinicName: '', maskedKey: '', activatedAt: sub.trialStartedAt, expiresAt: sub.expiresAt, trialDaysLeft: sub.trialDaysLeft },
+  });
+}
 
 export const runtime = 'nodejs';
 
@@ -222,16 +236,23 @@ async function handleGET(request: NextRequest) {
 
   const stored = await readStoredLicense();
   if (!stored) {
+    const trial = activeTrialResponse();
+    if (trial) return trial;
+    const sub = resolveSubscription();
     return NextResponse.json({
       ok: true,
       activated: false,
-      status: 'unactivated',
+      status: sub.status === 'trial_expired' ? 'trial_expired' : 'unactivated',
+      trialAvailable: sub.status === 'none',
+      trialDays: sub.pricing.trialDays,
       license: null,
     });
   }
 
   const isExpired = Date.parse(stored.expiresAt) < Date.now();
   if (isExpired) {
+    const trial = activeTrialResponse();
+    if (trial) return trial;
     return NextResponse.json({
       ok: true,
       activated: false,
@@ -432,11 +453,11 @@ async function handleDELETE() {
 
 // Load stores before each request and save them before responding (Vercel-safe).
 export async function GET(request: NextRequest) {
-  return withStores([__adminStore], () => handleGET(request));
+  return withStores([__adminStore, __subStore], () => handleGET(request));
 }
 export async function POST(request: NextRequest) {
-  return withStores([__adminStore], () => handlePOST(request));
+  return withStores([__adminStore, __subStore], () => handlePOST(request));
 }
 export async function DELETE() {
-  return withStores([__adminStore], () => handleDELETE());
+  return withStores([__adminStore, __subStore], () => handleDELETE());
 }

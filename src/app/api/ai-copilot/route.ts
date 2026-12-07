@@ -2,6 +2,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSpecialtyConfig } from '@/data/specialties';
 import { executeAiTask } from '@/lib/ai-provider-router';
+import { requireFeature } from '@/lib/subscription/entitlements';
+import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 import {
   IRAQI_CLINICAL_GLOSSARY,
   deidentifyClinicalContext,
@@ -219,6 +222,10 @@ async function handlePOST(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    // Subscription: the Clinical Copilot is an Ultra feature (plan + monthly quota).
+    const planGate = requireFeature('ai_clinical_copilot');
+    if (planGate) return planGate;
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
@@ -460,6 +467,7 @@ ${safeMessage}`;
     try {
       const aiResult = await executeAiTask({
         task: 'clinical_documentation',
+        feature: 'ai_clinical_copilot',
         systemPrompt,
         userPrompt,
         expectJson: true,
@@ -647,5 +655,5 @@ ${safeMessage}`;
 
 // Load stores before each request and save them before responding (Vercel-safe).
 export async function POST(req: NextRequest) {
-  return withStores([__aiStore], () => handlePOST(req));
+  return withStores([__aiStore, __subStore, __adminStore], () => handlePOST(req));
 }

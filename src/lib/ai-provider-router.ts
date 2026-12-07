@@ -5,6 +5,8 @@ import {
   PersistentDocument,
   isLocalStorage,
 } from '@/lib/persistence/document-store';
+import type { FeatureId } from '@/lib/subscription/catalog';
+import { recordAiUsage } from '@/lib/subscription/usage-store';
 
 export type AiTaskType =
   | 'medical_copilot'
@@ -55,6 +57,8 @@ export interface AiCompletionRequest {
   expectJson?: boolean;
   temperatureOverride?: number;
   maxTokensOverride?: number;
+  /** Subscription feature this call is metered against (see subscription catalog). */
+  feature?: FeatureId;
 }
 
 export interface AiCompletionResult {
@@ -269,6 +273,14 @@ export function getSanitizedAiSettings() {
   };
 }
 
+interface ProviderReply {
+  text: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+const tok = (v: unknown) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+
 async function invokeSingleProvider(params: {
   provider: AiProviderConfig;
   model: string;
@@ -277,7 +289,7 @@ async function invokeSingleProvider(params: {
   temperature: number;
   maxTokens: number;
   expectJson?: boolean;
-}): Promise<string> {
+}): Promise<ProviderReply> {
   const { provider, model, systemPrompt, userPrompt, temperature, maxTokens, expectJson } = params;
   const apiKey = decryptApiKey(provider.apiKeyEncrypted);
 
@@ -306,7 +318,7 @@ async function invokeSingleProvider(params: {
     const data = await res.json();
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) throw new Error('Empty response from Gemini');
-    return text;
+    return { text, inputTokens: tok(data?.usageMetadata?.promptTokenCount), outputTokens: tok(data?.usageMetadata?.candidatesTokenCount) };
   }
 
   // 2. Anthropic Claude API
@@ -331,7 +343,7 @@ async function invokeSingleProvider(params: {
     const data = await res.json();
     const text = data?.content?.[0]?.text;
     if (!text) throw new Error('Empty response from Anthropic');
-    return text;
+    return { text, inputTokens: tok(data?.usage?.input_tokens), outputTokens: tok(data?.usage?.output_tokens) };
   }
 
   // 3. OpenAI & OpenAI-Compatible APIs (Groq, OpenRouter, DeepSeek, Ollama)
@@ -357,13 +369,22 @@ async function invokeSingleProvider(params: {
   const data = await res.json();
   const text = data?.choices?.[0]?.message?.content;
   if (!text) throw new Error(`Empty response from ${provider.name}`);
-  return text;
+  return { text, inputTokens: tok(data?.usage?.prompt_tokens), outputTokens: tok(data?.usage?.completion_tokens) };
 }
 
 /**
  * Executes an AI task using the configured primary provider,
  * automatically failing over to the configured fallback provider on error.
  */
+function meter(req: AiCompletionRequest, provider: AiProviderConfig, model: string, reply: ProviderReply | null, failed: boolean) {
+  if (!req.feature) return;
+  try {
+    recordAiUsage({ feature: req.feature, providerId: provider.id, model, inputTokens: reply?.inputTokens ?? 0, outputTokens: reply?.outputTokens ?? 0, failed });
+  } catch (err) {
+    console.warn('[AI Router] usage metering failed:', err);
+  }
+}
+
 export async function executeAiTask(req: AiCompletionRequest): Promise<AiCompletionResult> {
   const settings = loadAiSettings();
   const rule = settings.routing[req.task];
@@ -381,7 +402,7 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
 
   if (primary) {
     try {
-      const text = await invokeSingleProvider({
+      const reply = await invokeSingleProvider({
         provider: primary,
         model: rule.primaryModel,
         systemPrompt: req.systemPrompt,
@@ -390,8 +411,9 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
         maxTokens,
         expectJson: req.expectJson,
       });
+      meter(req, primary, rule.primaryModel, reply, false);
       return {
-        text,
+        text: reply.text,
         providerId: primary.id,
         providerName: primary.name,
         model: rule.primaryModel,
@@ -399,12 +421,15 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
       };
     } catch (err) {
       primaryError = err;
+      meter(req, primary, rule.primaryModel, null, true);
       console.warn(`[AI Router] Primary "${primary.name}" failed for ${req.task}:`, err);
     }
   }
 
   if (fallback && rule.fallbackModel) {
-    const text = await invokeSingleProvider({
+    let reply: ProviderReply;
+    try {
+      reply = await invokeSingleProvider({
       provider: fallback,
       model: rule.fallbackModel,
       systemPrompt: req.systemPrompt,
@@ -413,8 +438,13 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
       maxTokens,
       expectJson: req.expectJson,
     });
+    } catch (err) {
+      meter(req, fallback, rule.fallbackModel, null, true);
+      throw err;
+    }
+    meter(req, fallback, rule.fallbackModel, reply, false);
     return {
-      text,
+      text: reply.text,
       providerId: fallback.id,
       providerName: fallback.name,
       model: rule.fallbackModel,
