@@ -88,7 +88,7 @@ ready for a gateway later. D4–D6 follow the recommendations unless changed.
 1. **Done.** Test runner (Vitest) + wallet ledger migration + reserve/settle/release functions + concurrency tests.
 2. **Done.** Wire AI routes and WhatsApp sending through reservations; zero-balance cutoff UI; 80/90/100% alerts.
 3. **Done** (needs migration 20261208000000_logos_wallet_admin.sql). "Usage & Credits" page (LOGOS Units only) + owner package/rate/margin/policy editor + pending-purchase confirmation + receipts + contribution report.
-4. Invoices and payments in the clinic document; migrate revenue to *collected* payments; receivables.
+4. **Done.** Invoices and payments in the clinic document ("Billing & Payments" section: invoices with sequential INV numbers, payments and refunds with RCPT receipts, void with reason, printable invoice and day sheet); revenue now counts *collected* payments by payment date; receivables with aging; unbilled completed visits. Reception can invoice and take payments; refunds and voids need finance permission; billing is never queued offline.
 5. True net profit, doctor/service profitability, commissions, leakage flags, 30/60/90-day forecast, break-even, Digital Twin (deterministic, with drill-downs).
 6. Settings: clinic and doctor branding, Rx templates, AI configuration centre. Import: original timestamps, PDF and DICOM metadata.
 7. Design-system pass: shell, stat cards, charts (Recharts), consistent light/dark RTL/LTR.

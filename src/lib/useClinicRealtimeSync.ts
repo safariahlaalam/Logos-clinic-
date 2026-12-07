@@ -198,7 +198,7 @@ export function useClinicRealtimeSync() {
     async (
       body: Record<string, unknown>,
       options?: { queueIfOffline?: boolean }
-    ): Promise<{ ok: boolean; error?: string; snapshot?: ClinicSyncSnapshot; result?: unknown }> => {
+    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown }> => {
       try {
         const res = await fetch('/api/local-sync', {
           method: 'POST',
@@ -234,7 +234,7 @@ export function useClinicRealtimeSync() {
 
         if (!res.ok) {
           setLastError(data.error || 'Action failed');
-          return { ok: false, error: data.error };
+          return { ok: false, error: data.error, code: typeof data.code === 'string' ? data.code : undefined };
         }
 
         if (data.snapshot) persistSnapshotLocally(data.snapshot);
@@ -368,6 +368,49 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Billing: never queued offline. Money handling needs the server's answer
+  // (receipt number, balance check) before the receptionist hands anything over.
+  const createInvoice = useCallback(
+    async (payload: {
+      id: string;
+      patientId: string;
+      appointmentId?: string;
+      date: string;
+      lines: Array<{ id?: string; kind: string; description: string; quantity: number; unitPriceIqd: number }>;
+      discountIqd: number;
+      notes?: string;
+    }) => {
+      const res = await sendMutation({ action: 'create_invoice', payload }, { queueIfOffline: false });
+      return { ...res, result: res.result as { invoiceId: string; number: string; replayed: boolean } | undefined };
+    },
+    [sendMutation]
+  );
+
+  const recordPayment = useCallback(
+    async (payload: {
+      id: string;
+      invoiceId: string;
+      kind: 'payment' | 'refund';
+      amountIqd: number;
+      method: string;
+      date: string;
+      reference?: string;
+      note?: string;
+    }) => {
+      const res = await sendMutation({ action: 'record_payment', payload }, { queueIfOffline: false });
+      return { ...res, result: res.result as { paymentId: string; number: string; replayed: boolean } | undefined };
+    },
+    [sendMutation]
+  );
+
+  const voidInvoice = useCallback(
+    async (invoiceId: string, reason: string) => {
+      const res = await sendMutation({ action: 'void_invoice', payload: { invoiceId, reason } }, { queueIfOffline: false });
+      return { ...res, result: res.result as { invoiceId: string } | undefined };
+    },
+    [sendMutation]
+  );
+
   const switchRole = useCallback(
     (role: PlatformRole, pin: string, displayName?: string) =>
       sendMutation(
@@ -398,6 +441,9 @@ export function useClinicRealtimeSync() {
     updatePatientPediatrics,
     importPatients,
     undoPatientImport,
+    createInvoice,
+    recordPayment,
+    voidInvoice,
     switchRole,
   };
 }

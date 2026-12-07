@@ -15,11 +15,14 @@ import {
   BarChart3,
   BadgeDollarSign,
 } from 'lucide-react';
+import { ClinicExpenseRecord } from '@/types/logos';
 import {
-  ClinicExpenseRecord,
-  ClinicalVisit,
-  QueueItem,
-} from '@/types/logos';
+  receivables,
+  invoicedTotal,
+  type ClinicInvoice,
+  type ClinicPayment,
+} from '@/lib/finance/billing';
+import { METHOD_LABEL } from '@/components/finance/BillingPanel';
 
 export interface StaffMemberPayroll {
   id: string;
@@ -33,8 +36,12 @@ export interface StaffMemberPayroll {
 }
 
 export interface ClinicFinanceDashboardProps {
-  visits: ClinicalVisit[];
-  queueItems: QueueItem[];
+  /** Issued and voided invoices from the clinic document. */
+  invoices: ClinicInvoice[];
+  /** Payments and refunds. Revenue is what was actually collected, by payment date. */
+  payments: ClinicPayment[];
+  /** Completed visits that have no invoice yet (shown as a reminder, never counted as revenue). */
+  unbilledCount?: number;
   expenses: ClinicExpenseRecord[];
   onAddExpense: (expense: Omit<ClinicExpenseRecord, 'id'>) => void;
   onDeleteExpense: (expenseId: string) => void;
@@ -46,7 +53,6 @@ export interface ClinicFinanceDashboardProps {
   /** When false, the dashboard is read-only (view_finances without manage_finances). */
   canManage?: boolean;
   currency?: 'IQD' | 'USD';
-  defaultConsultationFee?: number;
 }
 
 const ROLE_LABELS: Record<StaffMemberPayroll['role'], string> = {
@@ -66,8 +72,9 @@ const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseRecord['category'], string> =
 };
 
 export default function ClinicFinanceDashboard({
-  visits,
-  queueItems,
+  invoices,
+  payments,
+  unbilledCount = 0,
   expenses,
   onAddExpense,
   onDeleteExpense,
@@ -76,7 +83,6 @@ export default function ClinicFinanceDashboard({
   onDeleteStaff,
   canManage = true,
   currency = 'IQD',
-  defaultConsultationFee = 0,
 }: ClinicFinanceDashboardProps) {
   const [activeSubView, setActiveSubView] = useState<
     'overview' | 'payroll' | 'expenses' | 'ledger'
@@ -107,46 +113,30 @@ export default function ClinicFinanceDashboard({
   };
 
   // Financial Aggregations
+  // Revenue is cash actually collected (payments minus refunds) on the payment
+  // date. Booking fees and invoices are not revenue until someone pays.
   const analytics = useMemo(() => {
-    const visitRevenues = visits.map((v) => {
-      const procTotal = (v.procedures || []).reduce(
-        (sum, p) => sum + (Number(p.fee) || 0),
-        0
-      );
-      const baseFee =
-        v.feeCharged !== undefined ? Number(v.feeCharged) : defaultConsultationFee;
-      return {
-        id: v.id,
-        date: (v.visitDate || v.createdAt || '').slice(0, 10),
-        patientName: v.patientName,
-        detail:
-          v.procedures?.length > 0
-            ? `كشفية + ${v.procedures.length} إجراء`
-            : 'كشفية سريرية',
-        amount: baseFee + procTotal,
-      };
-    });
-
-    // Include completed queue tickets that haven't been saved as full visits yet
-    const savedNamesDates = new Set(
-      visitRevenues.map((r) => `${r.patientName}-${r.date}`)
-    );
-    const queueExtraRevenues = queueItems
-      .filter((q) => q.status === 'completed' || q.status === 'in-progress')
-      .filter((q) => {
-        const d = (q.bookedAt || '').slice(0, 10);
-        return !savedNamesDates.has(`${q.patientName}-${d}`);
-      })
-      .map((q) => ({
-        id: `q-${q.id}`,
-        date: (q.bookedAt || new Date().toISOString()).slice(0, 10),
-        patientName: q.patientName,
-        detail: `تذكرة طابور #${q.ticketNumber}`,
-        amount: Number(q.feeAmount) || defaultConsultationFee,
-      }));
-
-    const allIncomes = [...visitRevenues, ...queueExtraRevenues];
+    const invoiceById = new Map(invoices.map((i) => [i.id, i]));
+    const allIncomes = [...payments]
+      .sort((a, b) => (b.date + b.recordedAt).localeCompare(a.date + a.recordedAt))
+      .map((p) => {
+        const inv = invoiceById.get(p.invoiceId);
+        const method = METHOD_LABEL[p.method]?.[0] ?? p.method;
+        return {
+          id: p.id,
+          date: p.date,
+          patientName: inv?.patientName ?? '—',
+          detail: `${p.number} • ${inv?.number ?? ''} • ${method}${p.kind === 'refund' ? ' • استرداد' : ''}`,
+          amount: p.kind === 'refund' ? -p.amountIqd : p.amountIqd,
+        };
+      });
+    const paymentCount = payments.filter((p) => p.kind === 'payment').length;
     const totalRevenue = allIncomes.reduce((acc, r) => acc + r.amount, 0);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const openBalances = receivables(invoices, payments, today);
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const invoicedThisMonth = invoicedTotal(invoices, monthStart, today);
 
     const operatingExpensesTotal = expenses.reduce(
       (acc, e) => acc + (Number(e.amount) || 0),
@@ -218,6 +208,9 @@ export default function ClinicFinanceDashboard({
 
     return {
       allIncomes,
+      paymentCount,
+      openBalances,
+      invoicedThisMonth,
       totalRevenue,
       operatingExpensesTotal,
       totalPayrollCommitment,
@@ -228,7 +221,7 @@ export default function ClinicFinanceDashboard({
       chartSeries,
       maxChartValue,
     };
-  }, [visits, queueItems, expenses, staffList, defaultConsultationFee]);
+  }, [invoices, payments, expenses, staffList]);
 
   const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
@@ -354,7 +347,7 @@ export default function ClinicFinanceDashboard({
             {formatMoney(analytics.totalRevenue)}
           </div>
           <div className="mt-1 text-[11px] text-clinic-muted">
-            من {analytics.allIncomes.length} كشفية وإجراء سريري
+            مقبوضات فعلية من {analytics.paymentCount} دفعة (بعد الاستردادات)
           </div>
         </div>
 
@@ -401,6 +394,33 @@ export default function ClinicFinanceDashboard({
           <div className="mt-1 text-[11px] text-clinic-muted">
             عدد الموظفين والسكرتارية: {staffList.length}
           </div>
+        </div>
+      </div>
+
+      {/* Receivables strip: money owed and work not yet billed (not revenue). */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 text-xs shadow-clinical">
+          <div className="font-semibold text-clinic-secondary">مستحقات على المرضى</div>
+          <div className="mt-1 text-base font-extrabold text-amber-600">
+            {formatMoney(analytics.openBalances.totalIqd)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-clinic-muted">
+            {analytics.openBalances.rows.length} فاتورة غير مسددة • أكثر من 60 يوماً: {formatMoney(analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'])}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 text-xs shadow-clinical">
+          <div className="font-semibold text-clinic-secondary">فواتير هذا الشهر</div>
+          <div className="mt-1 text-base font-extrabold text-clinic-ink">
+            {formatMoney(analytics.invoicedThisMonth)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-clinic-muted">قيمة الفواتير الصادرة، لا تُحسب إيراداً حتى تُدفع</div>
+        </div>
+        <div className="rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 text-xs shadow-clinical">
+          <div className="font-semibold text-clinic-secondary">زيارات بلا فاتورة</div>
+          <div className={`mt-1 text-base font-extrabold ${unbilledCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+            {unbilledCount}
+          </div>
+          <div className="mt-0.5 text-[11px] text-clinic-muted">من قسم الفواتير والمدفوعات</div>
         </div>
       </div>
 
@@ -824,11 +844,11 @@ export default function ClinicFinanceDashboard({
       {activeSubView === 'ledger' && (
         <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
           <h3 className="mb-3 text-sm font-bold text-clinic-ink">
-            سجل مقبوضات الكشفيات والإجراءات ({analytics.allIncomes.length})
+            سجل المقبوضات والاستردادات ({analytics.allIncomes.length})
           </h3>
           {analytics.allIncomes.length === 0 ? (
             <p className="py-6 text-center text-xs text-clinic-muted">
-              لا توجد مقبوضات مسجلة بعد — ستظهر تلقائياً عند حفظ الزيارات أو إتمام تذاكر الطابور.
+              لا توجد مقبوضات مسجلة بعد — تظهر هنا عند تسجيل دفعة على فاتورة.
             </p>
           ) : (
             <div className="divide-y divide-clinic-border">
@@ -845,8 +865,8 @@ export default function ClinicFinanceDashboard({
                       {inc.detail} • {inc.date}
                     </div>
                   </div>
-                  <span className="font-extrabold text-emerald-600">
-                    +{formatMoney(inc.amount)}
+                  <span className={`font-extrabold ${inc.amount < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                    {inc.amount < 0 ? '−' : '+'}{formatMoney(Math.abs(inc.amount))}
                   </span>
                 </div>
               ))}

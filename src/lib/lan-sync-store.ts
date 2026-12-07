@@ -9,6 +9,17 @@ import {
 import { ClinicAccessPolicy, DEFAULT_ACCESS_POLICY, hasClinicPermission } from '@/lib/rbac';
 import type { PlatformRole } from '@/types/clinic-platform';
 import { duplicateKeys, foldText, type ImportedPatientInput } from '@/lib/import/normalize';
+import {
+  BillingError,
+  assertPaymentAllowed,
+  formatDocNumber,
+  invoiceSubtotal,
+  invoiceTotals,
+  type ClinicInvoice,
+  type ClinicPayment,
+  type InvoiceInput,
+  type PaymentInput,
+} from '@/lib/finance/billing';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -206,6 +217,13 @@ export interface ClinicSyncSnapshot {
   /** Staff payroll records (visible only to roles with view_finances). */
   staffPayroll: ClinicStaffPayrollRecord[];
   importBatches?: PatientImportBatch[];
+  /** Patient invoices (optional: older stores have none). */
+  invoices?: ClinicInvoice[];
+  /** Payments and refunds, append-only. */
+  payments?: ClinicPayment[];
+  /** Last issued invoice / receipt numbers. */
+  invoiceCounter?: number;
+  paymentCounter?: number;
 }
 
 /**
@@ -218,6 +236,9 @@ export function sanitizeSnapshotForRole(
 ): ClinicSyncSnapshot {
   const canReadClinical = hasClinicPermission(role, 'read_clinical_records', snapshot.accessPolicy);
   const canViewFinances = hasClinicPermission(role, 'view_finances', snapshot.accessPolicy);
+  // Reception bills and collects, so it sees invoices and payments; roles that
+  // can neither bill nor view finances do not.
+  const canBill = canViewFinances || hasClinicPermission(role, 'manage_appointments', snapshot.accessPolicy);
   // Import before-images never leave the server.
   const importBatches = snapshot.importBatches?.map(({ merged: _m, ...b }) => b);
   if (canReadClinical && canViewFinances) return { ...snapshot, importBatches };
@@ -230,6 +251,8 @@ export function sanitizeSnapshotForRole(
     encounters: canReadClinical ? snapshot.encounters : {},
     expenses: canViewFinances ? snapshot.expenses : [],
     staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
+    invoices: canBill ? snapshot.invoices : [],
+    payments: canBill ? snapshot.payments : [],
   };
 }
 
@@ -825,6 +848,95 @@ class LanSyncStoreManager {
       staffPayroll: [...newStaff, ...this.snapshot.staffPayroll],
     });
     return { snapshot, importedExpenses: newExpenses.length, importedStaff: newStaff.length };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Billing. Inputs must be validated with normalizeInvoiceInput /
+  // normalizePaymentInput. Each call is idempotent by id: replaying a request
+  // (retry, offline queue) returns the snapshot unchanged.
+  // ---------------------------------------------------------------------------
+  public createInvoice(input: InvoiceInput, by: string): { snapshot: ClinicSyncSnapshot; invoice: ClinicInvoice; replayed: boolean } {
+    const invoices = this.snapshot.invoices ?? [];
+    const existing = invoices.find((i) => i.id === input.id);
+    if (existing) {
+      if (existing.patientId !== input.patientId) throw new BillingError('DUPLICATE_ID', 'Invoice id already used.');
+      return { snapshot: this.snapshot, invoice: existing, replayed: true };
+    }
+    const patient = this.snapshot.patients.find((p) => p.id === input.patientId);
+    if (!patient) throw new BillingError('PATIENT_NOT_FOUND', 'Patient not found.');
+    if (input.appointmentId) {
+      const apt = this.snapshot.appointments.find((a) => a.id === input.appointmentId);
+      if (!apt || apt.patientId !== patient.id) {
+        throw new BillingError('INVALID_INVOICE', 'The visit does not belong to this patient.');
+      }
+      if (invoices.some((i) => i.status === 'issued' && i.appointmentId === input.appointmentId)) {
+        throw new BillingError('INVALID_INVOICE', 'This visit already has an invoice.');
+      }
+    }
+    const counter = (this.snapshot.invoiceCounter ?? 0) + 1;
+    const invoice: ClinicInvoice = {
+      id: input.id,
+      number: formatDocNumber('INV', counter),
+      patientId: patient.id,
+      patientName: patient.fullName,
+      patientCode: patient.patientCode,
+      appointmentId: input.appointmentId,
+      date: input.date,
+      lines: input.lines,
+      discountIqd: input.discountIqd,
+      totalIqd: Math.max(0, invoiceSubtotal(input.lines) - input.discountIqd),
+      status: 'issued',
+      notes: input.notes,
+      createdAt: new Date().toISOString(),
+      createdBy: by,
+    };
+    const snapshot = this.commit({ ...this.snapshot, invoices: [invoice, ...invoices], invoiceCounter: counter });
+    return { snapshot, invoice, replayed: false };
+  }
+
+  public recordPayment(input: PaymentInput, by: string): { snapshot: ClinicSyncSnapshot; payment: ClinicPayment; replayed: boolean } {
+    const payments = this.snapshot.payments ?? [];
+    const existing = payments.find((p) => p.id === input.id);
+    if (existing) {
+      if (existing.invoiceId !== input.invoiceId || existing.amountIqd !== input.amountIqd || existing.kind !== input.kind) {
+        throw new BillingError('DUPLICATE_ID', 'Payment id already used.');
+      }
+      return { snapshot: this.snapshot, payment: existing, replayed: true };
+    }
+    const invoice = (this.snapshot.invoices ?? []).find((i) => i.id === input.invoiceId);
+    assertPaymentAllowed(input, invoice, payments);
+    const counter = (this.snapshot.paymentCounter ?? 0) + 1;
+    const payment: ClinicPayment = {
+      id: input.id,
+      number: formatDocNumber('RCPT', counter),
+      invoiceId: input.invoiceId,
+      patientId: (invoice as ClinicInvoice).patientId,
+      kind: input.kind,
+      amountIqd: input.amountIqd,
+      method: input.method,
+      date: input.date,
+      reference: input.reference,
+      note: input.note,
+      recordedAt: new Date().toISOString(),
+      recordedBy: by,
+    };
+    const snapshot = this.commit({ ...this.snapshot, payments: [payment, ...payments], paymentCounter: counter });
+    return { snapshot, payment, replayed: false };
+  }
+
+  public voidInvoice(input: { invoiceId: string; reason: string }, by: string): ClinicSyncSnapshot {
+    const invoices = this.snapshot.invoices ?? [];
+    const invoice = invoices.find((i) => i.id === input.invoiceId);
+    if (!invoice) throw new BillingError('INVOICE_NOT_FOUND', 'Invoice not found.');
+    if (invoice.status === 'void') return this.snapshot;
+    if (invoiceTotals(invoice, this.snapshot.payments ?? []).netPaidIqd > 0) {
+      throw new BillingError('INVOICE_HAS_PAYMENTS', 'Refund the payments on this invoice before voiding it.');
+    }
+    const now = new Date().toISOString();
+    return this.commit({
+      ...this.snapshot,
+      invoices: invoices.map((i) => (i.id === invoice.id ? { ...i, status: 'void' as const, voidedAt: now, voidedBy: by, voidReason: input.reason } : i)),
+    });
   }
 
   public updateClinicSettings(input: {

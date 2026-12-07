@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   Clock,
   DollarSign,
+  Receipt,
   FileText,
   FlaskConical,
   Languages,
@@ -77,9 +78,11 @@ import {
   encounterToVisit,
   unifiedPatientToRecord,
 } from '@/lib/encounter-visit-adapter';
-import type { ClinicExpenseRecord, ClinicalVisit, QueueItem, SpecialtyId } from '@/types/logos';
+import type { ClinicExpenseRecord, ClinicalVisit, SpecialtyId } from '@/types/logos';
 import { Anatomy3DLoader } from '@/components/anatomy/Anatomy3DLoader';
 import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard';
+import { BillingPanel } from '@/components/finance/BillingPanel';
+import { unbilledVisits } from '@/lib/finance/billing';
 
 // Keys used by older builds that kept finance data in the browser only.
 const LEGACY_EXPENSES_KEY = 'logos_clinic_expenses_v1';
@@ -93,6 +96,7 @@ type WorkspaceSection =
   | 'anatomical_models'
   | 'pediatrics'
   | 'financial_overview'
+  | 'billing'
   | 'whatsapp_automation'
   | 'import_legacy'
   | 'settings';
@@ -158,6 +162,9 @@ export function DoctorReceptionWorkspace() {
     importPatients,
     undoPatientImport,
     switchRole,
+    createInvoice,
+    recordPayment,
+    voidInvoice,
   } = useClinicRealtimeSync();
 
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
@@ -371,29 +378,11 @@ export function DoctorReceptionWorkspace() {
     setDraftDirty(true);
   }, []);
 
-  // ---- Finance: revenue = completed appointments at the fee recorded at booking.
-  // No default fee is assumed, so nothing is counted that wasn't actually charged.
-  const completedQueueRevenue = useMemo<QueueItem[]>(
-    () =>
-      (snapshot?.appointments ?? [])
-        .filter((a) => a.status === 'completed')
-        .map((a) => ({
-          id: a.id,
-          clinicId: a.clinicId,
-          ticketNumber: a.queueNumber,
-          patientId: a.patientId,
-          patientName: a.patientName,
-          patientPhone: a.patientPhone,
-          visitType: a.visitKind === 'follow_up' ? 'follow-up' : 'new',
-          status: 'completed',
-          feeAmount: Number(a.feeIqd) || 0,
-          bookedAt: `${a.appointmentDate}T${a.scheduledTime || '00:00'}:00`,
-          expectedStartTime: a.estimatedTime,
-          expectedTimeFormatted: a.estimatedTime,
-          estimatedWaitMinutes: 0,
-          source: 'reception',
-        })),
-    [snapshot?.appointments]
+  // ---- Finance: revenue = payments actually collected (slice 4). Completed
+  // visits without an invoice are only counted as a reminder.
+  const unbilledVisitCount = useMemo(
+    () => unbilledVisits(snapshot?.appointments ?? [], snapshot?.invoices ?? []).length,
+    [snapshot?.appointments, snapshot?.invoices]
   );
 
   // Expenses and staff payroll live on the clinic server so every station
@@ -687,6 +676,7 @@ export function DoctorReceptionWorkspace() {
   };
 
   const canViewFinance = hasClinicPermission(session.role, 'view_finances', policy);
+  const canBill = canViewFinance || hasClinicPermission(session.role, 'manage_appointments', policy);
   const canManagePermissions = hasClinicPermission(
     session.role,
     'manage_users_permissions',
@@ -841,6 +831,24 @@ export function DoctorReceptionWorkspace() {
             >
               <MessageSquare className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'تذكيرات واتساب' : 'WhatsApp Reminders'}</span>
+            </button>
+          )}
+
+          {canBill && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('billing');
+                setMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'billing'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <Receipt className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'الفواتير والمدفوعات' : 'Billing & Payments'}</span>
             </button>
           )}
 
@@ -1313,11 +1321,31 @@ export function DoctorReceptionWorkspace() {
               appointments={schedulableAppointments}
               language={language}
             />
+          ) : section === 'billing' ? (
+            canBill && snapshot ? (
+              <BillingPanel
+                isAr={isAr}
+                clinicName={(isAr ? snapshot.clinicNameAr : snapshot.clinicNameEn) || snapshot.clinicNameAr || snapshot.clinicNameEn || 'LOGOS Clinic'}
+                patients={snapshot.patients}
+                appointments={snapshot.appointments}
+                invoices={snapshot.invoices ?? []}
+                payments={snapshot.payments ?? []}
+                canFinance={canManageFinance}
+                createInvoice={createInvoice}
+                recordPayment={recordPayment}
+                voidInvoice={voidInvoice}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
+                {isAr ? 'لا تملك صلاحية الفوترة.' : 'You do not have permission to bill.'}
+              </div>
+            )
           ) : section === 'financial_overview' ? (
             canViewFinance ? (
               <ClinicFinanceDashboard
-                visits={[]}
-                queueItems={completedQueueRevenue}
+                invoices={snapshot?.invoices ?? []}
+                payments={snapshot?.payments ?? []}
+                unbilledCount={unbilledVisitCount}
                 expenses={clinicExpenses}
                 onAddExpense={handleAddExpense}
                 onDeleteExpense={handleDeleteExpense}
@@ -1326,7 +1354,6 @@ export function DoctorReceptionWorkspace() {
                 onDeleteStaff={(id) => void deleteStaff(id)}
                 canManage={canManageFinance}
                 currency="IQD"
-                defaultConsultationFee={0}
               />
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">

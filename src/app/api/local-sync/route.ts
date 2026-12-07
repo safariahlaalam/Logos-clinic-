@@ -15,6 +15,7 @@ import {
   sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
 import { normalizePediatricUpdate } from '@/lib/pediatrics/validate';
+import { isBillingError, normalizeInvoiceInput, normalizePaymentInput } from '@/lib/finance/billing';
 import { sanitizeImportedPatient, type ImportedPatientInput } from '@/lib/import/normalize';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
@@ -132,6 +133,9 @@ type SyncMutationBody =
       };
     }
   | { action: 'undo_patient_import'; expectedVersion?: number; payload: { batchId?: unknown } }
+  | { action: 'create_invoice'; expectedVersion?: number; payload: unknown }
+  | { action: 'record_payment'; expectedVersion?: number; payload: unknown }
+  | { action: 'void_invoice'; expectedVersion?: number; payload: { invoiceId?: unknown; reason?: unknown } }
   | {
       action: 'import_finance';
       expectedVersion?: number;
@@ -489,6 +493,48 @@ export async function POST(req: NextRequest) {
         session: currentSession,
         snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
+    }
+
+    if (body.action === 'create_invoice' || body.action === 'record_payment' || body.action === 'void_invoice') {
+      const policy = currentSnapshot.accessPolicy;
+      const canFinance = hasClinicPermission(currentSession.role, 'manage_finances', policy);
+      const canBill = canFinance || hasClinicPermission(currentSession.role, 'manage_appointments', policy);
+      const by = (currentSession.displayName || currentSession.userId || currentSession.role).slice(0, 80);
+      const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>, result: unknown) =>
+        NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot), result });
+      try {
+        if (body.action === 'create_invoice') {
+          if (!canBill) return NextResponse.json({ ok: false, error: 'You cannot issue invoices.' }, { status: 403 });
+          const input = normalizeInvoiceInput(body.payload);
+          const r = await lanSyncStore.transaction(() => lanSyncStore.createInvoice(input, by));
+          return respond(r.snapshot, { invoiceId: r.invoice.id, number: r.invoice.number, replayed: r.replayed });
+        }
+        if (body.action === 'record_payment') {
+          const input = normalizePaymentInput(body.payload);
+          // Refunds give money back: finance managers only.
+          if (input.kind === 'refund' ? !canFinance : !canBill) {
+            return NextResponse.json(
+              { ok: false, error: input.kind === 'refund' ? 'Only doctors or administrators can refund.' : 'You cannot record payments.' },
+              { status: 403 }
+            );
+          }
+          const r = await lanSyncStore.transaction(() => lanSyncStore.recordPayment(input, by));
+          return respond(r.snapshot, { paymentId: r.payment.id, number: r.payment.number, replayed: r.replayed });
+        }
+        if (!canFinance) return NextResponse.json({ ok: false, error: 'Only doctors or administrators can void invoices.' }, { status: 403 });
+        const invoiceId = String(body.payload?.invoiceId ?? '').trim();
+        const reason = String(body.payload?.reason ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 300);
+        if (!invoiceId || reason.length < 3) {
+          return NextResponse.json({ ok: false, error: 'Invoice and a reason (3+ characters) are required.' }, { status: 400 });
+        }
+        return respond(await lanSyncStore.transaction(() => lanSyncStore.voidInvoice({ invoiceId, reason }, by)), { invoiceId });
+      } catch (err) {
+        if (isBillingError(err)) {
+          const status = err.code === 'INVALID_INVOICE' || err.code === 'INVALID_PAYMENT' ? 400 : err.code.endsWith('NOT_FOUND') ? 404 : 409;
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
+        }
+        throw err;
+      }
     }
 
     if (FINANCE_ACTIONS.has(body.action)) {
