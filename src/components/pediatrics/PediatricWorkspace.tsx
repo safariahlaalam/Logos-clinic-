@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Baby, LineChart, Footprints, Save, Loader2 } from 'lucide-react';
+import { Baby, LineChart, Footprints, Lightbulb, Save, Loader2 } from 'lucide-react';
 import type { GrowthMeasurement, PediatricProfile, UnifiedPatient } from '@/types/clinic-platform';
 import { ageInMonths, correctedAgeMonths, formatExactAge } from '@/lib/pediatrics/growth';
 import { GrowthStoryteller } from '@/components/pediatrics/GrowthStoryteller';
 import { MilestoneExplorer } from '@/components/pediatrics/MilestoneExplorer';
+import { WhyThisWorks } from '@/components/pediatrics/why/WhyThisWorks';
 
 export interface PediatricUpdatePayload {
   patientId: string;
@@ -29,7 +30,7 @@ const inputCls =
 
 export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: PediatricWorkspaceProps) {
   const isAr = language === 'ar';
-  const [tab, setTab] = useState<'growth' | 'milestones'>('growth');
+  const [tab, setTab] = useState<'growth' | 'milestones' | 'why'>('growth');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dobInput, setDobInput] = useState('');
@@ -226,10 +227,11 @@ export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: Ped
 
       {error && <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-300">{error}</p>}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {([
           ['growth', LineChart, isAr ? 'قصة النمو' : 'Growth story'],
           ['milestones', Footprints, isAr ? 'مستكشف المعالم' : 'Milestone explorer'],
+          ['why', Lightbulb, isAr ? 'لماذا ينفع هذا؟' : 'Why this works'],
         ] as const).map(([id, Icon, label]) => (
           <button
             key={id}
@@ -294,6 +296,8 @@ export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: Ped
             </div>
           )}
         </div>
+      ) : tab === 'why' ? (
+        <WhyThisWorks isAr={isAr} patient={patient} />
       ) : (
         <MilestoneExplorer
           isAr={isAr}
