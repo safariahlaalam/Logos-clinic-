@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { WalletLedger, WalletOwnerOps, type WalletSqlRunner } from '@/lib/wallet/ledger';
 import { UsageExhaustedError, UsageGate, monthPeriod } from '@/lib/wallet/gate-core';
-import { aiReserveUnits, aiUnitsForTokens, usageAlertLevel, whatsappTemplateUnits } from '@/lib/wallet/unit-rates';
+import { aiReserveUnits, aiUnitsForTokens, rateTableFromRows, usageAlertLevel, whatsappTemplateUnits } from '@/lib/wallet/unit-rates';
 import { createWalletDb } from './helpers/pglite-wallet';
 
 describe('unit rates', () => {
@@ -28,6 +28,22 @@ describe('unit rates', () => {
   it('WhatsApp templates: utility 1 unit, marketing 2', () => {
     expect(whatsappTemplateUnits('utility')).toBe(1);
     expect(whatsappTemplateUnits('marketing')).toBe(2);
+  });
+
+  it('owner rates override the defaults; fractional rates round up; bad rows are ignored', () => {
+    const table = rateTableFromRows([
+      { kind: 'ai', task: 'ai_clinical_copilot', unitsPerUse: 1.5, per1kTokens: 0.5 },
+      { kind: 'ai', task: 'default', unitsPerUse: 4, per1kTokens: 0 },
+      { kind: 'whatsapp', task: 'marketing', unitsPerUse: 3, per1kTokens: 0 },
+      { kind: 'ai', task: 'ai_autotyping', unitsPerUse: -1, per1kTokens: 0 },
+    ]);
+    expect(aiUnitsForTokens('ai_clinical_copilot', 1000, table)).toBe(2); // 1.5 + 0.5
+    expect(aiUnitsForTokens('ai_clinical_copilot', 1001, table)).toBe(3);
+    expect(aiUnitsForTokens('ai_lab_radiology', 5000, table)).toBe(4); // falls back to the owner's default
+    expect(aiUnitsForTokens('ai_autotyping', 0, table)).toBe(1); // negative row ignored, built-in rate kept
+    expect(whatsappTemplateUnits('marketing', table)).toBe(3);
+    expect(whatsappTemplateUnits('utility', table)).toBe(1);
+    expect(aiReserveUnits('ai_clinical_copilot', 500, 1500, table)).toBe(aiUnitsForTokens('ai_clinical_copilot', 2000, table));
   });
 
   it('alert levels at 80 / 90 / 100 %', () => {
@@ -168,6 +184,13 @@ describe('usage gate against the real ledger', () => {
     const b = await gate.beginWhatsApp(1, 'wa-rec-1-1');
     expect(b.reservationId).toBe(a.reservationId);
     expect((await ledger.balance('whatsapp')).held).toBe(1);
+  });
+
+  it('charges with the same owner rate table that sized the hold', async () => {
+    const table = rateTableFromRows([{ kind: 'ai', task: 'ai_clinical_copilot', unitsPerUse: 5, per1kTokens: 2 }]);
+    const c = await gate.beginAi('ai_clinical_copilot', aiReserveUnits('ai_clinical_copilot', 500, 500, table), undefined, table);
+    const b = await c.finish(1000); // 5 + 2
+    expect(b?.available).toBe(13);
   });
 
   it('if the wallet cannot be reached, paid calls are refused (never run unbilled)', async () => {

@@ -6,6 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PricingEditor } from '@/components/super-admin/PricingEditor';
+import { WalletControlRoom } from '@/components/super-admin/WalletControlRoom';
 import type { PricingConfig } from '@/lib/subscription/catalog';
 import Link from 'next/link';
 import {
@@ -617,6 +618,8 @@ export default function OwnerRoomPage() {
             }}
           />
         )}
+
+        {ownerKey && <WalletControlRoom ownerKey={ownerKey} t={t} />}
 
         {/* Audit log */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">

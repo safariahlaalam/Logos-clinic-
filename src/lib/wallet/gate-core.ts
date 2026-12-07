@@ -4,7 +4,7 @@
 
 import type { FeatureId } from '@/lib/subscription/catalog';
 import { WalletLedger, newIdempotencyKey, type WalletBalance, type WalletKind } from '@/lib/wallet/ledger';
-import { aiUnitsForTokens, usageAlertLevel } from '@/lib/wallet/unit-rates';
+import { DEFAULT_RATE_TABLE, aiUnitsForTokens, usageAlertLevel, type RateTable } from '@/lib/wallet/unit-rates';
 
 export type UsageDenialCode = 'AI_UNITS_EXHAUSTED' | 'WHATSAPP_UNITS_EXHAUSTED' | 'WALLET_UNAVAILABLE';
 
@@ -146,9 +146,12 @@ export class UsageGate {
     if (level) this.deps.onAlert(kind, level, balance);
   }
 
-  /** Holds AI units for one provider call. `finish(totalTokens)` charges by the unit rate. */
-  beginAi(feature: FeatureId | undefined, reserveUnits: number, key = newIdempotencyKey('ai')): Promise<Charge> {
-    return this.begin('ai', reserveUnits, feature, key, (tokens) => aiUnitsForTokens(feature, tokens));
+  /**
+   * Holds AI units for one provider call. `finish(totalTokens)` charges by the unit
+   * rate; pass the same rate table used to size the hold.
+   */
+  beginAi(feature: FeatureId | undefined, reserveUnits: number, key = newIdempotencyKey('ai'), rates: RateTable = DEFAULT_RATE_TABLE): Promise<Charge> {
+    return this.begin('ai', reserveUnits, feature, key, (tokens) => aiUnitsForTokens(feature, tokens, rates));
   }
 
   /** Holds units for one billable WhatsApp template. `finish(units)` when Meta accepted it. */

@@ -16,7 +16,8 @@ import {
   type PricingConfig,
 } from '@/lib/subscription/catalog';
 import type { SubscriptionPlanId } from '@/types/logos';
-import { UsageWalletCards, type WalletView } from '@/components/settings/UsageWalletCards';
+import { type WalletView } from '@/components/settings/UsageWalletCards';
+import { UsageCreditsPanel } from '@/components/settings/UsageCreditsPanel';
 
 interface Summary {
   status: 'active' | 'trial' | 'trial_expired' | 'expired' | 'none';
@@ -144,10 +145,10 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
       </div>
 
       {data.usageMode === 'wallet' && isAdmin ? (
-        <div className="space-y-2">
-          <div className="text-xs font-black text-[var(--clinic-secondary)]">{isAr ? 'الرصيد والاستخدام (بوحدات LOGOS)' : 'Usage & credits (LOGOS Units)'}</div>
-          <UsageWalletCards ai={data.wallet?.ai ?? null} whatsapp={data.wallet?.whatsapp ?? null} unavailable={Boolean(data.wallet?.error)} isAr={isAr} />
-        </div>
+        <UsageCreditsPanel
+          isAr={isAr}
+          fallback={{ ai: data.wallet?.ai ?? null, whatsapp: data.wallet?.whatsapp ?? null, unavailable: Boolean(data.wallet?.error) }}
+        />
       ) : (
       <div className="space-y-3">
         <div className="text-xs font-black text-[var(--clinic-secondary)]">{isAr ? `استهلاك هذا الشهر ${data.month ?? ''}` : `This month's usage ${data.month ?? ''}`}</div>

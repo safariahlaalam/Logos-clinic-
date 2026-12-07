@@ -1,0 +1,20 @@
+// Owner (LOGOS super admin) authentication for server routes.
+// The key comes from SUPER_ADMIN_MASTER_KEY and is sent only in the x-owner-key header.
+
+import crypto from 'node:crypto';
+import type { NextRequest } from 'next/server';
+
+export function isAuthorizedOwner(req: NextRequest): boolean {
+  // The owner key must be configured; a hard-coded fallback is only tolerated in development.
+  const configured = process.env.SUPER_ADMIN_MASTER_KEY?.trim();
+  const expectedKey = configured || (process.env.NODE_ENV === 'production' ? '' : 'LOGOS-OWNER-2026');
+  if (!expectedKey) return false;
+  // Header only: query-string secrets leak into logs and browser history.
+  const providedKey = (req.headers.get('x-owner-key') || '').trim();
+  const a = Buffer.from(providedKey);
+  const b = Buffer.from(expectedKey);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Id recorded in the wallet audit for owner actions. */
+export const OWNER_ADMIN_ID = 'logos-owner';

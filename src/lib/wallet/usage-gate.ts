@@ -14,10 +14,18 @@
 import type { FeatureId } from '@/lib/subscription/catalog';
 import { resolveSubscription } from '@/lib/subscription/entitlements';
 import { getMonthUsage, markUsageLevel, monthKey, recordWhatsAppUsage } from '@/lib/subscription/usage-store';
-import { clinicWallet, type WalletBalance, type WalletKind } from '@/lib/wallet/ledger';
+import { clinicWallet, createSupabaseWalletRunner, type WalletBalance, type WalletKind } from '@/lib/wallet/ledger';
 import { walletModeEnabled } from '@/lib/wallet/mode';
 import { UsageExhaustedError, UsageGate, makeDenial, monthPeriod, type Charge } from '@/lib/wallet/gate-core';
-import { aiReserveUnits, usageAlertLevel, whatsappTemplateUnits, type WhatsAppTemplateCategory } from '@/lib/wallet/unit-rates';
+import {
+  DEFAULT_RATE_TABLE,
+  aiReserveUnits,
+  rateTableFromRows,
+  usageAlertLevel,
+  whatsappTemplateUnits,
+  type RateTable,
+  type WhatsAppTemplateCategory,
+} from '@/lib/wallet/unit-rates';
 
 export { UsageExhaustedError } from '@/lib/wallet/gate-core';
 export type { UsageDenial } from '@/lib/wallet/gate-core';
@@ -51,6 +59,31 @@ function gate(): UsageGate {
 
 const NO_OP: Charge = { reservationId: '', finish: async () => null };
 
+const RATES_TTL_MS = 5 * 60_000;
+const rateCache = globalThis as unknown as { __logosRates?: { at: number; table: RateTable } };
+
+/** The owner's unit rates (cached 5 minutes); built-in defaults if they cannot be read. */
+export async function currentRateTable(): Promise<RateTable> {
+  const hit = rateCache.__logosRates;
+  if (hit && Date.now() - hit.at < RATES_TTL_MS) return hit.table;
+  const runner = createSupabaseWalletRunner();
+  if (!runner) return DEFAULT_RATE_TABLE;
+  try {
+    const rows = (await runner.call('logos_list_unit_rates', {})) as Array<{ kind: string; task: string; unitsPerUse: number; per1kTokens: number }>;
+    const table = rateTableFromRows(Array.isArray(rows) ? rows : []);
+    rateCache.__logosRates = { at: Date.now(), table };
+    return table;
+  } catch (err) {
+    console.warn('[LOGOS wallet] unit rates unavailable, using defaults:', err instanceof Error ? err.message : err);
+    return hit?.table ?? DEFAULT_RATE_TABLE;
+  }
+}
+
+/** Drop the cached rates (after the owner changes them on this server). */
+export function invalidateRateTable() {
+  rateCache.__logosRates = undefined;
+}
+
 /**
  * Before an AI provider call. Throws UsageExhaustedError when the clinic has no
  * units left (wallet mode). In quota mode the plan quota was already checked by
@@ -58,7 +91,10 @@ const NO_OP: Charge = { reservationId: '', finish: async () => null };
  */
 export async function beginAiCharge(feature: FeatureId | undefined, promptTokens: number, maxOutputTokens: number): Promise<Charge> {
   if (!feature || !walletModeEnabled()) return NO_OP;
-  return gate().beginAi(feature, aiReserveUnits(feature, promptTokens, maxOutputTokens));
+  const rates = await currentRateTable();
+  const units = aiReserveUnits(feature, promptTokens, maxOutputTokens, rates);
+  if (units <= 0) return NO_OP; // the owner made this feature free
+  return gate().beginAi(feature, units, undefined, rates);
 }
 
 /**
@@ -66,8 +102,13 @@ export async function beginAiCharge(feature: FeatureId | undefined, promptTokens
  * of the same delivery attempt. Throws UsageExhaustedError when nothing is left.
  */
 export async function beginWhatsAppTemplateCharge(key: string, category: WhatsAppTemplateCategory = 'utility'): Promise<Charge> {
-  const units = whatsappTemplateUnits(category);
-  if (walletModeEnabled()) return gate().beginWhatsApp(units, key);
+  if (walletModeEnabled()) {
+    const units = whatsappTemplateUnits(category, await currentRateTable());
+    if (units <= 0) return NO_OP;
+    const held = await gate().beginWhatsApp(units, key);
+    // A delivered template costs exactly the held units, whatever the caller passes.
+    return { reservationId: held.reservationId, finish: (measured, details) => held.finish(measured === null ? null : units, details) };
+  }
 
   const quota = resolveSubscription().quota.monthlyWhatsAppMessages;
   const sent = getMonthUsage(monthKey()).whatsappSent;

@@ -85,9 +85,9 @@ ready for a gateway later. D4–D6 follow the recommendations unless changed.
 ## 6. Build order (each slice ships working, tested, with no mock data)
 
 **Phase 1** (in this order):
-1. Test runner (Vitest) + wallet ledger migration + reserve/settle/release functions + concurrency tests.
-2. Wire AI routes and WhatsApp sending through reservations; zero-balance cutoff UI; 80/90/100% alerts.
-3. "Usage & Credits" page (LOGOS Units only) + owner package/rate/margin/policy editor + pending-purchase confirmation + receipts + contribution report.
+1. **Done.** Test runner (Vitest) + wallet ledger migration + reserve/settle/release functions + concurrency tests.
+2. **Done.** Wire AI routes and WhatsApp sending through reservations; zero-balance cutoff UI; 80/90/100% alerts.
+3. **Done** (needs migration 20261208000000_logos_wallet_admin.sql). "Usage & Credits" page (LOGOS Units only) + owner package/rate/margin/policy editor + pending-purchase confirmation + receipts + contribution report.
 4. Invoices and payments in the clinic document; migrate revenue to *collected* payments; receivables.
 5. True net profit, doctor/service profitability, commissions, leakage flags, 30/60/90-day forecast, break-even, Digital Twin (deterministic, with drill-downs).
 6. Settings: clinic and doctor branding, Rx templates, AI configuration centre. Import: original timestamps, PDF and DICOM metadata.

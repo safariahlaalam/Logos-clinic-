@@ -1,18 +1,19 @@
-// Runs the real wallet migration in an in-memory Postgres (PGlite) for tests.
+// Runs the real wallet migrations (in file-name order) in an in-memory Postgres (PGlite) for tests.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import type { WalletSqlRunner } from '@/lib/wallet/ledger';
 
-const MIGRATION = path.resolve(__dirname, '../../supabase/migrations/20261207000000_logos_wallet_ledger.sql');
+const MIGRATIONS_DIR = path.resolve(__dirname, '../../supabase/migrations');
+const WALLET_MIGRATIONS = ['20261207000000_logos_wallet_ledger.sql', '20261208000000_logos_wallet_admin.sql'];
 
 export async function createWalletDb() {
   const db = new PGlite();
   // Supabase's built-in roles, so the migration's grants run unchanged.
   await db.exec('create role anon; create role authenticated; create role service_role;');
-  const sql = fs.readFileSync(MIGRATION, 'utf8');
-  await db.exec(sql);
+  const sql = WALLET_MIGRATIONS.map((m) => fs.readFileSync(path.join(MIGRATIONS_DIR, m), 'utf8')).join(';\n');
+  for (const m of WALLET_MIGRATIONS) await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, m), 'utf8'));
 
   const runner: WalletSqlRunner = {
     async call(fn, args) {

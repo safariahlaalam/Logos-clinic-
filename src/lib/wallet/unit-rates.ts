@@ -29,29 +29,63 @@ export const DEFAULT_WHATSAPP_TEMPLATE_UNITS: Record<WhatsAppTemplateCategory, n
   marketing: 2,
 };
 
+/**
+ * Rates in force: the defaults above, overlaid with the owner's rows from
+ * logos_unit_rates (kind 'ai': task = feature id or 'default'; kind 'whatsapp':
+ * task = template category, unitsPerUse = units per message).
+ */
+export interface RateTable {
+  ai: Record<string, AiUnitRate>;
+  whatsapp: Record<string, number>;
+}
+
+export const DEFAULT_RATE_TABLE: RateTable = {
+  ai: { ...DEFAULT_AI_UNIT_RATES } as Record<string, AiUnitRate>,
+  whatsapp: { ...DEFAULT_WHATSAPP_TEMPLATE_UNITS },
+};
+
+export function rateTableFromRows(rows: Array<{ kind: string; task: string; unitsPerUse: number; per1kTokens: number }>): RateTable {
+  const table: RateTable = { ai: { ...DEFAULT_RATE_TABLE.ai }, whatsapp: { ...DEFAULT_RATE_TABLE.whatsapp } };
+  for (const r of rows) {
+    const base = Number(r.unitsPerUse);
+    const per1k = Number(r.per1kTokens);
+    if (!Number.isFinite(base) || base < 0 || !Number.isFinite(per1k) || per1k < 0) continue;
+    if (r.kind === 'ai') table.ai[r.task] = { base, per1kTokens: per1k };
+    else if (r.kind === 'whatsapp') table.whatsapp[r.task] = base;
+  }
+  return table;
+}
+
 /** Rough token count for a prompt (≈3 characters per token for mixed Arabic/English). */
 export function estimatePromptTokens(...parts: string[]): number {
   const chars = parts.reduce((n, p) => n + (p?.length ?? 0), 0);
   return Math.ceil(chars / 3);
 }
 
-function rateFor(feature: FeatureId | undefined): AiUnitRate {
-  return (feature && DEFAULT_AI_UNIT_RATES[feature]) || DEFAULT_AI_UNIT_RATES.default;
+function rateFor(feature: FeatureId | undefined, table: RateTable): AiUnitRate {
+  return (feature && table.ai[feature]) || table.ai.default || DEFAULT_AI_UNIT_RATES.default;
 }
 
-export function aiUnitsForTokens(feature: FeatureId | undefined, totalTokens: number): number {
-  const r = rateFor(feature);
+/** charge = ceil(base + tokens / 1000 * per1k). Never negative. */
+export function aiUnitsForTokens(feature: FeatureId | undefined, totalTokens: number, table: RateTable = DEFAULT_RATE_TABLE): number {
+  const r = rateFor(feature, table);
   const tokens = Math.max(0, Math.round(totalTokens || 0));
-  return r.base + Math.ceil((tokens / 1000) * r.per1kTokens);
+  return Math.max(0, Math.ceil(r.base + (tokens / 1000) * r.per1kTokens - 1e-9));
 }
 
 /** Units to hold before the call: the highest charge it could produce. */
-export function aiReserveUnits(feature: FeatureId | undefined, promptTokens: number, maxOutputTokens: number): number {
-  return aiUnitsForTokens(feature, Math.max(0, promptTokens) + Math.max(0, maxOutputTokens));
+export function aiReserveUnits(
+  feature: FeatureId | undefined,
+  promptTokens: number,
+  maxOutputTokens: number,
+  table: RateTable = DEFAULT_RATE_TABLE
+): number {
+  return aiUnitsForTokens(feature, Math.max(0, promptTokens) + Math.max(0, maxOutputTokens), table);
 }
 
-export function whatsappTemplateUnits(category: WhatsAppTemplateCategory = 'utility'): number {
-  return DEFAULT_WHATSAPP_TEMPLATE_UNITS[category] ?? DEFAULT_WHATSAPP_TEMPLATE_UNITS.utility;
+export function whatsappTemplateUnits(category: WhatsAppTemplateCategory = 'utility', table: RateTable = DEFAULT_RATE_TABLE): number {
+  const u = table.whatsapp[category] ?? table.whatsapp.utility ?? DEFAULT_WHATSAPP_TEMPLATE_UNITS.utility;
+  return Math.max(0, Math.ceil(u - 1e-9));
 }
 
 /**
