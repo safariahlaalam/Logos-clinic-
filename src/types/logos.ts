@@ -126,8 +126,6 @@ export interface SubscriptionPlanConfig {
  * Single source of truth for subscription pricing across catalog UI and
  * `calculateSubscriptionPrice`. Monthly: Starter 70,000 / Pro 250,000 /
  * Pro AI 350,000 / Enterprise 600,000 IQD; yearly = 12 months with a 20% discount.
- * Paid AI providers (e.g. Whisper, copilot models) are set in AI settings with
- * the clinic's own keys and are not part of these plans.
  */
 export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
   {
@@ -181,6 +179,7 @@ export const SUBSCRIPTION_PLANS_CATALOG: SubscriptionPlanConfig[] = [
       'تعدد العيادات والاختصاصات والأطباء',
       'التحليل المالي المتقدم وتقارير الأرباح',
       'دعم فني مخصص ونسخ احتياطي سحابي',
+      'أفضل نماذج الذكاء الاصطناعي المتاحة',
     ],
   },
 ];
