@@ -8,6 +8,7 @@ import {
 } from '@/types/clinic-platform';
 import { ClinicAccessPolicy, DEFAULT_ACCESS_POLICY, hasClinicPermission } from '@/lib/rbac';
 import type { PlatformRole } from '@/types/clinic-platform';
+import { duplicateKeys, foldText, type ImportedPatientInput } from '@/lib/import/normalize';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -170,6 +171,24 @@ export interface ActivityFeedItem {
   timestamp: string;
 }
 
+/** One legacy-import run (possibly sent in several chunks). Kept for undo; last 10 only. */
+export interface PatientImportBatch {
+  id: string;
+  fileName: string;
+  sourceFormat: string;
+  startedAt: string;
+  updatedAt: string;
+  by: string;
+  created: number;
+  mergedCount: number;
+  skipped: number;
+  createdIds: string[];
+  /** Before-images of patients that were filled in from the file (server-side only). */
+  merged?: Array<{ id: string; mergedAt: string; before: UnifiedPatient }>;
+  undoneAt?: string;
+  undoResult?: { removed: number; kept: number; restored: number; notRestored: number };
+}
+
 export interface ClinicSyncSnapshot {
   clinicId: string;
   clinicNameAr: string;
@@ -186,6 +205,7 @@ export interface ClinicSyncSnapshot {
   expenses: ClinicExpenseEntry[];
   /** Staff payroll records (visible only to roles with view_finances). */
   staffPayroll: ClinicStaffPayrollRecord[];
+  importBatches?: PatientImportBatch[];
 }
 
 /**
@@ -198,12 +218,15 @@ export function sanitizeSnapshotForRole(
 ): ClinicSyncSnapshot {
   const canReadClinical = hasClinicPermission(role, 'read_clinical_records', snapshot.accessPolicy);
   const canViewFinances = hasClinicPermission(role, 'view_finances', snapshot.accessPolicy);
-  if (canReadClinical && canViewFinances) return snapshot;
+  // Import before-images never leave the server.
+  const importBatches = snapshot.importBatches?.map(({ merged: _m, ...b }) => b);
+  if (canReadClinical && canViewFinances) return { ...snapshot, importBatches };
   return {
     ...snapshot,
+    importBatches: canReadClinical ? importBatches : undefined,
     patients: canReadClinical
       ? snapshot.patients
-      : snapshot.patients.map(({ pediatric: _clinical, ...rest }) => rest),
+      : snapshot.patients.map(({ pediatric: _clinical, importedNotes: _notes, ...rest }) => rest),
     encounters: canReadClinical ? snapshot.encounters : {},
     expenses: canViewFinances ? snapshot.expenses : [],
     staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
@@ -551,6 +574,180 @@ class LanSyncStoreManager {
         return next;
       }),
     });
+  }
+
+  /**
+   * Adds patients from a legacy file. Duplicates (same name + phone, same name + birth date,
+   * or same old file number) are skipped or used to fill empty fields; existing values are
+   * never overwritten. Several calls with the same batchId build one undoable batch.
+   */
+  public importPatients(input: {
+    batchId: string;
+    fileName: string;
+    sourceFormat: string;
+    by: string;
+    patients: ImportedPatientInput[];
+    duplicateMode: 'skip' | 'merge';
+    codeMode: 'new' | 'legacy';
+    whatsappConsent: boolean;
+  }): { snapshot: ClinicSyncSnapshot; created: number; merged: number; skipped: number } {
+    const now = new Date().toISOString();
+    const patients = [...this.snapshot.patients];
+    const byKey = new Map<string, number>();
+    patients.forEach((p, i) => duplicateKeys(p).forEach((k) => byKey.set(k, i)));
+    const codes = new Set(patients.map((p) => p.patientCode));
+    let nextNum = 10455 + patients.length;
+    for (const c of codes) {
+      const m = c.match(/^LG-(\d+)$/);
+      if (m) nextNum = Math.max(nextNum, Number(m[1]) + 1);
+    }
+    const newCode = () => {
+      while (codes.has(`LG-${nextNum}`)) nextNum++;
+      const c = `LG-${nextNum++}`;
+      codes.add(c);
+      return c;
+    };
+    const batches = [...(this.snapshot.importBatches ?? [])];
+    let batch = batches.find((b) => b.id === input.batchId);
+    if (batch?.undoneAt) throw new Error('This import was already undone.');
+    if (!batch) {
+      batch = { id: input.batchId, fileName: input.fileName.slice(0, 200), sourceFormat: input.sourceFormat.slice(0, 60), startedAt: now, updatedAt: now, by: input.by, created: 0, mergedCount: 0, skipped: 0, createdIds: [], merged: [] };
+      batches.unshift(batch);
+    } else {
+      batch = { ...batch, createdIds: [...batch.createdIds], merged: [...(batch.merged ?? [])] };
+      batches[batches.findIndex((b) => b.id === input.batchId)] = batch;
+    }
+    const mergeList = (a: string[], b: string[]) => {
+      const seen = new Set(a.map(foldText));
+      return [...a, ...b.filter((x) => !seen.has(foldText(x)) && seen.add(foldText(x)))];
+    };
+    let created = 0, merged = 0, skipped = 0;
+    input.patients.forEach((p, idx) => {
+      const keys = duplicateKeys(p);
+      const hit = keys.map((k) => byKey.get(k)).find((i) => i !== undefined);
+      if (hit !== undefined) {
+        if (input.duplicateMode === 'skip') {
+          skipped++;
+          return;
+        }
+        const before = patients[hit];
+        const after: UnifiedPatient = { ...before, updatedAt: now };
+        if (!after.phone && p.phone) after.phone = p.phone;
+        if (!after.dateOfBirth && p.dateOfBirth) after.dateOfBirth = p.dateOfBirth;
+        if (after.age === undefined && !after.dateOfBirth && p.age !== undefined) { after.age = p.age; after.ageUnit = p.ageUnit ?? 'years'; }
+        if (!after.gender && p.gender) after.gender = p.gender;
+        if (!after.bloodGroup && p.bloodGroup) after.bloodGroup = p.bloodGroup;
+        if (after.weightKg === undefined && p.weightKg !== undefined) after.weightKg = p.weightKg;
+        if (!after.address && p.address) after.address = p.address;
+        if (!after.legacyId && p.legacyId) after.legacyId = p.legacyId;
+        if (!after.lastVisitDate && p.lastVisitDate) after.lastVisitDate = p.lastVisitDate;
+        after.allergies = mergeList(after.allergies, p.allergies);
+        after.chronicConditions = mergeList(after.chronicConditions, p.chronicConditions);
+        after.currentMedications = mergeList(after.currentMedications, p.currentMedications);
+        if (p.notes && !(after.importedNotes ?? '').includes(p.notes)) after.importedNotes = [after.importedNotes, p.notes].filter(Boolean).join('\n---\n').slice(0, 8000);
+        if (JSON.stringify({ ...after, updatedAt: before.updatedAt }) === JSON.stringify(before)) {
+          skipped++;
+          return;
+        }
+        patients[hit] = after;
+        if (!batch!.createdIds.includes(before.id) && !batch!.merged!.some((m) => m.id === before.id)) batch!.merged!.push({ id: before.id, mergedAt: now, before });
+        else batch!.merged = batch!.merged!.map((m) => (m.id === before.id ? { ...m, mergedAt: now } : m));
+        merged++;
+        return;
+      }
+      const legacyCode = input.codeMode === 'legacy' && p.legacyId && /^[\w-]{1,20}$/.test(p.legacyId) && !codes.has(p.legacyId) ? p.legacyId : null;
+      if (legacyCode) codes.add(legacyCode);
+      const patient: UnifiedPatient = {
+        id: `pat-imp-${input.batchId.slice(-8)}-${batch!.created + created + 1}-${idx}`,
+        patientCode: legacyCode ?? newCode(),
+        clinicId: this.snapshot.clinicId,
+        fullName: p.fullName,
+        phone: p.phone ?? '',
+        whatsappConsent: input.whatsappConsent && Boolean(p.phone),
+        preferredLanguage: 'ar',
+        age: p.dateOfBirth ? undefined : p.age,
+        ageUnit: p.dateOfBirth ? undefined : p.ageUnit,
+        gender: p.gender,
+        weightKg: p.weightKg,
+        bloodGroup: p.bloodGroup,
+        allergies: p.allergies,
+        chronicConditions: p.chronicConditions,
+        currentMedications: p.currentMedications,
+        dateOfBirth: p.dateOfBirth,
+        address: p.address,
+        legacyId: p.legacyId,
+        lastVisitDate: p.lastVisitDate,
+        importedNotes: p.notes,
+        importBatchId: input.batchId,
+        createdAt: now,
+        updatedAt: now,
+      };
+      for (const k of Object.keys(patient) as Array<keyof UnifiedPatient>) if (patient[k] === undefined) delete patient[k];
+      patients.push(patient);
+      keys.forEach((k) => byKey.set(k, patients.length - 1));
+      batch!.createdIds.push(patient.id);
+      created++;
+    });
+    batch.created += created;
+    batch.mergedCount += merged;
+    batch.skipped += skipped;
+    batch.updatedAt = now;
+    const snapshot = this.commit({
+      ...this.snapshot,
+      patients,
+      importBatches: batches.slice(0, 10),
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: `استيراد من ${batch.fileName}: ${created} جديد، ${merged} دُمج، ${skipped} تُخطي`,
+        messageEn: `Import from ${batch.fileName}: ${created} new, ${merged} merged, ${skipped} skipped`,
+      }),
+    });
+    return { snapshot, created, merged, skipped };
+  }
+
+  /**
+   * Undoes an import batch: removes the patients it created unless they have been used since
+   * (appointments or encounters), and restores filled-in patients not edited since.
+   */
+  public undoPatientImport(batchId: string): { snapshot: ClinicSyncSnapshot; result: NonNullable<PatientImportBatch['undoResult']> } {
+    const batches = [...(this.snapshot.importBatches ?? [])];
+    const i = batches.findIndex((b) => b.id === batchId);
+    if (i < 0) throw new Error('Import batch not found.');
+    const batch = batches[i];
+    if (batch.undoneAt) throw new Error('This import was already undone.');
+    const used = new Set<string>([
+      ...this.snapshot.appointments.map((a) => a.patientId),
+      ...Object.values(this.snapshot.encounters).map((e) => e.patientId),
+    ]);
+    const createdSet = new Set(batch.createdIds);
+    const restoreMap = new Map((batch.merged ?? []).map((m) => [m.id, m]));
+    let removed = 0, kept = 0, restored = 0, notRestored = 0;
+    const patients = this.snapshot.patients.flatMap((p) => {
+      if (createdSet.has(p.id)) {
+        if (used.has(p.id)) { kept++; return [p]; }
+        removed++;
+        return [];
+      }
+      const m = restoreMap.get(p.id);
+      if (m) {
+        if (p.updatedAt === m.mergedAt) { restored++; return [m.before]; }
+        notRestored++;
+      }
+      return [p];
+    });
+    const result = { removed, kept, restored, notRestored };
+    batches[i] = { ...batch, merged: [], undoneAt: new Date().toISOString(), undoResult: result };
+    const snapshot = this.commit({
+      ...this.snapshot,
+      patients,
+      importBatches: batches,
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: `تراجع عن استيراد ${batch.fileName}: حُذف ${removed}، أُعيد ${restored}`,
+        messageEn: `Undid import ${batch.fileName}: removed ${removed}, restored ${restored}`,
+      }),
+    });
+    return { snapshot, result };
   }
 
   public saveEncounterDraft(draft: ClinicalEncounterDraft): ClinicSyncSnapshot {

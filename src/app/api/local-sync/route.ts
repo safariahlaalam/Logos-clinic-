@@ -15,6 +15,7 @@ import {
   sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
 import { normalizePediatricUpdate } from '@/lib/pediatrics/validate';
+import { sanitizeImportedPatient, type ImportedPatientInput } from '@/lib/import/normalize';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
@@ -118,6 +119,20 @@ type SyncMutationBody =
   | { action: 'delete_staff'; expectedVersion?: number; payload: { id: string } }
   | { action: 'update_patient_pediatrics'; expectedVersion?: number; payload: unknown }
   | {
+      action: 'import_patients';
+      expectedVersion?: number;
+      payload: {
+        batchId?: unknown;
+        fileName?: unknown;
+        sourceFormat?: unknown;
+        patients?: unknown;
+        duplicateMode?: unknown;
+        codeMode?: unknown;
+        whatsappConsent?: unknown;
+      };
+    }
+  | { action: 'undo_patient_import'; expectedVersion?: number; payload: { batchId?: unknown } }
+  | {
       action: 'import_finance';
       expectedVersion?: number;
       payload: { expenses?: unknown[]; staff?: unknown[] };
@@ -131,6 +146,8 @@ const FINANCE_ACTIONS = new Set([
   'import_finance',
 ]);
 const MAX_IMPORT_RECORDS = 5000;
+/** Patients per import request; the client sends large files in chunks of this size. */
+const MAX_PATIENT_IMPORT_CHUNK = 1000;
 
 
 export async function GET() {
@@ -387,6 +404,66 @@ export async function POST(req: NextRequest) {
         session: currentSession,
         snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
+    }
+
+    if (body.action === 'import_patients' || body.action === 'undo_patient_import') {
+      if (!hasClinicPermission(currentSession.role, 'write_clinical_records', currentSnapshot.accessPolicy)) {
+        return NextResponse.json(
+          { ok: false, error: 'Only authorized doctors can import or undo patient imports.' },
+          { status: 403 }
+        );
+      }
+      const batchId = typeof body.payload?.batchId === 'string' ? body.payload.batchId.trim() : '';
+      if (!/^imp-[a-z0-9-]{6,60}$/.test(batchId)) {
+        return NextResponse.json({ ok: false, error: 'Invalid import batch id.' }, { status: 400 });
+      }
+      try {
+        if (body.action === 'undo_patient_import') {
+          const { snapshot, result } = await lanSyncStore.transaction(() => lanSyncStore.undoPatientImport(batchId));
+          return NextResponse.json({ ok: true, session: currentSession, result, snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot) });
+        }
+        const p = body.payload;
+        const rawPatients = Array.isArray(p.patients) ? p.patients : null;
+        if (!rawPatients || rawPatients.length === 0 || rawPatients.length > MAX_PATIENT_IMPORT_CHUNK) {
+          return NextResponse.json(
+            { ok: false, error: `Send between 1 and ${MAX_PATIENT_IMPORT_CHUNK} patients per request.` },
+            { status: 400 }
+          );
+        }
+        const patients: ImportedPatientInput[] = [];
+        let rejected = 0;
+        for (const r of rawPatients) {
+          try {
+            patients.push(sanitizeImportedPatient(r));
+          } catch {
+            rejected++;
+          }
+        }
+        const { snapshot, created, merged, skipped } = await lanSyncStore.transaction(() =>
+          lanSyncStore.importPatients({
+            batchId,
+            fileName: typeof p.fileName === 'string' && p.fileName.trim() ? p.fileName.trim() : 'file',
+            sourceFormat: typeof p.sourceFormat === 'string' ? p.sourceFormat : '',
+            by: currentSession.displayName || currentSession.role,
+            patients,
+            duplicateMode: p.duplicateMode === 'merge' ? 'merge' : 'skip',
+            codeMode: p.codeMode === 'legacy' ? 'legacy' : 'new',
+            whatsappConsent: p.whatsappConsent === true,
+          })
+        );
+        return NextResponse.json({
+          ok: true,
+          session: currentSession,
+          result: { created, merged, skipped, rejected },
+          snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot),
+        });
+      } catch (err) {
+        if (storageErrorResponse(err)) throw err;
+        return NextResponse.json(
+          { ok: false, error: err instanceof Error ? err.message : 'Import failed.' },
+          { status: 400 }
+        );
+      }
     }
 
     if (body.action === 'update_settings') {

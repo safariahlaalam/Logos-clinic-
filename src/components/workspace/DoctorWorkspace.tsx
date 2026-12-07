@@ -42,6 +42,7 @@ import {
   X,
   XCircle,
   Baby,
+  FileUp,
 } from 'lucide-react';
 import { LogosVisualIdentity } from '@/components/LogosVisualIdentity';
 import {
@@ -55,6 +56,7 @@ import {
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
+import { ImportCenter } from '@/components/import/ImportCenter';
 import {
   AppointmentQueueStatus,
   PlatformRole,
@@ -91,6 +93,7 @@ type WorkspaceSection =
   | 'pediatrics'
   | 'financial_overview'
   | 'whatsapp_automation'
+  | 'import_legacy'
   | 'settings';
 
 const SPECIALTIES = [
@@ -151,6 +154,8 @@ export function DoctorReceptionWorkspace() {
     deleteStaff,
     importFinance,
     updatePatientPediatrics,
+    importPatients,
+    undoPatientImport,
     switchRole,
   } = useClinicRealtimeSync();
 
@@ -856,6 +861,24 @@ export function DoctorReceptionWorkspace() {
             </button>
           )}
 
+          {canWritePediatrics && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('import_legacy');
+                setMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'import_legacy'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <FileUp className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'استيراد من النظام القديم' : 'Import from old system'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -1234,6 +1257,15 @@ export function DoctorReceptionWorkspace() {
                 </div>
               </div>
             </div>
+          ) : section === 'import_legacy' ? (
+            <ImportCenter
+              language={language}
+              canImport={canWritePediatrics}
+              patients={snapshot?.patients ?? []}
+              batches={snapshot?.importBatches ?? []}
+              onImport={importPatients}
+              onUndo={undoPatientImport}
+            />
           ) : section === 'pediatrics' ? (
             <PediatricWorkspace
               patient={activePatient}

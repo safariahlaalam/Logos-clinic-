@@ -74,6 +74,15 @@ export interface UnifiedPatient {
   dateOfBirth?: string;
   /** Longitudinal pediatric record (growth and development across visits). Clinical data. */
   pediatric?: PediatricProfile;
+  address?: string;
+  /** File number in the clinic's previous system (imported). */
+  legacyId?: string;
+  /** YYYY-MM-DD of the last visit recorded in the previous system. */
+  lastVisitDate?: string;
+  /** Free-text notes brought over from the previous system. Clinical data. */
+  importedNotes?: string;
+  /** Import batch that created this patient (for undo). */
+  importBatchId?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ImportedPatientInput } from '@/lib/import/normalize';
 import type {
   ClinicalEncounterDraft,
   ClinicExpenseEntry,
@@ -197,7 +198,7 @@ export function useClinicRealtimeSync() {
     async (
       body: Record<string, unknown>,
       options?: { queueIfOffline?: boolean }
-    ): Promise<{ ok: boolean; error?: string; snapshot?: ClinicSyncSnapshot }> => {
+    ): Promise<{ ok: boolean; error?: string; snapshot?: ClinicSyncSnapshot; result?: unknown }> => {
       try {
         const res = await fetch('/api/local-sync', {
           method: 'POST',
@@ -228,7 +229,7 @@ export function useClinicRealtimeSync() {
             return { ok: false, error: retryData.error };
           }
           setLastError(null);
-          return { ok: true, snapshot: retryData.snapshot };
+          return { ok: true, snapshot: retryData.snapshot, result: retryData.result };
         }
 
         if (!res.ok) {
@@ -239,7 +240,7 @@ export function useClinicRealtimeSync() {
         if (data.snapshot) persistSnapshotLocally(data.snapshot);
         if (data.session) setSession(data.session);
         setLastError(null);
-        return { ok: true, snapshot: data.snapshot };
+        return { ok: true, snapshot: data.snapshot, result: data.result };
       } catch {
         setConnectionState('offline');
         if (options?.queueIfOffline !== false) {
@@ -343,6 +344,30 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  const importPatients = useCallback(
+    async (payload: {
+      batchId: string;
+      fileName: string;
+      sourceFormat: string;
+      patients: ImportedPatientInput[];
+      duplicateMode: 'skip' | 'merge';
+      codeMode: 'new' | 'legacy';
+      whatsappConsent: boolean;
+    }) => {
+      const res = await sendMutation({ action: 'import_patients', payload }, { queueIfOffline: false });
+      return { ...res, result: res.result as { created: number; merged: number; skipped: number; rejected: number } | undefined };
+    },
+    [sendMutation]
+  );
+
+  const undoPatientImport = useCallback(
+    async (batchId: string) => {
+      const res = await sendMutation({ action: 'undo_patient_import', payload: { batchId } }, { queueIfOffline: false });
+      return { ...res, result: res.result as { removed: number; kept: number; restored: number; notRestored: number } | undefined };
+    },
+    [sendMutation]
+  );
+
   const switchRole = useCallback(
     (role: PlatformRole, pin: string, displayName?: string) =>
       sendMutation(
@@ -371,6 +396,8 @@ export function useClinicRealtimeSync() {
     deleteStaff,
     importFinance,
     updatePatientPediatrics,
+    importPatients,
+    undoPatientImport,
     switchRole,
   };
 }
