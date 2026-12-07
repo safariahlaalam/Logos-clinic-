@@ -20,6 +20,7 @@ import {
   type InvoiceInput,
   type PaymentInput,
 } from '@/lib/finance/billing';
+import type { ClinicService, CommissionRule } from '@/lib/finance/price-list';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -224,6 +225,10 @@ export interface ClinicSyncSnapshot {
   /** Last issued invoice / receipt numbers. */
   invoiceCounter?: number;
   paymentCounter?: number;
+  /** Price list. Direct costs are stripped for roles without view_finances. */
+  services?: ClinicService[];
+  /** Doctor commission rules, versioned by effective date (view_finances only). */
+  commissionRules?: CommissionRule[];
 }
 
 /**
@@ -251,8 +256,14 @@ export function sanitizeSnapshotForRole(
     encounters: canReadClinical ? snapshot.encounters : {},
     expenses: canViewFinances ? snapshot.expenses : [],
     staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
-    invoices: canBill ? snapshot.invoices : [],
+    invoices: !canBill
+      ? []
+      : canViewFinances
+        ? snapshot.invoices
+        : snapshot.invoices?.map((i) => ({ ...i, lines: i.lines.map(({ directCostIqd: _c, ...l }) => l) })),
     payments: canBill ? snapshot.payments : [],
+    services: canViewFinances ? snapshot.services : snapshot.services?.map(({ directCostIqd: _c, ...s }) => s),
+    commissionRules: canViewFinances ? snapshot.commissionRules : [],
   };
 }
 
@@ -873,6 +884,14 @@ class LanSyncStoreManager {
         throw new BillingError('INVALID_INVOICE', 'This visit already has an invoice.');
       }
     }
+    // Direct costs come from the price list at the moment of issue, never from the client.
+    const services = new Map((this.snapshot.services ?? []).map((s) => [s.id, s]));
+    const lines = input.lines.map((l) => {
+      if (!l.serviceId) return l;
+      const svc = services.get(l.serviceId);
+      if (!svc) throw new BillingError('INVALID_INVOICE', 'A line refers to a service that is not in the price list.');
+      return svc.directCostIqd ? { ...l, directCostIqd: svc.directCostIqd } : l;
+    });
     const counter = (this.snapshot.invoiceCounter ?? 0) + 1;
     const invoice: ClinicInvoice = {
       id: input.id,
@@ -881,8 +900,9 @@ class LanSyncStoreManager {
       patientName: patient.fullName,
       patientCode: patient.patientCode,
       appointmentId: input.appointmentId,
+      ...(input.practitioner ? { practitioner: input.practitioner } : {}),
       date: input.date,
-      lines: input.lines,
+      lines,
       discountIqd: input.discountIqd,
       totalIqd: Math.max(0, invoiceSubtotal(input.lines) - input.discountIqd),
       status: 'issued',
@@ -922,6 +942,25 @@ class LanSyncStoreManager {
     };
     const snapshot = this.commit({ ...this.snapshot, payments: [payment, ...payments], paymentCounter: counter });
     return { snapshot, payment, replayed: false };
+  }
+
+  /** Adds or edits a price-list service (validated with normalizeServiceInput). */
+  public upsertService(input: Omit<ClinicService, 'updatedAt'>): ClinicSyncSnapshot {
+    const list = this.snapshot.services ?? [];
+    const now = new Date().toISOString();
+    const duplicate = list.find((s) => s.id !== input.id && s.active && input.active && s.name.trim().toLowerCase() === input.name.trim().toLowerCase());
+    if (duplicate) throw new BillingError('INVALID_INVOICE', 'Another active service already has this name.');
+    const next: ClinicService = { ...input, updatedAt: now };
+    const exists = list.some((s) => s.id === input.id);
+    return this.commit({ ...this.snapshot, services: exists ? list.map((s) => (s.id === input.id ? next : s)) : [...list, next] });
+  }
+
+  /** Adds or edits a commission rule (validated with normalizeCommissionRuleInput). */
+  public upsertCommissionRule(input: Omit<CommissionRule, 'updatedAt'>): ClinicSyncSnapshot {
+    const list = this.snapshot.commissionRules ?? [];
+    const next: CommissionRule = { ...input, updatedAt: new Date().toISOString() };
+    const exists = list.some((r) => r.id === input.id);
+    return this.commit({ ...this.snapshot, commissionRules: exists ? list.map((r) => (r.id === input.id ? next : r)) : [...list, next] });
   }
 
   public voidInvoice(input: { invoiceId: string; reason: string }, by: string): ClinicSyncSnapshot {

@@ -16,6 +16,7 @@ import {
 } from '@/lib/lan-sync-store';
 import { normalizePediatricUpdate } from '@/lib/pediatrics/validate';
 import { isBillingError, normalizeInvoiceInput, normalizePaymentInput } from '@/lib/finance/billing';
+import { normalizeCommissionRuleInput, normalizeServiceInput } from '@/lib/finance/price-list';
 import { sanitizeImportedPatient, type ImportedPatientInput } from '@/lib/import/normalize';
 import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
@@ -136,6 +137,8 @@ type SyncMutationBody =
   | { action: 'create_invoice'; expectedVersion?: number; payload: unknown }
   | { action: 'record_payment'; expectedVersion?: number; payload: unknown }
   | { action: 'void_invoice'; expectedVersion?: number; payload: { invoiceId?: unknown; reason?: unknown } }
+  | { action: 'upsert_service'; expectedVersion?: number; payload: unknown }
+  | { action: 'upsert_commission_rule'; expectedVersion?: number; payload: unknown }
   | {
       action: 'import_finance';
       expectedVersion?: number;
@@ -495,7 +498,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (body.action === 'create_invoice' || body.action === 'record_payment' || body.action === 'void_invoice') {
+    if (
+      body.action === 'create_invoice' ||
+      body.action === 'record_payment' ||
+      body.action === 'void_invoice' ||
+      body.action === 'upsert_service' ||
+      body.action === 'upsert_commission_rule'
+    ) {
       const policy = currentSnapshot.accessPolicy;
       const canFinance = hasClinicPermission(currentSession.role, 'manage_finances', policy);
       const canBill = canFinance || hasClinicPermission(currentSession.role, 'manage_appointments', policy);
@@ -503,6 +512,17 @@ export async function POST(req: NextRequest) {
       const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>, result: unknown) =>
         NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot), result });
       try {
+        if (body.action === 'upsert_service' || body.action === 'upsert_commission_rule') {
+          if (!canFinance) {
+            return NextResponse.json({ ok: false, error: 'Only doctors or administrators can edit prices and commissions.' }, { status: 403 });
+          }
+          if (body.action === 'upsert_service') {
+            const input = normalizeServiceInput(body.payload);
+            return respond(await lanSyncStore.transaction(() => lanSyncStore.upsertService(input)), { serviceId: input.id });
+          }
+          const input = normalizeCommissionRuleInput(body.payload);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.upsertCommissionRule(input)), { ruleId: input.id });
+        }
         if (body.action === 'create_invoice') {
           if (!canBill) return NextResponse.json({ ok: false, error: 'You cannot issue invoices.' }, { status: 403 });
           const input = normalizeInvoiceInput(body.payload);

@@ -213,6 +213,49 @@ describe('clinic store billing (real store, temporary data folder)', () => {
     expect(after.invoiceCounter).toBe(2);
     expect(after.paymentCounter).toBe(3);
   });
+
+  it('copies direct cost from the price list (never from the client) and hides it from reception', async () => {
+    const { sanitizeSnapshotForRole } = await import('@/lib/lan-sync-store');
+    await store.transaction(() =>
+      store.upsertService({ id: 'svc-test-1', name: 'Root canal', kind: 'procedure', priceIqd: 90000, directCostIqd: 15000, active: true })
+    );
+    await store.transaction(() =>
+      store.upsertCommissionRule({ id: 'rule-test-1', practitioner: 'Dr Sara', percent: 30, basis: 'collected', kinds: [], effectiveFrom: '2026-01-01', active: true })
+    );
+    const raw = {
+      id: 'inv-test-svc',
+      patientId,
+      practitioner: 'Dr Sara',
+      date: '2026-12-07',
+      lines: [{ kind: 'procedure', description: 'Root canal', quantity: 2, unitPriceIqd: 90000, serviceId: 'svc-test-1', directCostIqd: 1 }],
+      discountIqd: 0,
+    };
+    const r = await store.transaction(() => store.createInvoice(normalizeInvoiceInput(raw), 'x'));
+    expect(r.invoice.lines[0].directCostIqd).toBe(15000);
+    expect(r.invoice.practitioner).toBe('Dr Sara');
+    // Editing the price list later does not rewrite the issued invoice.
+    await store.transaction(() =>
+      store.upsertService({ id: 'svc-test-1', name: 'Root canal', kind: 'procedure', priceIqd: 95000, directCostIqd: 20000, active: true })
+    );
+    const stored = store.getSnapshot().invoices!.find((i) => i.id === 'inv-test-svc')!;
+    expect(stored.lines[0].directCostIqd).toBe(15000);
+
+    const sec = sanitizeSnapshotForRole('secretary', store.getSnapshot());
+    expect(sec.services?.[0]).not.toHaveProperty('directCostIqd');
+    expect(sec.services?.[0].priceIqd).toBe(95000);
+    expect(sec.invoices!.find((i) => i.id === 'inv-test-svc')!.lines[0]).not.toHaveProperty('directCostIqd');
+    expect(sec.commissionRules).toEqual([]);
+    const doc = sanitizeSnapshotForRole('doctor', store.getSnapshot());
+    expect(doc.commissionRules).toHaveLength(1);
+    expect(doc.services?.[0].directCostIqd).toBe(20000);
+
+    await expect(
+      store.transaction(() => store.createInvoice(normalizeInvoiceInput({ ...raw, id: 'inv-test-bad', lines: [{ ...raw.lines[0], serviceId: 'svc-missing' }] }), 'x'))
+    ).rejects.toThrow(/price list/);
+    await expect(
+      store.transaction(() => store.upsertService({ id: 'svc-test-2', name: 'root canal', kind: 'procedure', priceIqd: 1, directCostIqd: 0, active: true }))
+    ).rejects.toThrow(/same name|already has this name/);
+  });
 });
 
 describe('isBillingError', () => {

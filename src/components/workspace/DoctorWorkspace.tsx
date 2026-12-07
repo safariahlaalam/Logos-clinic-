@@ -14,6 +14,7 @@ import {
   Clock,
   DollarSign,
   Receipt,
+  Calculator,
   FileText,
   FlaskConical,
   Languages,
@@ -82,6 +83,7 @@ import type { ClinicExpenseRecord, ClinicalVisit, SpecialtyId } from '@/types/lo
 import { Anatomy3DLoader } from '@/components/anatomy/Anatomy3DLoader';
 import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard';
 import { BillingPanel } from '@/components/finance/BillingPanel';
+import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { unbilledVisits } from '@/lib/finance/billing';
 
 // Keys used by older builds that kept finance data in the browser only.
@@ -97,6 +99,7 @@ type WorkspaceSection =
   | 'pediatrics'
   | 'financial_overview'
   | 'billing'
+  | 'profit_insights'
   | 'whatsapp_automation'
   | 'import_legacy'
   | 'settings';
@@ -165,6 +168,8 @@ export function DoctorReceptionWorkspace() {
     createInvoice,
     recordPayment,
     voidInvoice,
+    upsertService,
+    upsertCommissionRule,
   } = useClinicRealtimeSync();
 
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
@@ -391,6 +396,17 @@ export function DoctorReceptionWorkspace() {
   // view_finances.
   const clinicExpenses: ClinicExpenseRecord[] = snapshot?.expenses ?? [];
   const clinicStaffPayroll = snapshot?.staffPayroll ?? [];
+  const monthlyPayrollIqd = clinicStaffPayroll.reduce(
+    (sum, s) => sum + (Number(s.baseSalary) || 0) + (Number(s.bonusOrDeduction) || 0),
+    0
+  );
+  // Doctor names offered on invoices: from commission rules and earlier invoices.
+  const practitionerNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const r of snapshot?.commissionRules ?? []) if (r.active) names.set(r.practitioner.toLowerCase(), r.practitioner);
+    for (const i of snapshot?.invoices ?? []) if (i.practitioner) names.set(i.practitioner.toLowerCase(), i.practitioner);
+    return Array.from(names.values()).sort();
+  }, [snapshot?.commissionRules, snapshot?.invoices]);
   const handleAddExpense = (expense: Omit<ClinicExpenseRecord, 'id'>) => {
     void addExpense({
       title: expense.title,
@@ -849,6 +865,24 @@ export function DoctorReceptionWorkspace() {
             >
               <Receipt className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'الفواتير والمدفوعات' : 'Billing & Payments'}</span>
+            </button>
+          )}
+
+          {canViewFinance && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('profit_insights');
+                setMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'profit_insights'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <Calculator className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'الأرباح والتوقعات' : 'Profit & Forecast'}</span>
             </button>
           )}
 
@@ -1331,6 +1365,8 @@ export function DoctorReceptionWorkspace() {
                 invoices={snapshot.invoices ?? []}
                 payments={snapshot.payments ?? []}
                 canFinance={canManageFinance}
+                services={snapshot.services ?? []}
+                practitioners={practitionerNames}
                 createInvoice={createInvoice}
                 recordPayment={recordPayment}
                 voidInvoice={voidInvoice}
@@ -1338,6 +1374,26 @@ export function DoctorReceptionWorkspace() {
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
                 {isAr ? 'لا تملك صلاحية الفوترة.' : 'You do not have permission to bill.'}
+              </div>
+            )
+          ) : section === 'profit_insights' ? (
+            canViewFinance && snapshot ? (
+              <ProfitInsightsPanel
+                isAr={isAr}
+                invoices={snapshot.invoices ?? []}
+                payments={snapshot.payments ?? []}
+                expenses={clinicExpenses}
+                appointments={snapshot.appointments}
+                services={snapshot.services ?? []}
+                rules={snapshot.commissionRules ?? []}
+                monthlyPayrollIqd={monthlyPayrollIqd}
+                canManage={canManageFinance}
+                upsertService={upsertService}
+                upsertCommissionRule={upsertCommissionRule}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
+                {isAr ? 'لا تملك صلاحية عرض البيانات المالية.' : 'You do not have permission to view finances.'}
               </div>
             )
           ) : section === 'financial_overview' ? (

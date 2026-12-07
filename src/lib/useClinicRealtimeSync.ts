@@ -375,8 +375,9 @@ export function useClinicRealtimeSync() {
       id: string;
       patientId: string;
       appointmentId?: string;
+      practitioner?: string;
       date: string;
-      lines: Array<{ id?: string; kind: string; description: string; quantity: number; unitPriceIqd: number }>;
+      lines: Array<{ id?: string; kind: string; description: string; quantity: number; unitPriceIqd: number; serviceId?: string }>;
       discountIqd: number;
       notes?: string;
     }) => {
@@ -408,6 +409,19 @@ export function useClinicRealtimeSync() {
       const res = await sendMutation({ action: 'void_invoice', payload: { invoiceId, reason } }, { queueIfOffline: false });
       return { ...res, result: res.result as { invoiceId: string } | undefined };
     },
+    [sendMutation]
+  );
+
+  // Price list and commission rules (finance managers only; never queued offline).
+  const upsertService = useCallback(
+    (payload: { id: string; name: string; kind: string; priceIqd: number; directCostIqd: number; active: boolean }) =>
+      sendMutation({ action: 'upsert_service', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const upsertCommissionRule = useCallback(
+    (payload: { id: string; practitioner: string; percent: number; basis: string; kinds: string[]; effectiveFrom: string; active: boolean }) =>
+      sendMutation({ action: 'upsert_commission_rule', payload }, { queueIfOffline: false }),
     [sendMutation]
   );
 
@@ -444,6 +458,8 @@ export function useClinicRealtimeSync() {
     createInvoice,
     recordPayment,
     voidInvoice,
+    upsertService,
+    upsertCommissionRule,
     switchRole,
   };
 }

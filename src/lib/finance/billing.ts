@@ -19,6 +19,14 @@ export interface ClinicInvoiceLine {
   description: string;
   quantity: number;
   unitPriceIqd: number;
+  /** Price-list service this line came from (optional). */
+  serviceId?: string;
+  /**
+   * Direct cost per unit (materials, lab fees) copied from the price list when
+   * the invoice was issued, so later price-list edits never rewrite history.
+   * Set by the server only; hidden from roles without view_finances.
+   */
+  directCostIqd?: number;
 }
 
 export interface ClinicInvoice {
@@ -29,6 +37,8 @@ export interface ClinicInvoice {
   patientName: string;
   patientCode: string;
   appointmentId?: string;
+  /** Doctor/practitioner credited for commission and profitability (optional). */
+  practitioner?: string;
   /** Service date, YYYY-MM-DD. */
   date: string;
   lines: ClinicInvoiceLine[];
@@ -111,25 +121,25 @@ export function isBillingError(err: unknown): err is BillingError {
 export const LINE_KINDS: readonly InvoiceLineKind[] = ['consultation', 'follow_up', 'procedure', 'lab', 'radiology', 'medication', 'other'];
 export const PAYMENT_METHODS: readonly PaymentMethod[] = ['cash', 'card', 'zaincash', 'qicard', 'bank_transfer', 'other'];
 
-const MAX_AMOUNT = 1_000_000_000; // 1 billion IQD per line / payment
+export const MAX_AMOUNT = 1_000_000_000; // 1 billion IQD per line / payment
 const MAX_LINES = 50;
-const ID_RE = /^[A-Za-z0-9_-]{6,80}$/;
+export const ID_RE = /^[A-Za-z0-9_-]{6,80}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function text(value: unknown, max: number): string {
+export function text(value: unknown, max: number): string {
   return String(value ?? '')
     .replace(/[\u0000-\u001f]+/g, ' ')
     .trim()
     .slice(0, max);
 }
 
-function wholeIqd(value: unknown, max = MAX_AMOUNT): number | null {
+export function wholeIqd(value: unknown, max = MAX_AMOUNT): number | null {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0 || n > max || Math.round(n) !== n) return null;
   return n;
 }
 
-function validDate(value: unknown): string | null {
+export function validDate(value: unknown): string | null {
   const s = String(value ?? '').slice(0, 10);
   if (!DATE_RE.test(s)) return null;
   const d = new Date(`${s}T00:00:00Z`);
@@ -144,6 +154,7 @@ export interface InvoiceInput {
   id: string;
   patientId: string;
   appointmentId?: string;
+  practitioner?: string;
   date: string;
   lines: ClinicInvoiceLine[];
   discountIqd: number;
@@ -175,14 +186,17 @@ export function normalizeInvoiceInput(raw: unknown): InvoiceInput {
     if (!description) bad(`Line ${i + 1}: description is required.`);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) bad(`Line ${i + 1}: quantity must be 1-1000.`);
     if (unit === null) bad(`Line ${i + 1}: price must be a whole, non-negative IQD amount.`);
-    return { id: text(o.id, 40) || `ln-${i + 1}`, kind, description, quantity, unitPriceIqd: unit as number };
+    const serviceId = text(o.serviceId, 80) || undefined;
+    // directCostIqd is never taken from the client: the server fills it from the price list.
+    return { id: text(o.id, 40) || `ln-${i + 1}`, kind, description, quantity, unitPriceIqd: unit as number, ...(serviceId ? { serviceId } : {}) };
   });
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.unitPriceIqd, 0);
   if (subtotal > MAX_AMOUNT) bad('Invoice total is too large.');
   const discount = wholeIqd(r.discountIqd ?? 0) ?? bad('Discount must be a whole, non-negative IQD amount.');
   if (discount > subtotal) bad('Discount cannot be more than the invoice subtotal.');
   const appointmentId = text(r.appointmentId, 80) || undefined;
-  return { id, patientId, appointmentId, date, lines, discountIqd: discount, notes: text(r.notes, 500) || undefined };
+  const practitioner = text(r.practitioner, 60) || undefined;
+  return { id, patientId, appointmentId, practitioner, date, lines, discountIqd: discount, notes: text(r.notes, 500) || undefined };
 }
 
 export interface PaymentInput {

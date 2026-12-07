@@ -21,6 +21,7 @@ import {
   type PaymentMethod,
 } from '@/lib/finance/billing';
 import type { UnifiedAppointment, UnifiedPatient } from '@/types/clinic-platform';
+import type { ClinicService } from '@/lib/finance/price-list';
 
 type Result = { ok: boolean; error?: string; code?: string; result?: { number?: string; invoiceId?: string } };
 
@@ -52,12 +53,17 @@ export interface BillingPanelProps {
   payments: ClinicPayment[];
   /** Refunds and voids (doctor / administrator). */
   canFinance: boolean;
+  /** Price list (direct costs are not sent to reception). */
+  services?: ClinicService[];
+  /** Doctor names to suggest on invoices (from commission rules and past invoices). */
+  practitioners?: string[];
   createInvoice: (p: {
     id: string;
     patientId: string;
     appointmentId?: string;
+    practitioner?: string;
     date: string;
-    lines: Array<{ id?: string; kind: string; description: string; quantity: number; unitPriceIqd: number }>;
+    lines: Array<{ id?: string; kind: string; description: string; quantity: number; unitPriceIqd: number; serviceId?: string }>;
     discountIqd: number;
     notes?: string;
   }) => Promise<Result>;
@@ -442,13 +448,14 @@ interface DraftSeed {
 
 interface DraftLine {
   key: string;
+  serviceId?: string;
   kind: InvoiceLineKind;
   description: string;
   quantity: string;
   unitPriceIqd: string;
 }
 
-function InvoiceEditor({ isAr, patients, appointments, invoices, createInvoice, seed, onClose, onCreated }: BillingPanelProps & { seed: DraftSeed; onClose: () => void; onCreated: (id: string) => void }) {
+function InvoiceEditor({ isAr, patients, appointments, invoices, services = [], practitioners = [], createInvoice, seed, onClose, onCreated }: BillingPanelProps & { seed: DraftSeed; onClose: () => void; onCreated: (id: string) => void }) {
   const T = (ar: string, en: string) => (isAr ? ar : en);
   const [id] = useState(() => newId('inv'));
   const [patientId, setPatientId] = useState(seed.patientId ?? '');
@@ -461,6 +468,8 @@ function InvoiceEditor({ isAr, patients, appointments, invoices, createInvoice, 
   ]);
   const [discount, setDiscount] = useState('');
   const [notes, setNotes] = useState('');
+  const [practitioner, setPractitioner] = useState('');
+  const activeServices = useMemo(() => services.filter((s) => s.active).sort((a, b) => a.name.localeCompare(b.name)), [services]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -492,8 +501,16 @@ function InvoiceEditor({ isAr, patients, appointments, invoices, createInvoice, 
         id,
         patientId: patient.id,
         appointmentId: appointmentId || undefined,
+        practitioner: practitioner.trim() || undefined,
         date,
-        lines: lines.map((l, i) => ({ id: `ln-${i + 1}`, kind: l.kind, description: l.description, quantity: Number(l.quantity), unitPriceIqd: Number(l.unitPriceIqd) })),
+        lines: lines.map((l, i) => ({
+          id: `ln-${i + 1}`,
+          kind: l.kind,
+          description: l.description,
+          quantity: Number(l.quantity),
+          unitPriceIqd: Number(l.unitPriceIqd),
+          ...(l.serviceId ? { serviceId: l.serviceId } : {}),
+        })),
         discountIqd: Number.isFinite(disc) ? disc : -1,
         notes: notes || undefined,
       });
@@ -565,8 +582,27 @@ function InvoiceEditor({ isAr, patients, appointments, invoices, createInvoice, 
           <div className="space-y-1.5">
             {lines.map((l) => (
               <div key={l.key} className="grid grid-cols-12 gap-1.5">
-                <select className={`${inputCls} col-span-3`} value={l.kind} onChange={(e) => setLine(l.key, { kind: e.target.value as InvoiceLineKind })}>
-                  {LINE_KINDS.map((k) => <option key={k} value={k}>{T(KIND_LABEL[k][0], KIND_LABEL[k][1])}</option>)}
+                <select
+                  className={`${inputCls} col-span-3`}
+                  value={l.serviceId ? `svc:${l.serviceId}` : `kind:${l.kind}`}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith('svc:')) {
+                      const svc = services.find((x) => x.id === v.slice(4));
+                      if (svc) setLine(l.key, { serviceId: svc.id, kind: svc.kind, description: svc.name, unitPriceIqd: String(svc.priceIqd) });
+                    } else {
+                      setLine(l.key, { serviceId: undefined, kind: v.slice(5) as InvoiceLineKind });
+                    }
+                  }}
+                >
+                  {activeServices.length > 0 && (
+                    <optgroup label={T('قائمة الأسعار', 'Price list')}>
+                      {activeServices.map((svc) => <option key={svc.id} value={`svc:${svc.id}`}>{svc.name}</option>)}
+                    </optgroup>
+                  )}
+                  <optgroup label={T('بند حر', 'Free line')}>
+                    {LINE_KINDS.map((k) => <option key={k} value={`kind:${k}`}>{T(KIND_LABEL[k][0], KIND_LABEL[k][1])}</option>)}
+                  </optgroup>
                 </select>
                 <input className={`${inputCls} col-span-4`} placeholder={T('الوصف', 'Description')} value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} />
                 <input className={`${inputCls} col-span-1`} dir="ltr" type="number" min={1} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} title={T('الكمية', 'Quantity')} />
@@ -582,7 +618,14 @@ function InvoiceEditor({ isAr, patients, appointments, invoices, createInvoice, 
           </button>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="block">
+            <span className="font-bold text-[var(--clinic-ink)]">{T('الطبيب (اختياري)', 'Doctor (optional)')}</span>
+            <input className={`${inputCls} mt-1`} list="logos-practitioners" maxLength={60} value={practitioner} onChange={(e) => setPractitioner(e.target.value)} />
+            <datalist id="logos-practitioners">
+              {practitioners.map((p) => <option key={p} value={p} />)}
+            </datalist>
+          </label>
           <label className="block">
             <span className="font-bold text-[var(--clinic-ink)]">{T('خصم IQD', 'Discount IQD')}</span>
             <input className={`${inputCls} mt-1`} dir="ltr" type="number" min={0} value={discount} onChange={(e) => setDiscount(e.target.value)} />
@@ -682,7 +725,7 @@ function InvoiceDetail({ isAr, clinicName, invoice, payments, canFinance, record
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="font-bold text-[var(--clinic-ink)]">{invoice.patientName} <span className="text-[10px] text-[var(--clinic-secondary)]">{invoice.patientCode}</span></div>
-            <div className="text-[11px] text-[var(--clinic-secondary)]">{invoice.date} · {T('أصدرها', 'Issued by')} {invoice.createdBy}</div>
+            <div className="text-[11px] text-[var(--clinic-secondary)]">{invoice.date} · {T('أصدرها', 'Issued by')} {invoice.createdBy}{invoice.practitioner ? ` · ${T('الطبيب', 'Doctor')}: ${invoice.practitioner}` : ''}</div>
           </div>
           <div className="flex items-center gap-2">
             <StatusChip s={t.status} isAr={isAr} />
