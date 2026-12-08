@@ -32,7 +32,21 @@ export type AppointmentQueueStatus =
   | 'delayed'
   | 'postponed'
   | 'completed'
-  | 'cancelled';
+  | 'cancelled'
+  /** Booked but never came. */
+  | 'no_show';
+
+export const APPOINTMENT_STATUSES: readonly AppointmentQueueStatus[] = [
+  'scheduled',
+  'arrived',
+  'waiting',
+  'in_consultation',
+  'delayed',
+  'postponed',
+  'completed',
+  'cancelled',
+  'no_show',
+];
 
 export interface ClinicUserAccount {
   id: string;
@@ -143,6 +157,11 @@ export interface UnifiedAppointment {
   visitKind: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
   feeIqd: number;
   arrivedAt?: string;
+  /** When a time slot was booked (walk-ins have none); used for no-show statistics. */
+  bookedAt?: string;
+  /** When the doctor started and finished this consultation; used for typical durations. */
+  consultStartedAt?: string;
+  consultEndedAt?: string;
   doctorNotifiedAt?: string;
   notes?: string;
   updatedAt: string;

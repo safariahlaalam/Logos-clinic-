@@ -29,7 +29,7 @@ import {
 import { normalizeDocumentInput, type DocumentInput } from '@/lib/import/documents';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
-import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
+import { APPOINTMENT_STATUSES, AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 import { isBookingRejected, isScheduleError, normalizeSchedule } from '@/lib/scheduling/schedule';
 import { isPostponeError, normalizePostponeRequest } from '@/lib/scheduling/postpone';
 
@@ -428,6 +428,10 @@ export async function POST(req: NextRequest) {
           { ok: false, error: 'appointmentId is required.' },
           { status: 400 }
         );
+      }
+
+      if (!APPOINTMENT_STATUSES.includes(body.payload.status)) {
+        return NextResponse.json({ ok: false, error: 'Unknown appointment status.' }, { status: 400 });
       }
 
       const payload = body.payload;

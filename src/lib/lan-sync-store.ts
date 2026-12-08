@@ -575,7 +575,7 @@ class LanSyncStoreManager {
       delayMinutes: 0,
       visitKind: input.visitKind || 'consultation',
       feeIqd: Number.isFinite(input.feeIqd) ? Number(input.feeIqd) : 25000,
-      ...(booked ? {} : { arrivedAt: now }),
+      ...(booked ? { bookedAt: now } : { arrivedAt: now }),
       ...(shift ?? {}),
       notes: input.notes,
       updatedAt: now,
@@ -618,7 +618,7 @@ class LanSyncStoreManager {
         apt.id !== input.appointmentId &&
         apt.status === 'in_consultation'
       ) {
-        return { ...apt, status: 'completed' as AppointmentQueueStatus, updatedAt: now };
+        return { ...apt, status: 'completed' as AppointmentQueueStatus, consultEndedAt: now, updatedAt: now };
       }
 
       if (apt.id !== input.appointmentId) return apt;
@@ -641,6 +641,15 @@ class LanSyncStoreManager {
             ? apt.arrivedAt || now
             : apt.arrivedAt,
         doctorNotifiedAt: input.notifyDoctor ? now : apt.doctorNotifiedAt,
+        // Consultation start and end feed the typical-duration statistics.
+        consultStartedAt:
+          input.status === 'in_consultation' && apt.status !== 'in_consultation' ? now : apt.consultStartedAt,
+        consultEndedAt:
+          input.status === 'completed' && apt.status === 'in_consultation'
+            ? now
+            : input.status === 'in_consultation' && apt.status !== 'in_consultation'
+              ? undefined
+              : apt.consultEndedAt,
         updatedAt: now,
       };
     });
@@ -654,6 +663,7 @@ class LanSyncStoreManager {
       postponed: 'Postponed',
       completed: 'Completed',
       cancelled: 'Cancelled',
+      no_show: 'No-show',
     };
 
     const nextFeed = this.pushActivity(this.snapshot.activityFeed, {

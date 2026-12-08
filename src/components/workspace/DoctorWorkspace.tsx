@@ -63,6 +63,8 @@ import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettin
 import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSettings';
 import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/components/scheduling/BookingSlotPicker';
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
+import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
+import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
 import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
@@ -549,6 +551,9 @@ export function DoctorReceptionWorkspace() {
     [snapshot?.appointments, today]
   );
 
+  const allAppointments = useMemo(() => snapshot?.appointments ?? [], [snapshot?.appointments]);
+  const queueInsights = useQueueInsights(allAppointments, snapshot?.schedule, today);
+
   // Bookings from earlier days that were never closed: not in today's queue, but never hidden silently.
   const staleOpenCount = useMemo(
     () =>
@@ -717,6 +722,7 @@ export function DoctorReceptionWorkspace() {
       case 'completed':
         return 'bg-[var(--alert-success-soft)] text-[var(--alert-success)] border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)]';
       case 'cancelled':
+      case 'no_show':
         return 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)] border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)]';
       default:
         return 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30';
@@ -733,6 +739,7 @@ export function DoctorReceptionWorkspace() {
       postponed: { ar: 'مؤجل', en: 'Postponed' },
       completed: { ar: 'مكتمل', en: 'Completed' },
       cancelled: { ar: 'ملغي', en: 'Cancelled' },
+      no_show: { ar: 'لم يحضر', en: 'No-show' },
     };
     return isAr ? map[status].ar : map[status].en;
   };
@@ -1936,6 +1943,14 @@ export function DoctorReceptionWorkspace() {
                 })}
               </div>
 
+              <QueueInsightsPanel
+                isAr={isAr}
+                today={today}
+                schedule={snapshot?.schedule}
+                appointments={allAppointments}
+                insights={queueInsights}
+              />
+
               {/* 2-Column Split: Dynamic Waiting Queue + Quick Registration & Activity */}
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
                 {/* Dynamic Waiting Queue (8 cols) */}
@@ -1994,6 +2009,30 @@ export function DoctorReceptionWorkspace() {
                                   <Phone className="h-3 w-3" />
                                   {apt.patientPhone}
                                 </span>
+                                {(() => {
+                                  const w = queueInsights.waits.get(apt.id);
+                                  return w ? (
+                                    <span
+                                      className="font-bold text-[var(--alert-info)]"
+                                      title={isAr ? `تقدير ${sourceText(w.source, true)}` : `Estimate ${sourceText(w.source, false)}`}
+                                    >
+                                      {isAr
+                                        ? `الدور ${w.position} · ${w.waitMinutes === 0 ? 'الآن' : `~${w.waitMinutes} د`} (`
+                                        : `Next #${w.position} · ${w.waitMinutes === 0 ? 'now' : `~${w.waitMinutes} min`} (`}
+                                      <span dir="ltr">{w.expectedTime}</span>)
+                                    </span>
+                                  ) : null;
+                                })()}
+                                {!apt.arrivedAt &&
+                                  (apt.status === 'scheduled' || apt.status === 'delayed') &&
+                                  isFrequentNoShow(queueInsights.noShow, apt.patientId) && (
+                                    <span className="rounded-md bg-[var(--alert-warning-soft)] px-1.5 py-0.5 font-bold text-[var(--alert-warning)]">
+                                      {(() => {
+                                        const p = queueInsights.noShow.byPatient.get(apt.patientId)!;
+                                        return isAr ? `غاب عن ${p.noShows} من ${p.settled} مواعيد` : `Missed ${p.noShows} of ${p.settled} bookings`;
+                                      })()}
+                                    </span>
+                                  )}
                                 {apt.rescheduledFrom && (
                                   <span className="text-violet-500" title={apt.postponeReason}>
                                     {isAr ? 'نُقل من:' : 'Moved from:'} <span dir="ltr">{apt.rescheduledFrom.date} {apt.rescheduledFrom.time}</span>
@@ -2073,6 +2112,18 @@ export function DoctorReceptionWorkspace() {
                                 {isAr ? 'تأجيل' : 'Postpone'}
                               </button>
                             )}
+
+                            {!apt.arrivedAt &&
+                              (apt.status === 'scheduled' || apt.status === 'delayed') &&
+                              hasClinicPermission(session.role, 'manage_appointments', policy) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void updateAppointmentStatus({ appointmentId: apt.id, status: 'no_show' })}
+                                  className="rounded-lg border border-[color-mix(in_srgb,var(--alert-danger)_30%,transparent)] bg-[var(--alert-danger-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--alert-danger)]"
+                                >
+                                  {isAr ? 'لم يحضر' : 'No-show'}
+                                </button>
+                              )}
                           </div>
                         </div>
                       ))

@@ -103,7 +103,7 @@ const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
 /** Statuses that no longer hold a place in the shift. */
-const RELEASED = new Set(['postponed', 'cancelled']);
+const RELEASED = new Set(['postponed', 'cancelled', 'no_show']);
 /** Statuses of a booking whose patient has not come in yet. */
 const NOT_ARRIVED = new Set(['scheduled', 'delayed']);
 export const MAX_SHIFTS = 42;
