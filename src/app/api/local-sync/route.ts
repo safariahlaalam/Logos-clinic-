@@ -30,7 +30,8 @@ import { normalizeDocumentInput, type DocumentInput } from '@/lib/import/documen
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
-import { BookingRejectedError, isScheduleError, normalizeSchedule } from '@/lib/scheduling/schedule';
+import { isBookingRejected, isScheduleError, normalizeSchedule } from '@/lib/scheduling/schedule';
+import { isPostponeError, normalizePostponeRequest } from '@/lib/scheduling/postpone';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -150,6 +151,8 @@ type SyncMutationBody =
   | { action: 'upsert_commission_rule'; expectedVersion?: number; payload: unknown }
   | { action: 'update_branding'; expectedVersion?: number; payload: unknown }
   | { action: 'update_schedule'; expectedVersion?: number; payload: unknown }
+  | { action: 'apply_postponement'; expectedVersion?: number; payload: unknown }
+  | { action: 'undo_postponement'; expectedVersion?: number; payload: unknown }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
   | { action: 'upsert_clinical_template'; expectedVersion?: number; payload: unknown }
   | { action: 'delete_clinical_template'; expectedVersion?: number; payload: { id?: unknown } }
@@ -283,6 +286,41 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. RBAC-Enforced Mutations
+    if (body.action === 'apply_postponement' || body.action === 'undo_postponement') {
+      if (!hasClinicPermission(currentSession.role, 'postpone_appointments', currentSnapshot.accessPolicy)) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You cannot postpone appointments.' }, { status: 403 });
+      }
+      const by = (currentSession.displayName || currentSession.userId || currentSession.role).slice(0, 80);
+      try {
+        if (body.action === 'apply_postponement') {
+          const req = normalizePostponeRequest(body.payload);
+          const r = await lanSyncStore.transaction(() => lanSyncStore.applyPostponement(req, by));
+          return NextResponse.json({
+            ok: true,
+            session: currentSession,
+            snapshot: sanitizeSnapshotForRole(currentSession.role, r.snapshot),
+            result: { batchId: r.batch.id, moved: r.batch.moves.length },
+          });
+        }
+        const batchId = String((body.payload as { batchId?: unknown } | undefined)?.batchId ?? '').slice(0, 80);
+        const r = await lanSyncStore.transaction(() => lanSyncStore.undoPostponement(batchId));
+        return NextResponse.json({
+          ok: true,
+          session: currentSession,
+          snapshot: sanitizeSnapshotForRole(currentSession.role, r.snapshot),
+          result: { restored: r.restored.length, skipped: r.skipped.length },
+        });
+      } catch (err) {
+        if (isPostponeError(err)) {
+          return NextResponse.json(
+            { ok: false, code: err.code, error: err.message, details: err.details },
+            { status: err.code === 'STALE_PLAN' ? 409 : 400 }
+          );
+        }
+        throw err;
+      }
+    }
+
     if (body.action === 'update_schedule') {
       if (!hasClinicPermission(currentSession.role, 'manage_users_permissions', currentSnapshot.accessPolicy)) {
         return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Only doctors or admins can change the clinic schedule.' }, { status: 403 });
@@ -348,7 +386,7 @@ export async function POST(req: NextRequest) {
       try {
         result = await lanSyncStore.transaction(() => lanSyncStore.registerPatientAndBook(payload));
       } catch (err) {
-        if (err instanceof BookingRejectedError) {
+        if (isBookingRejected(err)) {
           // 409: the slot conflicts with the schedule or another booking. The code lets the UI explain why.
           return NextResponse.json(
             { ok: false, code: err.code, closureReason: err.closureReason, error: `Booking not possible: ${err.code}` },

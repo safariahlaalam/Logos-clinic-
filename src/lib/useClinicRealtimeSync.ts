@@ -438,6 +438,22 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  const applyPostponement = useCallback(
+    async (payload: { reason: string; moves: Array<{ appointmentId: string; date: string; time: string }> }) => {
+      const res = await sendMutation({ action: 'apply_postponement', payload }, { queueIfOffline: false });
+      return { ...res, result: res.result as { batchId: string; moved: number } | undefined };
+    },
+    [sendMutation]
+  );
+
+  const undoPostponement = useCallback(
+    async (batchId: string) => {
+      const res = await sendMutation({ action: 'undo_postponement', payload: { batchId } }, { queueIfOffline: false });
+      return { ...res, result: res.result as { restored: number; skipped: number } | undefined };
+    },
+    [sendMutation]
+  );
+
   const updateSchedule = useCallback(
     async (payload: unknown) => {
       const res = await sendMutation({ action: 'update_schedule', payload }, { queueIfOffline: false });
@@ -510,6 +526,8 @@ export function useClinicRealtimeSync() {
     updateBranding,
     updateAiPreferences,
     updateSchedule,
+    applyPostponement,
+    undoPostponement,
     upsertClinicalTemplate,
     deleteClinicalTemplate,
     importDocuments,

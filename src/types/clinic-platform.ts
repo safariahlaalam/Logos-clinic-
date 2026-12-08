@@ -138,6 +138,8 @@ export interface UnifiedAppointment {
   /** Schedule shift this booking belongs to, and that shift's start date (an overnight shift spans two dates). */
   shiftId?: string;
   shiftDate?: string;
+  /** Where a bulk postponement moved this booking from (shown to reception). */
+  rescheduledFrom?: { date: string; time: string; batchId: string };
   visitKind: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
   feeIqd: number;
   arrivedAt?: string;

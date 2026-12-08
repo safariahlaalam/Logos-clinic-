@@ -38,8 +38,10 @@ import {
   occurrenceAt,
   orphanedBy,
   PAST_GRACE_MINUTES,
+  toAbs,
   type ClinicSchedule,
 } from '@/lib/scheduling/schedule';
+import { MOVABLE, PostponeError, validateMoves, type PostponeRequest } from '@/lib/scheduling/postpone';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -194,6 +196,28 @@ export function normalizeStaffInput(
   };
 }
 
+type AppointmentPlacement = Pick<
+  UnifiedAppointment,
+  'appointmentDate' | 'scheduledTime' | 'estimatedTime' | 'status' | 'queueNumber' | 'delayMinutes'
+> &
+  Partial<Pick<UnifiedAppointment, 'shiftId' | 'shiftDate' | 'arrivedAt' | 'postponeReason' | 'rescheduledFrom'>>;
+
+export interface PostponeBatch {
+  id: string;
+  createdAt: string;
+  by: string;
+  reason: string;
+  moves: Array<{ appointmentId: string; patientName: string; before: AppointmentPlacement; after: { date: string; time: string } }>;
+  undoneAt?: string;
+}
+
+const MAX_POSTPONE_BATCHES = 20;
+
+function placementOf(a: UnifiedAppointment): AppointmentPlacement {
+  const { appointmentDate, scheduledTime, estimatedTime, status, queueNumber, delayMinutes, shiftId, shiftDate, arrivedAt, postponeReason, rescheduledFrom } = a;
+  return { appointmentDate, scheduledTime, estimatedTime, status, queueNumber, delayMinutes, shiftId, shiftDate, arrivedAt, postponeReason, rescheduledFrom };
+}
+
 export interface ActivityFeedItem {
   id: string;
   type: 'queue' | 'patient' | 'whatsapp' | 'system';
@@ -258,6 +282,8 @@ export interface ClinicSyncSnapshot {
   patientDocuments?: PatientDocument[];
   /** Weekly shifts, closures and extra shifts (optional: clinics without one keep walk-in booking). */
   schedule?: ClinicSchedule;
+  /** Bulk postponements, newest first, kept for undo (last 20). */
+  postponeBatches?: PostponeBatch[];
 }
 
 /**
@@ -296,6 +322,12 @@ export function sanitizeSnapshotForRole(
     services: canViewFinances ? snapshot.services : snapshot.services?.map(({ directCostIqd: _c, ...s }) => s),
     commissionRules: canViewFinances ? snapshot.commissionRules : [],
   };
+}
+
+function toAbsOrThrow(date: string, time: string): number {
+  const abs = toAbs(date, time);
+  if (abs === null) throw new PostponeError('INVALID_POSTPONE', 'Invalid date or time.');
+  return abs;
 }
 
 function todayIso(): string {
@@ -1061,6 +1093,127 @@ class LanSyncStoreManager {
       }),
     });
     return { snapshot, orphanedIds };
+  }
+
+  /**
+   * Applies a bulk postponement planned on the client. The plan is checked again
+   * here, inside the transaction; if anything changed meanwhile nothing is moved
+   * (STALE_PLAN) and the client re-plans. Moved bookings become "scheduled" in
+   * their new slot (arrival cleared) and get the next queue numbers of that day.
+   */
+  public applyPostponement(req: PostponeRequest, by: string): { snapshot: ClinicSyncSnapshot; batch: PostponeBatch } {
+    const schedule = hasSchedule(this.snapshot.schedule) ? this.snapshot.schedule : undefined;
+    const problems = validateMoves(schedule, this.snapshot.appointments, req.moves, localNowAbs() - PAST_GRACE_MINUTES);
+    if (problems.length) throw new PostponeError('STALE_PLAN', 'Some bookings or slots changed; review the plan again.', problems);
+
+    const now = new Date().toISOString();
+    const batchId = `pp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const byId = new Map(this.snapshot.appointments.map((a) => [a.id, a]));
+    const moving = new Set(req.moves.map((m) => m.appointmentId));
+    // Highest queue number already used on each business day (bookings that are leaving still count, so numbers are never reused).
+    const maxQueue = new Map<string, number>();
+    for (const a of this.snapshot.appointments) {
+      const day = a.shiftDate ?? a.appointmentDate;
+      maxQueue.set(day, Math.max(maxQueue.get(day) ?? 0, a.queueNumber));
+    }
+
+    const moves: PostponeBatch['moves'] = [];
+    const updated = new Map<string, UnifiedAppointment>();
+    for (const m of req.moves) {
+      const a = byId.get(m.appointmentId)!;
+      const occ = schedule ? occurrenceAt(schedule, toAbsOrThrow(m.date, m.time)) : undefined;
+      const day = occ?.date ?? m.date;
+      const queueNumber = (maxQueue.get(day) ?? 0) + 1;
+      maxQueue.set(day, queueNumber);
+      const next: UnifiedAppointment = {
+        ...a,
+        appointmentDate: m.date,
+        scheduledTime: m.time,
+        estimatedTime: m.time,
+        status: 'scheduled',
+        queueNumber,
+        delayMinutes: 0,
+        arrivedAt: undefined,
+        shiftId: occ?.shiftId,
+        shiftDate: occ?.date,
+        postponeReason: req.reason,
+        rescheduledFrom: { date: a.appointmentDate, time: a.scheduledTime, batchId },
+        updatedAt: now,
+      };
+      updated.set(a.id, next);
+      moves.push({ appointmentId: a.id, patientName: a.patientName, before: placementOf(a), after: { date: m.date, time: m.time } });
+    }
+
+    const batch: PostponeBatch = { id: batchId, createdAt: now, by, reason: req.reason, moves };
+    const snapshot = this.commit({
+      ...this.snapshot,
+      appointments: this.snapshot.appointments.map((a) => (moving.has(a.id) ? updated.get(a.id)! : a)),
+      postponeBatches: [batch, ...(this.snapshot.postponeBatches ?? [])].slice(0, MAX_POSTPONE_BATCHES),
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'queue',
+        messageAr: `تأجيل جماعي: ${moves.length} موعد. السبب: ${req.reason}`,
+        messageEn: `Bulk postponement: ${moves.length} booking(s). Reason: ${req.reason}`,
+      }),
+    });
+    return { snapshot, batch };
+  }
+
+  /**
+   * Puts bookings from a postponement back where they were. A booking that has
+   * changed since (checked in, moved again, finished) or whose old slot is now
+   * taken by someone else stays where it is and is reported as skipped.
+   */
+  public undoPostponement(batchId: string): { snapshot: ClinicSyncSnapshot; restored: string[]; skipped: string[] } {
+    const batches = this.snapshot.postponeBatches ?? [];
+    const batch = batches.find((b) => b.id === batchId);
+    if (!batch) throw new PostponeError('INVALID_POSTPONE', 'Postponement not found.');
+    if (batch.undoneAt) throw new PostponeError('INVALID_POSTPONE', 'This postponement was already undone.');
+
+    const now = new Date().toISOString();
+    const restored: string[] = [];
+    const skipped: string[] = [];
+    let appointments = this.snapshot.appointments;
+    for (const m of batch.moves) {
+      const current = appointments.find((a) => a.id === m.appointmentId);
+      const unchanged =
+        current &&
+        current.appointmentDate === m.after.date &&
+        current.scheduledTime === m.after.time &&
+        current.rescheduledFrom?.batchId === batch.id &&
+        MOVABLE.has(current.status) &&
+        !current.arrivedAt;
+      const oldSlotTaken = appointments.some(
+        (a) =>
+          a.id !== m.appointmentId &&
+          a.appointmentDate === m.before.appointmentDate &&
+          a.scheduledTime === m.before.scheduledTime &&
+          a.status !== 'postponed' &&
+          a.status !== 'cancelled'
+      );
+      if (!current || !unchanged || oldSlotTaken) {
+        skipped.push(m.appointmentId);
+        continue;
+      }
+      const back: UnifiedAppointment = { ...current, ...m.before, updatedAt: now };
+      // Optional fields that were absent before must be absent again.
+      for (const k of ['shiftId', 'shiftDate', 'arrivedAt', 'postponeReason', 'rescheduledFrom'] as const) {
+        if (m.before[k] === undefined) delete back[k];
+      }
+      appointments = appointments.map((a) => (a.id === m.appointmentId ? back : a));
+      restored.push(m.appointmentId);
+    }
+
+    const snapshot = this.commit({
+      ...this.snapshot,
+      appointments,
+      postponeBatches: batches.map((b) => (b.id === batchId ? { ...b, undoneAt: now } : b)),
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'queue',
+        messageAr: `تراجع عن تأجيل جماعي: أُعيد ${restored.length} موعد${skipped.length ? `، وبقي ${skipped.length} بلا تغيير` : ''}`,
+        messageEn: `Bulk postponement undone: ${restored.length} restored${skipped.length ? `, ${skipped.length} left unchanged` : ''}`,
+      }),
+    });
+    return { snapshot, restored, skipped };
   }
 
   public updateAiPreferences(prefs: AiPreferences): ClinicSyncSnapshot {

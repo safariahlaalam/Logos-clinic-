@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Bell,
+  CalendarClock,
   Bot,
   Box,
   Calendar,
@@ -61,6 +62,7 @@ import { DocumentImport } from '@/components/import/DocumentImport';
 import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettings';
 import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSettings';
 import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/components/scheduling/BookingSlotPicker';
+import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
 import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
@@ -177,6 +179,8 @@ export function DoctorReceptionWorkspace() {
     updateBranding,
     updateAiPreferences,
     updateSchedule,
+    applyPostponement,
+    undoPostponement,
     upsertClinicalTemplate,
     deleteClinicalTemplate,
     importDocuments,
@@ -242,6 +246,7 @@ export function DoctorReceptionWorkspace() {
   const [bookingError, setBookingError] = useState<string | null>(null);
   // Reception list: today's queue by default; upcoming shows future bookings too.
   const [dayFilter, setDayFilter] = useState<'today' | 'upcoming' | 'all'>('today');
+  const [bulkPostpone, setBulkPostpone] = useState<'day' | 'stale' | null>(null);
 
   // Postpone modal state
   const [postponeTarget, setPostponeTarget] = useState<UnifiedAppointment | null>(null);
@@ -1834,6 +1839,25 @@ export function DoctorReceptionWorkspace() {
                       : `${staleOpenCount} unfinished from earlier days`}
                   </button>
                 )}
+                {staleOpenCount > 0 && hasClinicPermission(session.role, 'postpone_appointments', policy) && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkPostpone('stale')}
+                    className="rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_45%,transparent)] px-3 py-2 text-xs font-bold text-[var(--alert-warning)]"
+                  >
+                    {isAr ? 'نقلها إلى مواعيد جديدة' : 'Move them to new times'}
+                  </button>
+                )}
+                {hasClinicPermission(session.role, 'postpone_appointments', policy) && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkPostpone('day')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs font-bold text-violet-600 dark:text-violet-300"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    {isAr ? 'تأجيل جماعي' : 'Postpone many'}
+                  </button>
+                )}
                 {statusFilter !== 'all' && (
                   <button
                     type="button"
@@ -1970,6 +1994,11 @@ export function DoctorReceptionWorkspace() {
                                   <Phone className="h-3 w-3" />
                                   {apt.patientPhone}
                                 </span>
+                                {apt.rescheduledFrom && (
+                                  <span className="text-violet-500" title={apt.postponeReason}>
+                                    {isAr ? 'نُقل من:' : 'Moved from:'} <span dir="ltr">{apt.rescheduledFrom.date} {apt.rescheduledFrom.time}</span>
+                                  </span>
+                                )}
                                 {apt.postponedTo && (
                                   <span className="text-violet-500">
                                     {isAr ? 'مؤجل إلى:' : 'To:'} {apt.postponedTo}
@@ -2222,6 +2251,21 @@ export function DoctorReceptionWorkspace() {
           )}
         </main>
       </div>
+
+      {bulkPostpone && snapshot && (
+        <BulkPostponeDialog
+          isAr={isAr}
+          today={today}
+          schedule={snapshot.schedule}
+          appointments={snapshot.appointments}
+          batches={snapshot.postponeBatches ?? []}
+          initialScope={bulkPostpone}
+          onClose={() => setBulkPostpone(null)}
+          apply={applyPostponement}
+          undo={undoPostponement}
+          notify={notifyAppointmentChange}
+        />
+      )}
 
       {/* Postpone Appointment Modal */}
       {postponeTarget && (

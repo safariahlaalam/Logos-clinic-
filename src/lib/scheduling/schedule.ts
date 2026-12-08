@@ -442,6 +442,11 @@ export class BookingRejectedError extends Error {
   }
 }
 
+// Checked by name too: in development a hot reload can leave the store and the
+// route holding different copies of the class.
+export const isBookingRejected = (e: unknown): e is BookingRejectedError =>
+  e instanceof BookingRejectedError || (e instanceof Error && e.name === 'BookingRejectedError');
+
 /** Clinic-local "now" as an absolute minute (server or browser clock). */
 export function localNowAbs(now: Date = new Date()): number {
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
