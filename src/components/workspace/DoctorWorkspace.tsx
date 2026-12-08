@@ -1465,6 +1465,7 @@ export function DoctorReceptionWorkspace() {
                 onDeleteStaff={(id) => void deleteStaff(id)}
                 canManage={canManageFinance}
                 currency="IQD"
+                language={language}
               />
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">

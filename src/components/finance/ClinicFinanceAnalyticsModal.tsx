@@ -15,7 +15,7 @@ import {
   BarChart3,
   BadgeDollarSign,
 } from 'lucide-react';
-import { ClinicExpenseRecord } from '@/types/logos';
+import { ClinicExpenseRecord, type UiLanguage } from '@/types/logos';
 import {
   receivables,
   invoicedTotal,
@@ -55,22 +55,24 @@ export interface ClinicFinanceDashboardProps {
   /** When false, the dashboard is read-only (view_finances without manage_finances). */
   canManage?: boolean;
   currency?: 'IQD' | 'USD';
+  /** Interface language; Arabic by default. */
+  language?: UiLanguage;
 }
 
-const ROLE_LABELS: Record<StaffMemberPayroll['role'], string> = {
-  secretary: 'سكرتير / استقبال',
-  nurse: 'ممرض / مساعد طبيب',
-  lab_tech: 'فني مختبر / أشعة',
-  support: 'خدمات وإدارة',
+const ROLE_LABELS: Record<StaffMemberPayroll['role'], [string, string]> = {
+  secretary: ['سكرتير / استقبال', 'Secretary / reception'],
+  nurse: ['ممرض / مساعد طبيب', 'Nurse / doctor assistant'],
+  lab_tech: ['فني مختبر / أشعة', 'Lab / radiology technician'],
+  support: ['خدمات وإدارة', 'Support and administration'],
 };
 
-const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseRecord['category'], string> = {
-  rent: 'إيجار العيادة',
-  salaries: 'أجور ورواتب الموظفين',
-  consumables: 'مستهلكات طبية',
-  devices: 'أجهزة وصيانة',
-  utilities: 'كهرباء وإنترنت وخدمات',
-  other: 'مصاريف أخرى',
+const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseRecord['category'], [string, string]> = {
+  rent: ['إيجار العيادة', 'Clinic rent'],
+  salaries: ['أجور ورواتب الموظفين', 'Staff wages and salaries'],
+  consumables: ['مستهلكات طبية', 'Medical consumables'],
+  devices: ['أجهزة وصيانة', 'Devices and maintenance'],
+  utilities: ['كهرباء وإنترنت وخدمات', 'Electricity, internet and utilities'],
+  other: ['مصاريف أخرى', 'Other expenses'],
 };
 
 export default function ClinicFinanceDashboard({
@@ -85,7 +87,12 @@ export default function ClinicFinanceDashboard({
   onDeleteStaff,
   canManage = true,
   currency = 'IQD',
+  language = 'ar',
 }: ClinicFinanceDashboardProps) {
+  const isAr = language !== 'en';
+  const T = (ar: string, en: string) => (isAr ? ar : en);
+  const roleLabel = (role: StaffMemberPayroll['role']) => ROLE_LABELS[role][isAr ? 0 : 1];
+  const categoryLabel = (c: ClinicExpenseRecord['category']) => EXPENSE_CATEGORY_LABELS[c]?.[isAr ? 0 : 1] ?? c;
   const [activeSubView, setActiveSubView] = useState<
     'overview' | 'payroll' | 'expenses' | 'ledger'
   >('overview');
@@ -110,7 +117,7 @@ export default function ClinicFinanceDashboard({
   const formatMoney = (val: number) => {
     const rounded = Math.round(val);
     return currency === 'IQD'
-      ? `${rounded.toLocaleString('en-US')} د.ع`
+      ? `${rounded.toLocaleString('en-US')} ${isAr ? 'د.ع' : 'IQD'}`
       : `$${rounded.toLocaleString('en-US')}`;
   };
 
@@ -123,12 +130,12 @@ export default function ClinicFinanceDashboard({
       .sort((a, b) => (b.date + b.recordedAt).localeCompare(a.date + a.recordedAt))
       .map((p) => {
         const inv = invoiceById.get(p.invoiceId);
-        const method = METHOD_LABEL[p.method]?.[0] ?? p.method;
+        const method = METHOD_LABEL[p.method]?.[isAr ? 0 : 1] ?? p.method;
         return {
           id: p.id,
           date: p.date,
           patientName: inv?.patientName ?? '—',
-          detail: `${p.number} • ${inv?.number ?? ''} • ${method}${p.kind === 'refund' ? ' • استرداد' : ''}`,
+          detail: `${p.number} • ${inv?.number ?? ''} • ${method}${p.kind === 'refund' ? (isAr ? ' • استرداد' : ' • Refund') : ''}`,
           amount: p.kind === 'refund' ? -p.amountIqd : p.amountIqd,
         };
       });
@@ -177,7 +184,7 @@ export default function ClinicFinanceDashboard({
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const label = d.toLocaleDateString('ar-IQ', { month: 'short' });
+      const label = d.toLocaleDateString(isAr ? 'ar-IQ' : 'en-GB', { month: 'short' });
       monthBuckets.set(key, { label, revenue: 0, expenses: 0 });
     }
 
@@ -218,7 +225,7 @@ export default function ClinicFinanceDashboard({
       profitMargin,
       chartSeries,
     };
-  }, [invoices, payments, expenses, staffList]);
+  }, [invoices, payments, expenses, staffList, isAr]);
 
   const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,7 +233,7 @@ export default function ClinicFinanceDashboard({
     onUpsertStaff({
       name: staffName.trim(),
       role: staffRole,
-      roleLabelAr: ROLE_LABELS[staffRole],
+      roleLabelAr: ROLE_LABELS[staffRole][0],
       baseSalary: Math.max(0, Number(staffSalary) || 0),
       bonusOrDeduction: Number(staffBonus) || 0,
       paymentStatus: 'pending',
@@ -245,7 +252,7 @@ export default function ClinicFinanceDashboard({
     onUpsertStaff({ ...member, paymentStatus: 'paid', lastPaidDate: today });
 
     onAddExpense({
-      title: `راتب: ${member.name} (${member.roleLabelAr})`,
+      title: isAr ? `راتب: ${member.name} (${member.roleLabelAr})` : `Salary: ${member.name} (${roleLabel(member.role)})`,
       category: 'salaries',
       amount: netAmount,
       date: today,
@@ -288,7 +295,7 @@ export default function ClinicFinanceDashboard({
       ...expenses.map((e) => [
         'Expense',
         e.title,
-        EXPENSE_CATEGORY_LABELS[e.category],
+        categoryLabel(e.category),
         String(-Math.abs(e.amount)),
         e.date,
       ]),
@@ -308,17 +315,17 @@ export default function ClinicFinanceDashboard({
   const expenseByCategory = (Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseRecord['category'][])
     .map((catKey) => ({
       key: catKey,
-      label: EXPENSE_CATEGORY_LABELS[catKey],
+      label: categoryLabel(catKey),
       value: expenses.filter((e) => e.category === catKey).reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
     }))
     .sort((a, b) => b.value - a.value);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
       <PageHeader
         icon={BarChart3}
-        title="السجل المالي وتحليل أداء العيادة وأجور الطاقم"
-        subtitle="متابعة الإيرادات، المصاريف التشغيلية، رواتب السكرتير والموظفين، وصافي الربح"
+        title={T('السجل المالي وتحليل أداء العيادة وأجور الطاقم', 'Clinic finances, performance and staff pay')}
+        subtitle={T('متابعة الإيرادات، المصاريف التشغيلية، رواتب السكرتير والموظفين، وصافي الربح', 'Revenue, operating expenses, staff and secretary salaries, and net profit')}
         actions={
           <button
             type="button"
@@ -326,88 +333,91 @@ export default function ClinicFinanceDashboard({
             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3.5 py-2 text-xs font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)]"
           >
             <Download className="h-4 w-4 text-[var(--clinic-accent)]" />
-            <span>تصدير التقرير المالي (Excel / CSV)</span>
+            <span>{T('تصدير التقرير المالي (Excel / CSV)', 'Export financial report (Excel / CSV)')}</span>
           </button>
         }
       />
 
       <StatGrid cols={4}>
         <StatCard
-          label="إجمالي الإيرادات"
+          label={T('إجمالي الإيرادات', 'Total revenue')}
           icon={TrendingUp}
           value={formatMoney(analytics.totalRevenue)}
-          hint={`مقبوضات فعلية من ${analytics.paymentCount} دفعة (بعد الاستردادات)`}
+          hint={T(`مقبوضات فعلية من ${analytics.paymentCount} دفعة (بعد الاستردادات)`, `Collected from ${analytics.paymentCount} payment(s), after refunds`)}
         />
         <StatCard
-          label="المصاريف والرواتب"
+          label={T('المصاريف والرواتب', 'Expenses and salaries')}
           icon={TrendingDown}
           value={formatMoney(analytics.combinedExpenses)}
-          hint={`تشمل رواتب مصروفة: ${formatMoney(analytics.paidPayrollTotal)}`}
+          hint={T(`تشمل رواتب مصروفة: ${formatMoney(analytics.paidPayrollTotal)}`, `Includes salaries paid: ${formatMoney(analytics.paidPayrollTotal)}`)}
         />
         <StatCard
-          label="صافي الربح"
+          label={T('صافي الربح', 'Net profit')}
           icon={Wallet}
           value={formatMoney(analytics.netProfit)}
           tone={analytics.netProfit >= 0 ? 'good' : 'bad'}
-          hint={`هامش الربح الصافي: ${analytics.profitMargin}%`}
+          hint={T(`هامش الربح الصافي: ${analytics.profitMargin}%`, `Net margin: ${analytics.profitMargin}%`)}
         />
         <StatCard
-          label="التزام الرواتب الشهري"
+          label={T('التزام الرواتب الشهري', 'Monthly payroll commitment')}
           icon={Users}
           value={formatMoney(analytics.totalPayrollCommitment)}
-          hint={`عدد الموظفين والسكرتارية: ${staffList.length}`}
+          hint={T(`عدد الموظفين والسكرتارية: ${staffList.length}`, `Staff and secretaries: ${staffList.length}`)}
         />
       </StatGrid>
 
       {/* Receivables strip: money owed and work not yet billed (not revenue). */}
       <StatGrid cols={3}>
         <StatCard
-          label="مستحقات على المرضى"
+          label={T('مستحقات على المرضى', 'Owed by patients')}
           icon={Clock}
           value={formatMoney(analytics.openBalances.totalIqd)}
           tone={analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'] > 0 ? 'warning' : 'neutral'}
-          hint={`${analytics.openBalances.rows.length} فاتورة غير مسددة • أكثر من 60 يوماً: ${formatMoney(analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'])}`}
+          hint={T(
+            `${analytics.openBalances.rows.length} فاتورة غير مسددة • أكثر من 60 يوماً: ${formatMoney(analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'])}`,
+            `${analytics.openBalances.rows.length} unpaid invoice(s) • over 60 days: ${formatMoney(analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'])}`
+          )}
         />
         <StatCard
-          label="فواتير هذا الشهر"
+          label={T('فواتير هذا الشهر', 'Invoiced this month')}
           icon={Receipt}
           value={formatMoney(analytics.invoicedThisMonth)}
-          hint="قيمة الفواتير الصادرة، لا تُحسب إيراداً حتى تُدفع"
+          hint={T('قيمة الفواتير الصادرة، لا تُحسب إيراداً حتى تُدفع', 'Value of invoices issued; not revenue until paid')}
         />
         <StatCard
-          label="زيارات بلا فاتورة"
+          label={T('زيارات بلا فاتورة', 'Visits not billed')}
           icon={CheckCircle2}
           value={unbilledCount}
           tone={unbilledCount > 0 ? 'warning' : 'good'}
-          hint={unbilledCount > 0 ? 'افتح قسم الفواتير والمدفوعات لإصدارها' : 'كل الزيارات المكتملة مفوترة'}
+          hint={unbilledCount > 0 ? T('افتح قسم الفواتير والمدفوعات لإصدارها', 'Open Billing & payments to invoice them') : T('كل الزيارات المكتملة مفوترة', 'Every completed visit is invoiced')}
         />
       </StatGrid>
 
       <SegmentedTabs
-        ariaLabel="أقسام السجل المالي"
+        ariaLabel={T('أقسام السجل المالي', 'Finance sections')}
         value={activeSubView}
         onChange={setActiveSubView}
         items={[
-          { id: 'overview', label: 'الرسوم البيانية وأداء العيادة', icon: BarChart3 },
-          { id: 'payroll', label: 'أجور الموظفين والسكرتير', icon: Users, badge: staffList.length },
-          { id: 'expenses', label: 'المصاريف التشغيلية', icon: Receipt, badge: expenses.length },
-          { id: 'ledger', label: 'سجل المقبوضات', icon: BadgeDollarSign, badge: analytics.allIncomes.length },
+          { id: 'overview', label: T('الرسوم البيانية وأداء العيادة', 'Charts and performance'), icon: BarChart3 },
+          { id: 'payroll', label: T('أجور الموظفين والسكرتير', 'Staff pay'), icon: Users, badge: staffList.length },
+          { id: 'expenses', label: T('المصاريف التشغيلية', 'Operating expenses'), icon: Receipt, badge: expenses.length },
+          { id: 'ledger', label: T('سجل المقبوضات', 'Receipts ledger'), icon: BadgeDollarSign, badge: analytics.allIncomes.length },
         ]}
       />
 
       {activeSubView === 'overview' && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="logos-card p-5 lg:col-span-8">
-            <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">مقارنة الإيرادات والمصاريف (آخر 6 أشهر)</h3>
-            <p className="mb-3 text-xs text-[var(--clinic-secondary)]">المقبوضات الفعلية مقابل المصاريف والرواتب المصروفة، بالدينار العراقي</p>
+            <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">{T('مقارنة الإيرادات والمصاريف (آخر 6 أشهر)', 'Revenue vs expenses (last 6 months)')}</h3>
+            <p className="mb-3 text-xs text-[var(--clinic-secondary)]">{T('المقبوضات الفعلية مقابل المصاريف والرواتب المصروفة، بالدينار العراقي', 'Money collected against expenses and salaries paid, in Iraqi dinars')}</p>
             <ColumnChart
-              isAr
-              ariaLabel="مقارنة الإيرادات والمصاريف الشهرية"
-              categoryHeader="الشهر"
+              isAr={isAr}
+              ariaLabel={T('مقارنة الإيرادات والمصاريف الشهرية', 'Monthly revenue vs expenses')}
+              categoryHeader={T('الشهر', 'Month')}
               categories={analytics.chartSeries.map((b) => b.label)}
               series={[
-                { key: 'revenue', label: 'الإيرادات', values: analytics.chartSeries.map((b) => b.revenue) },
-                { key: 'expenses', label: 'المصاريف والرواتب', values: analytics.chartSeries.map((b) => b.expenses) },
+                { key: 'revenue', label: T('الإيرادات', 'Revenue'), values: analytics.chartSeries.map((b) => b.revenue) },
+                { key: 'expenses', label: T('المصاريف والرواتب', 'Expenses and salaries'), values: analytics.chartSeries.map((b) => b.expenses) },
               ]}
               highlightIndex={analytics.chartSeries.length - 1}
               format={formatMoney}
@@ -415,14 +425,14 @@ export default function ClinicFinanceDashboard({
           </div>
 
           <div className="logos-card space-y-4 p-5 lg:col-span-4">
-            <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">توزيع النسب المالية</h3>
-            <Meter label="نسبة صافي الربح" valueText={`${analytics.profitMargin}%`} percent={analytics.profitMargin} invert />
+            <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">{T('توزيع النسب المالية', 'Financial ratios')}</h3>
+            <Meter label={T('نسبة صافي الربح', 'Net profit margin')} valueText={`${analytics.profitMargin}%`} percent={analytics.profitMargin} invert />
             <div>
-              <h4 className="mb-2 text-[11px] font-bold text-[var(--clinic-secondary)]">المصاريف حسب الفئة</h4>
+              <h4 className="mb-2 text-[11px] font-bold text-[var(--clinic-secondary)]">{T('المصاريف حسب الفئة', 'Expenses by category')}</h4>
               {expenseByCategory.some((c) => c.value > 0) ? (
-                <BarList ariaLabel="المصاريف حسب الفئة" format={formatMoney} rows={expenseByCategory} />
+                <BarList ariaLabel={T('المصاريف حسب الفئة', 'Expenses by category')} format={formatMoney} rows={expenseByCategory} />
               ) : (
-                <p className="text-[11px] text-[var(--clinic-muted)]">لا توجد مصاريف مسجلة بعد.</p>
+                <p className="text-[11px] text-[var(--clinic-muted)]">{T('لا توجد مصاريف مسجلة بعد.', 'No expenses recorded yet.')}</p>
               )}
             </div>
           </div>
@@ -440,14 +450,14 @@ export default function ClinicFinanceDashboard({
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold text-clinic-ink">
                 <PlusCircle className="h-4 w-4 text-[var(--clinic-accent)]" />
-                <span>إضافة موظف أو سكرتير لكشف الرواتب</span>
+                <span>{T('إضافة موظف أو سكرتير لكشف الرواتب', 'Add a staff member to the payroll')}</span>
               </div>
               <button
                 type="button"
                 onClick={handleResetMonthlyPayroll}
-                className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                className="text-xs font-semibold text-[var(--clinic-accent)] hover:underline"
               >
-                بدء دورة رواتب شهر جديد
+                {T('بدء دورة رواتب شهر جديد', 'Start a new monthly payroll cycle')}
               </button>
             </div>
 
@@ -457,7 +467,7 @@ export default function ClinicFinanceDashboard({
                 required
                 value={staffName}
                 onChange={(e) => setStaffName(e.target.value)}
-                placeholder="اسم السكرتير أو الموظف"
+                placeholder={T('اسم السكرتير أو الموظف', 'Staff member name')}
                 className="logos-input"
               />
               <select
@@ -467,9 +477,9 @@ export default function ClinicFinanceDashboard({
                 }
                 className="logos-input"
               >
-                {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
+                {(Object.keys(ROLE_LABELS) as StaffMemberPayroll['role'][]).map((k) => (
                   <option key={k} value={k}>
-                    {lbl}
+                    {roleLabel(k)}
                   </option>
                 ))}
               </select>
@@ -479,21 +489,21 @@ export default function ClinicFinanceDashboard({
                 required
                 value={staffSalary}
                 onChange={(e) => setStaffSalary(e.target.value)}
-                placeholder="الراتب الأساسي"
+                placeholder={T('الراتب الأساسي', 'Base salary')}
                 className="logos-input"
               />
               <input
                 type="number"
                 value={staffBonus}
                 onChange={(e) => setStaffBonus(e.target.value)}
-                placeholder="مكافأة (+) أو استقطاع (-)"
+                placeholder={T('مكافأة (+) أو استقطاع (-)', 'Bonus (+) or deduction (-)')}
                 className="logos-input"
               />
               <button
                 type="submit"
                 className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-700"
               >
-                إضافة للكشف
+                {T('إضافة للكشف', 'Add to payroll')}
               </button>
             </div>
           </form>
@@ -501,16 +511,16 @@ export default function ClinicFinanceDashboard({
 
           <div className="overflow-hidden rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
             <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+              <table className="w-full text-start text-xs">
                 <thead>
                   <tr className="border-b border-clinic-border text-clinic-secondary">
-                    <th className="py-2.5 pr-2">الموظف / السكرتير</th>
-                    <th className="py-2.5">الصفة الوظيفية</th>
-                    <th className="py-2.5">الراتب الأساسي</th>
-                    <th className="py-2.5">المكافآت/الاستقطاع</th>
-                    <th className="py-2.5">الصافي المستحق</th>
-                    <th className="py-2.5">الحالة</th>
-                    <th className="py-2.5 pl-2 text-left">إجراءات الصرف</th>
+                    <th className="py-2.5 ps-2 text-start">{T('الموظف / السكرتير', 'Staff member')}</th>
+                    <th className="py-2.5 text-start">{T('الصفة الوظيفية', 'Role')}</th>
+                    <th className="py-2.5 text-start">{T('الراتب الأساسي', 'Base salary')}</th>
+                    <th className="py-2.5 text-start">{T('المكافآت/الاستقطاع', 'Bonus / deduction')}</th>
+                    <th className="py-2.5 text-start">{T('الصافي المستحق', 'Net due')}</th>
+                    <th className="py-2.5 text-start">{T('الحالة', 'Status')}</th>
+                    <th className="py-2.5 pe-2 text-end">{T('إجراءات الصرف', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-clinic-border">
@@ -520,11 +530,11 @@ export default function ClinicFinanceDashboard({
                       (Number(member.bonusOrDeduction) || 0);
                     return (
                       <tr key={member.id} className="hover:bg-clinic-subtle/50">
-                        <td className="py-3 pr-2 font-bold text-clinic-ink">
+                        <td className="py-3 ps-2 font-bold text-clinic-ink">
                           {member.name}
                         </td>
                         <td className="py-3 text-clinic-secondary">
-                          {member.roleLabelAr}
+                          {member.role in ROLE_LABELS ? roleLabel(member.role) : member.roleLabelAr}
                         </td>
                         <td className="py-3 font-semibold">
                           {formatMoney(member.baseSalary)}
@@ -539,16 +549,16 @@ export default function ClinicFinanceDashboard({
                           {member.paymentStatus === 'paid' ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--alert-success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--alert-success)]">
                               <CheckCircle2 className="h-3 w-3" />
-                              <span>مدفوع ({member.lastPaidDate})</span>
+                              <span>{T('مدفوع', 'Paid')} (<span dir="ltr">{member.lastPaidDate}</span>)</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--alert-warning-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--alert-warning)]">
                               <Clock className="h-3 w-3" />
-                              <span>بانتظار الصرف</span>
+                              <span>{T('بانتظار الصرف', 'Awaiting payment')}</span>
                             </span>
                           )}
                         </td>
-                        <td className="py-3 pl-2">
+                        <td className="py-3 pe-2">
                           {canManage && (
                           <div className="flex items-center justify-end gap-2">
                             {member.paymentStatus !== 'paid' && (
@@ -557,14 +567,14 @@ export default function ClinicFinanceDashboard({
                                 onClick={() => handlePayStaffSalary(member)}
                                 className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-700"
                               >
-                                صرف الراتب الآن
+                                {T('صرف الراتب الآن', 'Pay salary now')}
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => onDeleteStaff(member.id)}
                               className="rounded-lg border border-clinic-border p-1.5 text-[var(--alert-critical)] hover:bg-[var(--alert-danger-soft)]"
-                              title="حذف من الكشف"
+                              title={T('حذف من الكشف', 'Remove from payroll')}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -590,7 +600,7 @@ export default function ClinicFinanceDashboard({
             className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical"
           >
             <div className="mb-3 text-sm font-bold text-clinic-ink">
-              تسجيل مصروف تشغيلي جديد
+              {T('تسجيل مصروف تشغيلي جديد', 'Record a new operating expense')}
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <input
@@ -598,7 +608,7 @@ export default function ClinicFinanceDashboard({
                 required
                 value={expTitle}
                 onChange={(e) => setExpTitle(e.target.value)}
-                placeholder="بيان المصروف (مثلاً: مستهلكات، إيجار...)"
+                placeholder={T('بيان المصروف (مثلاً: مستهلكات، إيجار...)', 'Description (e.g. consumables, rent...)')}
                 className="logos-input"
               />
               <select
@@ -608,9 +618,9 @@ export default function ClinicFinanceDashboard({
                 }
                 className="logos-input"
               >
-                {Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, lbl]) => (
+                {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseRecord['category'][]).map((k) => (
                   <option key={k} value={k}>
-                    {lbl}
+                    {categoryLabel(k)}
                   </option>
                 ))}
               </select>
@@ -620,7 +630,7 @@ export default function ClinicFinanceDashboard({
                 required
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
-                placeholder="المبلغ"
+                placeholder={T('المبلغ', 'Amount')}
                 className="logos-input"
               />
               <input
@@ -633,7 +643,7 @@ export default function ClinicFinanceDashboard({
                 type="submit"
                 className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-700"
               >
-                إضافة المصروف
+                {T('إضافة المصروف', 'Add expense')}
               </button>
             </div>
           </form>
@@ -642,7 +652,7 @@ export default function ClinicFinanceDashboard({
           <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
             {expenses.length === 0 ? (
               <p className="py-6 text-center text-xs text-clinic-muted">
-                لا توجد مصاريف مسجلة حتى الآن.
+                {T('لا توجد مصاريف مسجلة حتى الآن.', 'No expenses recorded yet.')}
               </p>
             ) : (
               <div className="divide-y divide-clinic-border">
@@ -654,19 +664,19 @@ export default function ClinicFinanceDashboard({
                     <div>
                       <div className="font-bold text-clinic-ink">{exp.title}</div>
                       <div className="text-[11px] text-clinic-secondary">
-                        {EXPENSE_CATEGORY_LABELS[exp.category]} • {exp.date}
+                        {categoryLabel(exp.category)} • <span dir="ltr">{exp.date}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="font-extrabold text-[var(--alert-critical)]">
-                        -{formatMoney(exp.amount)}
+                        <span dir="ltr">-{formatMoney(exp.amount)}</span>
                       </span>
                       {canManage && (
                       <button
                         type="button"
                         onClick={() => onDeleteExpense(exp.id)}
                         className="rounded-lg p-1.5 text-clinic-muted hover:bg-[var(--alert-danger-soft)] hover:text-[var(--alert-critical)]"
-                        title="حذف المصروف"
+                        title={T('حذف المصروف', 'Delete expense')}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -684,11 +694,11 @@ export default function ClinicFinanceDashboard({
       {activeSubView === 'ledger' && (
         <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
           <h3 className="mb-3 text-sm font-bold text-clinic-ink">
-            سجل المقبوضات والاستردادات ({analytics.allIncomes.length})
+            {T('سجل المقبوضات والاستردادات', 'Payments and refunds')} ({analytics.allIncomes.length})
           </h3>
           {analytics.allIncomes.length === 0 ? (
             <p className="py-6 text-center text-xs text-clinic-muted">
-              لا توجد مقبوضات مسجلة بعد — تظهر هنا عند تسجيل دفعة على فاتورة.
+              {T('لا توجد مقبوضات مسجلة بعد — تظهر هنا عند تسجيل دفعة على فاتورة.', 'No payments yet. They appear here when a payment is recorded on an invoice.')}
             </p>
           ) : (
             <div className="divide-y divide-clinic-border">
@@ -702,11 +712,11 @@ export default function ClinicFinanceDashboard({
                       {inc.patientName}
                     </div>
                     <div className="text-[11px] text-clinic-secondary">
-                      {inc.detail} • {inc.date}
+                      {inc.detail} • <span dir="ltr">{inc.date}</span>
                     </div>
                   </div>
                   <span className={`font-extrabold ${inc.amount < 0 ? 'text-[var(--alert-critical)]' : 'text-[var(--alert-success)]'}`}>
-                    {inc.amount < 0 ? '−' : '+'}{formatMoney(Math.abs(inc.amount))}
+                    <span dir="ltr">{inc.amount < 0 ? '−' : '+'}{formatMoney(Math.abs(inc.amount))}</span>
                   </span>
                 </div>
               ))}

@@ -5,10 +5,11 @@ import crypto from 'node:crypto';
 import type { NextRequest } from 'next/server';
 
 export function isAuthorizedOwner(req: NextRequest): boolean {
-  // The owner key must be configured; a hard-coded fallback is only tolerated in development.
-  const configured = process.env.SUPER_ADMIN_MASTER_KEY?.trim();
-  const expectedKey = configured || (process.env.NODE_ENV === 'production' ? '' : 'LOGOS-OWNER-2026');
-  if (!expectedKey) return false;
+  // The owner key must be configured. There is no built-in fallback in any
+  // environment: without SUPER_ADMIN_MASTER_KEY owner access is switched off.
+  const expectedKey = process.env.SUPER_ADMIN_MASTER_KEY?.trim() || '';
+  // Too short, or still the .env.example placeholder: treat as not configured.
+  if (expectedKey.length < 16 || expectedKey.startsWith('replace-with-')) return false;
   // Header only: query-string secrets leak into logs and browser history.
   const providedKey = (req.headers.get('x-owner-key') || '').trim();
   const a = Buffer.from(providedKey);
