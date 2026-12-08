@@ -69,6 +69,17 @@ import {
   type RecallRules,
 } from '@/lib/retention/recall';
 import { phoneKey } from '@/lib/whatsapp/outbox-rules';
+import {
+  addLabResult as addLabRecord,
+  amendVisit as amendVisitRecord,
+  signVisit as signVisitRecord,
+  voidLabResult as voidLabRecord,
+  VisitError,
+  type LabInput,
+  type LabResult,
+  type SignedVisit,
+  type VisitContent,
+} from '@/lib/clinical/visits';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -111,6 +122,8 @@ export interface ClinicalEncounterDraft {
   referralUrgency: 'routine' | 'urgent' | 'emergency';
   referralReason: string;
   referralClinicalSummary?: string;
+  /** Set while the doctor is correcting a signed visit in the editor. */
+  amendsVisitId?: string;
   updatedAt: string;
 }
 
@@ -315,6 +328,10 @@ export interface ClinicSyncSnapshot {
   inventory?: ClinicInventory;
   /** Patient recall: rules, follow-up dates, contact attempts and opt-outs. */
   recall?: ClinicRecall;
+  /** Signed visits with every version (clinical data). */
+  visits?: SignedVisit[];
+  /** Lab results entered as values (clinical data). */
+  labResults?: LabResult[];
 }
 
 /**
@@ -342,6 +359,8 @@ export function sanitizeSnapshotForRole(
       ? snapshot.patients
       : snapshot.patients.map(({ pediatric: _clinical, importedNotes: _notes, ...rest }) => rest),
     encounters: canReadClinical ? snapshot.encounters : {},
+    visits: canReadClinical ? snapshot.visits : [],
+    labResults: canReadClinical ? snapshot.labResults : [],
     expenses: canViewFinances ? snapshot.expenses : [],
     staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
     invoices: !canBill
@@ -933,6 +952,109 @@ class LanSyncStoreManager {
           updatedAt: now,
         },
       },
+    });
+  }
+
+  /**
+   * Signs the visit: the content becomes a permanent record, the working draft
+   * for the patient is cleared, and an optional follow-up date is set for recall.
+   */
+  public signVisit(
+    input: { patientId: string; appointmentId?: string; content: VisitContent; followUp?: FollowUpInput },
+    by: string
+  ): { snapshot: ClinicSyncSnapshot; visitId: string } {
+    const patient = this.snapshot.patients.find((p) => p.id === input.patientId);
+    if (!patient) throw new VisitError('NOT_FOUND', 'Patient not found.');
+    const apt = input.appointmentId ? this.snapshot.appointments.find((a) => a.id === input.appointmentId) : undefined;
+    if (input.appointmentId && (!apt || apt.patientId !== input.patientId)) {
+      throw new VisitError('NOT_FOUND', 'Appointment not found for this patient.');
+    }
+    const today = todayIso();
+    const now = new Date().toISOString();
+    const visitId = `visit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const visits = signVisitRecord(
+      this.snapshot.visits ?? [],
+      {
+        id: visitId,
+        patientId: patient.id,
+        appointmentId: apt?.id,
+        content: input.content,
+        patient: { allergies: patient.allergies ?? [], chronicConditions: patient.chronicConditions ?? [] },
+        // An appointment finished late keeps its own day; never a future date.
+        date: apt && apt.appointmentDate <= today ? apt.appointmentDate : today,
+      },
+      by,
+      now
+    );
+    const { [patient.id]: _signed, ...encounters } = this.snapshot.encounters;
+    let recall = this.snapshot.recall;
+    if (input.followUp) {
+      const fuId = `fu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      recall = setRecallFollowUp(this.rec, input.followUp, by, today, fuId);
+    }
+    const snapshot = this.commit({
+      ...this.snapshot,
+      visits,
+      encounters,
+      recall,
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: `وُقّعت زيارة ${patient.fullName}`,
+        messageEn: `Visit signed for ${patient.fullName}`,
+      }),
+    });
+    return { snapshot, visitId };
+  }
+
+  /** Adds a corrected version of a signed visit; earlier versions are kept. */
+  public amendSignedVisit(input: { visitId: string; content: VisitContent; reason: string }, by: string): ClinicSyncSnapshot {
+    const visit = (this.snapshot.visits ?? []).find((v) => v.id === input.visitId);
+    if (!visit) throw new VisitError('NOT_FOUND', 'Visit not found.');
+    const patient = this.snapshot.patients.find((p) => p.id === visit.patientId);
+    if (!patient) throw new VisitError('NOT_FOUND', 'Patient not found.');
+    const visits = amendVisitRecord(
+      this.snapshot.visits ?? [],
+      {
+        visitId: visit.id,
+        content: input.content,
+        reason: input.reason,
+        patient: { allergies: patient.allergies ?? [], chronicConditions: patient.chronicConditions ?? [] },
+      },
+      by,
+      new Date().toISOString()
+    );
+    const draft = this.snapshot.encounters[patient.id];
+    let encounters = this.snapshot.encounters;
+    if (draft?.amendsVisitId === visit.id) {
+      const { [patient.id]: _done, ...rest } = this.snapshot.encounters;
+      encounters = rest;
+    }
+    return this.commit({
+      ...this.snapshot,
+      visits,
+      encounters,
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: `صُحّحت زيارة ${patient.fullName} بتاريخ ${visit.date}`,
+        messageEn: `Visit of ${visit.date} corrected for ${patient.fullName}`,
+      }),
+    });
+  }
+
+  /** Stores a lab result (validated with normalizeLabInput). */
+  public addLabResult(input: LabInput, by: string): ClinicSyncSnapshot {
+    if (!this.snapshot.patients.some((p) => p.id === input.patientId)) throw new VisitError('NOT_FOUND', 'Patient not found.');
+    return this.commit({
+      ...this.snapshot,
+      labResults: addLabRecord(this.snapshot.labResults ?? [], input, by, new Date().toISOString()),
+    });
+  }
+
+  /** Marks a lab result as entered in error. It stays in the record with the reason. */
+  public voidLabResult(id: string, reason: string, by: string): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      labResults: voidLabRecord(this.snapshot.labResults ?? [], id, reason, by, new Date().toISOString()),
     });
   }
 

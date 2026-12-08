@@ -504,6 +504,28 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Signed visits and lab results (never queued offline: the doctor must see
+  // whether the signature was accepted).
+  const signVisit = useCallback(
+    (payload: { draft: ClinicalEncounterDraft; followUp?: { dueDate: string; note?: string } }) =>
+      sendMutation({ action: 'sign_visit', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const amendVisit = useCallback(
+    (payload: { visitId: string; draft: ClinicalEncounterDraft; reason: string }) =>
+      sendMutation({ action: 'amend_visit', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const addLabResult = useCallback(
+    (payload: { id: string; patientId: string; test: string; value: number; unit: string; refLow?: number; refHigh?: number; date: string }) =>
+      sendMutation({ action: 'add_lab_result', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const voidLabResult = useCallback(
+    (payload: { id: string; reason: string }) => sendMutation({ action: 'void_lab_result', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
   // Patient recall (never queued offline: outcomes must not be replayed late).
   const setRecallRules = useCallback(
     (payload: { chronic: Array<{ id: string; condition: string; intervalDays: number }>; lapsedDays: number; followUpLeadDays: number; snoozeDays: number }) =>
@@ -638,6 +660,10 @@ export function useClinicRealtimeSync() {
     setFollowUp,
     recordRecallContact,
     allowRecallContact,
+    signVisit,
+    amendVisit,
+    addLabResult,
+    voidLabResult,
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,

@@ -40,6 +40,7 @@ import {
   normalizeServiceUseInput,
 } from '@/lib/inventory/inventory';
 import { isRecallError, normalizeContactInput, normalizeFollowUpInput, normalizeRules } from '@/lib/retention/recall';
+import { isVisitError, normalizeLabInput, normalizeVisitContent } from '@/lib/clinical/visits';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -173,6 +174,10 @@ type SyncMutationBody =
   | { action: 'set_service_item_use'; expectedVersion?: number; payload: unknown }
   | { action: 'set_recall_rules'; expectedVersion?: number; payload: unknown }
   | { action: 'set_follow_up'; expectedVersion?: number; payload: unknown }
+  | { action: 'sign_visit'; expectedVersion?: number; payload: unknown }
+  | { action: 'amend_visit'; expectedVersion?: number; payload: unknown }
+  | { action: 'add_lab_result'; expectedVersion?: number; payload: unknown }
+  | { action: 'void_lab_result'; expectedVersion?: number; payload: unknown }
   | { action: 'record_recall_contact'; expectedVersion?: number; payload: unknown }
   | { action: 'allow_recall_contact'; expectedVersion?: number; payload: { patientId?: unknown } }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
@@ -788,6 +793,58 @@ export async function POST(req: NextRequest) {
         if (isInventoryError(err)) {
           const status = err.code === 'INVALID_INVENTORY' ? 400 : err.code === 'NOT_FOUND' ? 404 : 409;
           return NextResponse.json({ ok: false, code: err.code, error: err.message, details: err.details }, { status });
+        }
+        throw err;
+      }
+    }
+
+    if (
+      body.action === 'sign_visit' ||
+      body.action === 'amend_visit' ||
+      body.action === 'add_lab_result' ||
+      body.action === 'void_lab_result'
+    ) {
+      const role = currentSession.role;
+      if (!hasClinicPermission(role, 'write_clinical_records', currentSnapshot.accessPolicy)) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Only authorized clinicians can sign visits or enter results.' }, { status: 403 });
+      }
+      const by = (currentSession.displayName || currentSession.userId || role).slice(0, 80);
+      const p = (body.payload ?? {}) as Record<string, unknown>;
+      const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>, result?: unknown) =>
+        NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(role, snapshot), ...(result ? { result } : {}) });
+      try {
+        if (body.action === 'sign_visit') {
+          const draft = (p.draft ?? {}) as Record<string, unknown>;
+          const content = normalizeVisitContent(draft);
+          const patientId = String(draft.patientId ?? '').slice(0, 80);
+          const appointmentId = draft.appointmentId ? String(draft.appointmentId).slice(0, 80) : undefined;
+          const fu = (p.followUp ?? null) as Record<string, unknown> | null;
+          const followUp = fu && fu.dueDate ? normalizeFollowUpInput({ ...fu, patientId }, localToday()) : undefined;
+          const { snapshot, visitId } = await lanSyncStore.transaction(() =>
+            lanSyncStore.signVisit({ patientId, appointmentId, content, followUp }, by)
+          );
+          return respond(snapshot, { visitId });
+        }
+        if (body.action === 'amend_visit') {
+          const content = normalizeVisitContent(p.draft);
+          const visitId = String(p.visitId ?? '').slice(0, 80);
+          const reason = typeof p.reason === 'string' ? p.reason : '';
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.amendSignedVisit({ visitId, content, reason }, by)));
+        }
+        if (body.action === 'add_lab_result') {
+          const input = normalizeLabInput(p, localToday());
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.addLabResult(input, by)));
+        }
+        const id = String(p.id ?? '').slice(0, 80);
+        const reason = typeof p.reason === 'string' ? p.reason : '';
+        return respond(await lanSyncStore.transaction(() => lanSyncStore.voidLabResult(id, reason, by)));
+      } catch (err) {
+        if (isVisitError(err)) {
+          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'ALREADY_SIGNED' ? 409 : 400;
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
+        }
+        if (isRecallError(err)) {
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status: 400 });
         }
         throw err;
       }

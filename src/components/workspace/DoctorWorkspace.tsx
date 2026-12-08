@@ -48,6 +48,7 @@ import {
   XCircle,
   Baby,
   FileUp,
+  History,
 } from 'lucide-react';
 import { LogosVisualIdentity } from '@/components/LogosVisualIdentity';
 import {
@@ -67,6 +68,8 @@ import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/component
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { RecallPanel } from '@/components/retention/RecallPanel';
+import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
+import { latestVersion, parseVitals, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
 import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
@@ -191,6 +194,10 @@ export function DoctorReceptionWorkspace() {
     setServiceItemUse,
     setRecallRules,
     setFollowUp,
+    signVisit,
+    amendVisit,
+    addLabResult,
+    voidLabResult,
     recordRecallContact,
     allowRecallContact,
     upsertCommissionRule,
@@ -244,6 +251,13 @@ export function DoctorReceptionWorkspace() {
   const hydratedPatientRef = useRef<string>('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  // Patient timeline and the sign-and-finish step.
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [finishOpen, setFinishOpen] = useState(false);
+  const [finishBusy, setFinishBusy] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
+  const [finishFollowUp, setFinishFollowUp] = useState({ date: '', note: '' });
+  const [finishReason, setFinishReason] = useState('');
 
   // Reception filters & quick registration state
   const [searchQuery, setSearchQuery] = useState('');
@@ -638,6 +652,96 @@ export function DoctorReceptionWorkspace() {
       setSaveFeedback(isAr ? 'تم حفظ السجل السريري ومزامنته' : 'Clinical record saved & synced');
       setTimeout(() => setSaveFeedback(null), 2600);
     }
+  };
+
+  // ---- Signed visits: finishing turns the draft into a permanent record.
+  const clinicVisits = useMemo(() => snapshot?.visits ?? [], [snapshot?.visits]);
+  const amendingVisit = draftEncounter?.amendsVisitId ? clinicVisits.find((v) => v.id === draftEncounter.amendsVisitId) : undefined;
+
+  const openFinish = () => {
+    setFinishError(null);
+    setFinishReason('');
+    setFinishFollowUp({ date: '', note: '' });
+    setFinishOpen(true);
+  };
+
+  const resetDraftAfterSign = (patientId: string, stored?: ClinicalEncounterDraft) => {
+    setDraftEncounter(stored ? { ...stored } : emptyEncounter(patientId));
+    setDraftDirty(false);
+    setFinishOpen(false);
+    setPanelStage('hx');
+  };
+
+  const handleSignVisit = async () => {
+    if (!draftEncounter || !activePatient) return;
+    setFinishBusy(true);
+    setFinishError(null);
+    if (amendingVisit) {
+      const res = await amendVisit({ visitId: amendingVisit.id, draft: draftEncounter, reason: finishReason });
+      setFinishBusy(false);
+      if (!res.ok) {
+        setFinishError(res.error || (isAr ? 'تعذر حفظ التصحيح.' : 'Could not save the correction.'));
+        return;
+      }
+      resetDraftAfterSign(activePatient.id, res.snapshot?.encounters[activePatient.id]);
+      setSaveFeedback(isAr ? 'حُفظ التصحيح كنسخة جديدة' : 'Correction saved as a new version');
+      setTimeout(() => setSaveFeedback(null), 2600);
+      return;
+    }
+    // Link the visit to the patient's open appointment, never to one already signed.
+    const apt =
+      activeAppointment &&
+      activeAppointment.patientId === activePatient.id &&
+      activeAppointment.status !== 'cancelled' &&
+      !clinicVisits.some((v) => v.appointmentId === activeAppointment.id)
+        ? activeAppointment
+        : undefined;
+    const res = await signVisit({
+      draft: { ...draftEncounter, appointmentId: apt?.id },
+      followUp: finishFollowUp.date ? { dueDate: finishFollowUp.date, note: finishFollowUp.note.trim() || undefined } : undefined,
+    });
+    if (!res.ok) {
+      setFinishBusy(false);
+      setFinishError(res.error || (isAr ? 'تعذر توقيع الزيارة.' : 'Could not sign the visit.'));
+      return;
+    }
+    if (apt && apt.status !== 'completed') {
+      await updateAppointmentStatus({ appointmentId: apt.id, status: 'completed' });
+    }
+    setFinishBusy(false);
+    resetDraftAfterSign(activePatient.id);
+    setSaveFeedback(isAr ? 'وُقّعت الزيارة وحُفظت في السجل' : 'Visit signed and added to the record');
+    setTimeout(() => setSaveFeedback(null), 2600);
+  };
+
+  const handleCorrectVisit = (visit: SignedVisit) => {
+    if (
+      draftDirty &&
+      !window.confirm(
+        isAr
+          ? 'لديك تغييرات غير محفوظة في المعاينة الحالية. تحميل الزيارة للتصحيح سيستبدلها. متابعة؟'
+          : 'You have unsaved changes in the current visit. Loading this visit for correction replaces them. Continue?'
+      )
+    )
+      return;
+    const v = latestVersion(visit);
+    setDraftEncounter({
+      ...v.content,
+      patientId: visit.patientId,
+      appointmentId: visit.appointmentId,
+      amendsVisitId: visit.id,
+      updatedAt: new Date().toISOString(),
+    });
+    setDraftDirty(true);
+    setTimelineOpen(false);
+    setFinishOpen(false);
+    setPanelStage('hx');
+  };
+
+  const cancelCorrection = () => {
+    if (!activePatient) return;
+    const stored = snapshot?.encounters[activePatient.id];
+    resetDraftAfterSign(activePatient.id, stored && !stored.amendsVisitId ? stored : undefined);
   };
 
   const handleQuickBookSubmit = async (e: React.FormEvent) => {
@@ -1720,23 +1824,39 @@ export function DoctorReceptionWorkspace() {
                         </div>
                       </div>
 
-                      {/* Contextual Print & Complete Visit Actions */}
+                      {/* Timeline and sign-and-finish */}
                       <div className="flex items-center gap-2">
-                        {activeAppointment && activeAppointment.status !== 'completed' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void updateAppointmentStatus({
-                                appointmentId: activeAppointment.id,
-                                status: 'completed',
-                              })
-                            }
-                            className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'إنهاء المعاينة' : 'Finish Visit'}</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setTimelineOpen((o) => !o)}
+                          aria-expanded={timelineOpen}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
+                            timelineOpen ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]' : 'bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]'
+                          }`}
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'السجل الزمني' : 'Timeline'}</span>
+                        </button>
+                        {draftEncounter &&
+                          hasClinicPermission(session.role, 'write_clinical_records', policy) &&
+                          (amendingVisit || !activeAppointment || activeAppointment.status !== 'completed' || draftDirty) && (
+                            <button
+                              type="button"
+                              onClick={openFinish}
+                              className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>
+                                {amendingVisit
+                                  ? isAr
+                                    ? 'حفظ التصحيح'
+                                    : 'Save correction'
+                                  : isAr
+                                    ? 'إنهاء المعاينة وتوقيعها'
+                                    : 'Finish & sign visit'}
+                              </span>
+                            </button>
+                          )}
                       </div>
                     </div>
                   ) : (
@@ -1747,6 +1867,148 @@ export function DoctorReceptionWorkspace() {
                     </div>
                   )}
                 </div>
+
+                {activePatient && amendingVisit && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[color-mix(in_srgb,var(--alert-warning)_45%,transparent)] bg-[var(--alert-warning-soft)] px-4 py-2.5 text-xs">
+                    <span className="inline-flex items-center gap-2 font-bold text-[var(--clinic-ink)]">
+                      <AlertTriangle className="h-4 w-4 text-[var(--alert-warning)]" />
+                      {isAr
+                        ? `تصحيح زيارة ${amendingVisit.date}. الأصل يبقى محفوظاً، والتصحيح يُحفظ كنسخة جديدة مع السبب.`
+                        : `Correcting the visit of ${amendingVisit.date}. The original is kept; the correction is saved as a new version with a reason.`}
+                    </span>
+                    <button type="button" onClick={cancelCorrection} className="rounded-lg px-2 py-1 font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-card)]">
+                      {isAr ? 'إلغاء التصحيح' : 'Cancel correction'}
+                    </button>
+                  </div>
+                )}
+
+                {activePatient && finishOpen && draftEncounter && (
+                  <div className="logos-card space-y-3 border-2 border-[var(--clinic-accent)]/40 p-4" role="dialog" aria-label={isAr ? 'توقيع الزيارة' : 'Sign the visit'}>
+                    <h4 className="text-sm font-black text-[var(--clinic-ink)]">
+                      {amendingVisit ? (isAr ? 'حفظ التصحيح' : 'Save the correction') : isAr ? 'إنهاء المعاينة وتوقيعها' : 'Finish and sign the visit'}
+                    </h4>
+                    <p className="text-xs text-[var(--clinic-secondary)]">
+                      {amendingVisit
+                        ? isAr
+                          ? 'ستُضاف نسخة جديدة للزيارة باسمك وسبب التصحيح. النسخ السابقة تبقى كما هي.'
+                          : 'A new version of the visit is added under your name with the reason. Earlier versions stay as they were.'
+                        : isAr
+                          ? 'تصبح الزيارة سجلاً دائماً باسمك. أي تغيير لاحق يُحفظ كتصحيح مع السبب.'
+                          : 'The visit becomes a permanent record under your name. Any later change is saved as a correction with a reason.'}
+                    </p>
+                    {(() => {
+                      const { invalid } = parseVitals(draftEncounter.vitals);
+                      const checks: Array<[boolean, string, string]> = [
+                        [Boolean(draftEncounter.chiefComplaint.trim()), 'الشكوى الرئيسية', 'Chief complaint'],
+                        [Boolean(draftEncounter.diagnosisPrimary.trim()), 'التشخيص', 'Diagnosis'],
+                        [Object.values(draftEncounter.vitals).some((x) => (x ?? '').trim()), 'العلامات الحيوية', 'Vitals'],
+                      ];
+                      return (
+                        <div className="space-y-1.5 text-xs">
+                          <ul className="flex flex-wrap gap-2">
+                            {checks.map(([ok, ar, en]) => (
+                              <li key={en} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold ${ok ? 'bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]' : 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'}`}>
+                                {ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                                {isAr ? ar : en}
+                                {!ok && (isAr ? ': غير مكتوب' : ': not written')}
+                              </li>
+                            ))}
+                            <li className="inline-flex items-center gap-1 rounded-lg bg-[var(--clinic-subtle)] px-2 py-1 font-bold text-[var(--clinic-secondary)]">
+                              <Pill className="h-3.5 w-3.5" />
+                              {draftEncounter.prescriptionItems.length} {isAr ? 'دواء في الوصفة' : 'drugs prescribed'}
+                            </li>
+                          </ul>
+                          {invalid.length > 0 && (
+                            <p className="font-bold text-[var(--alert-critical)]">
+                              {isAr ? 'قيم غير مقروءة أو غير معقولة، صحّحها قبل التوقيع: ' : 'Unreadable or implausible values, fix them before signing: '}
+                              {invalid.map((k) => VITAL_LABEL[k][isAr ? 0 : 1]).join('، ')}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {amendingVisit ? (
+                      <label className="block text-xs font-bold text-[var(--clinic-secondary)]">
+                        {isAr ? 'سبب التصحيح (إلزامي)' : 'Reason for the correction (required)'}
+                        <textarea
+                          rows={2}
+                          value={finishReason}
+                          onChange={(e) => setFinishReason(e.target.value)}
+                          maxLength={500}
+                          className="logos-input mt-1 w-full text-sm font-normal"
+                        />
+                      </label>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <label className="block text-xs font-bold text-[var(--clinic-secondary)]">
+                          {isAr ? 'موعد المراجعة (اختياري)' : 'Follow-up date (optional)'}
+                          <input
+                            type="date"
+                            min={localToday()}
+                            value={finishFollowUp.date}
+                            onChange={(e) => setFinishFollowUp({ ...finishFollowUp, date: e.target.value })}
+                            className="logos-input mt-1 w-full text-sm font-normal"
+                          />
+                        </label>
+                        <label className="block text-xs font-bold text-[var(--clinic-secondary)] sm:col-span-2">
+                          {isAr ? 'ملاحظة للمراجعة' : 'Follow-up note'}
+                          <input
+                            type="text"
+                            value={finishFollowUp.note}
+                            maxLength={200}
+                            disabled={!finishFollowUp.date}
+                            onChange={(e) => setFinishFollowUp({ ...finishFollowUp, note: e.target.value })}
+                            placeholder={isAr ? 'مثلاً: إعادة HbA1c' : 'e.g. repeat HbA1c'}
+                            className="logos-input mt-1 w-full text-sm font-normal disabled:opacity-50"
+                          />
+                        </label>
+                        <p className="text-[11px] text-[var(--clinic-muted)] sm:col-span-3">
+                          {isAr ? 'يظهر موعد المراجعة في قائمة الاستدعاء عند حلوله.' : 'The follow-up appears in the recall list when it is due.'}
+                        </p>
+                      </div>
+                    )}
+                    {finishError && <p className="text-xs font-bold text-[var(--alert-critical)]">{finishError}</p>}
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button type="button" onClick={() => setFinishOpen(false)} className="rounded-xl px-3.5 py-2 text-xs font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]">
+                        {isAr ? 'رجوع' : 'Back'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={finishBusy || parseVitals(draftEncounter.vitals).invalid.length > 0 || (Boolean(amendingVisit) && finishReason.trim().length < 3)}
+                        onClick={() => void handleSignVisit()}
+                        className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        {finishBusy
+                          ? isAr
+                            ? 'جاري الحفظ...'
+                            : 'Saving...'
+                          : amendingVisit
+                            ? isAr
+                              ? 'حفظ التصحيح'
+                              : 'Save correction'
+                            : isAr
+                              ? 'توقيع وإنهاء'
+                              : 'Sign and finish'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {activePatient && timelineOpen && (
+                  <PatientTimelinePanel
+                    isAr={isAr}
+                    patient={activePatient}
+                    visits={clinicVisits}
+                    labs={snapshot?.labResults ?? []}
+                    today={localToday()}
+                    canWrite={hasClinicPermission(session.role, 'write_clinical_records', policy)}
+                    amendingVisitId={amendingVisit?.id}
+                    onCorrect={handleCorrectVisit}
+                    onAddLab={addLabResult}
+                    onVoidLab={voidLabResult}
+                  />
+                )}
 
                 {/* SINGLE-ROW 6-STEP HORIZONTAL CLINICAL WORKFLOW (HX → Referral) */}
                 {draftEncounter && activePatient && consultationVisit && (
