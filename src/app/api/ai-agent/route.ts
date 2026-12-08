@@ -1,0 +1,106 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { executeAiTask, aiSettingsStore as __aiStore } from '@/lib/ai-provider-router';
+import { UsageExhaustedError } from '@/lib/wallet/usage-gate';
+import { requireFeature } from '@/lib/subscription/entitlements';
+import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
+import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
+import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
+import { lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
+import { hasClinicPermission } from '@/lib/rbac';
+import { withStores } from '@/lib/persistence/with-stores';
+import { AGENTS, MAX_QUESTION_CHARS, runAgent, scrubQuestion } from '@/lib/ai/orchestrator';
+import { describeProposal, PROPOSAL_TTL_MINUTES, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
+
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+async function handlePOST(req: NextRequest): Promise<Response> {
+  const session = await getServerLanSession();
+  if (!session || !session.role || isAnonymousSession(session)) {
+    return NextResponse.json({ ok: false, error: 'Unauthorized: authentication required.' }, { status: 401 });
+  }
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const agent = body && typeof body.agent === 'string' ? AGENTS[body.agent] : undefined;
+  if (!agent) return NextResponse.json({ ok: false, code: 'UNKNOWN_AGENT', error: 'Unknown assistant.' }, { status: 400 });
+  const role = session.role;
+  if (!agent.roles.includes(role)) {
+    return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'هذا المساعد غير متاح لحسابك.', errorEn: 'This assistant is not available to your account.' }, { status: 403 });
+  }
+  const planGate = requireFeature(agent.feature);
+  if (planGate) return planGate;
+
+  const question = typeof body!.question === 'string' ? body!.question.trim() : '';
+  if (!question) return NextResponse.json({ ok: false, error: 'Write a question.' }, { status: 400 });
+  if (question.length > MAX_QUESTION_CHARS) return NextResponse.json({ ok: false, error: `Keep the question under ${MAX_QUESTION_CHARS} characters.` }, { status: 400 });
+  const language: 'ar' | 'en' = body!.language === 'en' ? 'en' : 'ar';
+
+  const full = await lanSyncStore.refresh();
+  // Tools see exactly what this role may see.
+  const snapshot = sanitizeSnapshotForRole(role, full);
+  const by = (session.displayName || session.userId || role).slice(0, 80);
+  const audit: AiAuditEntry[] = [];
+  const now = () => new Date().toISOString();
+
+  let run;
+  try {
+    run = await runAgent({
+      agent,
+      language,
+      question: scrubQuestion(question, full.patients.map((p) => p.fullName)),
+      ctx: {
+        snapshot,
+        role,
+        canViewFinances: hasClinicPermission(role, 'view_finances', full.accessPolicy),
+        canManageFinances: hasClinicPermission(role, 'manage_finances', full.accessPolicy),
+        today: localToday(),
+        newId: () => newId('mem'),
+      },
+      callModel: async (systemPrompt, userPrompt) =>
+        (await executeAiTask({ task: agent.task, feature: agent.feature, systemPrompt, userPrompt, expectJson: true })).text,
+      audit: (e) => audit.push({ id: newId('aud'), at: now(), by, role, agent: agent.id, ...e }),
+    });
+  } catch (err) {
+    if (audit.length) await lanSyncStore.transaction(() => lanSyncStore.recordAiRun(audit, [])).catch(() => undefined);
+    if (err instanceof UsageExhaustedError) {
+      return NextResponse.json({ ok: false, code: err.denial.code, error: err.denial.error, errorEn: err.denial.errorEn }, { status: 402 });
+    }
+    console.warn('[LOGOS AI agent]', err);
+    return NextResponse.json(
+      { ok: false, code: 'AI_UNAVAILABLE', error: 'المساعد الذكي غير متاح حالياً. حاول لاحقاً.', errorEn: 'The assistant is not available right now. Try again later.' },
+      { status: 503 }
+    );
+  }
+
+  const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MINUTES * 60_000).toISOString();
+  const proposals: AiAction[] = run.proposals.map((p) => ({
+    id: newId('aip'),
+    agent: agent.id,
+    payload: p.payload,
+    reason: p.reason,
+    status: 'proposed',
+    proposedAt: now(),
+    proposedFor: by,
+    expiresAt,
+  }));
+  await lanSyncStore.transaction(() => lanSyncStore.recordAiRun(audit, proposals));
+
+  return NextResponse.json({
+    ok: true,
+    answer: run.answer,
+    confidence: run.confidence,
+    sources: run.sources,
+    proposals: proposals.map((p) => {
+      const [ar, en] = describeProposal(p.payload);
+      return { id: p.id, kind: p.payload.kind, summaryAr: ar, summaryEn: en, reason: p.reason, expiresAt: p.expiresAt };
+    }),
+    toolsUsed: run.steps.map((s) => ({ tool: s.tool, ok: s.ok })),
+  });
+}
+
+export async function POST(req: NextRequest) {
+  return withStores([__aiStore, __subStore, __adminStore], () => handlePOST(req));
+}

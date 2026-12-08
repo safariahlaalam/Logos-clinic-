@@ -81,6 +81,8 @@ import {
   type VisitContent,
 } from '@/lib/clinical/visits';
 import { DOSE_TABLE, type DoseSignOff } from '@/lib/pediatrics/dosing';
+import { addMemory, removeMemory, type ClinicMemoryEntry } from '@/lib/ai/clinic-memory';
+import { addProposals, appendAudit, applyAction, dismissAction, undoAction, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
 import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export interface ClinicalEncounterDraft {
@@ -340,6 +342,12 @@ export interface ClinicSyncSnapshot {
   doseSignOffs?: DoseSignOff[];
   /** Patients' consent to a recorded consultation for the scribe (clinical data). */
   scribeConsents?: ScribeConsent[];
+  /** Clinic-level facts the AI may use; never patient data (doctor and admin only). */
+  clinicMemory?: ClinicMemoryEntry[];
+  /** AI proposals and what people decided about them, kept for undo. */
+  aiActions?: AiAction[];
+  /** Every AI model and tool call, confirmation and undo. */
+  aiAudit?: AiAuditEntry[];
 }
 
 export interface ScribeConsent {
@@ -358,6 +366,8 @@ export function sanitizeSnapshotForRole(
   role: PlatformRole,
   snapshot: ClinicSyncSnapshot
 ): ClinicSyncSnapshot {
+  // The clinic AI (memory, proposals, audit) belongs to the doctor and the clinic admin.
+  if (role !== 'doctor' && role !== 'admin') snapshot = { ...snapshot, clinicMemory: [], aiActions: [], aiAudit: [] };
   const canReadClinical = hasClinicPermission(role, 'read_clinical_records', snapshot.accessPolicy);
   const canViewFinances = hasClinicPermission(role, 'view_finances', snapshot.accessPolicy);
   // Reception bills and collects, so it sees invoices and payments; roles that
@@ -1109,6 +1119,46 @@ class LanSyncStoreManager {
     if (!this.snapshot.patients.some((p) => p.id === patientId)) throw new VisitError('NOT_FOUND', 'Patient not found.');
     const entry: ScribeConsent = { id: `consent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, patientId, by: by.slice(0, 80), at: new Date().toISOString() };
     return this.commit({ ...this.snapshot, scribeConsents: [...(this.snapshot.scribeConsents ?? []), entry].slice(-5000) });
+  }
+
+  // ---- Clinic AI: memory, proposals, decisions and the audit log.
+
+  public addClinicMemory(input: Pick<ClinicMemoryEntry, 'id' | 'kind' | 'text'>, by: string, audit: AiAuditEntry): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      clinicMemory: addMemory(this.snapshot.clinicMemory ?? [], input, by, new Date().toISOString(), 'staff'),
+      aiAudit: appendAudit(this.snapshot.aiAudit ?? [], [audit]),
+    });
+  }
+
+  public removeClinicMemory(id: string, audit: AiAuditEntry): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      clinicMemory: removeMemory(this.snapshot.clinicMemory ?? [], id),
+      aiAudit: appendAudit(this.snapshot.aiAudit ?? [], [audit]),
+    });
+  }
+
+  /** Records one agent run: its audit entries and any proposals it made. */
+  public recordAiRun(audit: AiAuditEntry[], proposals: AiAction[]): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      aiActions: addProposals(this.snapshot.aiActions ?? [], proposals),
+      aiAudit: appendAudit(this.snapshot.aiAudit ?? [], audit),
+    });
+  }
+
+  /** Confirms, undoes or dismisses a proposal. Permission is checked by the caller. */
+  public decideAiAction(id: string, decision: 'confirm' | 'undo' | 'dismiss', by: string, audit: AiAuditEntry): ClinicSyncSnapshot {
+    const now = new Date().toISOString();
+    const target = { services: this.snapshot.services ?? [], clinicMemory: this.snapshot.clinicMemory ?? [], aiActions: this.snapshot.aiActions ?? [] };
+    const next =
+      decision === 'dismiss'
+        ? { ...target, aiActions: dismissAction(target.aiActions, id) }
+        : decision === 'confirm'
+          ? applyAction(target, id, by, now)
+          : undoAction(target, id, by, now);
+    return this.commit({ ...this.snapshot, ...next, aiAudit: appendAudit(this.snapshot.aiAudit ?? [], [audit]) });
   }
 
   /** A physician signs off the current version of a dose table entry. Input from normalizeSignOff. */

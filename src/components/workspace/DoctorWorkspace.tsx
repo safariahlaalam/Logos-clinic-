@@ -64,6 +64,7 @@ import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
 import { DictationButton, VoiceInputProvider } from '@/components/voice/DictationButton';
 import { DocumentImport } from '@/components/import/DocumentImport';
 import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettings';
+import { ClinicAiPanel } from '@/components/settings/ClinicAiPanel';
 import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSettings';
 import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/components/scheduling/BookingSlotPicker';
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
@@ -210,6 +211,9 @@ export function DoctorReceptionWorkspace() {
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
+    addClinicMemory,
+    removeClinicMemory,
+    decideAiAction,
     updateSchedule,
     applyPostponement,
     undoPostponement,
@@ -1545,6 +1549,17 @@ export function DoctorReceptionWorkspace() {
                 onSaveBranding={updateBranding}
                 onSaveAi={updateAiPreferences}
               />
+              {(session.role === 'doctor' || session.role === 'admin') && (
+                <ClinicAiPanel
+                  isAr={isAr}
+                  memory={snapshot?.clinicMemory ?? []}
+                  actions={snapshot?.aiActions ?? []}
+                  audit={snapshot?.aiAudit ?? []}
+                  onAddMemory={addClinicMemory}
+                  onRemoveMemory={removeClinicMemory}
+                  onDecide={decideAiAction}
+                />
+              )}
               <ClinicScheduleSettings
                 isAr={isAr}
                 canEdit={canManagePermissions}

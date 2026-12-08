@@ -575,6 +575,19 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Clinic AI: memory and decisions on the assistant's proposals (never queued offline).
+  const addClinicMemory = useCallback(
+    (payload: { id: string; kind: string; text: string }) => sendMutation({ action: 'add_clinic_memory', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const removeClinicMemory = useCallback(
+    (id: string) => sendMutation({ action: 'remove_clinic_memory', payload: { id } }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const decideAiAction = useCallback(
+    (id: string, decision: 'confirm' | 'undo' | 'dismiss') => sendMutation({ action: 'decide_ai_action', payload: { id, decision } }, { queueIfOffline: false }),
+    [sendMutation]
+  );
   const updateAiPreferences = useCallback(
     (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean }) =>
       sendMutation({ action: 'update_ai_preferences', payload }, { queueIfOffline: false }),
@@ -684,6 +697,9 @@ export function useClinicRealtimeSync() {
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
+    addClinicMemory,
+    removeClinicMemory,
+    decideAiAction,
     updateSchedule,
     applyPostponement,
     undoPostponement,

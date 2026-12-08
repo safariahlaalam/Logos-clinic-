@@ -43,6 +43,8 @@ import {
 import { isRecallError, normalizeContactInput, normalizeFollowUpInput, normalizeRules } from '@/lib/retention/recall';
 import { isVisitError, normalizeLabInput, normalizeVisitContent } from '@/lib/clinical/visits';
 import { normalizeAcks } from '@/lib/clinical/pre-rx-review';
+import { isMemoryError, normalizeMemoryInput } from '@/lib/ai/clinic-memory';
+import { isAiActionError, mayDecide, type AiAuditEntry } from '@/lib/ai/actions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -185,6 +187,9 @@ type SyncMutationBody =
   | { action: 'record_recall_contact'; expectedVersion?: number; payload: unknown }
   | { action: 'allow_recall_contact'; expectedVersion?: number; payload: { patientId?: unknown } }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
+  | { action: 'add_clinic_memory'; expectedVersion?: number; payload: unknown }
+  | { action: 'remove_clinic_memory'; expectedVersion?: number; payload: { id?: unknown } }
+  | { action: 'decide_ai_action'; expectedVersion?: number; payload: { id?: unknown; decision?: unknown } }
   | { action: 'upsert_clinical_template'; expectedVersion?: number; payload: unknown }
   | { action: 'delete_clinical_template'; expectedVersion?: number; payload: { id?: unknown } }
   | { action: 'import_documents'; expectedVersion?: number; payload: { batchId?: unknown; documents?: unknown } }
@@ -797,6 +802,57 @@ export async function POST(req: NextRequest) {
         if (isInventoryError(err)) {
           const status = err.code === 'INVALID_INVENTORY' ? 400 : err.code === 'NOT_FOUND' ? 404 : 409;
           return NextResponse.json({ ok: false, code: err.code, error: err.message, details: err.details }, { status });
+        }
+        throw err;
+      }
+    }
+
+    if (body.action === 'add_clinic_memory' || body.action === 'remove_clinic_memory' || body.action === 'decide_ai_action') {
+      const role = currentSession.role;
+      if (role !== 'doctor' && role !== 'admin') {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Only the doctor or the clinic admin manage the clinic AI.' }, { status: 403 });
+      }
+      const by = (currentSession.displayName || currentSession.userId || role).slice(0, 80);
+      const p = (body.payload ?? {}) as Record<string, unknown>;
+      const audit = (kind: AiAuditEntry['kind'], name: string, note?: string): AiAuditEntry => ({
+        id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        at: new Date().toISOString(),
+        by,
+        role,
+        agent: 'staff',
+        kind,
+        name,
+        ok: true,
+        ...(note ? { note: note.slice(0, 200) } : {}),
+      });
+      try {
+        let snapshot;
+        if (body.action === 'add_clinic_memory') {
+          const input = normalizeMemoryInput(p, currentSnapshot.patients.map((x) => x.fullName));
+          snapshot = await lanSyncStore.transaction(() => lanSyncStore.addClinicMemory(input, by, audit('confirm', 'add_clinic_memory', input.kind)));
+        } else if (body.action === 'remove_clinic_memory') {
+          const id = String(p.id ?? '').slice(0, 80);
+          snapshot = await lanSyncStore.transaction(() => lanSyncStore.removeClinicMemory(id, audit('undo', 'remove_clinic_memory')));
+        } else {
+          const id = String(p.id ?? '').slice(0, 80);
+          const decision = p.decision === 'confirm' || p.decision === 'undo' || p.decision === 'dismiss' ? p.decision : null;
+          if (!decision) return NextResponse.json({ ok: false, code: 'INVALID', error: 'Unknown decision.' }, { status: 400 });
+          const action = (currentSnapshot.aiActions ?? []).find((a) => a.id === id);
+          if (!action) return NextResponse.json({ ok: false, code: 'NOT_FOUND', error: 'This proposal was not found.' }, { status: 404 });
+          if (decision !== 'dismiss' && !mayDecide(action.payload.kind, role, hasClinicPermission(role, 'manage_finances', currentSnapshot.accessPolicy))) {
+            return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Your role may not make this change.' }, { status: 403 });
+          }
+          snapshot = await lanSyncStore.transaction(() => lanSyncStore.decideAiAction(id, decision, by, audit(decision, action.payload.kind, id)));
+        }
+        return NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(role, snapshot) });
+      } catch (err) {
+        if (isMemoryError(err)) {
+          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'FULL' ? 409 : 400;
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
+        }
+        if (isAiActionError(err)) {
+          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'FORBIDDEN' ? 403 : 409;
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
         }
         throw err;
       }
