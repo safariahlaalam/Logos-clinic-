@@ -179,7 +179,8 @@ export default function OwnerRoomPage() {
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
-    const key = keyInput.trim();
+    // Owner keys never contain spaces; a key copied from a wrapped terminal line often does.
+    const key = keyInput.replace(/\s+/g, '');
     if (!key) return;
     setSigningIn(true);
     setSignInError(null);
