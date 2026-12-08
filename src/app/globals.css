@@ -52,6 +52,19 @@
   --alert-danger-soft: rgba(220, 38, 38, 0.12);
   --alert-success: #059669;
   --alert-success-soft: rgba(5, 150, 105, 0.12);
+
+  /* Charts: validated categorical order (CVD-safe adjacent pairs) for the white card surface.
+     Light slots 2-4 are under 3:1 contrast, so every chart ships a legend, hover values and a table view. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  /* Diverging pole for negative values (positive uses --chart-1). */
+  --chart-negative: #ec4647;
+  --chart-band: rgba(37, 125, 224, 0.12);
+  --chart-grid: #e8edf3;
+  --chart-baseline: #c2cbd6;
+  --chart-hover: rgba(15, 23, 42, 0.04);
 }
 
 .dark {
@@ -81,6 +94,29 @@
   --ink-primary: var(--clinic-ink);
   --ink-secondary: var(--clinic-secondary);
   --ink-muted: var(--clinic-muted);
+
+  /* Status colours stepped for the dark surface (the light steps are too dark to read here). */
+  --alert-info: #38bdf8;
+  --alert-info-soft: rgba(56, 189, 248, 0.14);
+  --alert-warning: #fbbf24;
+  --alert-warning-soft: rgba(251, 191, 36, 0.14);
+  --alert-high: #fb923c;
+  --alert-high-soft: rgba(251, 146, 60, 0.14);
+  --alert-critical: #f87171;
+  --alert-danger-soft: rgba(248, 113, 113, 0.14);
+  --alert-success: #34d399;
+  --alert-success-soft: rgba(52, 211, 153, 0.14);
+
+  /* Same eight-hue order, dark steps validated against #0d1526. */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-negative: #eb6263;
+  --chart-band: rgba(51, 140, 237, 0.16);
+  --chart-grid: #1a2840;
+  --chart-baseline: #34476a;
+  --chart-hover: rgba(255, 255, 255, 0.04);
 }
 
 html,

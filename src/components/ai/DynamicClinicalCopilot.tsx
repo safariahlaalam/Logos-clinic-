@@ -184,7 +184,7 @@ const ROBOT_STATUS_META: Record<
   walking: {
     ar: 'نشط وجاهز',
     en: 'Active',
-    badgeCls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30',
+    badgeCls: 'bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)] border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)]',
   },
   attention: {
     ar: 'منتبه للإدخال',
@@ -194,7 +194,7 @@ const ROBOT_STATUS_META: Record<
   listening: {
     ar: 'يستمع للصوت...',
     en: 'Listening...',
-    badgeCls: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/35',
+    badgeCls: 'bg-[var(--alert-info-soft)] text-[var(--alert-info)] border-[color-mix(in_srgb,var(--alert-info)_35%,transparent)]',
   },
   thinking: {
     ar: 'يفكّر سريرياً...',
@@ -219,22 +219,22 @@ const ROBOT_STATUS_META: Record<
   success: {
     ar: 'اكتمل التحقق بأمان',
     en: 'Validated',
-    badgeCls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
+    badgeCls: 'bg-[var(--alert-success-soft)] text-[var(--alert-success)] border-[color-mix(in_srgb,var(--alert-success)_35%,transparent)]',
   },
   caution: {
     ar: 'تنبيه / بيانات ناقصة',
     en: 'Caution / Incomplete',
-    badgeCls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40',
+    badgeCls: 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)] border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)]',
   },
   critical: {
     ar: 'تحذير حرج — BLOCK',
     en: 'Critical Safety BLOCK',
-    badgeCls: 'bg-rose-600/20 text-rose-700 dark:text-rose-300 border-rose-500/50',
+    badgeCls: 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)] border-[color-mix(in_srgb,var(--alert-critical)_50%,transparent)]',
   },
   error: {
     ar: 'تعذر الاتصال',
     en: 'Connection Error',
-    badgeCls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40',
+    badgeCls: 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)] border-[color-mix(in_srgb,var(--alert-critical)_40%,transparent)]',
   },
   sleeping: {
     ar: 'وضع السكون',
@@ -244,14 +244,14 @@ const ROBOT_STATUS_META: Record<
   waking: {
     ar: 'يستيقظ...',
     en: 'Waking...',
-    badgeCls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30',
+    badgeCls: 'bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)] border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)]',
   },
 };
 
 function renderSafetyBadge(status: SafetyGateStatus, isAr: boolean) {
   if (status === 'BLOCK') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/50 bg-rose-600/15 px-2.5 py-0.5 text-[11px] font-extrabold text-rose-700 dark:text-rose-300">
+      <span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--alert-critical)_50%,transparent)] bg-[var(--alert-danger-soft)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--alert-critical)]">
         <AlertOctagon className="h-3.5 w-3.5"/>
         <span>{isAr ? 'محظور — BLOCK' : 'BLOCK'}</span>
       </span>
@@ -259,14 +259,14 @@ function renderSafetyBadge(status: SafetyGateStatus, isAr: boolean) {
   }
   if (status === 'WARN') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+      <span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--alert-warning)_45%,transparent)] bg-[var(--alert-warning-soft)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--alert-warning)]">
         <AlertTriangle className="h-3.5 w-3.5"/>
         <span>{isAr ? 'تحذير — WARN' : 'WARN'}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+    <span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--alert-success)_40%,transparent)] bg-[var(--alert-success-soft)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--alert-success)]">
       <ShieldCheck className="h-3.5 w-3.5"/>
       <span>{isAr ? 'آمن — PASS' : 'PASS'}</span>
     </span>
@@ -696,14 +696,14 @@ export function DynamicClinicalCopilot({
           isAr ? 'left-5' : 'right-5'
         } ${
           liveSafetyGate.overallStatus === 'BLOCK'
-            ? 'animate-copilot-danger-pulse border-rose-400 bg-rose-600'
-            : 'border-teal-400/50 bg-teal-600'
+            ? 'animate-copilot-danger-pulse border-[color-mix(in_srgb,var(--alert-critical)_60%,transparent)] bg-rose-600'
+            : 'border-[color-mix(in_srgb,var(--clinic-accent)_50%,transparent)] bg-teal-600'
         }`}
       >
         <Sparkles className="h-4 w-4"/>
         <span>{isAr ? 'مساعد LOGOS الذكي' : 'LOGOS AI Copilot'}</span>
         {liveSafetyGate.overallStatus === 'BLOCK' && (
-          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-rose-700">
+          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-[var(--alert-critical)]">
             BLOCK
           </span>
         )}
@@ -805,7 +805,7 @@ export function DynamicClinicalCopilot({
                 setExpanded(false);
                 setIsOpen(false);
               }}
-              className="rounded-lg border border-clinic-border bg-clinic-subtle p-1.5 text-clinic-secondary hover:text-rose-500"
+              className="rounded-lg border border-clinic-border bg-clinic-subtle p-1.5 text-clinic-secondary hover:text-[var(--alert-critical)]"
             >
               <X className="h-3.5 w-3.5"/>
             </button>
@@ -906,7 +906,7 @@ export function DynamicClinicalCopilot({
                 <button
                   type="button"
                   onClick={() => deleteThread(th.id)}
-                  className="rounded p-1 text-clinic-muted hover:text-rose-500"
+                  className="rounded p-1 text-clinic-muted hover:text-[var(--alert-critical)]"
                 >
                   <Trash2 className="h-3.5 w-3.5"/>
                 </button>
@@ -993,7 +993,7 @@ export function DynamicClinicalCopilot({
       {/* 5. Composer Bar (With Opt-In Voice & Safe Input Tracking) */}
       <div className="border-t border-clinic-border bg-clinic-card/90 p-2.5">
         {voiceError && (
-          <div className="mb-1.5 rounded-lg bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+          <div className="mb-1.5 rounded-lg bg-[var(--alert-danger-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--alert-critical)]">
             {voiceError}
           </div>
         )}
@@ -1019,7 +1019,7 @@ export function DynamicClinicalCopilot({
             }
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
               isRecording
-                ? 'border-rose-500 bg-rose-600 text-white shadow-sm'
+                ? 'border-[color-mix(in_srgb,var(--alert-critical)_60%,transparent)] bg-rose-600 text-white shadow-sm'
                 : 'border-clinic-border bg-clinic-subtle text-clinic-secondary hover:border-clinic-accent hover:text-clinic-accent'
             }`}
           >
@@ -1089,7 +1089,7 @@ function StructuredClinicalCards({
     <div className="mt-3 space-y-2.5 border-t border-clinic-border pt-2.5">
       {/* AI balance exhausted / unreachable: the deterministic checks below still ran */}
       {data.aiUnavailable && (
-        <div role="status" className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] font-bold leading-relaxed text-rose-700 dark:text-rose-300">
+        <div role="status" className="rounded-xl border border-[color-mix(in_srgb,var(--alert-critical)_35%,transparent)] bg-[var(--alert-danger-soft)] p-2.5 text-[11px] font-bold leading-relaxed text-[var(--alert-critical)]">
           <div className="flex items-center gap-1.5">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>{isAr ? 'الذكاء الاصطناعي متوقف' : 'AI paused'}</span>
@@ -1103,8 +1103,8 @@ function StructuredClinicalCards({
 
       {/* Missing Clinical Data Notice */}
       {data.missingInformation.length > 0 && (
-        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px]">
-          <div className="flex items-center gap-1.5 font-extrabold text-amber-700 dark:text-amber-300">
+        <div className="rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_35%,transparent)] bg-[var(--alert-warning-soft)] p-2.5 text-[11px]">
+          <div className="flex items-center gap-1.5 font-extrabold text-[var(--alert-warning)]">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0"/>
             <span>
               {isAr ? 'معلومات سريرية ناقصة (لم تُفترَض):' : 'Missing Clinical Information:'}
@@ -1123,13 +1123,13 @@ function StructuredClinicalCards({
         <div
           className={`rounded-xl border p-2.5 text-[11px] ${
             data.safetyGate.overallStatus === 'BLOCK'
-              ? 'border-rose-500/50 bg-rose-600/12'
-              : 'border-amber-500/40 bg-amber-500/10'
+              ? 'border-[color-mix(in_srgb,var(--alert-critical)_50%,transparent)] bg-[var(--alert-danger-soft)]'
+              : 'border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-[var(--alert-warning-soft)]'
           }`}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1 font-extrabold text-clinic-ink">
-              <ShieldAlert className="h-3.5 w-3.5 text-rose-500"/>
+              <ShieldAlert className="h-3.5 w-3.5 text-[var(--alert-critical)]"/>
               <span>{isAr ? 'بوابة الأمان الدوائي الحتمية' : 'Deterministic Safety Gate'}</span>
             </span>
             {renderSafetyBadge(data.safetyGate.overallStatus, isAr)}
@@ -1187,7 +1187,7 @@ function StructuredClinicalCards({
                 )}
               </div>
               {ddx.supportingFindings?.length > 0 && (
-                <div className="mt-1 text-emerald-700 dark:text-emerald-300">
+                <div className="mt-1 text-[var(--alert-success)]">
                   <strong>{isAr ? 'مؤيد: ' : 'For: '}</strong>
                   {ddx.supportingFindings.join(' • ')}
                 </div>
@@ -1199,7 +1199,7 @@ function StructuredClinicalCards({
                 </div>
               )}
               {ddx.redFlags?.length > 0 && (
-                <div className="mt-0.5 font-bold text-rose-600 dark:text-rose-300">
+                <div className="mt-0.5 font-bold text-[var(--alert-critical)]">
                   <strong>{isAr ? 'علامات خطر: ' : 'Red Flags: '}</strong>
                   {ddx.redFlags.join(' • ')}
                 </div>
@@ -1241,7 +1241,7 @@ function StructuredClinicalCards({
                 key={idx}
                 className={`rounded-xl border p-2.5 text-[11px] ${
                   isBlocked
-                    ? 'border-rose-500/50 bg-rose-600/10'
+                    ? 'border-[color-mix(in_srgb,var(--alert-critical)_50%,transparent)] bg-[var(--alert-danger-soft)]'
                     : 'border-clinic-border bg-clinic-card'
                 }`}
               >
@@ -1258,7 +1258,7 @@ function StructuredClinicalCards({
                   <div className="mt-0.5 text-clinic-ink">{alt.instructions}</div>
                 )}
                 {alt.safetyReason && (
-                  <div className="mt-1 font-bold text-rose-600 dark:text-rose-300">
+                  <div className="mt-1 font-bold text-[var(--alert-critical)]">
                     {alt.safetyReason}
                   </div>
                 )}

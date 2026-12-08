@@ -518,6 +518,21 @@ export interface Forecast {
   horizons: ForecastHorizon[];
   /** Open balances weighted by how likely each age bucket is to be paid. */
   expectedFromReceivablesIqd: number;
+  /**
+   * Week-by-week view for the trend chart: past weeks carry actual net
+   * collections, future weeks the weekday-average projection with an ~80% range.
+   * The last past week also carries the projection value so the two lines join.
+   */
+  weekly: ForecastWeek[];
+}
+
+export interface ForecastWeek {
+  /** First day of the 7-day bucket (YYYY-MM-DD). */
+  start: string;
+  actualIqd: number | null;
+  forecastIqd: number | null;
+  lowIqd: number | null;
+  highIqd: number | null;
 }
 
 /** Share of each receivable age bucket that clinics typically still collect. */
@@ -565,6 +580,33 @@ export function forecast(inputs: ProfitInputs, asOf: string, horizons: number[] 
     };
   });
 
+  // Weekly buckets: complete 7-day weeks ending on asOf, then 13 projected weeks.
+  const weekly: ForecastWeek[] = [];
+  const pastWeeks = Math.floor(h.days / 7);
+  for (let w = pastWeeks; w >= 1; w--) {
+    const startIdx = h.days - w * 7;
+    const actual = h.daily.slice(startIdx, startIdx + 7).reduce((sum, v) => sum + v, 0);
+    weekly.push({ start: addDays(h.from, startIdx), actualIqd: Math.round(actual), forecastIqd: null, lowIqd: null, highIqd: null });
+  }
+  if (weekly.length) {
+    const last = weekly[weekly.length - 1];
+    last.forecastIqd = last.actualIqd;
+    last.lowIqd = last.actualIqd;
+    last.highIqd = last.actualIqd;
+  }
+  const weekSpread = 1.28 * sd * Math.sqrt(7);
+  for (let w = 0; w < 13; w++) {
+    let rev = 0;
+    for (let d = 1; d <= 7; d++) rev += wdAvg[weekday(addDays(asOf, w * 7 + d))];
+    weekly.push({
+      start: addDays(asOf, w * 7 + 1),
+      actualIqd: null,
+      forecastIqd: Math.round(rev),
+      lowIqd: Math.max(0, Math.round(rev - weekSpread)),
+      highIqd: Math.round(rev + weekSpread),
+    });
+  }
+
   const rec = receivables(inputs.invoices, inputs.payments, asOf);
   const expected = Math.round(
     (Object.keys(RECEIVABLE_RECOVERY) as Array<keyof typeof RECEIVABLE_RECOVERY>).reduce((s, b) => s + rec.buckets[b] * RECEIVABLE_RECOVERY[b], 0)
@@ -578,6 +620,7 @@ export function forecast(inputs: ProfitInputs, asOf: string, horizons: number[] 
     weekdayAverageIqd: wdAvg.map((v) => Math.round(v)),
     horizons: out,
     expectedFromReceivablesIqd: expected,
+    weekly,
   };
 }
 

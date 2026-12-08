@@ -98,7 +98,7 @@ interface Overview {
   audit?: AuditRow[];
 }
 
-const inputCls = 'w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100 focus:border-teal-500 focus:outline-none';
+const inputCls = 'w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100 focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)] focus:outline-none';
 const btn = 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold disabled:opacity-50';
 const iqd = (n: number | null | undefined) => (n == null ? '—' : `${Math.round(n).toLocaleString('en-US')} IQD`);
 const num = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('en-US'));
@@ -220,14 +220,14 @@ export function WalletControlRoom({ ownerKey, t }: { ownerKey: string; t: (ar: s
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-black text-white">{t('الأرصدة وشحن الوحدات', 'Wallets & credit top-ups')}</h2>
         <div className="flex items-center gap-2">
-          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${data.walletMode ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-300'}`}>
+          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${data.walletMode ? 'border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)] bg-[var(--alert-success-soft)] text-emerald-300' : 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-amber-300'}`}>
             {data.walletMode ? t('وضع المحفظة مفعّل على هذا الخادم', 'Wallet mode on for this server') : t('وضع المحفظة غير مفعّل هنا (LOGOS_WALLET)', 'Wallet mode off here (LOGOS_WALLET)')}
           </span>
           <RefreshButton onClick={load} loading={loading} t={t} />
         </div>
       </div>
       {msg && (
-        <p className={`rounded-lg px-3 py-2 text-xs font-bold ${msg.ok ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'}`}>{msg.text}</p>
+        <p className={`rounded-lg px-3 py-2 text-xs font-bold ${msg.ok ? 'bg-[var(--alert-success-soft)] text-emerald-300' : 'bg-[var(--alert-danger-soft)] text-rose-300'}`}>{msg.text}</p>
       )}
 
       <PendingTopUps items={data.pending ?? []} busy={busy} act={act} t={t} />
@@ -298,7 +298,7 @@ function PendingTopUps({ items, busy, act, t }: { items: OwnerPurchase[]; busy: 
                     type="button"
                     disabled={busy !== null || f(p.id).reason.trim().length < 3}
                     onClick={() => void act(`r-${p.id}`, { action: 'reject-purchase', purchaseId: p.id, reason: f(p.id).reason }, t('تم رفض الطلب', 'Request rejected'))}
-                    className={`${btn} border border-rose-500/40 text-rose-300 hover:bg-rose-500/10`}
+                    className={`${btn} border border-[color-mix(in_srgb,var(--alert-critical)_40%,transparent)] text-rose-300 hover:bg-[var(--alert-danger-soft)]`}
                   >
                     <X className="h-3.5 w-3.5" /> {t('رفض', 'Reject')}
                   </button>

@@ -494,7 +494,7 @@ export default function ConsultationWorkspace({
               </button>
             )}
 
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F766E] dark:bg-teal-950 dark:text-teal-300">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F766E] dark:bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] dark:text-[var(--clinic-accent)]">
               <Stethoscope className="h-5 w-5" />
             </div>
             <div>
@@ -510,7 +510,7 @@ export default function ConsultationWorkspace({
                 <span className="rounded-md bg-[#F7F9F8] px-2 py-0.5 text-[11px] font-bold text-[#667085] dark:bg-slate-800 dark:text-slate-300">
                   {patientState.fileNumber}
                 </span>
-                <span className="rounded-md bg-[#E6F4F1] px-2 py-0.5 text-[11px] font-bold text-[#0F766E] dark:bg-teal-950 dark:text-teal-300">
+                <span className="rounded-md bg-[#E6F4F1] px-2 py-0.5 text-[11px] font-bold text-[#0F766E] dark:bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] dark:text-[var(--clinic-accent)]">
                   {isAr ? specialty.nameAr : specialty.nameEn}
                 </span>
               </div>
@@ -533,10 +533,10 @@ export default function ConsultationWorkspace({
             <div
               className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
                 unacknowledgedCriticalSignals.length > 0
-                  ? 'border-[#B42318]/40 bg-rose-50 text-[#B42318] dark:bg-rose-950/40 dark:text-rose-200'
+                  ? 'border-[#B42318]/40 bg-[var(--alert-danger-soft)] text-[#B42318] dark:text-[var(--alert-critical)]'
                   : warningSignalsCount > 0
-                    ? 'border-[#B45309]/40 bg-amber-50 text-[#B45309] dark:bg-amber-950/40 dark:text-amber-200'
-                    : 'border-[#A7C4BC]/70 bg-[#E6F4F1]/70 text-[#0F766E] dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300'
+                    ? 'border-[#B45309]/40 bg-[var(--alert-warning-soft)] text-[#B45309] dark:text-[var(--alert-warning)]'
+                    : 'border-[#A7C4BC]/70 bg-[#E6F4F1]/70 text-[#0F766E] dark:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)] dark:bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] dark:text-[var(--clinic-accent)]'
               }`}
             >
               <LogosCompanionOrb
@@ -601,14 +601,14 @@ export default function ConsultationWorkspace({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {/* Allergies */}
             <div className="rounded-xl border border-slate-200/80 bg-[#F7F9F8] p-2.5 dark:border-slate-700 dark:bg-slate-800/50">
-              <label className="mb-1 block text-[10px] font-extrabold text-[#B42318] dark:text-rose-400">
+              <label className="mb-1 block text-[10px] font-extrabold text-[#B42318] dark:text-[var(--alert-critical)]">
                 {isAr ? 'التحسس الدوائي (Allergies)' : 'Drug Allergies'}
               </label>
               <div className="mb-1.5 flex flex-wrap gap-1">
                 {(patientState.allergies || []).map((al) => (
                   <span
                     key={al}
-                    className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-[#B42318]"
+                    className="inline-flex items-center gap-1 rounded-md bg-[var(--alert-danger-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[#B42318]"
                   >
                     <span>{al}</span>
                     <button
@@ -843,7 +843,7 @@ export default function ConsultationWorkspace({
                       ? 'اكتب التشخيص لاقتراح الفحوصات والعلاجات...'
                       : 'Enter diagnosis for workup & treatment prompts...'
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold text-[#0F766E] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold text-[#0F766E] outline-none focus:border-[#0F766E] focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-[var(--clinic-accent)]"
                 />
               </div>
             </div>
@@ -977,7 +977,7 @@ export default function ConsultationWorkspace({
                   >
                     <div className="flex items-center gap-2">
                       {ord.type === 'radiology' ? (
-                        <Scan className="h-3.5 w-3.5 text-sky-600" />
+                        <Scan className="h-3.5 w-3.5 text-[var(--alert-info)]" />
                       ) : ord.type === 'pathology' ? (
                         <Microscope className="h-3.5 w-3.5 text-purple-600" />
                       ) : (
@@ -1014,7 +1014,7 @@ export default function ConsultationWorkspace({
             </div>
 
             {suggestedAlternativeBanner && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#067647]/30 bg-emerald-50/80 px-3 py-2 text-xs text-[#067647] dark:bg-emerald-950/30 dark:text-emerald-300">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#067647]/30 bg-[var(--alert-success-soft)] px-3 py-2 text-xs text-[#067647] dark:text-[var(--alert-success)]">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 shrink-0" />
                   <span className="font-bold">
@@ -1105,7 +1105,7 @@ export default function ConsultationWorkspace({
                       <span className="font-extrabold text-[#1F2933] dark:text-slate-100">
                         {item.drugName}
                       </span>{' '}
-                      <span className="font-bold text-[#0F766E] dark:text-teal-400">
+                      <span className="font-bold text-[#0F766E] dark:text-[var(--clinic-accent)]">
                         {item.dosage}
                       </span>
                       <span className="mx-2 text-[#667085] dark:text-slate-400">•</span>
@@ -1150,17 +1150,17 @@ export default function ConsultationWorkspace({
         {/* 3. Pre-Finalize / Pre-Print Critical Clinical Safety Gate           */}
         {/* =================================================================== */}
         {unacknowledgedCriticalSignals.length > 0 && (
-          <section className="rounded-2xl border border-[#B42318]/50 bg-rose-50/90 p-4 dark:bg-rose-950/35">
+          <section className="rounded-2xl border border-[#B42318]/50 bg-[var(--alert-danger-soft)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-[#B42318]" />
                 <div>
-                  <h3 className="text-xs font-extrabold text-[#B42318] dark:text-rose-200">
+                  <h3 className="text-xs font-extrabold text-[#B42318] dark:text-[var(--alert-critical)]">
                     {isAr
                       ? `بوابة الأمان السريري: يوجد (${unacknowledgedCriticalSignals.length}) إنذار خطر حرج غير مؤكّد`
                       : `Clinical Safety Gate: ${unacknowledgedCriticalSignals.length} Unacknowledged Critical Alert(s)`}
                   </h3>
-                  <p className="mt-0.5 text-[11px] text-[#7A271A] dark:text-rose-300">
+                  <p className="mt-0.5 text-[11px] text-[#7A271A] dark:text-[var(--alert-critical)]">
                     {unacknowledgedCriticalSignals
                       .map((s) => (isAr ? s.titleAr : s.titleEn))
                       .join(' • ')}
@@ -1171,7 +1171,7 @@ export default function ConsultationWorkspace({
               <button
                 type="button"
                 onClick={() => setShowOverridePrompt((v) => !v)}
-                className="rounded-xl border border-[#B42318]/40 bg-white px-3 py-1.5 text-xs font-extrabold text-[#B42318] transition hover:bg-rose-100 dark:bg-slate-900 dark:text-rose-300"
+                className="rounded-xl border border-[#B42318]/40 bg-white px-3 py-1.5 text-xs font-extrabold text-[#B42318] transition hover:bg-[var(--alert-danger-soft)] dark:bg-slate-900 dark:text-[var(--alert-critical)]"
               >
                 {isAr ? 'تسجيل مبرر طبي للتجاوز' : 'Document Clinical Override'}
               </button>

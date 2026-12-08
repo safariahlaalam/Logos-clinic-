@@ -87,27 +87,27 @@ const STATUS_BADGE: Record<
   sent: {
     ar: 'تم الإرسال',
     en: 'Sent',
-    cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+    cls: 'bg-[var(--alert-info-soft)] text-[var(--alert-info)]',
   },
   delivered: {
     ar: 'تم التوصيل',
     en: 'Delivered',
-    cls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
+    cls: 'bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)]',
   },
   read: {
     ar: 'مقروءة ✓✓',
     en: 'Read ✓✓',
-    cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+    cls: 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]',
   },
   failed: {
     ar: 'فشل الإرسال',
     en: 'Failed',
-    cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+    cls: 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]',
   },
   skipped_no_consent: {
     ar: 'بدون موافقة',
     en: 'No Consent',
-    cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    cls: 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]',
   },
 };
 
@@ -349,7 +349,7 @@ export function WhatsAppReminderCenter({
       <div className="logos-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)]">
               <MessageCircle className="h-5 w-5" />
             </div>
             <div>
@@ -362,8 +362,8 @@ export function WhatsAppReminderCenter({
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                     cloudReady
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      ? 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
+                      : 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
                   }`}
                 >
                   {cloudReady ? (
@@ -397,7 +397,7 @@ export function WhatsAppReminderCenter({
               onClick={handleTestConnection}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)]"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-teal-500" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--clinic-accent)]" />
               <span>{isAr ? 'فحص الاتصال' : 'Test API'}</span>
             </button>
 
@@ -432,7 +432,7 @@ export function WhatsAppReminderCenter({
             <div className="text-[11px] font-semibold text-[var(--clinic-secondary)]">
               {isAr ? 'رسائل مرسلة / مقروءة' : 'Delivered / Sent'}
             </div>
-            <div className="mt-0.5 font-mono text-lg font-black text-emerald-600 dark:text-emerald-400">
+            <div className="mt-0.5 font-mono text-lg font-black text-[var(--alert-success)]">
               {metrics.sent}
             </div>
           </div>
@@ -441,7 +441,7 @@ export function WhatsAppReminderCenter({
             <div className="text-[11px] font-semibold text-[var(--clinic-secondary)]">
               {isAr ? 'رسائل فاشلة (قابلة للإعادة)' : 'Failed (Retryable)'}
             </div>
-            <div className="mt-0.5 font-mono text-lg font-black text-rose-600 dark:text-rose-400">
+            <div className="mt-0.5 font-mono text-lg font-black text-[var(--alert-critical)]">
               {metrics.failed}
             </div>
           </div>
@@ -450,14 +450,14 @@ export function WhatsAppReminderCenter({
             <div className="text-[11px] font-semibold text-[var(--clinic-secondary)]">
               {isAr ? 'المواعيد الخاضعة للمتابعة' : 'Tracked Appointments'}
             </div>
-            <div className="mt-0.5 font-mono text-lg font-black text-teal-600 dark:text-teal-400">
+            <div className="mt-0.5 font-mono text-lg font-black text-[var(--clinic-accent)]">
               {appointments.length}
             </div>
           </div>
         </div>
 
         {!cloudReady && wa.diagnostics?.missingEnv && (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_35%,transparent)] bg-[var(--alert-warning-soft)] px-3.5 py-2.5 text-xs text-[var(--alert-warning)]">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
               <strong>
@@ -477,7 +477,7 @@ export function WhatsAppReminderCenter({
         )}
 
         {(banner || wa.lastError) && (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-teal-500/10 px-3.5 py-2 text-xs font-semibold text-teal-800 dark:text-teal-200">
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] px-3.5 py-2 text-xs font-semibold text-[var(--clinic-accent)]">
             <span>{wa.lastError || banner}</span>
             <button
               type="button"
@@ -573,7 +573,7 @@ export function WhatsAppReminderCenter({
                       <span className="text-xs font-extrabold text-[var(--clinic-ink)]">
                         {rule.name}
                       </span>
-                      <span className="rounded-md bg-teal-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                      <span className="rounded-md bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--clinic-accent)]">
                         -{rule.offsetValue} {rule.offsetUnit}
                       </span>
                       <span className="rounded-md bg-[var(--clinic-card)] px-2 py-0.5 font-mono text-[10px] text-[var(--clinic-secondary)]">
@@ -607,7 +607,7 @@ export function WhatsAppReminderCenter({
                       onClick={() => handleToggleRule(rule)}
                       className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                         rule.enabled
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          ? 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
                           : 'bg-slate-500/15 text-slate-500'
                       }`}
                     >
@@ -626,7 +626,7 @@ export function WhatsAppReminderCenter({
                         onClick={() =>
                           wa.mutate({ action: 'delete_rule', ruleId: rule.id })
                         }
-                        className="rounded-lg p-1.5 text-[var(--clinic-muted)] hover:bg-rose-500/10 hover:text-rose-500"
+                        className="rounded-lg p-1.5 text-[var(--clinic-muted)] hover:bg-[var(--alert-danger-soft)] hover:text-[var(--alert-critical)]"
                         title={isAr ? 'حذف القاعدة' : 'Delete rule'}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -644,7 +644,7 @@ export function WhatsAppReminderCenter({
             className="logos-card space-y-3 p-4 lg:col-span-5"
           >
             <div className="flex items-center gap-2 border-b border-[var(--clinic-border)] pb-2.5">
-              <Plus className="h-4 w-4 text-teal-500" />
+              <Plus className="h-4 w-4 text-[var(--clinic-accent)]" />
               <h3 className="text-xs font-extrabold text-[var(--clinic-ink)]">
                 {isAr ? 'إضافة قاعدة تذكير مخصصة' : 'Add Custom Reminder Rule'}
               </h3>
@@ -761,7 +761,7 @@ export function WhatsAppReminderCenter({
                       onClick={() => toggleGroup(g.id)}
                       className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
                         active
-                          ? 'bg-teal-500/20 text-teal-700 ring-1 ring-teal-500/40 dark:text-teal-300'
+                          ? 'bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)] ring-1 ring-[color-mix(in_srgb,var(--clinic-accent)_40%,transparent)]'
                           : 'border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]'
                       }`}
                     >
@@ -911,7 +911,7 @@ export function WhatsAppReminderCenter({
                             v.key
                           )
                         }
-                        className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-2 py-1 font-mono text-[10px] font-bold text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                        className="rounded-lg border border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] px-2 py-1 font-mono text-[10px] font-bold text-[var(--clinic-accent)] hover:bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)]"
                       >
                         {`{{${v.key}}}`}
                       </button>
@@ -988,7 +988,7 @@ export function WhatsAppReminderCenter({
             className="logos-card space-y-3 p-4 lg:col-span-6"
           >
             <div className="flex items-center gap-2 border-b border-[var(--clinic-border)] pb-2">
-              <Send className="h-4 w-4 text-teal-500" />
+              <Send className="h-4 w-4 text-[var(--clinic-accent)]" />
               <h3 className="text-xs font-extrabold text-[var(--clinic-ink)]">
                 {isAr
                   ? 'إرسال إشعار فردي لمريض محدد'
@@ -1094,7 +1094,7 @@ export function WhatsAppReminderCenter({
           <div className="logos-card flex flex-col justify-between space-y-4 p-4 lg:col-span-6">
             <div className="space-y-3">
               <div className="flex items-center gap-2 border-b border-[var(--clinic-border)] pb-2">
-                <BellRing className="h-4 w-4 text-teal-500" />
+                <BellRing className="h-4 w-4 text-[var(--clinic-accent)]" />
                 <h3 className="text-xs font-extrabold text-[var(--clinic-ink)]">
                   {isAr
                     ? 'إرسال تذكيرات جماعية لجميع المرضى المؤهلين'
@@ -1248,7 +1248,7 @@ export function WhatsAppReminderCenter({
                           {rec.renderedText}
                         </p>
                         {rec.errorMessage && (
-                          <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          <p className="text-[11px] font-semibold text-[var(--alert-critical)]">
                             {rec.errorCode ? `[${rec.errorCode}] ` : ''}
                             {rec.errorMessage}
                           </p>
@@ -1267,7 +1267,7 @@ export function WhatsAppReminderCenter({
                                 recordId: rec.id,
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--alert-warning-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--alert-warning)] hover:bg-[var(--alert-warning-soft)]"
                           >
                             <RefreshCw className="h-3 w-3" />
                             <span>{isAr ? 'إعادة' : 'Retry'}</span>
@@ -1279,9 +1279,9 @@ export function WhatsAppReminderCenter({
                           href={rec.waMeFallbackUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--clinic-ink)] hover:border-teal-500"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--clinic-ink)] hover:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                         >
-                          <ExternalLink className="h-3 w-3 text-teal-500" />
+                          <ExternalLink className="h-3 w-3 text-[var(--clinic-accent)]" />
                           <span>wa.me</span>
                         </a>
                         )}
@@ -1397,8 +1397,8 @@ export function WhatsAppReminderCenter({
                           }
                           className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
                             optedIn
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              ? 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
+                              : 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]'
                           }`}
                         >
                           <CheckCircle2 className="h-3 w-3" />

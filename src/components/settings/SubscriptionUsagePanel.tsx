@@ -18,6 +18,7 @@ import {
 import type { SubscriptionPlanId } from '@/types/logos';
 import { type WalletView } from '@/components/settings/UsageWalletCards';
 import { UsageCreditsPanel } from '@/components/settings/UsageCreditsPanel';
+import { Meter as UiMeter } from '@/components/ui/primitives';
 
 interface Summary {
   status: 'active' | 'trial' | 'trial_expired' | 'expired' | 'none';
@@ -42,19 +43,13 @@ interface Summary {
 }
 
 function Meter({ label, used, limit, percent, alertPercent }: { label: string; used?: number; limit?: number; percent: number; alertPercent: number }) {
-  const tone = percent >= 100 ? 'bg-rose-500' : percent >= alertPercent ? 'bg-amber-500' : 'bg-[var(--clinic-accent)]';
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between text-xs">
-        <span className="font-bold text-[var(--clinic-ink)]">{label}</span>
-        <span className="text-[var(--clinic-secondary)]" dir="ltr">
-          {used !== undefined && limit !== undefined ? `${used.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}` : `${percent}%`}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-[var(--clinic-subtle)]">
-        <div className={`h-full ${tone}`} style={{ width: `${Math.min(100, percent)}%` }} />
-      </div>
-    </div>
+    <UiMeter
+      label={label}
+      valueText={used !== undefined && limit !== undefined ? `${used.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}` : `${percent}%`}
+      percent={percent}
+      warnAt={alertPercent}
+    />
   );
 }
 
@@ -106,7 +101,7 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
   }
   if (error || !data) {
     return (
-      <div className="logos-card flex items-center justify-between gap-3 p-5 text-xs text-rose-600">
+      <div className="logos-card flex items-center justify-between gap-3 p-5 text-xs text-[var(--alert-critical)]">
         <span>{error}</span>
         <button type="button" onClick={() => void load()} className="flex items-center gap-1 font-bold text-[var(--clinic-accent)]">
           <RefreshCw className="h-3.5 w-3.5" /> {isAr ? 'إعادة المحاولة' : 'Retry'}
@@ -160,7 +155,7 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
           </div>
         )}
         {(data.usage.aiPercent >= data.alertPercent || data.usage.whatsappPercent >= data.alertPercent) && (
-          <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
+          <p className="rounded-lg border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-[var(--alert-warning-soft)] px-3 py-2 text-xs font-bold text-[var(--alert-warning)]">
             {isAr ? 'اقترب الاستهلاك من حد الباقة لهذا الشهر.' : 'Usage is approaching this month’s plan limit.'}
           </p>
         )}
@@ -174,7 +169,7 @@ export function SubscriptionUsagePanel({ isAr }: { isAr: boolean }) {
             const on = data.features.includes(f.id);
             return (
               <li key={f.id} className={`flex items-start gap-2 text-xs ${on ? 'text-[var(--clinic-ink)]' : 'text-[var(--clinic-secondary)] opacity-60'}`}>
-                {on ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                {on ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--alert-success)]" /> : <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
                 {isAr ? f.nameAr : f.nameEn}
               </li>
             );

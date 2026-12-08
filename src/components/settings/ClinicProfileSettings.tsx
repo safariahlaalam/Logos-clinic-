@@ -203,7 +203,7 @@ export function ClinicProfileSettings(props: Props) {
             />
           </label>
           {draft[k] && (
-            <button type="button" onClick={() => setImage(k, undefined)} className="rounded-lg border border-[var(--clinic-border)] bg-white px-2 text-rose-600" aria-label={T('حذف الصورة', 'Remove image')}>
+            <button type="button" onClick={() => setImage(k, undefined)} className="rounded-lg border border-[var(--clinic-border)] bg-white px-2 text-[var(--alert-critical)]" aria-label={T('حذف الصورة', 'Remove image')}>
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           )}
@@ -324,7 +324,7 @@ export function ClinicProfileSettings(props: Props) {
             <button type="button" disabled={busy || !dirty} onClick={() => void save()} className="logos-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-bold disabled:opacity-50">
               <Save className="h-3.5 w-3.5" /> {busy ? T('جارٍ الحفظ…', 'Saving…') : T('حفظ الترويسة', 'Save letterhead')}
             </button>
-            {msg && <span className={`text-xs font-semibold ${msg.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{msg.text}</span>}
+            {msg && <span className={`text-xs font-semibold ${msg.ok ? 'text-[var(--alert-success)]' : 'text-[var(--alert-critical)]'}`}>{msg.text}</span>}
           </div>
         ) : (
           <p className="mt-4 text-[11px] text-[var(--clinic-muted)]">{T('يعدّل الطبيب أو المدير هذه الإعدادات.', 'The doctor or an administrator edits these settings.')}</p>
@@ -371,7 +371,7 @@ export function ClinicProfileSettings(props: Props) {
             />
           </label>
         </div>
-        {aiMsg && <p className="mt-2 text-xs font-semibold text-rose-700">{aiMsg}</p>}
+        {aiMsg && <p className="mt-2 text-xs font-semibold text-[var(--alert-critical)]">{aiMsg}</p>}
       </div>
     </>
   );

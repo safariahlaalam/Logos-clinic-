@@ -241,6 +241,21 @@ describe('forecast, break-even and digital twin', () => {
     expect(['medium', 'high']).toContain(f.confidence);
   });
 
+  it('gives a weekly series that joins actual weeks to the projection', () => {
+    const f = forecast(inputs, asOf);
+    const past = f.weekly.filter((w) => w.actualIqd !== null);
+    const future = f.weekly.filter((w) => w.actualIqd === null);
+    expect(future).toHaveLength(13);
+    // Six paying days a week at 100,000 (Fridays closed).
+    expect(past.slice(1).every((w) => w.actualIqd === 600000)).toBe(true);
+    expect(future.every((w) => w.forecastIqd === 600000)).toBe(true);
+    expect(future.every((w) => (w.lowIqd ?? 0) <= 600000 && (w.highIqd ?? 0) >= 600000)).toBe(true);
+    // The last actual week starts the projection line so the two connect.
+    expect(past[past.length - 1].forecastIqd).toBe(past[past.length - 1].actualIqd);
+    expect(future[0].start).toBe(addDays(asOf, 1));
+    expect(forecast(empty(), asOf).weekly.filter((w) => w.actualIqd !== null)).toHaveLength(0);
+  });
+
   it('says when there is not enough history', () => {
     expect(forecast(empty(), asOf).confidence).toBe('insufficient');
     expect(forecast(empty(), asOf).horizons[0].revenueIqd).toBe(0);

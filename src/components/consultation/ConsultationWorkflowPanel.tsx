@@ -560,7 +560,7 @@ export function ConsultationWorkflowPanel({
               </span>
             </div>
             {patient.allergies.length > 0 && (
-              <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+              <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[var(--alert-critical)]">
                 <AlertTriangle className="h-3 w-3" />
                 <span>
                   {isAr ? 'حساسية مسجلة: ' : 'Allergies: '}
@@ -648,7 +648,7 @@ export function ConsultationWorkflowPanel({
             </div>
           </div>
 
-          {tplError && <p className="mb-2 text-xs font-semibold text-rose-700">{tplError}</p>}
+          {tplError && <p className="mb-2 text-xs font-semibold text-[var(--alert-critical)]">{tplError}</p>}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {templates.map((tpl) => (
               <div key={tpl.id} className="relative">
@@ -677,7 +677,7 @@ export function ConsultationWorkflowPanel({
                     type="button"
                     onClick={() => void handleDeleteTemplate(tpl)}
                     aria-label={isAr ? 'حذف القالب' : 'Delete template'}
-                    className="absolute end-2 top-2 rounded p-0.5 text-clinic-muted hover:text-rose-600"
+                    className="absolute end-2 top-2 rounded p-0.5 text-clinic-muted hover:text-[var(--alert-critical)]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -1026,7 +1026,7 @@ export function ConsultationWorkflowPanel({
                         </span>
                         <strong className="text-clinic-ink">{ord.name}</strong>
                         {ord.urgency === 'urgent' && (
-                          <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-600">
+                          <span className="rounded bg-[var(--alert-danger-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--alert-critical)]">
                             URGENT
                           </span>
                         )}
@@ -1042,7 +1042,7 @@ export function ConsultationWorkflowPanel({
                       <button
                         type="button"
                         onClick={() => handleDeleteOrder(ord.id)}
-                        className="rounded-lg p-1.5 text-clinic-muted hover:bg-rose-500/10 hover:text-rose-600"
+                        className="rounded-lg p-1.5 text-clinic-muted hover:bg-[var(--alert-danger-soft)] hover:text-[var(--alert-critical)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1262,7 +1262,7 @@ export function ConsultationWorkflowPanel({
                     <button
                       type="button"
                       onClick={() => handleRemoveMedication(med.id)}
-                      className="rounded-lg p-1.5 text-clinic-muted hover:bg-rose-500/10 hover:text-rose-600"
+                      className="rounded-lg p-1.5 text-clinic-muted hover:bg-[var(--alert-danger-soft)] hover:text-[var(--alert-critical)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

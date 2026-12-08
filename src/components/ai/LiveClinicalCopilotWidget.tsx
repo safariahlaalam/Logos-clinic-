@@ -221,14 +221,14 @@ export default function LiveClinicalCopilotWidget({
   > = {
     danger: {
       orbClass: 'bg-rose-600 text-white shadow-copilot-danger animate-copilot-danger-pulse',
-      borderClass: 'border-rose-500/60 bg-rose-950/95 text-rose-50',
-      badgeBg: 'bg-rose-500/20 text-rose-200',
+      borderClass: 'border-[color-mix(in_srgb,var(--alert-critical)_60%,transparent)] bg-rose-950/95 text-rose-50',
+      badgeBg: 'bg-[var(--alert-danger-soft)] text-rose-200',
       icon: AlertOctagon,
     },
     warning: {
       orbClass: 'bg-amber-500 text-slate-950 shadow-lg animate-copilot-wave',
-      borderClass: 'border-amber-500/50 bg-slate-900/95 text-amber-50',
-      badgeBg: 'bg-amber-500/20 text-amber-300',
+      borderClass: 'border-[color-mix(in_srgb,var(--alert-warning)_50%,transparent)] bg-slate-900/95 text-amber-50',
+      badgeBg: 'bg-[var(--alert-warning-soft)] text-amber-300',
       icon: AlertTriangle,
     },
     suggestion: {
@@ -240,7 +240,7 @@ export default function LiveClinicalCopilotWidget({
     normal: {
       orbClass: 'bg-[var(--specialty-accent)] text-white shadow-copilot-orb animate-copilot-breathe',
       borderClass: 'border-clinic-border bg-clinic-card/95 text-clinic-ink',
-      badgeBg: 'bg-teal-600/15 text-teal-600 dark:text-teal-300',
+      badgeBg: 'bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)]',
       icon: ShieldCheck,
     },
   };

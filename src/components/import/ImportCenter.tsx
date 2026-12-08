@@ -323,11 +323,11 @@ export function ImportCenter({ language, canImport, patients, batches, onImport,
       : t(`تعذرت قراءة الملف: ${f.error}`, `Could not read file: ${f.error}`);
 
   const statusChip: Record<RowStatus, { label: string; cls: string }> = {
-    ok: { label: t('جاهز', 'Ready'), cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
-    warning: { label: t('تنبيه', 'Warning'), cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
-    error: { label: t('خطأ', 'Error'), cls: 'bg-rose-500/10 text-rose-700 dark:text-rose-300' },
-    dup_file: { label: t('مكرر في الملف', 'Dup. in file'), cls: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' },
-    dup_existing: { label: t('موجود مسبقاً', 'Already exists'), cls: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' },
+    ok: { label: t('جاهز', 'Ready'), cls: 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]' },
+    warning: { label: t('تنبيه', 'Warning'), cls: 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]' },
+    error: { label: t('خطأ', 'Error'), cls: 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]' },
+    dup_file: { label: t('مكرر في الملف', 'Dup. in file'), cls: 'bg-[var(--alert-info-soft)] text-[var(--alert-info)]' },
+    dup_existing: { label: t('موجود مسبقاً', 'Already exists'), cls: 'bg-[var(--alert-info-soft)] text-[var(--alert-info)]' },
   };
 
   if (!canImport) {
@@ -406,7 +406,7 @@ export function ImportCenter({ language, canImport, patients, batches, onImport,
                     {f.status === 'reading' ? (
                       <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--clinic-accent)]" />
                     ) : f.status === 'error' ? (
-                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--alert-critical)]" />
                     ) : (
                       <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--clinic-accent)]" />
                     )}
@@ -421,7 +421,7 @@ export function ImportCenter({ language, canImport, patients, batches, onImport,
                           .toLocaleString()} ${t('صف', 'rows')} · ${f.ms} ms`}
                     </span>
                   </button>
-                  {f.status === 'error' && <span className="text-rose-600">{fileError(f)}</span>}
+                  {f.status === 'error' && <span className="text-[var(--alert-critical)]">{fileError(f)}</span>}
                   <button
                     type="button"
                     aria-label={t('إزالة', 'Remove')}
@@ -435,7 +435,7 @@ export function ImportCenter({ language, canImport, patients, batches, onImport,
                   </button>
                 </div>
                 {f.key === activeKey && f.read?.warnings.map((w) => (
-                  <p key={w} className="mt-1 px-2 text-[11px] text-amber-700 dark:text-amber-300">{w}</p>
+                  <p key={w} className="mt-1 px-2 text-[11px] text-[var(--alert-warning)]">{w}</p>
                 ))}
               </li>
             ))}
@@ -518,7 +518,7 @@ export function ImportCenter({ language, canImport, patients, batches, onImport,
             </table>
           </div>
           {!hasName && (
-            <p className="mt-2 rounded-lg bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+            <p className="mt-2 rounded-lg bg-[var(--alert-danger-soft)] px-3 py-2 text-xs font-bold text-[var(--alert-critical)]">
               {t('اربط عموداً واحداً على الأقل بالاسم الكامل أو بأجزاء الاسم.', 'Map at least one column to the full name or to name parts.')}
             </p>
           )}
@@ -671,7 +671,7 @@ export function ImportCenter({ language, canImport, patients, batches, onImport,
           {outcome && (
             <div
               className={`mt-3 rounded-xl px-3 py-2.5 text-xs ${
-                outcome.error ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                outcome.error ? 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]' : 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
               }`}
             >
               <div className="flex items-center gap-2 font-bold">

@@ -22,6 +22,7 @@ import {
 } from '@/lib/finance/billing';
 import type { UnifiedAppointment, UnifiedPatient } from '@/types/clinic-platform';
 import type { ClinicService } from '@/lib/finance/price-list';
+import { StatCard } from '@/components/ui/primitives';
 
 type Result = { ok: boolean; error?: string; code?: string; result?: { number?: string; invoiceId?: string } };
 
@@ -100,9 +101,9 @@ export const METHOD_LABEL: Record<PaymentMethod, [string, string]> = {
   other: ['أخرى', 'Other'],
 };
 const STATUS_STYLE: Record<InvoicePaymentStatus, { ar: string; en: string; cls: string }> = {
-  unpaid: { ar: 'غير مدفوعة', en: 'Unpaid', cls: 'bg-rose-500/10 text-rose-700 dark:text-rose-300' },
-  partial: { ar: 'مدفوعة جزئياً', en: 'Partly paid', cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
-  paid: { ar: 'مدفوعة', en: 'Paid', cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+  unpaid: { ar: 'غير مدفوعة', en: 'Unpaid', cls: 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]' },
+  partial: { ar: 'مدفوعة جزئياً', en: 'Partly paid', cls: 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]' },
+  paid: { ar: 'مدفوعة', en: 'Paid', cls: 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]' },
   refunded: { ar: 'مستردة', en: 'Refunded', cls: 'bg-slate-500/10 text-[var(--clinic-secondary)]' },
   void: { ar: 'ملغاة', en: 'Void', cls: 'bg-slate-500/10 text-[var(--clinic-secondary)] line-through' },
 };
@@ -209,16 +210,9 @@ export function BillingPanel(props: BillingPanelProps) {
   );
 }
 
+// Billing figures use the shared stat card: value in ink, state on the hint with an icon.
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'warn' }) {
-  return (
-    <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3">
-      <div className="text-[11px] text-[var(--clinic-secondary)]">{label}</div>
-      <div className={`text-lg font-black ${tone === 'good' ? 'text-emerald-600 dark:text-emerald-400' : tone === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--clinic-ink)]'}`} dir="ltr">
-        {value}
-      </div>
-      {sub && <div className="text-[10px] text-[var(--clinic-secondary)]">{sub}</div>}
-    </div>
-  );
+  return <StatCard label={label} value={value} hint={sub} tone={tone === 'warn' ? 'warning' : tone === 'good' ? 'good' : 'neutral'} />;
 }
 
 function StatusChip({ s, isAr }: { s: InvoicePaymentStatus; isAr: boolean }) {
@@ -279,7 +273,7 @@ function InvoiceList({ isAr, invoices, payments, onOpen }: BillingPanelProps & {
                   <td className="p-1.5 text-[var(--clinic-secondary)]">{i.date}</td>
                   <td className="p-1.5 text-[var(--clinic-ink)]">{i.patientName} <span className="text-[10px] text-[var(--clinic-secondary)]">{i.patientCode}</span></td>
                   <td className="p-1.5 text-end" dir="ltr">{fmt(t.totalIqd)}</td>
-                  <td className={`p-1.5 text-end font-bold ${t.balanceIqd > 0 ? 'text-rose-600' : 'text-[var(--clinic-secondary)]'}`} dir="ltr">{fmt(t.balanceIqd)}</td>
+                  <td className={`p-1.5 text-end font-bold ${t.balanceIqd > 0 ? 'text-[var(--alert-critical)]' : 'text-[var(--clinic-secondary)]'}`} dir="ltr">{fmt(t.balanceIqd)}</td>
                   <td className="p-1.5"><StatusChip s={t.status} isAr={isAr} /></td>
                 </tr>
               ))}
@@ -296,7 +290,7 @@ function UnbilledList({ isAr, rows, onBill }: { isAr: boolean; rows: ReturnType<
   if (rows.length === 0) return <p className="py-4 text-center text-xs text-[var(--clinic-secondary)]">{T('كل الزيارات المكتملة لها فواتير.', 'Every completed visit has an invoice.')}</p>;
   return (
     <div className="space-y-2">
-      <p className="flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+      <p className="flex items-start gap-1.5 rounded-lg bg-[var(--alert-warning-soft)] px-3 py-2 text-[11px] font-bold text-[var(--alert-warning)]">
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         {T('هذه الزيارات اكتملت دون فاتورة، فلا تُحسب إيراداً. أصدر فاتورة لكل زيارة تم تقاضي أجرها.', 'These visits were completed without an invoice, so they are not counted as revenue. Bill each visit that was charged.')}
       </p>
@@ -325,7 +319,7 @@ function ReceivablesView({ isAr, data, onOpen }: { isAr: boolean; data: ReturnTy
     <div className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-4">
         {(Object.keys(data.buckets) as Array<keyof typeof data.buckets>).map((b) => (
-          <div key={b} className={`rounded-xl border p-2 text-xs ${b === '90+' && data.buckets[b] > 0 ? 'border-rose-500/40 bg-rose-500/5' : 'border-[var(--clinic-border)]'}`}>
+          <div key={b} className={`rounded-xl border p-2 text-xs ${b === '90+' && data.buckets[b] > 0 ? 'border-[color-mix(in_srgb,var(--alert-critical)_40%,transparent)] bg-[var(--alert-danger-soft)]' : 'border-[var(--clinic-border)]'}`}>
             <div className="text-[var(--clinic-secondary)]">{labels[b]}</div>
             <div className="font-black text-[var(--clinic-ink)]" dir="ltr">{fmt(data.buckets[b])}</div>
           </div>
@@ -345,7 +339,7 @@ function ReceivablesView({ isAr, data, onOpen }: { isAr: boolean; data: ReturnTy
             {data.byPatient.map((p) => (
               <tr key={p.patientId} className="border-t border-[var(--clinic-border)]">
                 <td className="p-1.5 text-[var(--clinic-ink)]">{p.patientName} <span className="text-[10px] text-[var(--clinic-secondary)]">{p.patientCode}</span></td>
-                <td className="p-1.5 text-end font-bold text-rose-600" dir="ltr">{fmt(p.balanceIqd)}</td>
+                <td className="p-1.5 text-end font-bold text-[var(--alert-critical)]" dir="ltr">{fmt(p.balanceIqd)}</td>
                 <td className="p-1.5 text-end">{p.invoices}</td>
                 <td className="p-1.5 text-end">{p.oldestDays}</td>
               </tr>
@@ -428,7 +422,7 @@ function CollectionsView({ isAr, payments, invoices, clinicName }: BillingPanelP
                   {p.reference && <span className="text-[var(--clinic-secondary)]"> · {p.reference}</span>}
                   <span className="text-[10px] text-[var(--clinic-secondary)]"> · {p.recordedBy}</span>
                 </span>
-                <span dir="ltr" className={`font-bold ${p.kind === 'refund' ? 'text-rose-600' : 'text-emerald-600'}`}>{p.kind === 'refund' ? '-' : '+'}{fmt(p.amountIqd)}</span>
+                <span dir="ltr" className={`font-bold ${p.kind === 'refund' ? 'text-[var(--alert-critical)]' : 'text-[var(--alert-success)]'}`}>{p.kind === 'refund' ? '-' : '+'}{fmt(p.amountIqd)}</span>
               </li>
             );
           })}
@@ -640,7 +634,7 @@ function InvoiceEditor({ isAr, patients, appointments, invoices, services = [], 
           <span className="font-bold text-[var(--clinic-secondary)]">{T('الإجمالي', 'Total')}</span>
           <span className="text-base font-black text-[var(--clinic-ink)]" dir="ltr">{fmt(total)}</span>
         </div>
-        {err && <p className="font-bold text-rose-600">{err}</p>}
+        {err && <p className="font-bold text-[var(--alert-critical)]">{err}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={onClose}>{T('إلغاء', 'Cancel')}</button>
           <button type="button" className={btnPrimary} disabled={busy || !patient} onClick={() => void submit()}>
@@ -765,13 +759,13 @@ function InvoiceDetail({ isAr, clinicName, invoice, payments, canFinance, record
                   {p.reference && ` · ${p.reference}`} · <span className="text-[10px] text-[var(--clinic-secondary)]">{p.recordedBy}</span>
                   {p.note && <span className="text-[10px] text-[var(--clinic-secondary)]"> · {p.note}</span>}
                 </span>
-                <span dir="ltr" className={`font-bold ${p.kind === 'refund' ? 'text-rose-600' : 'text-emerald-600'}`}>{p.kind === 'refund' ? '-' : '+'}{fmt(p.amountIqd)}</span>
+                <span dir="ltr" className={`font-bold ${p.kind === 'refund' ? 'text-[var(--alert-critical)]' : 'text-[var(--alert-success)]'}`}>{p.kind === 'refund' ? '-' : '+'}{fmt(p.amountIqd)}</span>
               </li>
             ))}
           </ul>
         )}
 
-        {msg && <p className={`rounded-lg px-3 py-2 font-bold ${msg.ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}`}>{msg.text}</p>}
+        {msg && <p className={`rounded-lg px-3 py-2 font-bold ${msg.ok ? 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]' : 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]'}`}>{msg.text}</p>}
 
         {invoice.status === 'issued' && (
           <div className="flex flex-wrap gap-2">
@@ -814,8 +808,8 @@ function InvoiceDetail({ isAr, clinicName, invoice, payments, canFinance, record
         )}
 
         {invoice.status === 'issued' && mode === 'void' && (
-          <div className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3">
-            <div className="font-bold text-rose-700 dark:text-rose-300">{T('إلغاء الفاتورة', 'Void invoice')}</div>
+          <div className="space-y-2 rounded-xl border border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)] bg-[var(--alert-danger-soft)] p-3">
+            <div className="font-bold text-[var(--alert-critical)]">{T('إلغاء الفاتورة', 'Void invoice')}</div>
             <p className="text-[11px] text-[var(--clinic-secondary)]">{T('تبقى الفاتورة في السجل بعلامة «ملغاة» ولا تُحسب في الذمم.', 'The invoice stays on record marked void and no longer counts as owed.')}</p>
             <input className={inputCls} maxLength={300} placeholder={T('السبب (إلزامي)', 'Reason (required)')} value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="flex justify-end gap-2">

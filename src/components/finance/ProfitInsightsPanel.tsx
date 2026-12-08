@@ -42,6 +42,8 @@ import {
   type ProfitInputs,
   type TwinLevers,
 } from '@/lib/finance/profit';
+import { Meter, PageHeader, SegmentedTabs, StatCard, StatGrid, StatusPill, type Tone } from '@/components/ui/primitives';
+import { BarList, ColumnChart, LineChart } from '@/components/ui/charts';
 
 type MutationResult = { ok: boolean; error?: string };
 
@@ -155,11 +157,11 @@ export function ProfitInsightsPanel(props: ProfitInsightsPanelProps) {
   const stmt = useMemo(() => profitStatement(inputs, range.from, range.to), [inputs, range.from, range.to]);
   const flags = useMemo(() => leakage(inputs, range.from, range.to, asOf), [inputs, range.from, range.to, asOf]);
 
-  const tabs: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  const tabs: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
     { id: 'profit', label: T('صافي الربح', 'Net profit'), icon: Coins },
     { id: 'profitability', label: T('الربحية', 'Profitability'), icon: BarChart3 },
     { id: 'commissions', label: T('العمولات', 'Commissions'), icon: Users },
-    { id: 'leakage', label: `${T('تسرب الإيرادات', 'Revenue leaks')}${flags.length ? ` (${flags.length})` : ''}`, icon: AlertTriangle },
+    { id: 'leakage', label: T('تسرب الإيرادات', 'Revenue leaks'), icon: AlertTriangle, badge: flags.length },
     { id: 'forecast', label: T('التوقعات ونقطة التعادل', 'Forecast & break-even'), icon: TrendingUp },
     { id: 'twin', label: T('التوأم الرقمي', 'Digital Twin'), icon: FlaskConical },
     { id: 'prices', label: T('قائمة الأسعار', 'Price list'), icon: Tags },
@@ -167,46 +169,36 @@ export function ProfitInsightsPanel(props: ProfitInsightsPanelProps) {
   const usesPeriod = tab === 'profit' || tab === 'profitability' || tab === 'commissions' || tab === 'leakage';
 
   return (
-    <div className="logos-card space-y-4 p-4" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-black text-[var(--clinic-ink)]">
-          <Calculator className="h-4 w-4 text-[var(--clinic-accent)]" /> {T('الأرباح والتوقعات', 'Profit & forecast')}
-        </h2>
-        <p className="text-[11px] text-[var(--clinic-secondary)]">
-          {T('على أساس النقد المحصّل فعلاً. كل رقم قابل للفتح حتى الدفعة أو الفاتورة.', 'Cash basis: money actually collected. Every number opens down to the payment or invoice.')}
-        </p>
-      </div>
+    <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
+      <PageHeader
+        icon={Calculator}
+        title={T('الأرباح والتوقعات', 'Profit & forecast')}
+        subtitle={T('على أساس النقد المحصّل فعلاً. كل رقم قابل للفتح حتى الدفعة أو الفاتورة.', 'Cash basis: money actually collected. Every number opens down to the payment or invoice.')}
+      />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={T('صافي الإيراد', 'Net revenue')} value={fmt(stmt.netRevenueIqd)} />
-        <Stat label={T('الربح الإجمالي', 'Gross profit')} value={fmt(stmt.grossProfitIqd)} hint={T('بعد الكلفة المباشرة والعمولات', 'After direct costs and commissions')} />
-        <Stat label={T('صافي الربح', 'Net profit')} value={fmt(stmt.netProfitIqd)} tone={stmt.netProfitIqd >= 0 ? 'good' : 'bad'} hint={stmt.marginPct !== null ? `${T('الهامش', 'Margin')} ${stmt.marginPct}%` : undefined} />
-        <Stat
-          label={T('تسرب محتمل', 'Possible leaks')}
-          value={fmt(flags.filter((f) => f.severity !== 'low').reduce((s, f) => s + f.valueIqd, 0))}
-          tone={flags.some((f) => f.severity === 'high') ? 'bad' : undefined}
-          hint={T('للفترة المختارة', 'For the selected period')}
+      <StatGrid cols={4}>
+        <StatCard label={T('صافي الإيراد', 'Net revenue')} icon={Coins} value={fmt(stmt.netRevenueIqd)} hint={`${range.from} → ${range.to}`} />
+        <StatCard label={T('الربح الإجمالي', 'Gross profit')} icon={BarChart3} value={fmt(stmt.grossProfitIqd)} hint={T('بعد الكلفة المباشرة والعمولات', 'After direct costs and commissions')} />
+        <StatCard
+          label={T('صافي الربح', 'Net profit')}
+          icon={TrendingUp}
+          value={fmt(stmt.netProfitIqd)}
+          tone={stmt.netProfitIqd >= 0 ? 'good' : 'bad'}
+          hint={stmt.marginPct !== null ? `${T('الهامش', 'Margin')} ${stmt.marginPct}%` : stmt.netProfitIqd >= 0 ? T('ربح', 'Profit') : T('خسارة', 'Loss')}
         />
-      </div>
+        <StatCard
+          label={T('تسرب محتمل', 'Possible leaks')}
+          icon={AlertTriangle}
+          value={fmt(flags.filter((f) => f.severity !== 'low').reduce((s, f) => s + f.valueIqd, 0))}
+          tone={flags.some((f) => f.severity === 'high') ? 'bad' : flags.length ? 'warning' : 'good'}
+          hint={flags.length ? T(`${flags.length} مؤشر للفترة المختارة`, `${flags.length} signal(s) in this period`) : T('لا مؤشرات في الفترة', 'No signals in this period')}
+          onClick={flags.length ? () => setTab('leakage') : undefined}
+        />
+      </StatGrid>
 
-      <div className="flex flex-wrap gap-1.5">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                tab === t.id ? 'bg-[var(--clinic-accent)] text-white' : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" /> {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedTabs ariaLabel={T('أقسام الأرباح', 'Profit sections')} value={tab} onChange={setTab} items={tabs} />
 
+      <div className="logos-card space-y-3 p-4">
       {usesPeriod && (
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <span className="font-bold text-[var(--clinic-secondary)]">{T('الفترة', 'Period')}</span>
@@ -234,17 +226,7 @@ export function ProfitInsightsPanel(props: ProfitInsightsPanelProps) {
       {tab === 'forecast' && <ForecastTab isAr={isAr} inputs={inputs} asOf={asOf} />}
       {tab === 'twin' && <TwinTab isAr={isAr} inputs={inputs} asOf={asOf} />}
       {tab === 'prices' && <PricesTab {...props} />}
-    </div>
-  );
-}
-
-function Stat({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'good' | 'bad' }) {
-  const color = tone === 'good' ? 'text-emerald-600' : tone === 'bad' ? 'text-rose-600' : 'text-[var(--clinic-ink)]';
-  return (
-    <div className={card}>
-      <div className="text-[11px] font-bold text-[var(--clinic-secondary)]">{label}</div>
-      <div className={`mt-1 text-base font-black ${color}`} dir="ltr">{value}</div>
-      {hint && <div className="mt-0.5 text-[10px] text-[var(--clinic-secondary)]">{hint}</div>}
+      </div>
     </div>
   );
 }
@@ -265,7 +247,7 @@ function Line({ label, value, strong, negative, children }: { label: string; val
           {children ? <ChevronDown className={`h-3 w-3 transition ${open ? 'rotate-180' : ''}`} /> : <span className="w-3" />}
           {label}
         </span>
-        <span dir="ltr" className={shown < 0 ? 'text-rose-600' : ''}>{signed(shown)}</span>
+        <span dir="ltr" className={shown < 0 ? 'text-[var(--alert-critical)]' : ''}>{signed(shown)}</span>
       </button>
       {open && children && <div className="px-2 pb-2">{children}</div>}
     </div>
@@ -369,7 +351,6 @@ function ProfitabilityTab({ isAr, rows, services }: { isAr: boolean; rows: Alloc
   const data = useMemo(() => profitability(rows, by, services), [rows, by, services]);
   const label = (key: string, l: string) =>
     by === 'kind' ? T(KIND_LABEL[key as InvoiceLineKind]?.[0] ?? key, KIND_LABEL[key as InvoiceLineKind]?.[1] ?? key) : l || T('العيادة (بدون طبيب محدد)', 'Clinic (no doctor named)');
-  const max = Math.max(1, ...data.map((d) => Math.abs(d.contributionIqd)));
   return (
     <div className="space-y-2">
       <div className="flex gap-1.5">
@@ -382,6 +363,20 @@ function ProfitabilityTab({ isAr, rows, services }: { isAr: boolean; rows: Alloc
       {data.length === 0 ? (
         <p className="text-[11px] text-[var(--clinic-secondary)]">{T('لا مقبوضات في هذه الفترة.', 'No collections in this period.')}</p>
       ) : (
+        <>
+        <div className={card}>
+          <div className="mb-2 text-xs font-black text-[var(--clinic-ink)]">{T('المساهمة في الربح (الإيراد بعد الكلفة والعمولة)', 'Contribution to profit (revenue after costs and commission)')}</div>
+          <BarList
+            ariaLabel={T('المساهمة في الربح', 'Contribution to profit')}
+            format={fmt}
+            rows={data.slice(0, 12).map((d) => ({
+              key: d.key,
+              label: label(d.key, d.label),
+              value: d.contributionIqd,
+              hint: d.marginPct === null ? undefined : `${T('الهامش', 'Margin')} ${d.marginPct}% · ${d.invoices} ${T('فاتورة', 'invoice(s)')}`,
+            }))}
+          />
+        </div>
         <div className="overflow-auto rounded-lg border border-[var(--clinic-border)]">
           <table className="w-full">
             <thead className="bg-[var(--clinic-subtle)]">
@@ -398,12 +393,7 @@ function ProfitabilityTab({ isAr, rows, services }: { isAr: boolean; rows: Alloc
             <tbody>
               {data.map((d) => (
                 <tr key={d.key} className="border-t border-[var(--clinic-border)]">
-                  <td className={td}>
-                    <div className="font-bold">{label(d.key, d.label)}</div>
-                    <div className="mt-1 h-1.5 rounded-full bg-[var(--clinic-subtle)]">
-                      <div className={`h-1.5 rounded-full ${d.contributionIqd >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${(Math.abs(d.contributionIqd) / max) * 100}%` }} />
-                    </div>
-                  </td>
+                  <td className={`${td} font-bold`}>{label(d.key, d.label)}</td>
                   <td className={td} dir="ltr">{fmt(d.revenueIqd)}</td>
                   <td className={td} dir="ltr">{fmt(d.directCostIqd)}</td>
                   <td className={td} dir="ltr">{fmt(d.commissionIqd)}</td>
@@ -415,6 +405,7 @@ function ProfitabilityTab({ isAr, rows, services }: { isAr: boolean; rows: Alloc
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );
@@ -550,7 +541,7 @@ function CommissionsTab(props: ProfitInsightsPanelProps & { rows: AllocationRow[
         ) : (
           <p className="text-[11px] text-[var(--clinic-secondary)]">{T('تعديل القواعد للطبيب أو المدير فقط.', 'Only doctors or administrators can edit rules.')}</p>
         )}
-        {msg && <p className={`mt-2 text-[11px] font-bold ${msg.ok ? 'text-emerald-600' : 'text-rose-600'}`}>{msg.text}</p>}
+        {msg && <p className={`mt-2 text-[11px] font-bold ${msg.ok ? 'text-[var(--alert-success)]' : 'text-[var(--alert-critical)]'}`}>{msg.text}</p>}
       </div>
     </div>
   );
@@ -559,16 +550,24 @@ function CommissionsTab(props: ProfitInsightsPanelProps & { rows: AllocationRow[
 function LeakageTab({ isAr, flags }: { isAr: boolean; flags: ReturnType<typeof leakage> }) {
   const T = (ar: string, en: string) => (isAr ? ar : en);
   if (flags.length === 0) {
-    return <p className={`${card} text-[11px] text-emerald-600`}>{T('لا توجد مؤشرات تسرب في هذه الفترة.', 'No leak signals in this period.')}</p>;
+    return (
+      <div className={card}>
+        <StatusPill tone="good">{T('لا توجد مؤشرات تسرب في هذه الفترة.', 'No leak signals in this period.')}</StatusPill>
+      </div>
+    );
   }
-  const tone = { high: 'border-rose-500/40 bg-rose-500/5', medium: 'border-amber-500/40 bg-amber-500/5', low: 'border-[var(--clinic-border)]' } as const;
+  const tone = {
+    high: 'border-[var(--alert-critical)] bg-[var(--alert-danger-soft)]',
+    medium: 'border-[var(--alert-warning)] bg-[var(--alert-warning-soft)]',
+    low: 'border-[var(--clinic-border)]',
+  } as const;
   return (
     <div className="space-y-2">
       {flags.map((f) => (
         <details key={f.kind} className={`rounded-xl border p-3 ${tone[f.severity]}`}>
           <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--clinic-ink)]">
             <span className="flex items-center gap-1.5">
-              <AlertTriangle className={`h-3.5 w-3.5 ${f.severity === 'high' ? 'text-rose-600' : f.severity === 'medium' ? 'text-amber-600' : 'text-[var(--clinic-secondary)]'}`} />
+              <AlertTriangle className={`h-3.5 w-3.5 ${f.severity === 'high' ? 'text-[var(--alert-critical)]' : f.severity === 'medium' ? 'text-[var(--alert-warning)]' : 'text-[var(--clinic-secondary)]'}`} />
               {T(LEAK_LABEL[f.kind].ar, LEAK_LABEL[f.kind].en)} ({f.count})
             </span>
             <span dir="ltr">{fmt(f.valueIqd)}</span>
@@ -592,18 +591,20 @@ function ForecastTab({ isAr, inputs, asOf }: { isAr: boolean; inputs: ProfitInpu
   const T = (ar: string, en: string) => (isAr ? ar : en);
   const f = useMemo(() => forecast(inputs, asOf), [inputs, asOf]);
   const b = useMemo(() => breakEven(inputs, asOf), [inputs, asOf]);
-  const conf = {
-    insufficient: [T('بيانات غير كافية', 'Not enough data'), 'bg-rose-500/10 text-rose-700'],
-    low: [T('ثقة منخفضة', 'Low confidence'), 'bg-amber-500/10 text-amber-700'],
-    medium: [T('ثقة متوسطة', 'Medium confidence'), 'bg-sky-500/10 text-sky-700'],
-    high: [T('ثقة عالية', 'High confidence'), 'bg-emerald-500/10 text-emerald-700'],
-  }[f.confidence];
+  const conf: [string, Tone] = (
+    {
+      insufficient: [T('بيانات غير كافية', 'Not enough data'), 'bad'],
+      low: [T('ثقة منخفضة', 'Low confidence'), 'warning'],
+      medium: [T('ثقة متوسطة', 'Medium confidence'), 'info'],
+      high: [T('ثقة عالية', 'High confidence'), 'good'],
+    } as const
+  )[f.confidence] as [string, Tone];
   const days = isAr ? ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const maxWd = Math.max(1, ...f.weekdayAverageIqd);
+  const weekLabel = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(isAr ? 'ar-IQ' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className={`rounded-full px-2 py-0.5 font-bold ${conf[1]}`}>{conf[0]}</span>
+        <StatusPill tone={conf[1]}>{conf[0]}</StatusPill>
         <span className="text-[var(--clinic-secondary)]">
           {T('مبني على', 'Based on')} {f.history.days} {T('يوماً', 'days')} ({f.history.daysWithPayments} {T('يوماً فيها مقبوضات', 'with collections')})
         </span>
@@ -616,6 +617,23 @@ function ForecastTab({ isAr, inputs, asOf }: { isAr: boolean; inputs: ProfitInpu
           )}
         </p>
       ) : (
+      <>
+      <div className={card}>
+        <div className="text-xs font-black text-[var(--clinic-ink)]">{T('المقبوضات الأسبوعية: الفعلية والمتوقعة', 'Weekly collections: actual and forecast')}</div>
+        <p className="mb-2 text-[10px] text-[var(--clinic-secondary)]">{T('الخط المتقطع هو التوقع، والمساحة حوله نطاق 80% تقريباً.', 'The dashed line is the forecast; the shaded area is an ~80% range.')}</p>
+        <LineChart
+          isAr={isAr}
+          ariaLabel={T('المقبوضات الأسبوعية الفعلية والمتوقعة', 'Weekly collections, actual and forecast')}
+          categoryHeader={T('الأسبوع', 'Week of')}
+          labels={f.weekly.map((w) => weekLabel(w.start))}
+          series={[
+            { key: 'actual', label: T('الفعلي', 'Actual'), values: f.weekly.map((w) => w.actualIqd) },
+            { key: 'forecast', label: T('المتوقع', 'Forecast'), values: f.weekly.map((w) => w.forecastIqd), dashed: true, color: 'var(--chart-1)' },
+          ]}
+          band={{ label: T('نطاق التوقع', 'Forecast range'), lower: f.weekly.map((w) => w.lowIqd), upper: f.weekly.map((w) => w.highIqd) }}
+          format={fmt}
+        />
+      </div>
       <div className="grid gap-3 md:grid-cols-3">
         {f.horizons.map((h) => (
           <div key={h.days} className={card}>
@@ -633,22 +651,21 @@ function ForecastTab({ isAr, inputs, asOf }: { isAr: boolean; inputs: ProfitInpu
           </div>
         ))}
       </div>
+      </>
       )}
       <div className="grid gap-3 md:grid-cols-2">
         <div className={card}>
           <div className="mb-2 text-xs font-black text-[var(--clinic-ink)]">{T('متوسط المقبوضات حسب اليوم', 'Average collections by weekday')}</div>
           {f.confidence !== 'insufficient' && (
-          <div className="space-y-1">
-            {f.weekdayAverageIqd.map((v, i) => (
-              <div key={i} className="flex items-center gap-2 text-[10px]">
-                <span className="w-14 text-[var(--clinic-secondary)]">{days[i]}</span>
-                <div className="h-2 flex-1 rounded-full bg-[var(--clinic-subtle)]">
-                  <div className="h-2 rounded-full bg-[var(--clinic-accent)]" style={{ width: `${(Math.max(0, v) / maxWd) * 100}%` }} />
-                </div>
-                <span className="w-24 text-end text-[var(--clinic-ink)]" dir="ltr">{fmt(v)}</span>
-              </div>
-            ))}
-          </div>
+            <ColumnChart
+              isAr={isAr}
+              height={180}
+              ariaLabel={T('متوسط المقبوضات حسب اليوم', 'Average collections by weekday')}
+              categoryHeader={T('اليوم', 'Day')}
+              categories={days}
+              series={[{ key: 'avg', label: T('متوسط المقبوضات', 'Average collections'), values: f.weekdayAverageIqd }]}
+              format={fmt}
+            />
           )}
           <p className="mt-2 text-[10px] text-[var(--clinic-secondary)]">
             {T('متوقع تحصيله من الديون الحالية', 'Expected from current open balances')}: <span dir="ltr">{fmt(f.expectedFromReceivablesIqd)}</span>
@@ -673,16 +690,12 @@ function ForecastTab({ isAr, inputs, asOf }: { isAr: boolean; inputs: ProfitInpu
             <Row k={T('إيراد مطلوب شهرياً', 'Revenue needed per month')} v={b.revenueNeededPerMonthIqd ?? 0} strong />
           </dl>
           <div className="mt-3 rounded-lg bg-[var(--clinic-subtle)] p-2 text-[11px] text-[var(--clinic-ink)]">
-            <div className="flex justify-between">
-              <span>{T('هذا الشهر', 'This month')} ({b.thisMonth.daysElapsed}/{b.thisMonth.daysInMonth})</span>
-              <span dir="ltr">{fmt(b.thisMonth.contributionIqd)} / {fmt(b.fixedMonthlyIqd)}</span>
-            </div>
-            <div className="mt-1 h-2 rounded-full bg-[var(--clinic-card)]">
-              <div
-                className={`h-2 rounded-full ${b.thisMonth.reached ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                style={{ width: `${b.fixedMonthlyIqd > 0 ? Math.min(100, (Math.max(0, b.thisMonth.contributionIqd) / b.fixedMonthlyIqd) * 100) : 100}%` }}
-              />
-            </div>
+            <Meter
+              invert
+              label={`${T('هذا الشهر', 'This month')} (${b.thisMonth.daysElapsed}/${b.thisMonth.daysInMonth})`}
+              valueText={`${fmt(b.thisMonth.contributionIqd)} / ${fmt(b.fixedMonthlyIqd)}`}
+              percent={b.fixedMonthlyIqd > 0 ? (Math.max(0, b.thisMonth.contributionIqd) / b.fixedMonthlyIqd) * 100 : 100}
+            />
             <p className="mt-1 text-[10px] text-[var(--clinic-secondary)]">
               {b.thisMonth.reached
                 ? T('تم تجاوز نقطة التعادل هذا الشهر.', 'Break-even reached this month.')
@@ -709,7 +722,7 @@ function Row({ k, v, strong }: { k: string; v: number; strong?: boolean }) {
   return (
     <div className={`flex justify-between ${strong ? 'font-black' : ''} text-[var(--clinic-ink)]`}>
       <dt className={strong ? '' : 'text-[var(--clinic-secondary)]'}>{k}</dt>
-      <dd dir="ltr" className={v < 0 ? 'text-rose-600' : ''}>{v < 0 ? signed(v) : fmt(v)}</dd>
+      <dd dir="ltr" className={v < 0 ? 'text-[var(--alert-critical)]' : ''}>{v < 0 ? signed(v) : fmt(v)}</dd>
     </div>
   );
 }
@@ -789,7 +802,7 @@ function TwinTab({ isAr, inputs, asOf }: { isAr: boolean; inputs: ProfitInputs; 
               ))}
             </tbody>
           </table>
-          <div className={`mt-3 rounded-lg p-2 text-center text-sm font-black ${r.deltaIqd >= 0 ? 'bg-emerald-500/10 text-emerald-700' : 'bg-rose-500/10 text-rose-700'}`} dir="ltr">
+          <div className={`mt-3 rounded-lg p-2 text-center text-sm font-black ${r.deltaIqd >= 0 ? 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]' : 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]'}`} dir="ltr">
             {signed(r.deltaIqd)} / {T('شهر', 'month')}
           </div>
           {r.drivers.length > 0 && (
@@ -797,7 +810,7 @@ function TwinTab({ isAr, inputs, asOf }: { isAr: boolean; inputs: ProfitInputs; 
               {r.drivers.map((d) => (
                 <li key={d.lever} className="flex justify-between text-[var(--clinic-ink)]">
                   <span className="text-[var(--clinic-secondary)]">{T(LEVER_LABEL[d.lever][0], LEVER_LABEL[d.lever][1])}</span>
-                  <span dir="ltr" className={d.deltaIqd < 0 ? 'text-rose-600' : 'text-emerald-600'}>{signed(d.deltaIqd)}</span>
+                  <span dir="ltr" className={d.deltaIqd < 0 ? 'text-[var(--alert-critical)]' : 'text-[var(--alert-success)]'}>{signed(d.deltaIqd)}</span>
                 </li>
               ))}
             </ul>
@@ -911,7 +924,7 @@ function PricesTab(props: ProfitInsightsPanelProps) {
       ) : (
         <p className="text-[11px] text-[var(--clinic-secondary)]">{T('تعديل الأسعار للطبيب أو المدير فقط.', 'Only doctors or administrators can edit prices.')}</p>
       )}
-      {msg && <p className={`text-[11px] font-bold ${msg.ok ? 'text-emerald-600' : 'text-rose-600'}`}>{msg.text}</p>}
+      {msg && <p className={`text-[11px] font-bold ${msg.ok ? 'text-[var(--alert-success)]' : 'text-[var(--alert-critical)]'}`}>{msg.text}</p>}
     </div>
   );
 }

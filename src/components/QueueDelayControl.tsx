@@ -202,16 +202,16 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
           setLastRecord(null);
           setOpen(true);
         }}
-        className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-extrabold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+        className="inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-[var(--alert-warning-soft)] px-3.5 py-2 text-xs font-extrabold text-[var(--alert-warning)] transition hover:bg-[var(--alert-warning-soft)]"
       >
-        <CalendarClock className="h-4 w-4 text-amber-500" />
+        <CalendarClock className="h-4 w-4 text-[var(--alert-warning)]" />
         <span>
           {isArabic
             ? 'تأجيل / تعديل المواعيد (دقائق أو أيام)'
             : 'Shift / Delay Appointments (Mins or Days)'}
         </span>
         {eligiblePatients.length > 0 && (
-          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[11px]">
+          <span className="rounded-full bg-[var(--alert-warning-soft)] px-2 py-0.5 font-mono text-[11px]">
             {eligiblePatients.length}
           </span>
         )}
@@ -225,7 +225,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
           >
             <div className="flex items-center justify-between border-b border-clinic-border bg-clinic-subtle/60 px-5 py-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]">
                   <SlidersHorizontal className="h-4 w-4" />
                 </div>
                 <div>
@@ -254,8 +254,8 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
             <div className="max-h-[84vh] overflow-y-auto p-5">
               {lastRecord ? (
                 <div className="space-y-4">
-                  <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+                  <div className="flex items-start gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--alert-success)_35%,transparent)] bg-[var(--alert-success-soft)] p-4">
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--alert-success)]" />
                     <div className="text-xs">
                       <div className="font-extrabold text-clinic-ink">
                         {lastRecord.totalMinutes >= 0
@@ -281,7 +281,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                           className="inline-flex items-center gap-1 rounded-lg border border-clinic-border bg-clinic-subtle px-2.5 py-1 text-[11px] font-bold text-clinic-ink hover:opacity-85"
                         >
                           {copiedSummary ? (
-                            <Check className="h-3 w-3 text-emerald-500" />
+                            <Check className="h-3 w-3 text-[var(--alert-success)]" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
@@ -551,7 +551,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
                   )}
 
                   <div className="flex items-center gap-2 rounded-xl border border-clinic-border bg-clinic-subtle/60 px-3.5 py-2.5 text-xs text-clinic-secondary">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-amber-500" />
+                    <AlertCircle className="h-4 w-4 shrink-0 text-[var(--alert-warning)]" />
                     <span>
                       سيتم{' '}
                       <strong className="text-clinic-ink">

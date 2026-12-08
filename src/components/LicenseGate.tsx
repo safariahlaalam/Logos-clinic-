@@ -322,7 +322,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
         {tab === 'activate' && (
           <div className="mx-auto max-w-md rounded-3xl border border-white/10 bg-[#0D1320] p-6 shadow-2xl">
             <div className="mb-4 flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/15 text-teal-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)]">
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <div>
@@ -336,7 +336,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
             </div>
 
             {trialAvailable && (
-              <div className="mb-5 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4">
+              <div className="mb-5 rounded-2xl border border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] p-4">
                 <div className="text-sm font-extrabold text-amber-200">
                   {`جرّب LOGOS مجاناً لمدة ${pricingConfig.trialDays} يوماً`}
                 </div>
@@ -366,12 +366,12 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                   value={licenseInput}
                   onChange={(e) => setLicenseInput(e.target.value)}
                   placeholder="LOGOS-PRO-2026"
-                  className="w-full rounded-xl border border-white/15 bg-black/50 px-4 py-3 text-center font-mono text-sm font-bold uppercase tracking-widest text-white outline-none focus:border-teal-500"
+                  className="w-full rounded-xl border border-white/15 bg-black/50 px-4 py-3 text-center font-mono text-sm font-bold uppercase tracking-widest text-white outline-none focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                 />
               </div>
 
               {activateError && (
-                <div className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-300">
+                <div className="rounded-xl border border-[color-mix(in_srgb,var(--alert-critical)_35%,transparent)] bg-[var(--alert-danger-soft)] px-3.5 py-2.5 text-xs font-semibold text-rose-300">
                   {activateError}
                 </div>
               )}
@@ -394,7 +394,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setTab('checkout')}
-                  className="font-bold text-teal-400 underline hover:text-teal-300"
+                  className="font-bold text-[var(--clinic-accent)] underline hover:text-teal-300"
                 >
                   اختر باقتك وأكمل الدفع هنا
                 </button>
@@ -466,7 +466,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       onClick={() => setSelectedTier(plan.id)}
                       className={`relative flex flex-col justify-between rounded-2xl border p-4 text-start transition ${
                         selected
-                          ? 'border-teal-500 bg-teal-500/10 ring-1 ring-teal-500/40'
+                          ? 'border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--clinic-accent)_40%,transparent)]'
                           : 'border-white/10 bg-black/30 hover:border-white/25'
                       }`}
                     >
@@ -490,7 +490,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                               key={i}
                               className="flex items-center gap-1.5 text-[11px] text-slate-300"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-400" />
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--clinic-accent)]" />
                               <span>{feat}</span>
                             </li>
                           ))}
@@ -498,7 +498,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       </div>
 
                       <div className="mt-4 border-t border-white/10 pt-3">
-                        <span className="font-mono text-base font-extrabold text-teal-400">
+                        <span className="font-mono text-base font-extrabold text-[var(--clinic-accent)]">
                           {displayPrice.toLocaleString()} د.ع
                         </span>
                         <span className="text-[11px] text-slate-400">
@@ -514,7 +514,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
               {/* اختيار عدد الأطباء */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/40 p-3.5">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
-                  <Users className="h-4 w-4 text-teal-400" />
+                  <Users className="h-4 w-4 text-[var(--clinic-accent)]" />
                   <span>عدد الأطباء / الحسابات في العيادة:</span>
                 </div>
                 <p className="w-full text-[11px] text-slate-400">
@@ -553,11 +553,11 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                     onClick={() => setPaymentMethod('qicard')}
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-xs font-bold transition ${
                       paymentMethod === 'qicard'
-                        ? 'border-teal-500 bg-teal-500/15 text-white'
+                        ? 'border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-white'
                         : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
                     }`}
                   >
-                    <CreditCard className="h-4 w-4 text-teal-400" />
+                    <CreditCard className="h-4 w-4 text-[var(--clinic-accent)]" />
                     <span>QiCard / Master</span>
                   </button>
 
@@ -566,11 +566,11 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                     onClick={() => setPaymentMethod('zaincash')}
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-xs font-bold transition ${
                       paymentMethod === 'zaincash'
-                        ? 'border-teal-500 bg-teal-500/15 text-white'
+                        ? 'border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-white'
                         : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
                     }`}
                   >
-                    <Wallet className="h-4 w-4 text-amber-400" />
+                    <Wallet className="h-4 w-4 text-[var(--alert-warning)]" />
                     <span>ZainCash</span>
                   </button>
 
@@ -579,22 +579,22 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                     onClick={() => setPaymentMethod('direct')}
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-xs font-bold transition ${
                       paymentMethod === 'direct'
-                        ? 'border-teal-500 bg-teal-500/15 text-white'
+                        ? 'border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-white'
                         : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
                     }`}
                   >
-                    <Smartphone className="h-4 w-4 text-sky-400" />
+                    <Smartphone className="h-4 w-4 text-[var(--alert-info)]" />
                     <span>تفعيل مباشر</span>
                   </button>
                 </div>
 
                 {/* بطاقة عرض تفاصيل الدفع مع زر النسخ */}
-                <div className="rounded-2xl border border-teal-500/30 bg-gradient-to-br from-teal-950/60 via-slate-900 to-black p-4">
+                <div className="rounded-2xl border border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)] bg-gradient-to-br from-teal-950/60 via-slate-900 to-black p-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-teal-300">
                       {paymentAccounts[paymentMethod].title}
                     </span>
-                    <Sparkles className="h-4 w-4 text-teal-400" />
+                    <Sparkles className="h-4 w-4 text-[var(--clinic-accent)]" />
                   </div>
 
                   <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/60 px-3.5 py-2.5">
@@ -633,7 +633,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                     <span>
                       المستفيد: {paymentAccounts[paymentMethod].holder}
                     </span>
-                    <span className="font-mono font-bold text-emerald-400">
+                    <span className="font-mono font-bold text-[var(--alert-success)]">
                       المبلغ: {activeAmountIqd.toLocaleString()} د.ع
                     </span>
                   </div>
@@ -648,7 +648,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
             <div className="flex flex-col justify-between rounded-3xl border border-white/10 bg-[#0D1320] p-6 shadow-xl lg:col-span-5">
               {submittedReceipt ? (
                 <div className="flex h-full flex-col items-center justify-center space-y-4 text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--alert-success-soft)] text-[var(--alert-success)]">
                     <CheckCircle2 className="h-8 w-8" />
                   </div>
                   <h3 className="text-base font-extrabold text-white">
@@ -656,7 +656,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-300">
                     رقم الطلب المرجعي:{' '}
-                    <span className="font-mono font-bold text-teal-400">
+                    <span className="font-mono font-bold text-[var(--clinic-accent)]">
                       {submittedReceipt.requestId}
                     </span>
                     <br />
@@ -695,7 +695,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                   className="space-y-4"
                 >
                   <div className="flex items-center gap-2 border-b border-white/10 pb-3">
-                    <Building2 className="h-4 w-4 text-teal-400" />
+                    <Building2 className="h-4 w-4 text-[var(--clinic-accent)]" />
                     <h3 className="text-sm font-extrabold text-white">
                       3. بيانات إصدار الترخيص وتأكيد الدفع
                     </h3>
@@ -711,7 +711,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       value={clinicName}
                       onChange={(e) => setClinicName(e.target.value)}
                       placeholder="مثال: عيادة النور التخصصية"
-                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-teal-500"
+                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                     />
                   </div>
 
@@ -725,7 +725,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       value={doctorName}
                       onChange={(e) => setDoctorName(e.target.value)}
                       placeholder="د. ..."
-                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-teal-500"
+                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                     />
                   </div>
 
@@ -741,7 +741,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="0770..."
-                        className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-left font-mono text-xs text-white outline-none focus:border-teal-500"
+                        className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-left font-mono text-xs text-white outline-none focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                       />
                     </div>
 
@@ -752,7 +752,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       <select
                         value={specialtyId}
                         onChange={(e) => setSpecialtyId(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2.5 text-xs text-white outline-none focus:border-teal-500"
+                        className="w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2.5 text-xs text-white outline-none focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                       >
                         {SPECIALTIES.map((sp) => (
                           <option key={sp.id} value={sp.id}>
@@ -772,7 +772,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       value={receiptNote}
                       onChange={(e) => setReceiptNote(e.target.value)}
                       placeholder="مثال: رقم العملية 849201 أو الدفع عند الاستلام"
-                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-teal-500"
+                      className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[color-mix(in_srgb,var(--clinic-accent)_60%,transparent)]"
                     />
                   </div>
 
@@ -796,14 +796,14 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
                       <span className="font-bold text-slate-200">
                         المبلغ الإجمالي المستحق:
                       </span>
-                      <span className="font-mono text-lg font-extrabold text-teal-400">
+                      <span className="font-mono text-lg font-extrabold text-[var(--clinic-accent)]">
                         {activeAmountIqd.toLocaleString()} د.ع
                       </span>
                     </div>
                   </div>
 
                   {paymentError && (
-                    <div className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-300">
+                    <div className="rounded-xl border border-[color-mix(in_srgb,var(--alert-critical)_35%,transparent)] bg-[var(--alert-danger-soft)] px-3 py-2 text-xs text-rose-300">
                       {paymentError}
                     </div>
                   )}

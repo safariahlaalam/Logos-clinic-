@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock, FileText, Loader2, Printer, RefreshCw, ShoppingCart, X } from 'lucide-react';
 import { UsageWalletCards, type WalletView } from '@/components/settings/UsageWalletCards';
 import { FEATURES } from '@/lib/subscription/catalog';
+import { BarList } from '@/components/ui/charts';
 
 type Kind = 'ai' | 'whatsapp';
 type Method = 'zaincash' | 'qicard' | 'bank_transfer' | 'cash';
@@ -96,9 +97,9 @@ const ENTRY_LABEL: Record<string, [string, string]> = {
 };
 
 const STATUS: Record<Purchase['status'], { ar: string; en: string; cls: string }> = {
-  pending: { ar: 'بانتظار تأكيد الدفع', en: 'Waiting for payment confirmation', cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
-  confirmed: { ar: 'تمت الإضافة', en: 'Credited', cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
-  rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'bg-rose-500/10 text-rose-700 dark:text-rose-300' },
+  pending: { ar: 'بانتظار تأكيد الدفع', en: 'Waiting for payment confirmation', cls: 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]' },
+  confirmed: { ar: 'تمت الإضافة', en: 'Credited', cls: 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]' },
+  rejected: { ar: 'مرفوض', en: 'Rejected', cls: 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]' },
   reversed: { ar: 'مسترد', en: 'Reversed', cls: 'bg-slate-500/10 text-[var(--clinic-secondary)]' },
 };
 
@@ -162,7 +163,7 @@ export function UsageCreditsPanel({
             {tabBtn('history', isAr ? 'سجل الاستخدام' : 'Usage history')}
           </div>
           {data.creditsUnavailable && (
-            <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
+            <p className="rounded-lg bg-[var(--alert-warning-soft)] px-3 py-2 text-xs font-bold text-[var(--alert-warning)]">
               {isAr ? 'تعذر تحميل الباقات والطلبات الآن. حاول لاحقاً.' : 'Packages and requests could not be loaded right now. Try again later.'}
             </p>
           )}
@@ -268,7 +269,7 @@ function BuyCredits({ isAr, packages, onDone }: { isAr: boolean; packages: Pkg[]
               ? 'يُسجّل الطلب بانتظار الدفع، ولا تُضاف الوحدات إلا بعد أن يؤكد فريق LOGOS استلام المبلغ. بعد الدفع أضف رقم الحوالة في «طلباتي» لتسريع التأكيد. يصدر إيصال عند التأكيد.'
               : 'The request waits for payment. Units are added only after the LOGOS team confirms the money arrived. After paying, add the transfer reference under "My top-ups" to speed this up. A receipt is issued on confirmation.'}
           </p>
-          {err && <p className="text-xs font-bold text-rose-600">{err}</p>}
+          {err && <p className="text-xs font-bold text-[var(--alert-critical)]">{err}</p>}
           <button
             type="button"
             disabled={!method || busy}
@@ -314,7 +315,7 @@ function MyRequests({ isAr, purchases, onChanged, onReceipt }: { isAr: boolean; 
   }
   return (
     <div className="space-y-2">
-      {err && <p className="text-xs font-bold text-rose-600">{err}</p>}
+      {err && <p className="text-xs font-bold text-[var(--alert-critical)]">{err}</p>}
       {purchases.map((p) => (
         <div key={p.id} className="rounded-xl border border-[var(--clinic-border)] p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -334,11 +335,11 @@ function MyRequests({ isAr, purchases, onChanged, onReceipt }: { isAr: boolean; 
             )}
           </div>
           {p.status === 'rejected' && p.decisionNote && (
-            <div className="mt-1 text-[11px] text-rose-600">{isAr ? 'سبب الرفض' : 'Reason'}: {p.decisionNote}</div>
+            <div className="mt-1 text-[11px] text-[var(--alert-critical)]">{isAr ? 'سبب الرفض' : 'Reason'}: {p.decisionNote}</div>
           )}
           {p.status === 'pending' && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Clock className="h-3.5 w-3.5 text-amber-600" />
+              <Clock className="h-3.5 w-3.5 text-[var(--alert-warning)]" />
               <input
                 value={refs[p.id] ?? ''}
                 onChange={(e) => setRefs((r) => ({ ...r, [p.id]: e.target.value }))}
@@ -398,19 +399,16 @@ function UsageHistoryView({ isAr, history }: { isAr: boolean; history: { ai: His
         {h.byFeature.length === 0 ? (
           <p className="text-xs text-[var(--clinic-secondary)]">{isAr ? 'لا استهلاك بعد في هذه الفترة.' : 'No usage in this period yet.'}</p>
         ) : (
-          <div className="space-y-1">
-            {h.byFeature.map((f) => (
-              <div key={f.feature} className="flex items-center gap-2 text-xs">
-                <div className="w-48 shrink-0 truncate text-[var(--clinic-ink)]">{featureName(f.feature, isAr)}</div>
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--clinic-subtle)]">
-                  <div className="h-full rounded-full bg-[var(--clinic-accent)]" style={{ width: `${total ? Math.max(2, Math.round((f.units / total) * 100)) : 0}%` }} />
-                </div>
-                <div className="w-28 shrink-0 text-end text-[var(--clinic-secondary)]" dir="ltr">
-                  {fmt(f.units)} · {fmt(f.uses)}×
-                </div>
-              </div>
-            ))}
-          </div>
+          <BarList
+            ariaLabel={isAr ? 'الاستهلاك حسب الميزة' : 'Usage by feature'}
+            format={fmt}
+            rows={h.byFeature.map((f) => ({
+              key: f.feature,
+              label: featureName(f.feature, isAr),
+              value: f.units,
+              hint: isAr ? `${fmt(f.uses)} استخدام` : `${fmt(f.uses)} use(s)`,
+            }))}
+          />
         )}
       </div>
       <div>
@@ -427,7 +425,7 @@ function UsageHistoryView({ isAr, history }: { isAr: boolean; history: { ai: His
                 </span>
                 <span className="flex items-center gap-3">
                   <span className="text-[10px] text-[var(--clinic-secondary)]">{dateTime(e.at, isAr)}</span>
-                  <span className={`w-16 text-end font-bold ${e.units < 0 ? 'text-[var(--clinic-ink)]' : 'text-emerald-600'}`} dir="ltr">
+                  <span className={`w-16 text-end font-bold ${e.units < 0 ? 'text-[var(--clinic-ink)]' : 'text-[var(--alert-success)]'}`} dir="ltr">
                     {e.units > 0 ? `+${fmt(e.units)}` : fmt(e.units)}
                   </span>
                 </span>

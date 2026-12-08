@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { MessageCircle, Sparkles } from 'lucide-react';
+import { Meter } from '@/components/ui/primitives';
 
 export interface WalletView {
   kind: 'ai' | 'whatsapp';
@@ -25,7 +26,6 @@ const day = (iso: string | null, isAr: boolean) =>
 function WalletCard({ w, isAr }: { w: WalletView; isAr: boolean }) {
   const isAi = w.kind === 'ai';
   const usedPct = w.includedAllowance > 0 ? Math.min(100, Math.max(0, Math.round((1 - w.included / w.includedAllowance) * 100))) : w.available > 0 ? 0 : 100;
-  const tone = w.alertLevel === 100 ? 'bg-rose-500' : w.alertLevel >= 80 ? 'bg-amber-500' : 'bg-[var(--clinic-accent)]';
   const Icon = isAi ? Sparkles : MessageCircle;
   return (
     <div className="rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-4">
@@ -41,7 +41,7 @@ function WalletCard({ w, isAr }: { w: WalletView; isAr: boolean }) {
         {w.alertLevel > 0 && (
           <span
             className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-              w.alertLevel === 100 ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              w.alertLevel === 100 ? 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]' : 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
             }`}
           >
             {w.alertLevel === 100 ? (isAr ? 'نفد الرصيد' : 'Exhausted') : isAr ? `استُهلك ${w.alertLevel}%` : `${w.alertLevel}% used`}
@@ -53,8 +53,8 @@ function WalletCard({ w, isAr }: { w: WalletView; isAr: boolean }) {
         {fmt(w.available)} <span className="text-xs font-bold text-[var(--clinic-secondary)]">{isAr ? 'وحدة LOGOS متاحة' : 'LOGOS Units available'}</span>
       </div>
 
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--clinic-subtle)]" title={isAr ? 'استهلاك الرصيد الشهري المشمول' : 'Monthly included balance used'}>
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${usedPct}%` }} />
+      <div className="mt-2">
+        <Meter label={isAr ? 'استهلاك الرصيد الشهري المشمول' : 'Monthly included balance used'} valueText={`${usedPct}%`} percent={usedPct} />
       </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
@@ -79,7 +79,7 @@ function WalletCard({ w, isAr }: { w: WalletView; isAr: boolean }) {
       </dl>
 
       {w.alertLevel === 100 && (
-        <p className="mt-3 rounded-lg bg-rose-500/10 px-3 py-2 text-[11px] font-bold leading-relaxed text-rose-700 dark:text-rose-300">
+        <p className="mt-3 rounded-lg bg-[var(--alert-danger-soft)] px-3 py-2 text-[11px] font-bold leading-relaxed text-[var(--alert-critical)]">
           {isAi
             ? isAr
               ? 'نفد رصيد الذكاء الاصطناعي: توقفت خدمات الذكاء الاصطناعي حتى التجديد الشهري أو شراء رصيد إضافي. السجلات والمواعيد والوصفات وبقية النظام تعمل بشكل طبيعي.'
@@ -96,7 +96,7 @@ function WalletCard({ w, isAr }: { w: WalletView; isAr: boolean }) {
 export function UsageWalletCards({ ai, whatsapp, unavailable, isAr }: { ai: WalletView | null; whatsapp: WalletView | null; unavailable?: boolean; isAr: boolean }) {
   if (unavailable || (!ai && !whatsapp)) {
     return (
-      <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
+      <p className="rounded-lg border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-[var(--alert-warning-soft)] px-3 py-2 text-xs font-bold text-[var(--alert-warning)]">
         {unavailable
           ? isAr
             ? 'تعذر الوصول إلى رصيد الاستخدام الآن؛ الخدمات المدفوعة متوقفة مؤقتاً وبقية النظام يعمل.'

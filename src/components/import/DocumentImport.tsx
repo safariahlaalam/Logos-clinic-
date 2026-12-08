@@ -273,12 +273,12 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
             <h3 className="text-sm font-black text-[var(--clinic-ink)]">
               {t(`الملفات (${rows.length})`, `Files (${rows.length})`)}
               {ready.length > assigned.length && (
-                <span className="ms-2 text-xs font-bold text-amber-700">
+                <span className="ms-2 text-xs font-bold text-[var(--alert-warning)]">
                   {t(`${ready.length - assigned.length} بحاجة لاختيار المريض`, `${ready.length - assigned.length} need a patient`)}
                 </span>
               )}
             </h3>
-            <button type="button" onClick={() => setRows([])} disabled={busy} className="text-xs font-bold text-[var(--clinic-secondary)] hover:text-rose-600">
+            <button type="button" onClick={() => setRows([])} disabled={busy} className="text-xs font-bold text-[var(--clinic-secondary)] hover:text-[var(--alert-critical)]">
               {t('مسح القائمة', 'Clear list')}
             </button>
           </div>
@@ -301,7 +301,7 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
                         {r.status === 'reading' ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--clinic-accent)]" />
                         ) : r.status === 'error' ? (
-                          <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+                          <AlertTriangle className="h-3.5 w-3.5 text-[var(--alert-critical)]" />
                         ) : r.kind === 'dicom' ? (
                           <FileImage className="h-3.5 w-3.5 text-[var(--clinic-accent)]" />
                         ) : (
@@ -313,7 +313,7 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
                     </td>
                     <td className="p-2 text-[var(--clinic-secondary)]">
                       {r.status === 'error' ? (
-                        <span className="text-rose-600">{r.error}</span>
+                        <span className="text-[var(--alert-critical)]">{r.error}</span>
                       ) : r.status === 'ready' ? (
                         <>
                           <div className="font-semibold text-[var(--clinic-ink)]">{r.title || (r.kind === 'dicom' ? 'DICOM' : 'PDF')}</div>
@@ -337,7 +337,7 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
                           <select
                             value={r.patientId}
                             onChange={(e) => setRows((all) => all.map((x) => (x.key === r.key ? { ...x, patientId: e.target.value, match: undefined } : x)))}
-                            className={`logos-input w-full max-w-[16rem] text-xs ${r.patientId ? '' : 'border-amber-500'}`}
+                            className={`logos-input w-full max-w-[16rem] text-xs ${r.patientId ? '' : 'border-[color-mix(in_srgb,var(--alert-warning)_60%,transparent)]'}`}
                           >
                             <option value="">{t('— اختر المريض —', '— choose patient —')}</option>
                             {patientOptions.map((p) => (
@@ -346,12 +346,12 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
                               </option>
                             ))}
                           </select>
-                          {r.match && <div className="mt-0.5 text-[10px] text-emerald-700">{t('طوبق تلقائياً', 'Matched')} {matchLabel[r.match]}</div>}
+                          {r.match && <div className="mt-0.5 text-[10px] text-[var(--alert-success)]">{t('طوبق تلقائياً', 'Matched')} {matchLabel[r.match]}</div>}
                         </>
                       )}
                     </td>
                     <td className="p-2 text-end">
-                      <button type="button" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))} aria-label={t('إزالة', 'Remove')} className="text-[var(--clinic-muted)] hover:text-rose-600">
+                      <button type="button" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))} aria-label={t('إزالة', 'Remove')} className="text-[var(--clinic-muted)] hover:text-[var(--alert-critical)]">
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </td>
@@ -374,7 +374,7 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
       )}
 
       {message && (
-        <div className={`logos-card flex flex-wrap items-center gap-3 p-3 text-xs font-semibold ${message.ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+        <div className={`logos-card flex flex-wrap items-center gap-3 p-3 text-xs font-semibold ${message.ok ? 'text-[var(--alert-success)]' : 'text-[var(--alert-critical)]'}`}>
           {message.ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
           <span>{message.text}</span>
           {message.batchId && (
@@ -394,7 +394,7 @@ export function DocumentImport({ language, patients, documents, onImport, onUndo
                 <span className="text-[var(--clinic-ink)]">
                   {t(`${b.count} مستند`, `${b.count} document(s)`)} · <span dir="ltr">{new Date(b.at).toLocaleString(isAr ? 'ar-IQ' : 'en-GB')}</span> · {b.by}
                 </span>
-                <button type="button" disabled={busy} onClick={() => void undo(b.batchId)} className="flex items-center gap-1 text-[var(--clinic-secondary)] hover:text-rose-600">
+                <button type="button" disabled={busy} onClick={() => void undo(b.batchId)} className="flex items-center gap-1 text-[var(--clinic-secondary)] hover:text-[var(--alert-critical)]">
                   <Undo2 className="h-3.5 w-3.5" /> {t('تراجع', 'Undo')}
                 </button>
               </li>

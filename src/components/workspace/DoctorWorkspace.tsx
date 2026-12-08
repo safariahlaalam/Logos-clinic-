@@ -670,18 +670,18 @@ export function DoctorReceptionWorkspace() {
   const statusBadgeStyle = (status: AppointmentQueueStatus) => {
     switch (status) {
       case 'in_consultation':
-        return 'bg-teal-500/15 text-teal-600 dark:text-teal-300 border-teal-500/30';
+        return 'bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] text-[var(--clinic-accent)] border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)]';
       case 'waiting':
       case 'arrived':
-        return 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30';
+        return 'bg-[var(--alert-info-soft)] text-[var(--alert-info)] border-[color-mix(in_srgb,var(--alert-info)_30%,transparent)]';
       case 'delayed':
-        return 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30';
+        return 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)] border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)]';
       case 'postponed':
         return 'bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-500/30';
       case 'completed':
-        return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30';
+        return 'bg-[var(--alert-success-soft)] text-[var(--alert-success)] border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)]';
       case 'cancelled':
-        return 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30';
+        return 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)] border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)]';
       default:
         return 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30';
     }
@@ -817,7 +817,7 @@ export function DoctorReceptionWorkspace() {
                 <span>{isAr ? 'النماذج التشريحية' : 'Anatomical Models'}</span>
               </span>
               {isPediatrics && (
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                <span className="rounded-full bg-[var(--alert-warning-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--alert-warning)]">
                   {isAr ? 'أطفال' : 'Peds'}
                 </span>
               )}
@@ -1036,7 +1036,7 @@ export function DoctorReceptionWorkspace() {
             onClick={toggleTheme}
             className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-2.5 py-2 text-[11px] font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)]"
           >
-            {darkMode ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5 text-sky-600" />}
+            {darkMode ? <Sun className="h-3.5 w-3.5 text-[var(--alert-warning)]" /> : <Moon className="h-3.5 w-3.5 text-[var(--alert-info)]" />}
             <span>{darkMode ? (isAr ? 'نهاري' : 'Light') : (isAr ? 'ليلي' : 'Dark')}</span>
           </button>
           <button
@@ -1112,10 +1112,10 @@ export function DoctorReceptionWorkspace() {
             <div
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
                 connectionState === 'connected'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                  ? 'border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)] bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
                   : connectionState === 'reconnecting'
-                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300'
-                  : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+                  ? 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
+                  : 'border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)] bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]'
               }`}
             >
               {connectionState === 'connected' ? (
@@ -1143,7 +1143,7 @@ export function DoctorReceptionWorkspace() {
             {/* Where data is kept: clinic PC + cloud backup, or the read-only cloud copy */}
             {storage?.readOnly ? (
               <div
-                className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-600 dark:text-sky-300"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--alert-info)_30%,transparent)] bg-[var(--alert-info-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--alert-info)]"
                 title={isAr ? 'التعديلات ممكنة فقط من جهاز العيادة' : 'Changes can only be made at the clinic'}
               >
                 <Lock className="h-3.5 w-3.5" />
@@ -1153,8 +1153,8 @@ export function DoctorReceptionWorkspace() {
               <div
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
                   storage.backup.pending === 0 && !storage.backup.failing
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-                    : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                    ? 'border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)] bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
+                    : 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
                 }`}
                 title={
                   storage.backup.lastSuccessAt
@@ -1197,7 +1197,7 @@ export function DoctorReceptionWorkspace() {
         </header>
 
         {lastError && (
-          <div className="mx-4 mt-3 flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-600 dark:text-rose-300">
+          <div className="mx-4 mt-3 flex items-center justify-between rounded-xl border border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)] bg-[var(--alert-danger-soft)] px-4 py-2 text-xs font-bold text-[var(--alert-critical)]">
             <span>{lastError}</span>
             <button type="button" onClick={clearError}>
               <X className="h-4 w-4" />
@@ -1392,7 +1392,7 @@ export function DoctorReceptionWorkspace() {
                   </p>
                 </div>
                 {isPediatrics && (
-                  <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-600 dark:text-amber-300">
+                  <span className="rounded-full bg-[var(--alert-warning-soft)] px-3 py-1 text-xs font-bold text-[var(--alert-warning)]">
                     {isAr ? 'وضع طب الأطفال' : 'Pediatrics mode'}
                   </span>
                 )}
@@ -1495,7 +1495,7 @@ export function DoctorReceptionWorkspace() {
                               ID: {activePatient.patientCode}
                             </span>
                             {activePatient.allergies.length > 0 && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-600 dark:text-rose-300">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)] bg-[var(--alert-danger-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--alert-critical)]">
                                 <AlertTriangle className="h-3 w-3" />
                                 {isAr ? 'حساسية: ' : 'Allergy: '}
                                 {activePatient.allergies.join(', ')}
@@ -1519,7 +1519,7 @@ export function DoctorReceptionWorkspace() {
                             </span>
                             <span dir="ltr">{activePatient.phone}</span>
                             {activePatient.chronicConditions.length > 0 && (
-                              <span className="text-amber-600 dark:text-amber-300">
+                              <span className="text-[var(--alert-warning)]">
                                 • {activePatient.chronicConditions.join(' • ')}
                               </span>
                             )}
@@ -1659,9 +1659,9 @@ export function DoctorReceptionWorkspace() {
                     <div className="logos-card flex flex-wrap items-center justify-between gap-2 p-3">
                       <span className="text-xs font-semibold">
                         {saveFeedback ? (
-                          <span className="text-emerald-600 dark:text-emerald-400">{saveFeedback}</span>
+                          <span className="text-[var(--alert-success)]">{saveFeedback}</span>
                         ) : draftDirty ? (
-                          <span className="text-amber-600 dark:text-amber-300">
+                          <span className="text-[var(--alert-warning)]">
                             {isAr ? 'تغييرات غير محفوظة' : 'Unsaved changes'}
                           </span>
                         ) : null}
@@ -1795,7 +1795,7 @@ export function DoctorReceptionWorkspace() {
                       labelEn: 'Waiting',
                       count: kpiCounts.waiting,
                       icon: Users,
-                      color: 'text-sky-600 dark:text-sky-300 bg-sky-500/15',
+                      color: 'text-[var(--alert-info)] bg-[var(--alert-info-soft)]',
                     },
                     {
                       key: 'in_consultation',
@@ -1803,7 +1803,7 @@ export function DoctorReceptionWorkspace() {
                       labelEn: 'In Consultation',
                       count: kpiCounts.inConsultation,
                       icon: Stethoscope,
-                      color: 'text-teal-600 dark:text-teal-300 bg-teal-500/15',
+                      color: 'text-[var(--clinic-accent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)]',
                     },
                     {
                       key: 'delayed',
@@ -1811,7 +1811,7 @@ export function DoctorReceptionWorkspace() {
                       labelEn: 'Delayed',
                       count: kpiCounts.delayed,
                       icon: Clock,
-                      color: 'text-amber-600 dark:text-amber-300 bg-amber-500/15',
+                      color: 'text-[var(--alert-warning)] bg-[var(--alert-warning-soft)]',
                     },
                     {
                       key: 'postponed',
@@ -1901,7 +1901,7 @@ export function DoctorReceptionWorkspace() {
                                   <Clock className="h-3 w-3" />
                                   {apt.scheduledTime}
                                   {apt.delayMinutes > 0 && (
-                                    <span className="font-bold text-amber-500">
+                                    <span className="font-bold text-[var(--alert-warning)]">
                                       → {apt.estimatedTime} (+{apt.delayMinutes}m)
                                     </span>
                                   )}
@@ -1932,7 +1932,7 @@ export function DoctorReceptionWorkspace() {
                                       notifyDoctor: true,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-bold text-sky-600 dark:text-sky-300"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--alert-info)_30%,transparent)] bg-[var(--alert-info-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--alert-info)]"
                                 >
                                   <Bell className="h-3 w-3" />
                                   <span>{isAr ? 'تنبيه الطبيب' : 'Notify Dr'}</span>
@@ -1950,7 +1950,7 @@ export function DoctorReceptionWorkspace() {
                                     });
                                     setSelectedPatientId(apt.patientId);
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-teal-500/30 bg-teal-500/10 px-2.5 py-1.5 text-[11px] font-bold text-teal-600 dark:text-teal-300"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_12%,transparent)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--clinic-accent)]"
                                 >
                                   <Stethoscope className="h-3 w-3" />
                                   <span>{isAr ? 'إدخال للمعاينة' : 'Start'}</span>
@@ -1966,7 +1966,7 @@ export function DoctorReceptionWorkspace() {
                                   delayMinutes: apt.delayMinutes + 15,
                                 })
                               }
-                              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-300"
+                              className="rounded-lg border border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--alert-warning)]"
                             >
                               +15m
                             </button>
@@ -2255,7 +2255,7 @@ export function DoctorReceptionWorkspace() {
             </div>
 
             {roleError && (
-              <p className="text-xs font-bold text-rose-500">{roleError}</p>
+              <p className="text-xs font-bold text-[var(--alert-critical)]">{roleError}</p>
             )}
 
             <button

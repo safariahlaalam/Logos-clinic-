@@ -284,14 +284,14 @@ export default function DynamicQueueBoard({
   const renderVisitBadge = (item: QueueItem) => {
     if (item.visitType === 'lab-return') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--alert-warning-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--alert-warning)]">
           🧪 عودة تحاليل • بدون كشفية
         </span>
       );
     }
     if (item.visitType === 'follow-up') {
       return (
-        <span className="inline-flex items-center rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">
+        <span className="inline-flex items-center rounded-full bg-[var(--alert-info-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--alert-info)]">
           مراجعة
         </span>
       );
@@ -304,7 +304,7 @@ export default function DynamicQueueBoard({
       );
     }
     return (
-      <span className="inline-flex items-center rounded-full bg-[#236B58]/15 px-2.5 py-0.5 text-xs font-medium text-[#236B58] dark:text-emerald-300">
+      <span className="inline-flex items-center rounded-full bg-[#236B58]/15 px-2.5 py-0.5 text-xs font-medium text-[#236B58] dark:text-[var(--alert-success)]">
         كشف جديد
       </span>
     );
@@ -314,13 +314,13 @@ export default function DynamicQueueBoard({
     switch (item.status) {
       case 'confirmed':
         return (
-          <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+          <span className="rounded-md bg-[var(--alert-success-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--alert-success)]">
             ✓ مؤكد واتساب
           </span>
         );
       case 'awaiting-confirmation':
         return (
-          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+          <span className="rounded-md bg-[var(--alert-warning-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--alert-warning)]">
             ⏳ بانتظار التثبيت
           </span>
         );
@@ -339,7 +339,7 @@ export default function DynamicQueueBoard({
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <p className="text-xs text-slate-500 dark:text-slate-400">داخل غرفة الفحص</p>
-            <p className="text-sm font-bold text-[#236B58] dark:text-emerald-400">
+            <p className="text-sm font-bold text-[#236B58] dark:text-[var(--alert-success)]">
               {inProgressPatient
                 ? `#${inProgressPatient.ticketNumber} — ${inProgressPatient.patientName}`
                 : 'الغرفة جاهزة للمراجع التالي'}
@@ -353,7 +353,7 @@ export default function DynamicQueueBoard({
             </p>
           </div>
           {settings.delayOffsetMinutes > 0 && (
-            <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            <span className="rounded-full bg-[var(--alert-warning-soft)] px-3 py-1 text-xs font-semibold text-[var(--alert-warning)]">
               إزاحة طارئة +{settings.delayOffsetMinutes} دقيقة
             </span>
           )}
@@ -364,7 +364,7 @@ export default function DynamicQueueBoard({
             type="button"
             onClick={handleRunAutomationSweep}
             disabled={isSyncing}
-            className="rounded-xl border border-[#236B58]/30 bg-[#236B58]/10 px-3.5 py-2 text-xs font-semibold text-[#236B58] transition hover:bg-[#236B58]/20 dark:text-emerald-300"
+            className="rounded-xl border border-[#236B58]/30 bg-[#236B58]/10 px-3.5 py-2 text-xs font-semibold text-[#236B58] transition hover:bg-[#236B58]/20 dark:text-[var(--alert-success)]"
           >
             🔄 فحص التذكيرات والاستبدال الآن
           </button>
@@ -372,7 +372,7 @@ export default function DynamicQueueBoard({
           <button
             type="button"
             onClick={() => setShowPostponeModal(true)}
-            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
+            className="rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--alert-warning)] transition hover:bg-[var(--alert-warning-soft)]"
           >
             📢 تأجيل / إزاحة مواعيد اليوم
           </button>
@@ -396,7 +396,7 @@ export default function DynamicQueueBoard({
       </div>
 
       {statusBanner && (
-        <div className="flex items-center justify-between rounded-xl border border-[#236B58]/30 bg-[#236B58]/10 px-4 py-2.5 text-xs font-medium text-[#236B58] dark:text-emerald-300">
+        <div className="flex items-center justify-between rounded-xl border border-[#236B58]/30 bg-[#236B58]/10 px-4 py-2.5 text-xs font-medium text-[#236B58] dark:text-[var(--alert-success)]">
           <span>{statusBanner}</span>
           <button type="button" onClick={() => setStatusBanner(null)} className="opacity-70 hover:opacity-100">
             ✕
@@ -414,9 +414,9 @@ export default function DynamicQueueBoard({
           </h3>
           <div className="flex items-center gap-2 text-xs">
             <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              الرقم الأساسي القادم: <strong className="text-[#236B58] dark:text-emerald-400">#{nextTicketPreview}</strong>
+              الرقم الأساسي القادم: <strong className="text-[#236B58] dark:text-[var(--alert-success)]">#{nextTicketPreview}</strong>
             </span>
-            <span className="rounded-lg bg-[#236B58]/10 px-2.5 py-1 font-semibold text-[#236B58] dark:text-emerald-300">
+            <span className="rounded-lg bg-[#236B58]/10 px-2.5 py-1 font-semibold text-[#236B58] dark:text-[var(--alert-success)]">
               الدخول التقديري: {nextTimePreview}
             </span>
           </div>
@@ -560,7 +560,7 @@ export default function DynamicQueueBoard({
                     }`}
                   >
                     <div className="flex items-center gap-3.5">
-                      <div className="flex h-12 w-12 flex-col items-center justify-center rounded-xl bg-[#236B58]/10 text-[#236B58] dark:text-emerald-300">
+                      <div className="flex h-12 w-12 flex-col items-center justify-center rounded-xl bg-[#236B58]/10 text-[#236B58] dark:text-[var(--alert-success)]">
                         <span className="text-[10px] font-medium">دور</span>
                         <span className="text-base font-extrabold">#{item.ticketNumber}</span>
                       </div>
@@ -576,12 +576,12 @@ export default function DynamicQueueBoard({
                         <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                           {item.patientPhone && <span dir="ltr">{item.patientPhone}</span>}
                           <span>•</span>
-                          <span className="font-semibold text-[#236B58] dark:text-emerald-400">
+                          <span className="font-semibold text-[#236B58] dark:text-[var(--alert-success)]">
                             الدخول التقديري: {item.expectedTimeFormatted}
                           </span>
                           <span>({item.estimatedWaitMinutes} دقيقة)</span>
                           {item.labOrderSummary && (
-                            <span className="text-amber-600 dark:text-amber-400">
+                            <span className="text-[var(--alert-warning)]">
                               • التحاليل: {item.labOrderSummary}
                             </span>
                           )}
@@ -605,7 +605,7 @@ export default function DynamicQueueBoard({
                               )
                             )
                           }
-                          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                          className="rounded-lg border border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)] bg-[var(--alert-success-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--alert-success)] hover:bg-[var(--alert-success-soft)]"
                         >
                           ✓ تأكيد حضور
                         </button>
@@ -650,17 +650,17 @@ export default function DynamicQueueBoard({
                 labsList.map((item) => (
                   <div
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-white p-4 shadow-sm dark:bg-[#1E2422]"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-white p-4 shadow-sm dark:bg-[#1E2422]"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                        <span className="rounded-lg bg-[var(--alert-warning-soft)] px-2 py-0.5 text-xs font-bold text-[var(--alert-warning)]">
                           #{item.ticketNumber}
                         </span>
                         <span className="text-sm font-bold text-slate-900 dark:text-white">
                           {item.patientName}
                         </span>
-                        <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="rounded-full bg-[var(--alert-success-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--alert-success)]">
                           عودة مجانية بدون كشفية
                         </span>
                       </div>
@@ -770,7 +770,7 @@ export default function DynamicQueueBoard({
         {showBotDrawer && (
           <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#1E2422] lg:col-span-4">
             <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-              <span className="text-xs font-bold text-[#236B58] dark:text-emerald-400">
+              <span className="text-xs font-bold text-[#236B58] dark:text-[var(--alert-success)]">
                 🤖 محاكي واتساب التفاعلي
               </span>
               <input

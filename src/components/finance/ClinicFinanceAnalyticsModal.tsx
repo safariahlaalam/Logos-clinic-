@@ -23,6 +23,8 @@ import {
   type ClinicPayment,
 } from '@/lib/finance/billing';
 import { METHOD_LABEL } from '@/components/finance/BillingPanel';
+import { Meter, PageHeader, SegmentedTabs, StatCard, StatGrid } from '@/components/ui/primitives';
+import { BarList, ColumnChart } from '@/components/ui/charts';
 
 export interface StaffMemberPayroll {
   id: string;
@@ -201,10 +203,6 @@ export default function ClinicFinanceDashboard({
     }
 
     const chartSeries = Array.from(monthBuckets.values());
-    const maxChartValue = Math.max(
-      1,
-      ...chartSeries.flatMap((b) => [b.revenue, b.expenses])
-    );
 
     return {
       allIncomes,
@@ -219,7 +217,6 @@ export default function ClinicFinanceDashboard({
       netProfit,
       profitMargin,
       chartSeries,
-      maxChartValue,
     };
   }, [invoices, payments, expenses, staffList]);
 
@@ -308,282 +305,125 @@ export default function ClinicFinanceDashboard({
     URL.revokeObjectURL(url);
   };
 
+  const expenseByCategory = (Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseRecord['category'][])
+    .map((catKey) => ({
+      key: catKey,
+      label: EXPENSE_CATEGORY_LABELS[catKey],
+      value: expenses.filter((e) => e.category === catKey).reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+    }))
+    .sort((a, b) => b.value - a.value);
+
   return (
-    <div className="space-y-5">
-      {/* Header & Export */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-600/15 text-teal-600 dark:text-teal-300">
-            <BarChart3 className="h-6 w-6" />
-          </div>
-          <div>
-            <h2 className="text-base font-extrabold text-clinic-ink">
-              السجل المالي وتحليل أداء العيادة وأجور الطاقم
-            </h2>
-            <p className="text-xs text-clinic-secondary">
-              متابعة الإيرادات، المصاريف التشغيلية، رواتب السكرتير والموظفين، وصافي الربح
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-clinic-border bg-clinic-subtle px-4 py-2 text-xs font-bold text-clinic-ink transition hover:border-teal-600/40"
-        >
-          <Download className="h-4 w-4 text-teal-600" />
-          <span>تصدير التقرير المالي (Excel / CSV)</span>
-        </button>
-      </div>
-
-      {/* 4 Financial KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
-          <div className="flex items-center justify-between text-xs font-semibold text-clinic-secondary">
-            <span>إجمالي الإيرادات</span>
-            <TrendingUp className="h-4 w-4 text-emerald-600" />
-          </div>
-          <div className="mt-2 text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
-            {formatMoney(analytics.totalRevenue)}
-          </div>
-          <div className="mt-1 text-[11px] text-clinic-muted">
-            مقبوضات فعلية من {analytics.paymentCount} دفعة (بعد الاستردادات)
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
-          <div className="flex items-center justify-between text-xs font-semibold text-clinic-secondary">
-            <span>المصاريف والرواتب</span>
-            <TrendingDown className="h-4 w-4 text-rose-600" />
-          </div>
-          <div className="mt-2 text-xl font-extrabold text-rose-600 dark:text-rose-400">
-            {formatMoney(analytics.combinedExpenses)}
-          </div>
-          <div className="mt-1 text-[11px] text-clinic-muted">
-            تشمل رواتب مصروفة: {formatMoney(analytics.paidPayrollTotal)}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
-          <div className="flex items-center justify-between text-xs font-semibold text-clinic-secondary">
-            <span>صافي الربح (Net Profit)</span>
-            <Wallet className="h-4 w-4 text-teal-600" />
-          </div>
-          <div
-            className={`mt-2 text-xl font-extrabold ${
-              analytics.netProfit >= 0
-                ? 'text-teal-700 dark:text-teal-300'
-                : 'text-rose-600'
-            }`}
+    <div className="space-y-4">
+      <PageHeader
+        icon={BarChart3}
+        title="السجل المالي وتحليل أداء العيادة وأجور الطاقم"
+        subtitle="متابعة الإيرادات، المصاريف التشغيلية، رواتب السكرتير والموظفين، وصافي الربح"
+        actions={
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3.5 py-2 text-xs font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)]"
           >
-            {formatMoney(analytics.netProfit)}
-          </div>
-          <div className="mt-1 text-[11px] text-clinic-muted">
-            هامش الربح الصافي: {analytics.profitMargin}%
-          </div>
-        </div>
+            <Download className="h-4 w-4 text-[var(--clinic-accent)]" />
+            <span>تصدير التقرير المالي (Excel / CSV)</span>
+          </button>
+        }
+      />
 
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card p-4 shadow-clinical">
-          <div className="flex items-center justify-between text-xs font-semibold text-clinic-secondary">
-            <span>التزام الرواتب الشهري</span>
-            <Users className="h-4 w-4 text-indigo-500" />
-          </div>
-          <div className="mt-2 text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
-            {formatMoney(analytics.totalPayrollCommitment)}
-          </div>
-          <div className="mt-1 text-[11px] text-clinic-muted">
-            عدد الموظفين والسكرتارية: {staffList.length}
-          </div>
-        </div>
-      </div>
+      <StatGrid cols={4}>
+        <StatCard
+          label="إجمالي الإيرادات"
+          icon={TrendingUp}
+          value={formatMoney(analytics.totalRevenue)}
+          hint={`مقبوضات فعلية من ${analytics.paymentCount} دفعة (بعد الاستردادات)`}
+        />
+        <StatCard
+          label="المصاريف والرواتب"
+          icon={TrendingDown}
+          value={formatMoney(analytics.combinedExpenses)}
+          hint={`تشمل رواتب مصروفة: ${formatMoney(analytics.paidPayrollTotal)}`}
+        />
+        <StatCard
+          label="صافي الربح"
+          icon={Wallet}
+          value={formatMoney(analytics.netProfit)}
+          tone={analytics.netProfit >= 0 ? 'good' : 'bad'}
+          hint={`هامش الربح الصافي: ${analytics.profitMargin}%`}
+        />
+        <StatCard
+          label="التزام الرواتب الشهري"
+          icon={Users}
+          value={formatMoney(analytics.totalPayrollCommitment)}
+          hint={`عدد الموظفين والسكرتارية: ${staffList.length}`}
+        />
+      </StatGrid>
 
       {/* Receivables strip: money owed and work not yet billed (not revenue). */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 text-xs shadow-clinical">
-          <div className="font-semibold text-clinic-secondary">مستحقات على المرضى</div>
-          <div className="mt-1 text-base font-extrabold text-amber-600">
-            {formatMoney(analytics.openBalances.totalIqd)}
-          </div>
-          <div className="mt-0.5 text-[11px] text-clinic-muted">
-            {analytics.openBalances.rows.length} فاتورة غير مسددة • أكثر من 60 يوماً: {formatMoney(analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'])}
-          </div>
-        </div>
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 text-xs shadow-clinical">
-          <div className="font-semibold text-clinic-secondary">فواتير هذا الشهر</div>
-          <div className="mt-1 text-base font-extrabold text-clinic-ink">
-            {formatMoney(analytics.invoicedThisMonth)}
-          </div>
-          <div className="mt-0.5 text-[11px] text-clinic-muted">قيمة الفواتير الصادرة، لا تُحسب إيراداً حتى تُدفع</div>
-        </div>
-        <div className="rounded-2xl border border-clinic-border bg-clinic-card px-4 py-3 text-xs shadow-clinical">
-          <div className="font-semibold text-clinic-secondary">زيارات بلا فاتورة</div>
-          <div className={`mt-1 text-base font-extrabold ${unbilledCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-            {unbilledCount}
-          </div>
-          <div className="mt-0.5 text-[11px] text-clinic-muted">من قسم الفواتير والمدفوعات</div>
-        </div>
-      </div>
+      <StatGrid cols={3}>
+        <StatCard
+          label="مستحقات على المرضى"
+          icon={Clock}
+          value={formatMoney(analytics.openBalances.totalIqd)}
+          tone={analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'] > 0 ? 'warning' : 'neutral'}
+          hint={`${analytics.openBalances.rows.length} فاتورة غير مسددة • أكثر من 60 يوماً: ${formatMoney(analytics.openBalances.buckets['61-90'] + analytics.openBalances.buckets['90+'])}`}
+        />
+        <StatCard
+          label="فواتير هذا الشهر"
+          icon={Receipt}
+          value={formatMoney(analytics.invoicedThisMonth)}
+          hint="قيمة الفواتير الصادرة، لا تُحسب إيراداً حتى تُدفع"
+        />
+        <StatCard
+          label="زيارات بلا فاتورة"
+          icon={CheckCircle2}
+          value={unbilledCount}
+          tone={unbilledCount > 0 ? 'warning' : 'good'}
+          hint={unbilledCount > 0 ? 'افتح قسم الفواتير والمدفوعات لإصدارها' : 'كل الزيارات المكتملة مفوترة'}
+        />
+      </StatGrid>
 
-      {/* Sub-Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-clinic-border bg-clinic-card p-2 shadow-clinical">
-        {[
+      <SegmentedTabs
+        ariaLabel="أقسام السجل المالي"
+        value={activeSubView}
+        onChange={setActiveSubView}
+        items={[
           { id: 'overview', label: 'الرسوم البيانية وأداء العيادة', icon: BarChart3 },
-          {
-            id: 'payroll',
-            label: `أجور الموظفين والسكرتير (${staffList.length})`,
-            icon: Users,
-          },
-          {
-            id: 'expenses',
-            label: `المصاريف التشغيلية (${expenses.length})`,
-            icon: Receipt,
-          },
-          {
-            id: 'ledger',
-            label: `سجل المقبوضات (${analytics.allIncomes.length})`,
-            icon: BadgeDollarSign,
-          },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeSubView === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() =>
-                setActiveSubView(
-                  tab.id as 'overview' | 'payroll' | 'expenses' | 'ledger'
-                )
-              }
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-                active
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'text-clinic-secondary hover:bg-clinic-subtle hover:text-clinic-ink'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+          { id: 'payroll', label: 'أجور الموظفين والسكرتير', icon: Users, badge: staffList.length },
+          { id: 'expenses', label: 'المصاريف التشغيلية', icon: Receipt, badge: expenses.length },
+          { id: 'ledger', label: 'سجل المقبوضات', icon: BadgeDollarSign, badge: analytics.allIncomes.length },
+        ]}
+      />
 
-      {/* VIEW 1: Interactive SVG Charts & Clinic Performance */}
       {activeSubView === 'overview' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Grouped Bar Chart: Monthly Revenue vs Expenses */}
-          <div className="rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical lg:col-span-8">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-extrabold text-clinic-ink">
-                  مقارنة الإيرادات والمصاريف (آخر 6 أشهر)
-                </h3>
-                <p className="text-xs text-clinic-secondary">
-                  مؤشر الأداء المالي الشهري للعيادة
-                </p>
-              </div>
-              <div className="flex items-center gap-4 text-xs font-semibold">
-                <span className="inline-flex items-center gap-1.5 text-emerald-600">
-                  <span className="h-3 w-3 rounded-sm bg-emerald-500" />
-                  الإيرادات
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-rose-600">
-                  <span className="h-3 w-3 rounded-sm bg-rose-500" />
-                  المصاريف والرواتب
-                </span>
-              </div>
-            </div>
-
-            <div className="grid h-64 grid-cols-6 items-end gap-3 rounded-xl border border-clinic-border bg-clinic-subtle/40 p-4 pt-8">
-              {analytics.chartSeries.map((bar, idx) => {
-                const revHeightPct = Math.max(
-                  6,
-                  Math.round((bar.revenue / analytics.maxChartValue) * 100)
-                );
-                const expHeightPct = Math.max(
-                  6,
-                  Math.round((bar.expenses / analytics.maxChartValue) * 100)
-                );
-
-                return (
-                  <div
-                    key={idx}
-                    className="flex h-full flex-col items-center justify-end gap-2"
-                  >
-                    <div className="flex h-44 w-full items-end justify-center gap-1.5">
-                      <div
-                        style={{ height: `${revHeightPct}%` }}
-                        title={`الإيرادات: ${formatMoney(bar.revenue)}`}
-                        className="w-5 rounded-t-lg bg-gradient-to-t from-emerald-600 to-teal-400 transition-all duration-300 hover:opacity-85 sm:w-7"
-                      />
-                      <div
-                        style={{ height: `${expHeightPct}%` }}
-                        title={`المصاريف: ${formatMoney(bar.expenses)}`}
-                        className="w-5 rounded-t-lg bg-gradient-to-t from-rose-600 to-amber-400 transition-all duration-300 hover:opacity-85 sm:w-7"
-                      />
-                    </div>
-                    <div className="text-center">
-                      <div className="text-xs font-bold text-clinic-ink">
-                        {bar.label}
-                      </div>
-                      <div className="text-[10px] text-clinic-muted">
-                        {bar.revenue > 0
-                          ? `${Math.round(bar.revenue / 1000)}k`
-                          : '0'}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="logos-card p-5 lg:col-span-8">
+            <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">مقارنة الإيرادات والمصاريف (آخر 6 أشهر)</h3>
+            <p className="mb-3 text-xs text-[var(--clinic-secondary)]">المقبوضات الفعلية مقابل المصاريف والرواتب المصروفة، بالدينار العراقي</p>
+            <ColumnChart
+              isAr
+              ariaLabel="مقارنة الإيرادات والمصاريف الشهرية"
+              categoryHeader="الشهر"
+              categories={analytics.chartSeries.map((b) => b.label)}
+              series={[
+                { key: 'revenue', label: 'الإيرادات', values: analytics.chartSeries.map((b) => b.revenue) },
+                { key: 'expenses', label: 'المصاريف والرواتب', values: analytics.chartSeries.map((b) => b.expenses) },
+              ]}
+              highlightIndex={analytics.chartSeries.length - 1}
+              format={formatMoney}
+            />
           </div>
 
-          {/* Profit Margin & Expense Breakdown Card */}
-          <div className="space-y-4 rounded-2xl border border-clinic-border bg-clinic-card p-5 shadow-clinical lg:col-span-4">
-            <h3 className="text-sm font-extrabold text-clinic-ink">
-              توزيع النسب المالية
-            </h3>
-
-            {/* Visual Profit Margin Progress Ring/Bar */}
-            <div className="rounded-xl border border-clinic-border bg-clinic-subtle/60 p-4">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>نسبة صافي الربح</span>
-                <span className="text-teal-600">{analytics.profitMargin}%</span>
-              </div>
-              <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                <div
-                  style={{
-                    width: `${Math.max(0, Math.min(100, analytics.profitMargin))}%`,
-                  }}
-                  className="h-full rounded-full bg-gradient-to-l from-teal-500 to-emerald-600 transition-all duration-500"
-                />
-              </div>
-            </div>
-
-            {/* Category Breakdown */}
-            <div className="space-y-2.5 text-xs">
-              {(
-                Object.keys(
-                  EXPENSE_CATEGORY_LABELS
-                ) as ClinicExpenseRecord['category'][]
-              ).map((catKey) => {
-                const catSum = expenses
-                  .filter((e) => e.category === catKey)
-                  .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-                return (
-                  <div
-                    key={catKey}
-                    className="flex items-center justify-between rounded-lg bg-clinic-subtle/50 px-3 py-2"
-                  >
-                    <span className="font-medium text-clinic-secondary">
-                      {EXPENSE_CATEGORY_LABELS[catKey]}
-                    </span>
-                    <span className="font-bold text-clinic-ink">
-                      {formatMoney(catSum)}
-                    </span>
-                  </div>
-                );
-              })}
+          <div className="logos-card space-y-4 p-5 lg:col-span-4">
+            <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">توزيع النسب المالية</h3>
+            <Meter label="نسبة صافي الربح" valueText={`${analytics.profitMargin}%`} percent={analytics.profitMargin} invert />
+            <div>
+              <h4 className="mb-2 text-[11px] font-bold text-[var(--clinic-secondary)]">المصاريف حسب الفئة</h4>
+              {expenseByCategory.some((c) => c.value > 0) ? (
+                <BarList ariaLabel="المصاريف حسب الفئة" format={formatMoney} rows={expenseByCategory} />
+              ) : (
+                <p className="text-[11px] text-[var(--clinic-muted)]">لا توجد مصاريف مسجلة بعد.</p>
+              )}
             </div>
           </div>
         </div>
@@ -599,7 +439,7 @@ export default function ClinicFinanceDashboard({
           >
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold text-clinic-ink">
-                <PlusCircle className="h-4 w-4 text-teal-600" />
+                <PlusCircle className="h-4 w-4 text-[var(--clinic-accent)]" />
                 <span>إضافة موظف أو سكرتير لكشف الرواتب</span>
               </div>
               <button
@@ -692,17 +532,17 @@ export default function ClinicFinanceDashboard({
                         <td className="py-3 font-semibold">
                           {formatMoney(member.bonusOrDeduction)}
                         </td>
-                        <td className="py-3 font-extrabold text-teal-700 dark:text-teal-300">
+                        <td className="py-3 font-extrabold text-[var(--clinic-accent)]">
                           {formatMoney(net)}
                         </td>
                         <td className="py-3">
                           {member.paymentStatus === 'paid' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--alert-success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--alert-success)]">
                               <CheckCircle2 className="h-3 w-3" />
                               <span>مدفوع ({member.lastPaidDate})</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--alert-warning-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--alert-warning)]">
                               <Clock className="h-3 w-3" />
                               <span>بانتظار الصرف</span>
                             </span>
@@ -723,7 +563,7 @@ export default function ClinicFinanceDashboard({
                             <button
                               type="button"
                               onClick={() => onDeleteStaff(member.id)}
-                              className="rounded-lg border border-clinic-border p-1.5 text-rose-600 hover:bg-rose-500/10"
+                              className="rounded-lg border border-clinic-border p-1.5 text-[var(--alert-critical)] hover:bg-[var(--alert-danger-soft)]"
                               title="حذف من الكشف"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -818,14 +658,14 @@ export default function ClinicFinanceDashboard({
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="font-extrabold text-rose-600">
+                      <span className="font-extrabold text-[var(--alert-critical)]">
                         -{formatMoney(exp.amount)}
                       </span>
                       {canManage && (
                       <button
                         type="button"
                         onClick={() => onDeleteExpense(exp.id)}
-                        className="rounded-lg p-1.5 text-clinic-muted hover:bg-rose-500/10 hover:text-rose-600"
+                        className="rounded-lg p-1.5 text-clinic-muted hover:bg-[var(--alert-danger-soft)] hover:text-[var(--alert-critical)]"
                         title="حذف المصروف"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -865,7 +705,7 @@ export default function ClinicFinanceDashboard({
                       {inc.detail} • {inc.date}
                     </div>
                   </div>
-                  <span className={`font-extrabold ${inc.amount < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  <span className={`font-extrabold ${inc.amount < 0 ? 'text-[var(--alert-critical)]' : 'text-[var(--alert-success)]'}`}>
                     {inc.amount < 0 ? '−' : '+'}{formatMoney(Math.abs(inc.amount))}
                   </span>
                 </div>
