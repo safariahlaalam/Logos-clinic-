@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ChevronDown, ChevronUp, FlaskConical, History, Info, Pencil, Plus, Stethoscope } from 'lucide-react';
+import { Activity, AlertTriangle, ChevronDown, ChevronUp, FileText, FlaskConical, History, Info, Pencil, Plus, Stethoscope } from 'lucide-react';
 import type { UnifiedPatient } from '@/types/clinic-platform';
 import {
   ageYears,
@@ -20,6 +20,7 @@ import {
   type VisitVersion,
 } from '@/lib/clinical/visits';
 import { TrendChart } from './TrendChart';
+import { ReportReaderPanel, type ReportLabInput } from './ReportReaderPanel';
 
 type Result = Promise<{ ok: boolean; error?: string }>;
 
@@ -32,7 +33,7 @@ interface Props {
   canWrite: boolean;
   amendingVisitId?: string;
   onCorrect: (visit: SignedVisit) => void;
-  onAddLab: (input: { id: string; patientId: string; test: string; value: number; unit: string; refLow?: number; refHigh?: number; date: string }) => Result;
+  onAddLab: (input: ReportLabInput) => Result;
   onVoidLab: (input: { id: string; reason: string }) => Result;
 }
 
@@ -206,6 +207,7 @@ export function PatientTimelinePanel({ isAr, patient, visits, labs, today, canWr
   const [labForm, setLabForm] = useState({ ...EMPTY_LAB, date: today });
   const [labBusy, setLabBusy] = useState(false);
   const [labError, setLabError] = useState<string | null>(null);
+  const [readerOpen, setReaderOpen] = useState(false);
 
   const mine = useMemo(() => patientVisits(visits, patient.id), [visits, patient.id]);
   const myLabs = useMemo(() => patientLabs(labs, patient.id), [labs, patient.id]);
@@ -393,6 +395,17 @@ export function PatientTimelinePanel({ isAr, patient, visits, labs, today, canWr
 
       {tab === 'labs' && (
         <div className="space-y-3">
+          {canWrite && !readerOpen && (
+            <button
+              type="button"
+              onClick={() => setReaderOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--clinic-border)] px-3 py-1.5 text-xs font-bold text-[var(--clinic-accent)] hover:bg-[var(--clinic-subtle)]"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {isAr ? 'قراءة تقرير مختبر أو أشعة' : 'Read a lab or radiology report'}
+            </button>
+          )}
+          {canWrite && readerOpen && <ReportReaderPanel isAr={isAr} patientId={patient.id} today={today} onAddLab={onAddLab} onClose={() => setReaderOpen(false)} />}
           {canWrite && (
             <form onSubmit={submitLab} className="grid gap-2 rounded-xl bg-[var(--clinic-subtle)] p-3 sm:grid-cols-6">
               <input
@@ -465,7 +478,17 @@ export function PatientTimelinePanel({ isAr, patient, visits, labs, today, canWr
                   return (
                     <tr key={l.id} className="border-t border-[var(--clinic-border)]">
                       <td className="py-1 font-mono">{l.date}</td>
-                      <td className="py-1 font-bold">{l.test}</td>
+                      <td className="py-1 font-bold">
+                        {l.test}
+                        {l.source && (
+                          <span
+                            title={`${isAr ? 'من التقرير' : 'From report'}: ${l.source.fileName} · SHA-256 ${l.source.sha256.slice(0, 12)}…`}
+                            className="ms-1 inline-flex align-middle text-[var(--clinic-muted)]"
+                          >
+                            <FileText className="h-3 w-3" aria-label={isAr ? 'مقروءة من تقرير' : 'Read from a report'} />
+                          </span>
+                        )}
+                      </td>
                       <td className="py-1" dir="ltr">
                         {l.value} {l.unit}
                       </td>

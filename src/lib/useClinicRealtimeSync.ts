@@ -522,7 +522,7 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
   const addLabResult = useCallback(
-    (payload: { id: string; patientId: string; test: string; value: number; unit: string; refLow?: number; refHigh?: number; date: string }) =>
+    (payload: { id: string; patientId: string; test: string; value: number; unit: string; refLow?: number; refHigh?: number; date: string; source?: { fileName: string; sha256: string } }) =>
       sendMutation({ action: 'add_lab_result', payload }, { queueIfOffline: false }),
     [sendMutation]
   );

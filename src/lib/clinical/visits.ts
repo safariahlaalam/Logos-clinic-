@@ -61,6 +61,8 @@ export interface LabResult {
   date: string;
   enteredAt: string;
   enteredBy: string;
+  /** Read from a report file (the file itself is not kept): its name and SHA-256. */
+  source?: { fileName: string; sha256: string };
   /** Results are never deleted: a wrong entry is marked with a reason. */
   voided?: { at: string; by: string; reason: string };
 }
@@ -368,6 +370,13 @@ export function normalizeLabInput(raw: unknown, today: string): LabInput {
   const date = validDate(r.date) ?? bad('Result date is invalid.');
   if (date > today) bad('Result date is in the future.');
   if (daysBetween(date, today) > 365 * 50) bad('Result date is too far in the past.');
+  let source: LabResult['source'];
+  if (r.source && typeof r.source === 'object') {
+    const s = r.source as Record<string, unknown>;
+    const sha256 = text(s.sha256, 64).toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(sha256)) bad('The report fingerprint is invalid.');
+    source = { fileName: text(s.fileName, 120) || 'report', sha256 };
+  }
   return {
     id,
     patientId,
@@ -377,6 +386,7 @@ export function normalizeLabInput(raw: unknown, today: string): LabInput {
     ...(refLow !== undefined ? { refLow } : {}),
     ...(refHigh !== undefined ? { refHigh } : {}),
     date,
+    ...(source ? { source } : {}),
   };
 }
 

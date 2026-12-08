@@ -70,7 +70,9 @@ import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { RecallPanel } from '@/components/retention/RecallPanel';
 import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
-import { latestVersion, normalizeVisitContent, parseVitals, patientVisits, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
+import { ageYears as patientAgeYears, latestVersion, normalizeVisitContent, parseVitals, patientVisits, significantChanges, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
+import { CopilotStateCard, copilotStateStyle } from '@/components/ai/CopilotStateCard';
+import type { CopilotSignals, CopilotStatus } from '@/lib/clinical/copilot-state';
 import { preRxReview, reviewPatientOf, unacknowledged } from '@/lib/clinical/pre-rx-review';
 import { PreRxReviewPanel } from '@/components/clinical/PreRxReviewPanel';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
@@ -678,6 +680,45 @@ export function DoctorReceptionWorkspace() {
     });
   }, [finishOpen, draftEncounter, activePatient, amendingVisit, finishFollowUp.date, finishNoKnownAllergies]);
   const openCritical = finishReview ? unacknowledged(finishReview, finishAcks) : [];
+
+  // What the copilot shows, from the rule engines: the same review of the draft as it is
+  // typed, and the rule-based changes across this patient's signed visits and labs.
+  const copilotRuleSignals = useMemo<Omit<CopilotSignals, 'aiSuggestions'> | undefined>(() => {
+    if (!activePatient) return undefined;
+    const today = localToday();
+    const age = patientAgeYears(activePatient, today);
+    const changes = significantChanges(clinicVisits, snapshot?.labResults ?? [], activePatient.id, age !== undefined && age >= 18);
+    if (!draftEncounter || draftEncounter.patientId !== activePatient.id) return { changes };
+    const content = normalizeVisitContent(draftEncounter);
+    return {
+      review: preRxReview({ content, patient: reviewPatientOf(activePatient), today }),
+      changes,
+      hasContent: Boolean(content.chiefComplaint || content.diagnosisPrimary || content.prescriptionItems.length),
+    };
+  }, [activePatient, draftEncounter, clinicVisits, snapshot?.labResults]);
+  const [copilotStatus, setCopilotStatus] = useState<CopilotStatus>({ state: 'neutral', reasons: [] });
+  // Docked side and minimised state, kept on this computer.
+  const [copilotLayout, setCopilotLayout] = useState<{ dock: 'start' | 'end'; minimised: boolean }>({ dock: 'end', minimised: false });
+  const [copilotSheetOpen, setCopilotSheetOpen] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('logos_copilot_layout') || '{}');
+      setCopilotLayout({ dock: raw.dock === 'start' ? 'start' : 'end', minimised: raw.minimised === true });
+    } catch {
+      // keep the default
+    }
+  }, []);
+  const updateCopilotLayout = (next: Partial<{ dock: 'start' | 'end'; minimised: boolean }>) => {
+    setCopilotLayout((prev) => {
+      const merged = { ...prev, ...next };
+      try {
+        localStorage.setItem('logos_copilot_layout', JSON.stringify(merged));
+      } catch {
+        // storage full or blocked: the layout still applies for this session
+      }
+      return merged;
+    });
+  };
   const reviewAcks = () =>
     Object.fromEntries((finishReview?.findings ?? []).filter((f) => f.tier === 'critical').map((f) => [f.id, (finishAcks[f.id] ?? '').trim()]));
 
@@ -1817,9 +1858,9 @@ export function DoctorReceptionWorkspace() {
             )
           ) : roomMode === 'doctor' ? (
             /* ================= DOCTOR ROOM (FAITHFUL 3-ZONE LAYOUT) ================= */
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-              {/* Center Clinical Workspace (8 cols on XL) */}
-              <div className="space-y-4 xl:col-span-8">
+            <div className="grid grid-cols-1 gap-4 pb-20 xl:grid-cols-12 xl:pb-0">
+              {/* Center Clinical Workspace (8 cols on XL, all 12 while the copilot is minimised) */}
+              <div className={`space-y-4 ${copilotLayout.minimised ? 'xl:col-span-12' : 'xl:col-span-8'}`}>
                 {/* Active Patient Header Strip */}
                 <div className="logos-card p-4">
                   {activePatient ? (
@@ -2193,12 +2234,24 @@ export function DoctorReceptionWorkspace() {
               </div>
 
               {/* Right Column: LOGOS AI Copilot + 3D Robot Chat Island (4 cols on XL) */}
-              <aside className="xl:col-span-4">
+              <aside
+                className={`xl:col-span-4 ${copilotLayout.dock === 'start' ? 'xl:order-first' : ''} ${copilotLayout.minimised ? 'xl:hidden' : 'xl:block'} ${
+                  copilotSheetOpen ? 'fixed inset-x-0 bottom-0 z-40 h-[85vh] bg-[var(--clinic-bg)] p-2 shadow-clinical-lg' : 'hidden'
+                } xl:static xl:z-auto xl:h-auto xl:bg-transparent xl:p-0 xl:shadow-none`}
+              >
                 {/* LOGOS AI Copilot with the animated 3D robot. It only suggests:
                     every diagnosis, order or drug is staged by the doctor's click. */}
-                <div className="sticky top-16 h-[calc(100vh-5.5rem)]">
+                <div className="h-full xl:sticky xl:top-16 xl:h-[calc(100vh-5.5rem)]">
                   <DynamicClinicalCopilot
                     embedded
+                    ruleSignals={copilotRuleSignals}
+                    onStatusChange={setCopilotStatus}
+                    dockSide={copilotLayout.dock}
+                    onToggleDock={() => updateCopilotLayout({ dock: copilotLayout.dock === 'end' ? 'start' : 'end' })}
+                    onMinimize={() => {
+                      if (window.matchMedia('(min-width: 1280px)').matches) updateCopilotLayout({ minimised: true });
+                      else setCopilotSheetOpen(false);
+                    }}
                     darkMode={darkMode}
                     language={language}
                     specialtyId={(snapshot?.specialty as SpecialtyId) || 'internal_medicine'}
@@ -2251,6 +2304,34 @@ export function DoctorReceptionWorkspace() {
                   />
                 </div>
               </aside>
+
+              {/* Minimised on a wide screen: a small button that keeps showing the state. */}
+              {copilotLayout.minimised && (
+                <button
+                  type="button"
+                  onClick={() => updateCopilotLayout({ minimised: false })}
+                  data-copilot-state={copilotStatus.state}
+                  className={`fixed bottom-5 z-40 hidden items-center gap-2 rounded-full border-2 bg-[var(--clinic-card)] px-3.5 py-2 text-xs font-black shadow-clinical-lg xl:flex end-5`}
+                  style={{ borderColor: copilotStateStyle(copilotStatus.state).ink, color: copilotStateStyle(copilotStatus.state).ink }}
+                  title={isAr ? 'إظهار المساعد' : 'Show the copilot'}
+                >
+                  {React.createElement(copilotStateStyle(copilotStatus.state).icon, { className: 'h-4 w-4', 'aria-hidden': true })}
+                  <span>{isAr ? copilotStateStyle(copilotStatus.state).meta.ar : copilotStateStyle(copilotStatus.state).meta.en}</span>
+                  <span className="text-[var(--clinic-secondary)]">· {isAr ? 'المساعد' : 'Copilot'}</span>
+                </button>
+              )}
+
+              {/* Phones and tablets: a compact bar at the bottom that opens the copilot. */}
+              {!copilotSheetOpen && (
+                <div className="fixed bottom-3 end-3 z-30 flex w-[340px] max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-2 shadow-clinical-lg xl:hidden">
+                  <div className="min-w-0 flex-1">
+                    <CopilotStateCard status={copilotStatus} isAr={isAr} compact />
+                  </div>
+                  <button type="button" onClick={() => setCopilotSheetOpen(true)} className="logos-btn-primary shrink-0 px-3 py-2 text-xs">
+                    {isAr ? 'فتح المساعد' : 'Open copilot'}
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             /* ================= RECEPTION ROOM (FAITHFUL REFERENCE UI) ================= */

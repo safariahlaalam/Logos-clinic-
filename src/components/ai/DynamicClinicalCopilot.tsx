@@ -14,6 +14,9 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Minus,
+  PanelLeft,
+  PanelRight,
   Pause,
   Play,
   Plus,
@@ -44,6 +47,8 @@ import {
 } from '@/lib/clinical-safety-gate';
 import { SpecialtyId, UiLanguage } from '@/types/logos';
 import { useVoiceInput } from '@/components/voice/DictationButton';
+import { CopilotStateCard } from '@/components/ai/CopilotStateCard';
+import { deriveCopilotState, type CopilotSignals, type CopilotStatus } from '@/lib/clinical/copilot-state';
 
 export interface CopilotMessageItem {
   id: string;
@@ -79,6 +84,14 @@ export interface DynamicClinicalCopilotProps {
   embedded?: boolean;
   darkMode?: boolean;
   className?: string;
+  /** Rule-engine signals for the current patient and draft (the 11-point review, visit changes). */
+  ruleSignals?: Omit<CopilotSignals, 'aiSuggestions'>;
+  /** Which side of the doctor room the copilot is docked on, and the controls to change it. */
+  dockSide?: 'start' | 'end';
+  onToggleDock?: () => void;
+  onMinimize?: () => void;
+  /** Reports the current six-state status (rules and AI together) to the page around it. */
+  onStatusChange?: (status: CopilotStatus) => void;
 }
 
 const THREADS_STORAGE_KEY = 'logos_copilot_threads_v5';
@@ -288,6 +301,11 @@ export function DynamicClinicalCopilot({
   embedded = true,
   darkMode = true,
   className = '',
+  ruleSignals,
+  dockSide = 'end',
+  onToggleDock,
+  onMinimize,
+  onStatusChange,
 }: DynamicClinicalCopilotProps) {
   const isAr = language === 'ar';
   const patientKey = clinicalSnapshot?.patientId || 'general-clinic-session';
@@ -370,9 +388,30 @@ export function DynamicClinicalCopilot({
     }
   }, [threads]);
 
+  // The six-state status: rules first, then the AI's pending suggestions from its latest answer.
+  const aiSuggestionCount = useMemo(() => {
+    const th = threads.find((t) => t.id === activeThreadId) || threads[0];
+    const last = th?.messages.filter((m) => m.role === 'assistant' && m.structured).at(-1)?.structured;
+    if (!last) return 0;
+    return last.differentialDiagnosis.length + last.suggestedInvestigations.length + last.treatmentAlternatives.length;
+  }, [threads, activeThreadId]);
+  const copilotStatus = useMemo(() => deriveCopilotState({ ...ruleSignals, aiSuggestions: aiSuggestionCount }), [ruleSignals, aiSuggestionCount]);
+  useEffect(() => {
+    onStatusChange?.(copilotStatus);
+  }, [copilotStatus, onStatusChange]);
+
   // React robot state automatically to real clinical Safety Gate or section changes
   useEffect(() => {
     if (isSending || isRecording) return;
+
+    if (copilotStatus.state === 'safety_alert') {
+      setRobotState('critical');
+      return;
+    }
+    if (copilotStatus.state === 'important_warning') {
+      setRobotState('caution');
+      return;
+    }
 
     if (liveSafetyGate.overallStatus === 'BLOCK') {
       setRobotState('critical');
@@ -385,6 +424,8 @@ export function DynamicClinicalCopilot({
       setRobotState('caution');
       return;
     }
+    // Nothing alarming any more: leave the alarm pose.
+    setRobotState((prev) => (prev === 'critical' || prev === 'caution' ? 'idle' : prev));
     if (activeSection === 'examination' || activeSection === 'investigations') {
       setRobotState('analyzing');
       const t = window.setTimeout(() => setRobotState('idle'), 1600);
@@ -395,7 +436,7 @@ export function DynamicClinicalCopilot({
       const t = window.setTimeout(() => setRobotState('idle'), 1800);
       return () => window.clearTimeout(t);
     }
-  }, [liveSafetyGate.overallStatus, activeSection, isSending, isRecording]);
+  }, [liveSafetyGate.overallStatus, activeSection, isSending, isRecording, copilotStatus.state]);
 
   // Sleep after 75s of inactivity (never sleep during critical warning)
   const resetSleepTimer = useCallback(() => {
@@ -795,6 +836,32 @@ export function DynamicClinicalCopilot({
             <History className="h-3.5 w-3.5"/>
           </button>
 
+          {onToggleDock && (
+            <button
+              type="button"
+              onClick={onToggleDock}
+              title={isAr ? 'نقل المساعد إلى الجهة الأخرى' : 'Move the copilot to the other side'}
+              aria-label={isAr ? 'نقل المساعد إلى الجهة الأخرى' : 'Move the copilot to the other side'}
+              className="hidden rounded-lg border border-clinic-border bg-clinic-subtle p-1.5 text-clinic-secondary hover:text-clinic-ink xl:inline-flex"
+            >
+              {(dockSide === 'end') === isAr ? <PanelRight className="h-3.5 w-3.5" /> : <PanelLeft className="h-3.5 w-3.5" />}
+            </button>
+          )}
+          {onMinimize && (
+            <button
+              type="button"
+              onClick={() => {
+                setExpanded(false);
+                onMinimize();
+              }}
+              title={isAr ? 'تصغير المساعد' : 'Minimise the copilot'}
+              aria-label={isAr ? 'تصغير المساعد' : 'Minimise the copilot'}
+              className="rounded-lg border border-clinic-border bg-clinic-subtle p-1.5 text-clinic-secondary hover:text-clinic-ink"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
@@ -863,6 +930,11 @@ export function DynamicClinicalCopilot({
             </label>
           </div>
         </div>
+      </div>
+
+      {/* 2b. The six-state status from the rule engines first, AI second */}
+      <div className="border-b border-clinic-border px-3 py-2">
+        <CopilotStateCard status={copilotStatus} isAr={isAr} />
       </div>
 
       {/* 3. Persistent Searchable Chat History Drawer */}
