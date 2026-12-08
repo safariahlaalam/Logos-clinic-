@@ -8,7 +8,7 @@ import { AlertTriangle, ExternalLink, Send, Sparkles, X } from 'lucide-react';
 import type { MessagePurpose } from '@/lib/ai/tasks';
 
 /** Same as renderPreview in lib/ai/tasks, kept here so the browser bundle stays small. */
-const renderPreview = (text: string, vars: Record<string, string>) => text.replace(/{{s*([a-zA-Z0-9_]+)s*}}/g, (_, k: string) => vars[k] ?? '');
+const renderPreview = (text: string, vars: Record<string, string>) => text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, k: string) => vars[k] ?? '');
 
 interface Draft {
   id: string;
