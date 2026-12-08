@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Bell,
+  Boxes,
   CalendarClock,
   Bot,
   Box,
@@ -63,6 +64,7 @@ import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettin
 import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSettings';
 import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/components/scheduling/BookingSlotPicker';
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
+import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
 import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
@@ -107,6 +109,7 @@ type WorkspaceSection =
   | 'pediatrics'
   | 'financial_overview'
   | 'billing'
+  | 'inventory'
   | 'profit_insights'
   | 'whatsapp_automation'
   | 'import_legacy'
@@ -177,6 +180,10 @@ export function DoctorReceptionWorkspace() {
     recordPayment,
     voidInvoice,
     upsertService,
+    upsertInventoryItem,
+    receiveStock,
+    recordInventoryMovement,
+    setServiceItemUse,
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
@@ -921,6 +928,24 @@ export function DoctorReceptionWorkspace() {
             </button>
           )}
 
+          {canBill && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('inventory');
+                setMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'inventory'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <Boxes className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'المخزون' : 'Inventory'}</span>
+            </button>
+          )}
+
           {canViewFinance && (
             <button
               type="button"
@@ -1478,6 +1503,25 @@ export function DoctorReceptionWorkspace() {
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
                 {isAr ? 'لا تملك صلاحية الفوترة.' : 'You do not have permission to bill.'}
+              </div>
+            )
+          ) : section === 'inventory' ? (
+            canBill && snapshot ? (
+              <InventoryPanel
+                isAr={isAr}
+                today={today}
+                inventory={snapshot.inventory}
+                services={snapshot.services ?? []}
+                canManage={canManageFinance}
+                canSeeCosts={canViewFinance}
+                upsertItem={upsertInventoryItem}
+                receive={receiveStock}
+                move={recordInventoryMovement}
+                setServiceUse={setServiceItemUse}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
+                {isAr ? 'لا تملك صلاحية عرض المخزون.' : 'You do not have permission to see the inventory.'}
               </div>
             )
           ) : section === 'profit_insights' ? (

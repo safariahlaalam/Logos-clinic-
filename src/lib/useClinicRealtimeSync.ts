@@ -419,6 +419,37 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Stock. Not queued offline: a refused movement must be seen at once.
+  const upsertInventoryItem = useCallback(
+    (payload: { id: string; name: string; category: string; unit: string; minStock: number; expiryWarnDays: number; active: boolean }) =>
+      sendMutation({ action: 'upsert_inventory_item', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const receiveStock = useCallback(
+    (payload: {
+      movementId: string;
+      batchId: string;
+      itemId: string;
+      quantity: number;
+      unitCostIqd: number;
+      lot?: string;
+      expiryDate?: string;
+      supplier?: string;
+      date: string;
+    }) => sendMutation({ action: 'receive_stock', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const recordInventoryMovement = useCallback(
+    (payload: { movementId: string; itemId: string; kind: 'use' | 'waste' | 'adjust'; quantity: number; batchId?: string; reason?: string; date: string }) =>
+      sendMutation({ action: 'record_inventory_movement', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const setServiceItemUse = useCallback(
+    (payload: { serviceId: string; items: Array<{ itemId: string; quantity: number }> }) =>
+      sendMutation({ action: 'set_service_item_use', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
   const upsertCommissionRule = useCallback(
     (payload: { id: string; practitioner: string; percent: number; basis: string; kinds: string[]; effectiveFrom: string; active: boolean }) =>
       sendMutation({ action: 'upsert_commission_rule', payload }, { queueIfOffline: false }),
@@ -522,6 +553,10 @@ export function useClinicRealtimeSync() {
     recordPayment,
     voidInvoice,
     upsertService,
+    upsertInventoryItem,
+    receiveStock,
+    recordInventoryMovement,
+    setServiceItemUse,
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,

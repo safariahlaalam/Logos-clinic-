@@ -42,6 +42,21 @@ import {
   type ClinicSchedule,
 } from '@/lib/scheduling/schedule';
 import { MOVABLE, PostponeError, validateMoves, type PostponeRequest } from '@/lib/scheduling/postpone';
+import {
+  consumeForInvoice,
+  emptyInventory,
+  InventoryError,
+  inventoryWithoutCosts,
+  receiveStock,
+  recordMovement,
+  returnForInvoice,
+  setServiceUse,
+  type ClinicInventory,
+  type InventoryItem,
+  type MovementInput,
+  type ReceiveInput,
+  type ServiceItemUse,
+} from '@/lib/inventory/inventory';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -284,6 +299,8 @@ export interface ClinicSyncSnapshot {
   schedule?: ClinicSchedule;
   /** Bulk postponements, newest first, kept for undo (last 20). */
   postponeBatches?: PostponeBatch[];
+  /** Stock: items, batches, movements and the items each service uses. */
+  inventory?: ClinicInventory;
 }
 
 /**
@@ -321,6 +338,8 @@ export function sanitizeSnapshotForRole(
     payments: canBill ? snapshot.payments : [],
     services: canViewFinances ? snapshot.services : snapshot.services?.map(({ directCostIqd: _c, ...s }) => s),
     commissionRules: canViewFinances ? snapshot.commissionRules : [],
+    // Staff who bill see stock; unit costs only with view_finances.
+    inventory: !snapshot.inventory || !canBill ? undefined : canViewFinances ? snapshot.inventory : inventoryWithoutCosts(snapshot.inventory),
   };
 }
 
@@ -1009,7 +1028,11 @@ class LanSyncStoreManager {
       createdAt: new Date().toISOString(),
       createdBy: by,
     };
-    const snapshot = this.commit({ ...this.snapshot, invoices: [invoice, ...invoices], invoiceCounter: counter });
+    // Services linked to stock items take them out of stock (never blocks billing).
+    const inventory = this.snapshot.inventory?.serviceUse.length
+      ? consumeForInvoice(this.snapshot.inventory, lines, invoice.id, { date: input.date, today: todayIso(), at: invoice.createdAt, by })
+      : this.snapshot.inventory;
+    const snapshot = this.commit({ ...this.snapshot, invoices: [invoice, ...invoices], invoiceCounter: counter, inventory });
     return { snapshot, invoice, replayed: false };
   }
 
@@ -1074,7 +1097,39 @@ class LanSyncStoreManager {
     return this.commit({
       ...this.snapshot,
       invoices: invoices.map((i) => (i.id === invoice.id ? { ...i, status: 'void' as const, voidedAt: now, voidedBy: by, voidReason: input.reason } : i)),
+      // What the invoice took from stock goes back to the same batches.
+      inventory: this.snapshot.inventory ? returnForInvoice(this.snapshot.inventory, invoice.id, { date: todayIso(), at: now, by }) : undefined,
     });
+  }
+
+  /* ------------------------------ inventory ------------------------------ */
+
+  private get inv(): ClinicInventory {
+    return this.snapshot.inventory ?? emptyInventory();
+  }
+
+  /** Adds or edits a stock item (validated with normalizeItemInput). */
+  public upsertInventoryItem(input: Omit<InventoryItem, 'updatedAt'>): ClinicSyncSnapshot {
+    const inv = this.inv;
+    const duplicate = inv.items.find((i) => i.id !== input.id && i.active && input.active && i.name.trim().toLowerCase() === input.name.trim().toLowerCase());
+    if (duplicate) throw new InventoryError('INVALID_INVENTORY', 'Another active item already has this name.');
+    const next: InventoryItem = { ...input, updatedAt: new Date().toISOString() };
+    const exists = inv.items.some((i) => i.id === input.id);
+    return this.commit({ ...this.snapshot, inventory: { ...inv, items: exists ? inv.items.map((i) => (i.id === input.id ? next : i)) : [...inv.items, next] } });
+  }
+
+  public receiveInventory(input: ReceiveInput, by: string): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, inventory: receiveStock(this.inv, input, by, new Date().toISOString()) });
+  }
+
+  public recordInventoryMovement(input: MovementInput, by: string): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, inventory: recordMovement(this.inv, input, by, new Date().toISOString(), todayIso()) });
+  }
+
+  /** Sets which stock items a price-list service uses per unit billed. */
+  public setServiceItemUse(use: ServiceItemUse): ClinicSyncSnapshot {
+    if (!(this.snapshot.services ?? []).some((s) => s.id === use.serviceId)) throw new InventoryError('NOT_FOUND', 'Service not found.');
+    return this.commit({ ...this.snapshot, inventory: setServiceUse(this.inv, use) });
   }
 
   /** Replaces the letterhead (already validated with normalizeBrandingUpdate) and optionally the clinic names. */

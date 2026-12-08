@@ -32,6 +32,13 @@ import { storageErrorResponse } from '@/lib/persistence/with-stores';
 import { APPOINTMENT_STATUSES, AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 import { isBookingRejected, isScheduleError, normalizeSchedule } from '@/lib/scheduling/schedule';
 import { isPostponeError, normalizePostponeRequest } from '@/lib/scheduling/postpone';
+import {
+  isInventoryError,
+  normalizeItemInput,
+  normalizeMovementInput,
+  normalizeReceiveInput,
+  normalizeServiceUseInput,
+} from '@/lib/inventory/inventory';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -153,6 +160,10 @@ type SyncMutationBody =
   | { action: 'update_schedule'; expectedVersion?: number; payload: unknown }
   | { action: 'apply_postponement'; expectedVersion?: number; payload: unknown }
   | { action: 'undo_postponement'; expectedVersion?: number; payload: unknown }
+  | { action: 'upsert_inventory_item'; expectedVersion?: number; payload: unknown }
+  | { action: 'receive_stock'; expectedVersion?: number; payload: unknown }
+  | { action: 'record_inventory_movement'; expectedVersion?: number; payload: unknown }
+  | { action: 'set_service_item_use'; expectedVersion?: number; payload: unknown }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
   | { action: 'upsert_clinical_template'; expectedVersion?: number; payload: unknown }
   | { action: 'delete_clinical_template'; expectedVersion?: number; payload: { id?: unknown } }
@@ -725,6 +736,47 @@ export async function POST(req: NextRequest) {
         if (isBillingError(err)) {
           const status = err.code === 'INVALID_INVOICE' || err.code === 'INVALID_PAYMENT' ? 400 : err.code.endsWith('NOT_FOUND') ? 404 : 409;
           return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
+        }
+        throw err;
+      }
+    }
+
+    if (
+      body.action === 'upsert_inventory_item' ||
+      body.action === 'receive_stock' ||
+      body.action === 'record_inventory_movement' ||
+      body.action === 'set_service_item_use'
+    ) {
+      const policy = currentSnapshot.accessPolicy;
+      const canManage = hasClinicPermission(currentSession.role, 'manage_finances', policy);
+      // Reception records patient use and waste; items, deliveries, corrections and service links are managers' work.
+      const canUse = canManage || hasClinicPermission(currentSession.role, 'manage_appointments', policy);
+      const by = (currentSession.displayName || currentSession.userId || currentSession.role).slice(0, 80);
+      const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>) =>
+        NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot) });
+      const forbidden = () =>
+        NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You do not have permission for this stock action.' }, { status: 403 });
+      try {
+        if (body.action === 'record_inventory_movement') {
+          const input = normalizeMovementInput(body.payload);
+          if (input.kind === 'adjust' ? !canManage : !canUse) return forbidden();
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.recordInventoryMovement(input, by)));
+        }
+        if (!canManage) return forbidden();
+        if (body.action === 'upsert_inventory_item') {
+          const input = normalizeItemInput(body.payload);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.upsertInventoryItem(input)));
+        }
+        if (body.action === 'receive_stock') {
+          const input = normalizeReceiveInput(body.payload);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.receiveInventory(input, by)));
+        }
+        const input = normalizeServiceUseInput(body.payload);
+        return respond(await lanSyncStore.transaction(() => lanSyncStore.setServiceItemUse(input)));
+      } catch (err) {
+        if (isInventoryError(err)) {
+          const status = err.code === 'INVALID_INVENTORY' ? 400 : err.code === 'NOT_FOUND' ? 404 : 409;
+          return NextResponse.json({ ok: false, code: err.code, error: err.message, details: err.details }, { status });
         }
         throw err;
       }
