@@ -39,6 +39,9 @@ async function handlePOST(req: NextRequest): Promise<Response> {
   const language: 'ar' | 'en' = body!.language === 'en' ? 'en' : 'ar';
 
   const full = await lanSyncStore.refresh();
+  if (agent.permission && !hasClinicPermission(role, agent.permission, full.accessPolicy)) {
+    return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'هذا المساعد يحتاج صلاحية الاطلاع على المالية.', errorEn: 'This assistant needs permission to view finances.' }, { status: 403 });
+  }
   // Tools see exactly what this role may see.
   const snapshot = sanitizeSnapshotForRole(role, full);
   const by = (session.displayName || session.userId || role).slice(0, 80);
@@ -91,6 +94,8 @@ async function handlePOST(req: NextRequest): Promise<Response> {
   return NextResponse.json({
     ok: true,
     answer: run.answer,
+    report: run.report ?? null,
+    unverifiedFigures: run.unverifiedFigures,
     confidence: run.confidence,
     sources: run.sources,
     proposals: proposals.map((p) => {

@@ -105,6 +105,7 @@ import { Anatomy3DLoader } from '@/components/anatomy/Anatomy3DLoader';
 import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard';
 import { BillingPanel } from '@/components/finance/BillingPanel';
 import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
+import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
 import { unbilledVisits } from '@/lib/finance/billing';
 
 // Keys used by older builds that kept finance data in the browser only.
@@ -1830,6 +1831,8 @@ export function DoctorReceptionWorkspace() {
             )
           ) : section === 'profit_insights' ? (
             canViewFinance && snapshot ? (
+              <div className="space-y-4">
+              {(session.role === 'doctor' || session.role === 'admin') && <ExecutiveConsultantPanel isAr={isAr} />}
               <ProfitInsightsPanel
                 isAr={isAr}
                 invoices={snapshot.invoices ?? []}
@@ -1843,6 +1846,7 @@ export function DoctorReceptionWorkspace() {
                 upsertService={upsertService}
                 upsertCommissionRule={upsertCommissionRule}
               />
+              </div>
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
                 {isAr ? 'لا تملك صلاحية عرض البيانات المالية.' : 'You do not have permission to view finances.'}
