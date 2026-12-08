@@ -83,6 +83,7 @@ import {
 import { DOSE_TABLE, type DoseSignOff } from '@/lib/pediatrics/dosing';
 import { addMemory, removeMemory, type ClinicMemoryEntry } from '@/lib/ai/clinic-memory';
 import { addProposals, appendAudit, applyAction, dismissAction, undoAction, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
+import { mergeFindings, monitoringForRole, runChecks, type ClinicMonitoring } from '@/lib/monitoring/checks';
 import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export interface ClinicalEncounterDraft {
@@ -348,6 +349,8 @@ export interface ClinicSyncSnapshot {
   aiActions?: AiAction[];
   /** Every AI model and tool call, confirmation and undo. */
   aiAudit?: AiAuditEntry[];
+  /** Proactive monitoring notifications (filtered per role). */
+  monitoring?: ClinicMonitoring;
 }
 
 export interface ScribeConsent {
@@ -368,6 +371,8 @@ export function sanitizeSnapshotForRole(
 ): ClinicSyncSnapshot {
   // The clinic AI (memory, proposals, audit) belongs to the doctor and the clinic admin.
   if (role !== 'doctor' && role !== 'admin') snapshot = { ...snapshot, clinicMemory: [], aiActions: [], aiAudit: [] };
+  // Each role sees only the notifications of the areas it may see.
+  snapshot = { ...snapshot, monitoring: monitoringForRole(snapshot.monitoring, role, snapshot.accessPolicy) };
   const canReadClinical = hasClinicPermission(role, 'read_clinical_records', snapshot.accessPolicy);
   const canViewFinances = hasClinicPermission(role, 'view_finances', snapshot.accessPolicy);
   // Reception bills and collects, so it sees invoices and payments; roles that
@@ -1140,6 +1145,20 @@ class LanSyncStoreManager {
   }
 
   /** Records one agent run: its audit entries and any proposals it made. */
+  /** Runs the monitoring rules and folds the result into the notifications; saves nothing when nothing changed. */
+  public runMonitoring(today: string, now: string): ClinicSyncSnapshot {
+    const prev = this.snapshot.monitoring;
+    const next = mergeFindings(prev, runChecks(this.snapshot, today), now);
+    // A quiet run saves nothing, including the first run of a clinic with no alerts.
+    if (next === prev || (!prev && next.notifications.length === 0)) return this.snapshot;
+    return this.commit({ ...this.snapshot, monitoring: next });
+  }
+
+  /** Applies a change to the notifications (read, dismiss, explanation). */
+  public updateMonitoring(fn: (m: ClinicMonitoring) => ClinicMonitoring): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, monitoring: fn(this.snapshot.monitoring ?? { notifications: [] }) });
+  }
+
   public recordAiRun(audit: AiAuditEntry[], proposals: AiAction[]): ClinicSyncSnapshot {
     return this.commit({
       ...this.snapshot,

@@ -106,6 +106,7 @@ import ClinicFinanceDashboard from '@/components/finance/ClinicFinanceDashboard'
 import { BillingPanel } from '@/components/finance/BillingPanel';
 import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
+import { MonitoringBell } from '@/components/monitoring/MonitoringBell';
 import { unbilledVisits } from '@/lib/finance/billing';
 
 // Keys used by older builds that kept finance data in the browser only.
@@ -1464,6 +1465,8 @@ export function DoctorReceptionWorkspace() {
                 </span>
               </div>
             ) : null}
+
+            <MonitoringBell isAr={isAr} role={session.role} monitoring={snapshot?.monitoring} onNavigate={(s) => setSection(s)} />
 
             <button
               type="button"

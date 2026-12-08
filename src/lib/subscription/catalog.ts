@@ -19,6 +19,8 @@ export type FeatureId =
   | 'ai_clinical_reports'
   | 'ai_pediatric'
   | 'ai_financial_consultant'
+  | 'proactive_monitoring'
+  | 'ai_monitoring_explanations'
   | 'org_financial_intelligence'
   | 'multi_doctor_org';
 
@@ -48,6 +50,8 @@ export const FEATURES: FeatureDefinition[] = [
   { id: 'ai_clinical_reports', nameAr: 'التقارير والتحليلات السريرية الذكية', nameEn: 'AI clinical reports and analytics', plans: ULTRA_UP, usesAi: true },
   { id: 'ai_pediatric', nameAr: 'قدرات طب الأطفال بالذكاء الاصطناعي', nameEn: 'Pediatric AI capabilities', plans: ULTRA_UP, usesAi: true },
   { id: 'ai_financial_consultant', nameAr: 'المستشار المالي الذكي', nameEn: 'AI Financial Consultant', plans: ENTERPRISE, usesAi: true },
+  { id: 'proactive_monitoring', nameAr: 'المراقبة الاستباقية وفحوص الجودة والسلامة', nameEn: 'Proactive monitoring, quality and safety checks', plans: ULTRA_UP, usesAi: false },
+  { id: 'ai_monitoring_explanations', nameAr: 'شرح التنبيهات بالذكاء الاصطناعي', nameEn: 'AI explanations of alerts', plans: ULTRA_UP, usesAi: true },
   { id: 'org_financial_intelligence', nameAr: 'الذكاء المالي على مستوى المؤسسة', nameEn: 'Organization-wide financial intelligence', plans: ENTERPRISE, usesAi: false },
   { id: 'multi_doctor_org', nameAr: 'إدارة مؤسسة متعددة الأطباء', nameEn: 'Multi-doctor organization management', plans: ENTERPRISE, usesAi: false },
 ];
