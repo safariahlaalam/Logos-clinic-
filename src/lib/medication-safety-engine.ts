@@ -15,7 +15,7 @@ import {
 } from '@/types/logos';
 import { lookupDrugSafetySpec } from '@/config/specialties';
 
-export const MEDICATION_SAFETY_ENGINE_VERSION = '2.4.0-deterministic';
+export const MEDICATION_SAFETY_ENGINE_VERSION = '2.5.0-deterministic';
 
 export interface MedicationSafetyPatientContext {
   ageYears?: number;
@@ -25,6 +25,8 @@ export interface MedicationSafetyPatientContext {
   isPregnant?: boolean;
   isBreastfeeding?: boolean;
   egfr?: number;
+  /** Recorded kidney function when no eGFR value is known. */
+  renalStatus?: 'normal' | 'mild_impairment' | 'moderate_impairment' | 'severe_impairment' | 'unknown';
   hasHepaticImpairment?: boolean;
   allergies?: string[];
   chronicDiseases?: string[];
@@ -262,7 +264,7 @@ const CANONICAL_DRUG_PROFILES: CanonicalDrugProfile[] = [
     canonicalNameEn: 'Amoxicillin / Clavulanic Acid',
     canonicalNameAr: 'أموكسيسيلين + كلافولانيك أسيد',
     therapeuticClass: 'Penicillin_Antibiotic',
-    aliases: ['amoxicillin', 'augmentin', 'amoclan', 'clavulanate', 'اموكسيسيلين', 'اوغمنتين', 'اموكسل'],
+    aliases: ['augmentin', 'amoclan', 'clavulanate', 'clavulanic', 'اوغمنتين'],
     maxSingleDoseMg: 1000,
     maxDailyDoseMg: 3000,
     pediatricMgPerKgPerDose: 22.5,
@@ -423,7 +425,7 @@ const CANONICAL_DRUG_PROFILES: CanonicalDrugProfile[] = [
     canonicalNameEn: 'Amlodipine / Valsartan',
     canonicalNameAr: 'أملوديبين + فالسارتان',
     therapeuticClass: 'ARB_CCB',
-    aliases: ['valsartan', 'exforge', 'diovan', 'فالسارتان', 'اكسفورج'],
+    aliases: ['exforge', 'amlodipine/valsartan', 'amlodipine valsartan', 'اكسفورج'],
     maxSingleDoseMg: 330,
     maxDailyDoseMg: 330,
     pregnancyRisk: 'contraindicated',
@@ -620,6 +622,318 @@ const CANONICAL_DRUG_PROFILES: CanonicalDrugProfile[] = [
     allergyGroups: ['levothyroxine'],
     source: 'ATA Hypothyroidism Guidelines',
   },
+  // Merged from the former clinic formulary (clinical-safety-gate), December 2026.
+  {
+    genericId: 'amoxicillin',
+    canonicalNameEn: 'Amoxicillin',
+    canonicalNameAr: 'أموكسيسيلين',
+    therapeuticClass: 'Penicillin_Antibiotic',
+    aliases: ['amoxicillin', 'amoxil', 'moxipen', 'hiconcil', 'amoxidal', 'اموكسيل', 'اموكسيسيلين', 'اموكسل'],
+    maxDailyDoseMg: 3000,
+    pediatricMaxDailyMgPerKg: 90,
+    pregnancyRisk: 'safe',
+    lactationRisk: 'safe',
+    renalRule: {
+      cautionBelowEgfr: 30,
+      noteAr: 'في القصور الكلوي الشديد (eGFR أقل من 30) تُباعد الجرعات.',
+      noteEn: 'Extend the dosing interval when eGFR is below 30.',
+    },
+    allergyGroups: ['penicillin', 'beta-lactam', 'amoxicillin'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'clarithromycin',
+    canonicalNameEn: 'Clarithromycin',
+    canonicalNameAr: 'كلاريثرومايسين',
+    therapeuticClass: 'Macrolide',
+    aliases: ['clarithromycin', 'klacid', 'clarithro', 'كلاسيد'],
+    maxDailyDoseMg: 1000,
+    pediatricMaxDailyMgPerKg: 15,
+    pregnancyRisk: 'caution',
+    lactationRisk: 'caution',
+    renalRule: {
+      cautionBelowEgfr: 30,
+      noteAr: 'تُخفض الجرعة إلى النصف إذا كان eGFR أقل من 30.',
+      noteEn: 'Halve the dose when eGFR is below 30.',
+    },
+    hepaticRule: {
+      contraindicated: false,
+      noteAr: 'يُستخدم بحذر في القصور الكبدي.',
+      noteEn: 'Use with caution in hepatic impairment.',
+    },
+    allergyGroups: ['macrolide', 'clarithromycin'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'nitrofurantoin',
+    canonicalNameEn: 'Nitrofurantoin',
+    canonicalNameAr: 'نيتروفورانتوين',
+    therapeuticClass: 'Urinary_Antiseptic',
+    aliases: ['nitrofurantoin', 'macrobid', 'uvamin', 'يوفامين'],
+    maxDailyDoseMg: 400,
+    pregnancyRisk: 'caution',
+    lactationRisk: 'caution',
+    renalRule: {
+      contraindicatedBelowEgfr: 30,
+      cautionBelowEgfr: 45,
+      noteAr: 'يُمنع إذا كان eGFR أقل من 30 (فعالية ضعيفة وسمية).',
+      noteEn: 'Avoid when eGFR is below 30 (ineffective and toxic).',
+    },
+    allergyGroups: ['nitrofurantoin'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'lisinopril',
+    canonicalNameEn: 'Lisinopril',
+    canonicalNameAr: 'ليزينوبريل',
+    therapeuticClass: 'ACE_Inhibitor',
+    aliases: ['lisinopril', 'zestril', 'زيستريل'],
+    maxDailyDoseMg: 40,
+    pregnancyRisk: 'contraindicated',
+    lactationRisk: 'caution',
+    renalRule: {
+      cautionBelowEgfr: 30,
+      noteAr: 'ابدأ بجرعة منخفضة وراقب الكرياتينين والبوتاسيوم.',
+      noteEn: 'Start low and monitor creatinine and potassium.',
+    },
+    allergyGroups: ['ace_inhibitor', 'lisinopril'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'valsartan',
+    canonicalNameEn: 'Valsartan',
+    canonicalNameAr: 'فالسارتان',
+    therapeuticClass: 'ARB',
+    aliases: ['valsartan', 'diovan', 'tareg', 'ديوفان', 'فالسارتان'],
+    maxDailyDoseMg: 320,
+    pregnancyRisk: 'contraindicated',
+    lactationRisk: 'caution',
+    renalRule: {
+      cautionBelowEgfr: 30,
+      noteAr: 'راقب الكرياتينين والبوتاسيوم.',
+      noteEn: 'Monitor creatinine and potassium.',
+    },
+    allergyGroups: ['arb', 'valsartan'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'spironolactone',
+    canonicalNameEn: 'Spironolactone',
+    canonicalNameAr: 'سبيرونولاكتون',
+    therapeuticClass: 'Potassium_Sparing_Diuretic',
+    aliases: ['spironolactone', 'aldactone', 'الداكتون'],
+    maxDailyDoseMg: 400,
+    pregnancyRisk: 'contraindicated',
+    lactationRisk: 'caution',
+    renalRule: {
+      contraindicatedBelowEgfr: 30,
+      cautionBelowEgfr: 45,
+      noteAr: 'خطر فرط البوتاسيوم؛ يُتجنب إذا كان eGFR أقل من 30.',
+      noteEn: 'Hyperkalaemia risk; avoid when eGFR is below 30.',
+    },
+    allergyGroups: ['spironolactone'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'atorvastatin',
+    canonicalNameEn: 'Atorvastatin',
+    canonicalNameAr: 'أتورفاستاتين',
+    therapeuticClass: 'Statin',
+    aliases: ['atorvastatin', 'lipitor', 'atorva', 'ليبيتور', 'تورفاست'],
+    maxDailyDoseMg: 80,
+    pregnancyRisk: 'contraindicated',
+    lactationRisk: 'contraindicated',
+    hepaticRule: {
+      contraindicated: true,
+      noteAr: 'يُمنع في أمراض الكبد النشطة.',
+      noteEn: 'Contraindicated in active liver disease.',
+    },
+    allergyGroups: ['statin', 'atorvastatin'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'sildenafil',
+    canonicalNameEn: 'Sildenafil',
+    canonicalNameAr: 'سيلدينافيل',
+    therapeuticClass: 'PDE5_Inhibitor',
+    aliases: ['sildenafil', 'viagra', 'silden', 'فياغرا'],
+    maxDailyDoseMg: 100,
+    pregnancyRisk: 'caution',
+    lactationRisk: 'caution',
+    allergyGroups: ['sildenafil'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'isosorbide_dinitrate',
+    canonicalNameEn: 'Isosorbide dinitrate / nitrates',
+    canonicalNameAr: 'النترات (أيزوسوربيد)',
+    therapeuticClass: 'Nitrate',
+    aliases: ['isosorbide', 'isordil', 'angised', 'nitroglycerin', 'glyceryl trinitrate', 'نتروغليسيرين', 'ايزورديل'],
+    pregnancyRisk: 'caution',
+    lactationRisk: 'caution',
+    allergyGroups: ['nitrate'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'methotrexate',
+    canonicalNameEn: 'Methotrexate',
+    canonicalNameAr: 'ميثوتريكسات',
+    therapeuticClass: 'Antimetabolite_DMARD',
+    aliases: ['methotrexate', 'trexall', 'ebetrexat', 'ميثوتريكسات'],
+    pregnancyRisk: 'contraindicated',
+    lactationRisk: 'contraindicated',
+    renalRule: {
+      contraindicatedBelowEgfr: 30,
+      noteAr: 'يُمنع إذا كان eGFR أقل من 30.',
+      noteEn: 'Contraindicated when eGFR is below 30.',
+    },
+    hepaticRule: {
+      contraindicated: true,
+      noteAr: 'يُمنع في القصور الكبدي.',
+      noteEn: 'Contraindicated in hepatic impairment.',
+    },
+    allergyGroups: ['methotrexate'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'omeprazole',
+    canonicalNameEn: 'Omeprazole',
+    canonicalNameAr: 'أوميبرازول',
+    therapeuticClass: 'PPI',
+    aliases: ['omeprazole', 'losec', 'gasec', 'omepral', 'اوميبرازول'],
+    maxDailyDoseMg: 80,
+    pregnancyRisk: 'safe',
+    lactationRisk: 'safe',
+    allergyGroups: ['ppi', 'omeprazole'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'tramadol',
+    canonicalNameEn: 'Tramadol',
+    canonicalNameAr: 'ترامادول',
+    therapeuticClass: 'Opioid_Analgesic',
+    aliases: ['tramadol', 'tramal', 'ترامال', 'ترامادول'],
+    maxDailyDoseMg: 400,
+    pregnancyRisk: 'caution',
+    lactationRisk: 'contraindicated',
+    renalRule: {
+      cautionBelowEgfr: 30,
+      noteAr: 'إذا كان eGFR أقل من 30 تُباعد الجرعات (كل 12 ساعة) وبحد أقصى 200 ملغ يومياً.',
+      noteEn: 'When eGFR is below 30, dose every 12 hours, maximum 200 mg/day.',
+    },
+    hepaticRule: {
+      contraindicated: false,
+      noteAr: 'تُخفض الجرعة في القصور الكبدي.',
+      noteEn: 'Reduce the dose in hepatic impairment.',
+    },
+    allergyGroups: ['opioid', 'tramadol'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+  {
+    genericId: 'fluoxetine',
+    canonicalNameEn: 'Fluoxetine',
+    canonicalNameAr: 'فلوكستين',
+    therapeuticClass: 'SSRI',
+    aliases: ['fluoxetine', 'prozac', 'بروزاك', 'فلوكستين'],
+    maxDailyDoseMg: 80,
+    pregnancyRisk: 'caution',
+    lactationRisk: 'caution',
+    allergyGroups: ['ssri'],
+    source: 'LOGOS Iraqi formulary reference',
+  },
+];
+
+/** Iraqi trade names for drugs already in the registry (from the former clinic formulary). */
+const IRAQI_TRADE_NAMES: Record<string, string[]> = {
+  'azithromycin': [
+    'azomax',
+    'zitromax',
+    'زثروماكس',
+    'ازيثرومايسين'
+  ],
+  'ciprofloxacin': [
+    'ciprodar',
+    'ciproxen'
+  ],
+  'metronidazole': [
+    'nidazole'
+  ],
+  'doxycycline': [
+    'vibramycin',
+    'doxydar'
+  ],
+  'aspirin': [
+    'aspegic',
+    'aspicot',
+    'cardiprin',
+    'اسبيكوت'
+  ],
+  'metformin': [
+    'dialon',
+    'كلوكوفاج'
+  ],
+  'warfarin': [
+    'marevan'
+  ],
+  'clopidogrel': [
+    'clopex'
+  ],
+  'isotretinoin': [
+    'curacne'
+  ],
+  'amoxicillin_clavulanate': [
+    'co-amoxiclav',
+    'klavox',
+    'megamox',
+    'curam',
+    'اوكمنتين'
+  ],
+  'diclofenac': [
+    'olfen',
+    'اولفن'
+  ]
+};
+
+/**
+ * Class allergies that must be caught even for drugs not in the registry
+ * (from the former chatbot safety rules).
+ */
+const ALLERGY_CLASS_RULES: Array<{ id: string; allergyTokens: string[]; drugTokens: string[]; classAr: string; classEn: string }> = [
+  {
+    id: 'penicillin',
+    allergyTokens: ['penicillin', 'بنسلين', 'amoxicillin', 'اموكسيسيلين', 'augmentin', 'اوغمنتين', 'beta-lactam'],
+    drugTokens: ['amoxicillin', 'augmentin', 'co-amoxiclav', 'clavulanate', 'ampicillin', 'penicillin', 'piperacillin', 'tazocin', 'flucloxacillin', 'cloxacillin', 'اوغمنتين', 'اموكسيسيلين', 'بنسلين', 'اموكسيل'],
+    classAr: 'البنسلينات',
+    classEn: 'penicillins',
+  },
+  {
+    id: 'nsaid',
+    allergyTokens: ['nsaid', 'ibuprofen', 'بروفين', 'diclofenac', 'فولتارين', 'aspirin', 'اسبرين', 'مضادات الالتهاب'],
+    drugTokens: ['ibuprofen', 'brufen', 'diclofenac', 'voltaren', 'cataflam', 'ketoprofen', 'naproxen', 'mefenamic', 'ponstan', 'meloxicam', 'celecoxib', 'etoricoxib', 'arcoxia', 'ketorolac', 'aspirin', 'بروفين', 'فولتارين', 'كتافلام'],
+    classAr: 'مضادات الالتهاب غير الستيرويدية',
+    classEn: 'NSAIDs',
+  },
+  {
+    id: 'sulfa',
+    allergyTokens: ['sulfa', 'sulfonamide', 'سلفا', 'bactrim', 'septrin'],
+    drugTokens: ['sulfamethoxazole', 'co-trimoxazole', 'bactrim', 'septrin', 'sulfasalazine'],
+    classAr: 'السلفوناميدات',
+    classEn: 'sulfonamides',
+  },
+  {
+    id: 'macrolide',
+    allergyTokens: ['macrolide', 'azithromycin', 'erythromycin', 'clarithromycin', 'ازيثرومايسين'],
+    drugTokens: ['azithromycin', 'zithromax', 'clarithromycin', 'klacid', 'erythromycin'],
+    classAr: 'الماكروليدات',
+    classEn: 'macrolides',
+  },
+  {
+    id: 'fluoroquinolone',
+    allergyTokens: ['quinolone', 'fluoroquinolone', 'ciprofloxacin', 'levofloxacin', 'سيبروفلوكساسين'],
+    drugTokens: ['ciprofloxacin', 'ciprobay', 'levofloxacin', 'tavanic', 'moxifloxacin', 'ofloxacin'],
+    classAr: 'الفلوروكينولونات',
+    classEn: 'fluoroquinolones',
+  },
 ];
 
 // ============================================================================
@@ -761,26 +1075,160 @@ const DRUG_INTERACTION_RULES: DrugInteractionRule[] = [
     recommendedActionEn: 'Avoid combination unless clinically essential; perform baseline ECG and electrolyte check.',
     source: 'CredibleMeds / BNF',
   },
+  // Merged from the former clinic formulary (clinical-safety-gate), December 2026.
+  {
+    id: 'ddi-nitrate-pde5',
+    drugA: 'class:Nitrate',
+    drugB: 'class:PDE5_Inhibitor',
+    severity: 'critical_red',
+    riskClassification: 'known_contraindication',
+    titleAr: 'تداخل ممنوع: نترات + مثبطات PDE5 (سيلدينافيل)',
+    titleEn: 'Contraindicated: Nitrate + PDE5 inhibitor',
+    messageAr: 'الجمع بين النترات ومثبطات PDE5 يسبب هبوط ضغط دم حاد قد يكون مميتاً.',
+    messageEn: 'Nitrates with PDE5 inhibitors cause severe, potentially fatal hypotension.',
+    recommendedActionAr: 'لا يُصرف الدواءان معاً.',
+    recommendedActionEn: 'Do not co-prescribe.',
+    source: 'DDInter / OpenFDA label',
+  },
+  {
+    id: 'ddi-warfarin-antibiotic',
+    drugA: 'warfarin',
+    drugB: 'metronidazole|ciprofloxacin|levofloxacin|clarithromycin',
+    severity: 'high_risk',
+    riskClassification: 'major_interaction',
+    titleAr: 'تداخل هام مع الوارفارين (ارتفاع INR)',
+    titleEn: 'Warfarin interaction (raised INR)',
+    messageAr: 'هذا المضاد الحيوي يثبط استقلاب الوارفارين وقد يرفع INR بشكل خطير.',
+    messageEn: 'This antibiotic inhibits warfarin metabolism and can raise INR dangerously.',
+    recommendedActionAr: 'اختر بديلاً أقل تداخلاً أو افحص INR خلال 3 إلى 5 أيام.',
+    recommendedActionEn: 'Prefer another antibiotic or check INR within 3 to 5 days.',
+    source: 'DDInter / RxNorm',
+  },
+  {
+    id: 'ddi-raas-spironolactone',
+    drugA: 'class:ACE_Inhibitor|class:ARB|class:ARB_CCB|class:ARNI',
+    drugB: 'class:Potassium_Sparing_Diuretic',
+    severity: 'warning',
+    riskClassification: 'major_interaction',
+    titleAr: 'خطر فرط البوتاسيوم: ACE/ARB + سبيرونولاكتون',
+    titleEn: 'Hyperkalaemia risk: ACE inhibitor/ARB + spironolactone',
+    messageAr: 'الجمع يرفع خطر فرط البوتاسيوم وأذية الكلى.',
+    messageEn: 'The combination raises the risk of hyperkalaemia and kidney injury.',
+    recommendedActionAr: 'راقب البوتاسيوم والكرياتينين خلال أسبوعين وتجنب مكملات البوتاسيوم.',
+    recommendedActionEn: 'Check potassium and creatinine within two weeks; avoid potassium supplements.',
+    source: 'KDIGO / DDInter',
+  },
+  {
+    id: 'ddi-acei-arb-nsaid',
+    drugA: 'class:ACE_Inhibitor|class:ARB|class:ARNI',
+    drugB: 'class:NSAID',
+    severity: 'warning',
+    riskClassification: 'potential_interaction_review',
+    titleAr: 'تداخل كلوي وضغط: ACE/ARB + مضاد التهاب',
+    titleEn: 'Kidney and BP interaction: ACE inhibitor/ARB + NSAID',
+    messageAr: 'يقلل فعالية خافض الضغط ويرفع خطر أذية الكلى الحادة.',
+    messageEn: 'Blunts the blood-pressure effect and raises the risk of acute kidney injury.',
+    recommendedActionAr: 'أقل جرعة لأقصر مدة أو مسكن غير NSAID.',
+    recommendedActionEn: 'Lowest dose for the shortest time, or a non-NSAID analgesic.',
+    source: 'KDIGO / OpenFDA',
+  },
+  {
+    id: 'ddi-clarithromycin-statin',
+    drugA: 'clarithromycin',
+    drugB: 'class:Statin',
+    severity: 'high_risk',
+    riskClassification: 'major_interaction',
+    titleAr: 'خطر انحلال العضلات: كلاريثرومايسين + ستاتين',
+    titleEn: 'Myopathy risk: clarithromycin + statin',
+    messageAr: 'يثبط كلاريثرومايسين إنزيم CYP3A4 فيرتفع تركيز الستاتين.',
+    messageEn: 'Strong CYP3A4 inhibition raises statin exposure and myopathy risk.',
+    recommendedActionAr: 'استبدله بأزيثرومايسين أو أوقف الستاتين مؤقتاً أثناء المضاد.',
+    recommendedActionEn: 'Use azithromycin instead or hold the statin during the course.',
+    source: 'OpenFDA / DDInter',
+  },
+  {
+    id: 'ddi-clopidogrel-omeprazole',
+    drugA: 'clopidogrel',
+    drugB: 'omeprazole',
+    severity: 'warning',
+    riskClassification: 'major_interaction',
+    titleAr: 'انخفاض فعالية كلوبيدوقرل مع أوميبرازول',
+    titleEn: 'Reduced clopidogrel effect with omeprazole',
+    messageAr: 'يثبط أوميبرازول إنزيم CYP2C19 اللازم لتنشيط كلوبيدوقرل.',
+    messageEn: 'Omeprazole inhibits the CYP2C19 activation of clopidogrel.',
+    recommendedActionAr: 'استبدل أوميبرازول بـ بانتوبرازول.',
+    recommendedActionEn: 'Switch to pantoprazole.',
+    source: 'FDA label / ACC-AHA',
+  },
+  {
+    id: 'ddi-ssri-tramadol',
+    drugA: 'class:SSRI',
+    drugB: 'tramadol',
+    severity: 'high_risk',
+    riskClassification: 'major_interaction',
+    titleAr: 'خطر متلازمة السيروتونين والتشنجات: SSRI + ترامادول',
+    titleEn: 'Serotonin syndrome and seizure risk: SSRI + tramadol',
+    messageAr: 'الجمع يرفع خطر متلازمة السيروتونين ويخفض عتبة التشنج.',
+    messageEn: 'The combination raises serotonin toxicity risk and lowers the seizure threshold.',
+    recommendedActionAr: 'اختر مسكناً بديلاً أو راقب المريض بحذر.',
+    recommendedActionEn: 'Prefer a non-serotonergic analgesic or monitor closely.',
+    source: 'OpenFDA / DDInter',
+  },
+  {
+    id: 'ddi-methotrexate-nsaid',
+    drugA: 'methotrexate',
+    drugB: 'class:NSAID|aspirin',
+    severity: 'critical_red',
+    riskClassification: 'known_contraindication',
+    titleAr: 'تسمم خطير: ميثوتريكسات + مضاد التهاب',
+    titleEn: 'Severe toxicity: methotrexate + NSAID',
+    messageAr: 'تقلل مضادات الالتهاب إطراح الميثوتريكسات فيحدث تثبيط نخاع العظم.',
+    messageEn: 'NSAIDs reduce methotrexate clearance and can cause severe bone-marrow suppression.',
+    recommendedActionAr: 'تجنب الجمع إلا بإشراف اختصاصي مع مراقبة الدم ووظائف الكلى.',
+    recommendedActionEn: 'Avoid unless supervised by a specialist with blood and kidney monitoring.',
+    source: 'DailyMed / DDInter',
+  },
 ];
 
 // ============================================================================
 // 3. Parsing & Identification Helpers
 // ============================================================================
 
-function resolveCanonicalDrug(item: PrescriptionItem): CanonicalDrugProfile | null {
-  const tokens = [item.drugName, item.genericName, item.brandName]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase()
-    .trim();
-  if (!tokens) return null;
+/** Lower case, Arabic letter variants folded (أ/إ/آ → ا, ة → ه, ى → ي). */
+export function normalizeDrugText(value: string): string {
+  return value.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+}
 
+function aliasesOf(profile: CanonicalDrugProfile): string[] {
+  return [...profile.aliases, ...(IRAQI_TRADE_NAMES[profile.genericId] ?? [])];
+}
+
+/**
+ * The registry entry a prescribed name refers to. The longest matching name
+ * wins, so "esomeprazole" is not read as "omeprazole" and a combination
+ * product is not read as one of its parts.
+ */
+function resolveCanonicalDrug(item: Pick<PrescriptionItem, 'drugName' | 'genericName' | 'brandName'>): CanonicalDrugProfile | null {
+  const tokens = normalizeDrugText([item.drugName, item.genericName, item.brandName].filter(Boolean).join(' '));
+  if (!tokens) return null;
+  let best: CanonicalDrugProfile | null = null;
+  let bestLen = 0;
   for (const profile of CANONICAL_DRUG_PROFILES) {
-    if (profile.aliases.some((alias) => tokens.includes(alias.toLowerCase()))) {
-      return profile;
+    for (const alias of aliasesOf(profile)) {
+      const a = normalizeDrugText(alias);
+      if (a.length > bestLen && tokens.includes(a)) {
+        best = profile;
+        bestLen = a.length;
+      }
     }
   }
-  return null;
+  return best;
+}
+
+/** Registry lookup by a free-text drug name (null when the drug is not in the registry). */
+export function lookupDrugProfile(name: string): { genericId: string; nameEn: string; nameAr: string; therapeuticClass: string; source: string } | null {
+  const p = resolveCanonicalDrug({ drugName: name });
+  return p ? { genericId: p.genericId, nameEn: p.canonicalNameEn, nameAr: p.canonicalNameAr, therapeuticClass: p.therapeuticClass, source: p.source } : null;
 }
 
 function parseSingleDoseMg(item: PrescriptionItem): number | null {
@@ -836,11 +1284,11 @@ function getEffectiveAgeMonths(patient?: MedicationSafetyPatientContext): number
   return patient.ageUnit === 'months' ? patient.ageYears : patient.ageYears * 12;
 }
 
+/** An endpoint is a generic id or class:Name; several may be joined with "|". */
 function matchesRuleEndpoint(profile: CanonicalDrugProfile, endpoint: string): boolean {
-  if (endpoint.startsWith('class:')) {
-    return profile.therapeuticClass === endpoint.slice('class:'.length);
-  }
-  return profile.genericId === endpoint;
+  return endpoint.split('|').some((e) =>
+    e.startsWith('class:') ? profile.therapeuticClass === e.slice('class:'.length) : profile.genericId === e
+  );
 }
 
 // ============================================================================
@@ -876,6 +1324,34 @@ export function runMedicationSafetyEngine(
     const profile = resolveCanonicalDrug(item);
     const fallbackSpec = !profile ? lookupDrugSafetySpec(item.drugName) : null;
     resolvedList.push({ item, profile });
+
+    // A0. Class allergy (also for drugs not in the registry).
+    if (allergiesLower.length > 0) {
+      const drugText = normalizeDrugText([item.drugName, item.genericName, item.brandName].filter(Boolean).join(' '));
+      for (const rule of ALLERGY_CLASS_RULES) {
+        const allergy = allergiesLower.find((alg) => rule.allergyTokens.some((t) => normalizeDrugText(alg).includes(normalizeDrugText(t))));
+        // The drug belongs to the class by name, or by its registry allergy groups (catches trade names).
+        const inClass = rule.drugTokens.some((t) => drugText.includes(normalizeDrugText(t))) || Boolean(profile?.allergyGroups.includes(rule.id));
+        if (!allergy || !inClass) continue;
+        pushAlert({
+          id: `med-allergy-${item.id}`,
+          category: 'allergy_conflict',
+          severity: 'critical_red',
+          riskClassification: 'allergy_match',
+          titleAr: `تعارض حساسية دوائية خطير: ${item.drugName}`,
+          titleEn: `Critical Drug Allergy Conflict: ${item.drugName}`,
+          messageAr: `المريض لديه حساسية مسجلة تجاه (${allergy})، و"${item.drugName}" من مجموعة ${rule.classAr}.`,
+          messageEn: `Patient has a documented allergy to "${allergy}" and "${item.drugName}" belongs to the ${rule.classEn}.`,
+          offendingItems: [item.drugName, allergy],
+          recommendedActionAr: 'إيقاف الدواء واختيار بديل من مجموعة مختلفة.',
+          recommendedActionEn: 'Stop it and choose a drug from an unrelated class.',
+          evidenceSource: 'Patient Allergy Record + Class Cross-Reactivity Rules',
+          isDeterministicRule: true,
+          requiresOverride: true,
+        });
+        break;
+      }
+    }
 
     // A. Unknown / Unverified Medication Reference Check (Never assume safe!)
     if (!profile && (!fallbackSpec || fallbackSpec.safetyReferenceStatus === 'unknown')) {
@@ -1049,6 +1525,37 @@ export function runMedicationSafetyEngine(
       }
     }
 
+    // D2. Paediatric total daily dose per kg.
+    if (
+      isPediatric &&
+      profile?.pediatricMaxDailyMgPerKg &&
+      patientContext?.weightKg &&
+      patientContext.weightKg > 0 &&
+      singleMg !== null &&
+      dailyTimes >= 1
+    ) {
+      const dailyMg = Math.round(singleMg * dailyTimes * 100) / 100;
+      const limit = Math.round(patientContext.weightKg * profile.pediatricMaxDailyMgPerKg);
+      if (dailyMg > limit) {
+        pushAlert({
+          id: `med-peds-daily-overdose-${item.id}`,
+          category: 'pediatric_dose_error',
+          severity: 'critical_red',
+          riskClassification: 'dose_related_toxicity',
+          titleAr: `الجرعة اليومية أعلى من الحد لوزن الطفل: ${item.drugName}`,
+          titleEn: `Daily dose above the weight-based limit: ${item.drugName}`,
+          messageAr: `الجرعة اليومية (${dailyMg} ملغ) أعلى من ${limit} ملغ (${profile.pediatricMaxDailyMgPerKg} ملغ/كغ/يوم لوزن ${patientContext.weightKg} كغ).`,
+          messageEn: `Daily dose (${dailyMg} mg) is above ${limit} mg (${profile.pediatricMaxDailyMgPerKg} mg/kg/day for ${patientContext.weightKg} kg).`,
+          offendingItems: [item.drugName],
+          recommendedActionAr: `خفض الجرعة اليومية إلى ${limit} ملغ أو أقل.`,
+          recommendedActionEn: `Reduce the daily total to ${limit} mg or less.`,
+          evidenceSource: doseSource,
+          isDeterministicRule: true,
+          requiresOverride: true,
+        });
+      }
+    }
+
     // E. Pregnancy & Lactation Safety Check
     if (patientContext?.isPregnant) {
       if (effectivePregnancyRisk === 'contraindicated') {
@@ -1121,6 +1628,29 @@ export function runMedicationSafetyEngine(
         messageEn: `"${item.drugName}" is contraindicated during lactation due to infant exposure risk.`,
         offendingItems: [item.drugName],
         evidenceSource: doseSource,
+        isDeterministicRule: true,
+      });
+    }
+
+    // F0. Kidney impairment recorded but no eGFR value: the dose cannot be checked.
+    if (
+      profile?.renalRule &&
+      typeof patientContext?.egfr !== 'number' &&
+      (patientContext?.renalStatus === 'moderate_impairment' || patientContext?.renalStatus === 'severe_impairment')
+    ) {
+      pushAlert({
+        id: `med-renal-unquantified-${item.id}`,
+        category: 'renal_hepatic_adjustment',
+        severity: 'high_risk',
+        riskClassification: 'unknown_or_insufficient_data',
+        titleAr: `قصور كلوي مسجل دون قيمة eGFR: ${item.drugName}`,
+        titleEn: `Kidney impairment recorded without an eGFR value: ${item.drugName}`,
+        messageAr: `الملف يذكر قصوراً كلوياً و"${item.drugName}" يحتاج تعديلاً حسب eGFR. ${profile.renalRule.noteAr}`,
+        messageEn: `The record notes kidney impairment and "${item.drugName}" needs eGFR-based adjustment. ${profile.renalRule.noteEn}`,
+        offendingItems: [item.drugName],
+        recommendedActionAr: 'تحقق من eGFR قبل تثبيت الجرعة.',
+        recommendedActionEn: 'Check eGFR before settling the dose.',
+        evidenceSource: profile.source,
         isDeterministicRule: true,
       });
     }
@@ -1291,13 +1821,7 @@ export function runMedicationSafetyEngine(
   if (patientContext?.currentMedications && patientContext.currentMedications.length > 0) {
     const homeProfiles: { rawName: string; profile: CanonicalDrugProfile }[] = [];
     for (const rawMed of patientContext.currentMedications) {
-      const p = resolveCanonicalDrug({
-        id: 'home',
-        drugName: rawMed,
-        dosage: '',
-        frequency: '',
-        duration: '',
-      });
+      const p = resolveCanonicalDrug({ drugName: rawMed });
       if (p) homeProfiles.push({ rawName: rawMed, profile: p });
     }
 

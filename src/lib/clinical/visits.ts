@@ -9,6 +9,7 @@
 // * Significant changes are found by fixed rules, never by AI.
 
 import type { ClinicalEncounterDraft } from '@/lib/lan-sync-store';
+import type { StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export type VisitContent = Omit<ClinicalEncounterDraft, 'patientId' | 'appointmentId' | 'updatedAt' | 'amendsVisitId'>;
 
@@ -33,6 +34,8 @@ export interface VisitVersion {
   /** The patient's allergies and chronic conditions when this version was signed. */
   allergies: string[];
   chronicConditions: string[];
+  /** The 11-point review shown at signing and the reasons given for critical findings. */
+  review?: StoredReview;
 }
 
 export interface SignedVisit {
@@ -60,7 +63,7 @@ export interface LabResult {
   voided?: { at: string; by: string; reason: string };
 }
 
-export type VisitErrorCode = 'INVALID' | 'EMPTY' | 'NOT_FOUND' | 'ALREADY_SIGNED' | 'REASON_REQUIRED' | 'NO_CHANGE';
+export type VisitErrorCode = 'INVALID' | 'EMPTY' | 'NOT_FOUND' | 'ALREADY_SIGNED' | 'REASON_REQUIRED' | 'NO_CHANGE' | 'REVIEW_REQUIRED';
 
 export class VisitError extends Error {
   constructor(
@@ -252,7 +255,7 @@ interface PatientFacts {
   chronicConditions: string[];
 }
 
-function makeVersion(version: number, content: VisitContent, patient: PatientFacts, by: string, now: string, reason?: string): VisitVersion {
+function makeVersion(version: number, content: VisitContent, patient: PatientFacts, by: string, now: string, reason?: string, review?: StoredReview): VisitVersion {
   const { vitals, invalid } = parseVitals(content.vitals);
   if (invalid.length) bad(`Check these vitals: ${invalid.join(', ')}.`);
   return {
@@ -264,6 +267,7 @@ function makeVersion(version: number, content: VisitContent, patient: PatientFac
     vitals,
     allergies: [...patient.allergies],
     chronicConditions: [...patient.chronicConditions],
+    ...(review ? { review } : {}),
   };
 }
 
@@ -274,6 +278,7 @@ export interface SignInput {
   content: VisitContent;
   patient: PatientFacts;
   date: string;
+  review?: StoredReview;
 }
 
 /** Signs a new visit. One signed visit per appointment; later changes are corrections. */
@@ -290,7 +295,7 @@ export function signVisit(visits: SignedVisit[], input: SignInput, by: string, n
     patientId: input.patientId,
     ...(input.appointmentId ? { appointmentId: input.appointmentId } : {}),
     date: input.date,
-    versions: [makeVersion(1, input.content, input.patient, by, now)],
+    versions: [makeVersion(1, input.content, input.patient, by, now, undefined, input.review)],
   };
   return [...visits, visit];
 }
@@ -298,7 +303,7 @@ export function signVisit(visits: SignedVisit[], input: SignInput, by: string, n
 /** Adds a corrected version with its reason. Earlier versions stay as they were. */
 export function amendVisit(
   visits: SignedVisit[],
-  input: { visitId: string; content: VisitContent; reason: string; patient: PatientFacts },
+  input: { visitId: string; content: VisitContent; reason: string; patient: PatientFacts; review?: StoredReview },
   by: string,
   now: string
 ): SignedVisit[] {
@@ -311,7 +316,7 @@ export function amendVisit(
   if (isEmptyContent(input.content)) bad('A correction cannot empty the visit.', 'EMPTY');
   const next: SignedVisit = {
     ...visit,
-    versions: [...visit.versions, makeVersion(visit.versions.length + 1, input.content, input.patient, by, now, reason)],
+    versions: [...visit.versions, makeVersion(visit.versions.length + 1, input.content, input.patient, by, now, reason, input.review)],
   };
   return visits.map((v, j) => (j === i ? next : v));
 }

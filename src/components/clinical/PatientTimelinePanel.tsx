@@ -92,6 +92,29 @@ function VersionBody({ v, isAr }: { v: VisitVersion; isAr: boolean }) {
           </ul>
         </div>
       )}
+      {v.review && v.review.acknowledgements.length > 0 && (
+        <div className="grid grid-cols-[7rem_1fr] gap-2">
+          <span className="font-bold text-[var(--alert-critical)]">{isAr ? 'ملاحظات حرجة' : 'Critical findings'}</span>
+          <ul className="space-y-0.5">
+            {v.review.acknowledgements.map((a) => {
+              const f = v.review!.findings.find((x) => x.id === a.findingId);
+              return (
+                <li key={a.findingId} className="text-[var(--clinic-ink)]">
+                  <span className="font-bold">{f ? (isAr ? f.titleAr : f.titleEn) : a.findingId}</span>
+                  <span className="text-[var(--clinic-muted)]">
+                    {' — '}
+                    {isAr ? 'سبب المتابعة: ' : 'Reason to continue: '}
+                    {a.reason}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {v.review?.noKnownAllergiesConfirmed && (
+        <p className="text-[var(--clinic-muted)]">{isAr ? 'أكّد الطبيب: لا حساسية دوائية معروفة.' : 'Doctor confirmed: no known drug allergies.'}</p>
+      )}
     </div>
   );
 }

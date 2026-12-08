@@ -507,12 +507,17 @@ export function useClinicRealtimeSync() {
   // Signed visits and lab results (never queued offline: the doctor must see
   // whether the signature was accepted).
   const signVisit = useCallback(
-    (payload: { draft: ClinicalEncounterDraft; followUp?: { dueDate: string; note?: string } }) =>
+    (payload: {
+      draft: ClinicalEncounterDraft;
+      followUp?: { dueDate: string; note?: string };
+      acks?: Record<string, string>;
+      noKnownAllergiesConfirmed?: boolean;
+    }) =>
       sendMutation({ action: 'sign_visit', payload }, { queueIfOffline: false }),
     [sendMutation]
   );
   const amendVisit = useCallback(
-    (payload: { visitId: string; draft: ClinicalEncounterDraft; reason: string }) =>
+    (payload: { visitId: string; draft: ClinicalEncounterDraft; reason: string; acks?: Record<string, string>; noKnownAllergiesConfirmed?: boolean }) =>
       sendMutation({ action: 'amend_visit', payload }, { queueIfOffline: false }),
     [sendMutation]
   );

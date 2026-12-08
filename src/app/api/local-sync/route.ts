@@ -41,6 +41,7 @@ import {
 } from '@/lib/inventory/inventory';
 import { isRecallError, normalizeContactInput, normalizeFollowUpInput, normalizeRules } from '@/lib/retention/recall';
 import { isVisitError, normalizeLabInput, normalizeVisitContent } from '@/lib/clinical/visits';
+import { normalizeAcks } from '@/lib/clinical/pre-rx-review';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -821,7 +822,10 @@ export async function POST(req: NextRequest) {
           const fu = (p.followUp ?? null) as Record<string, unknown> | null;
           const followUp = fu && fu.dueDate ? normalizeFollowUpInput({ ...fu, patientId }, localToday()) : undefined;
           const { snapshot, visitId } = await lanSyncStore.transaction(() =>
-            lanSyncStore.signVisit({ patientId, appointmentId, content, followUp }, by)
+            lanSyncStore.signVisit(
+              { patientId, appointmentId, content, followUp, acks: normalizeAcks(p.acks), noKnownAllergiesConfirmed: p.noKnownAllergiesConfirmed === true },
+              by
+            )
           );
           return respond(snapshot, { visitId });
         }
@@ -829,7 +833,7 @@ export async function POST(req: NextRequest) {
           const content = normalizeVisitContent(p.draft);
           const visitId = String(p.visitId ?? '').slice(0, 80);
           const reason = typeof p.reason === 'string' ? p.reason : '';
-          return respond(await lanSyncStore.transaction(() => lanSyncStore.amendSignedVisit({ visitId, content, reason }, by)));
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.amendSignedVisit({ visitId, content, reason, acks: normalizeAcks(p.acks), noKnownAllergiesConfirmed: p.noKnownAllergiesConfirmed === true }, by)));
         }
         if (body.action === 'add_lab_result') {
           const input = normalizeLabInput(p, localToday());
@@ -840,7 +844,7 @@ export async function POST(req: NextRequest) {
         return respond(await lanSyncStore.transaction(() => lanSyncStore.voidLabResult(id, reason, by)));
       } catch (err) {
         if (isVisitError(err)) {
-          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'ALREADY_SIGNED' ? 409 : 400;
+          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'ALREADY_SIGNED' || err.code === 'REVIEW_REQUIRED' ? 409 : 400;
           return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
         }
         if (isRecallError(err)) {

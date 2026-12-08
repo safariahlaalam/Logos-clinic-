@@ -69,7 +69,9 @@ import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { RecallPanel } from '@/components/retention/RecallPanel';
 import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
-import { latestVersion, parseVitals, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
+import { latestVersion, normalizeVisitContent, parseVitals, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
+import { preRxReview, reviewPatientOf, unacknowledged } from '@/lib/clinical/pre-rx-review';
+import { PreRxReviewPanel } from '@/components/clinical/PreRxReviewPanel';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
 import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
@@ -258,6 +260,9 @@ export function DoctorReceptionWorkspace() {
   const [finishError, setFinishError] = useState<string | null>(null);
   const [finishFollowUp, setFinishFollowUp] = useState({ date: '', note: '' });
   const [finishReason, setFinishReason] = useState('');
+  // Reasons given for critical review findings, by finding id.
+  const [finishAcks, setFinishAcks] = useState<Record<string, string>>({});
+  const [finishNoKnownAllergies, setFinishNoKnownAllergies] = useState(false);
 
   // Reception filters & quick registration state
   const [searchQuery, setSearchQuery] = useState('');
@@ -658,9 +663,26 @@ export function DoctorReceptionWorkspace() {
   const clinicVisits = useMemo(() => snapshot?.visits ?? [], [snapshot?.visits]);
   const amendingVisit = draftEncounter?.amendsVisitId ? clinicVisits.find((v) => v.id === draftEncounter.amendsVisitId) : undefined;
 
+  // The 11-point review, recomputed as the doctor edits (the server runs it again on signing).
+  const finishReview = useMemo(() => {
+    if (!finishOpen || !draftEncounter || !activePatient) return null;
+    return preRxReview({
+      content: normalizeVisitContent(draftEncounter),
+      patient: reviewPatientOf(activePatient),
+      today: localToday(),
+      followUpDate: amendingVisit ? undefined : finishFollowUp.date || undefined,
+      noKnownAllergiesConfirmed: finishNoKnownAllergies,
+    });
+  }, [finishOpen, draftEncounter, activePatient, amendingVisit, finishFollowUp.date, finishNoKnownAllergies]);
+  const openCritical = finishReview ? unacknowledged(finishReview, finishAcks) : [];
+  const reviewAcks = () =>
+    Object.fromEntries((finishReview?.findings ?? []).filter((f) => f.tier === 'critical').map((f) => [f.id, (finishAcks[f.id] ?? '').trim()]));
+
   const openFinish = () => {
     setFinishError(null);
     setFinishReason('');
+    setFinishAcks({});
+    setFinishNoKnownAllergies(false);
     setFinishFollowUp({ date: '', note: '' });
     setFinishOpen(true);
   };
@@ -677,7 +699,13 @@ export function DoctorReceptionWorkspace() {
     setFinishBusy(true);
     setFinishError(null);
     if (amendingVisit) {
-      const res = await amendVisit({ visitId: amendingVisit.id, draft: draftEncounter, reason: finishReason });
+      const res = await amendVisit({
+        visitId: amendingVisit.id,
+        draft: draftEncounter,
+        reason: finishReason,
+        acks: reviewAcks(),
+        noKnownAllergiesConfirmed: finishNoKnownAllergies,
+      });
       setFinishBusy(false);
       if (!res.ok) {
         setFinishError(res.error || (isAr ? 'تعذر حفظ التصحيح.' : 'Could not save the correction.'));
@@ -699,6 +727,8 @@ export function DoctorReceptionWorkspace() {
     const res = await signVisit({
       draft: { ...draftEncounter, appointmentId: apt?.id },
       followUp: finishFollowUp.date ? { dueDate: finishFollowUp.date, note: finishFollowUp.note.trim() || undefined } : undefined,
+      acks: reviewAcks(),
+      noKnownAllergiesConfirmed: finishNoKnownAllergies,
     });
     if (!res.ok) {
       setFinishBusy(false);
@@ -1896,36 +1926,25 @@ export function DoctorReceptionWorkspace() {
                           ? 'تصبح الزيارة سجلاً دائماً باسمك. أي تغيير لاحق يُحفظ كتصحيح مع السبب.'
                           : 'The visit becomes a permanent record under your name. Any later change is saved as a correction with a reason.'}
                     </p>
+                    {finishReview && (
+                      <PreRxReviewPanel
+                        isAr={isAr}
+                        review={finishReview}
+                        acks={finishAcks}
+                        onAck={(id, reason) => setFinishAcks((a) => ({ ...a, [id]: reason }))}
+                        showAllergyConfirm={activePatient.allergies.length === 0}
+                        noKnownAllergies={finishNoKnownAllergies}
+                        onNoKnownAllergies={setFinishNoKnownAllergies}
+                      />
+                    )}
                     {(() => {
                       const { invalid } = parseVitals(draftEncounter.vitals);
-                      const checks: Array<[boolean, string, string]> = [
-                        [Boolean(draftEncounter.chiefComplaint.trim()), 'الشكوى الرئيسية', 'Chief complaint'],
-                        [Boolean(draftEncounter.diagnosisPrimary.trim()), 'التشخيص', 'Diagnosis'],
-                        [Object.values(draftEncounter.vitals).some((x) => (x ?? '').trim()), 'العلامات الحيوية', 'Vitals'],
-                      ];
-                      return (
-                        <div className="space-y-1.5 text-xs">
-                          <ul className="flex flex-wrap gap-2">
-                            {checks.map(([ok, ar, en]) => (
-                              <li key={en} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold ${ok ? 'bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]' : 'bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'}`}>
-                                {ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
-                                {isAr ? ar : en}
-                                {!ok && (isAr ? ': غير مكتوب' : ': not written')}
-                              </li>
-                            ))}
-                            <li className="inline-flex items-center gap-1 rounded-lg bg-[var(--clinic-subtle)] px-2 py-1 font-bold text-[var(--clinic-secondary)]">
-                              <Pill className="h-3.5 w-3.5" />
-                              {draftEncounter.prescriptionItems.length} {isAr ? 'دواء في الوصفة' : 'drugs prescribed'}
-                            </li>
-                          </ul>
-                          {invalid.length > 0 && (
-                            <p className="font-bold text-[var(--alert-critical)]">
-                              {isAr ? 'قيم غير مقروءة أو غير معقولة، صحّحها قبل التوقيع: ' : 'Unreadable or implausible values, fix them before signing: '}
-                              {invalid.map((k) => VITAL_LABEL[k][isAr ? 0 : 1]).join('، ')}
-                            </p>
-                          )}
-                        </div>
-                      );
+                      return invalid.length > 0 ? (
+                        <p className="text-xs font-bold text-[var(--alert-critical)]">
+                          {isAr ? 'قيم غير مقروءة أو غير معقولة، صحّحها قبل التوقيع: ' : 'Unreadable or implausible values, fix them before signing: '}
+                          {invalid.map((k) => VITAL_LABEL[k][isAr ? 0 : 1]).join('، ')}
+                        </p>
+                      ) : null;
                     })()}
                     {amendingVisit ? (
                       <label className="block text-xs font-bold text-[var(--clinic-secondary)]">
@@ -1974,7 +1993,12 @@ export function DoctorReceptionWorkspace() {
                       </button>
                       <button
                         type="button"
-                        disabled={finishBusy || parseVitals(draftEncounter.vitals).invalid.length > 0 || (Boolean(amendingVisit) && finishReason.trim().length < 3)}
+                        disabled={
+                          finishBusy ||
+                          openCritical.length > 0 ||
+                          parseVitals(draftEncounter.vitals).invalid.length > 0 ||
+                          (Boolean(amendingVisit) && finishReason.trim().length < 3)
+                        }
                         onClick={() => void handleSignVisit()}
                         className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
                       >

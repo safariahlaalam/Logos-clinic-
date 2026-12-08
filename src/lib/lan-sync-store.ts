@@ -80,6 +80,7 @@ import {
   type SignedVisit,
   type VisitContent,
 } from '@/lib/clinical/visits';
+import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -960,11 +961,19 @@ class LanSyncStoreManager {
    * for the patient is cleared, and an optional follow-up date is set for recall.
    */
   public signVisit(
-    input: { patientId: string; appointmentId?: string; content: VisitContent; followUp?: FollowUpInput },
+    input: {
+      patientId: string;
+      appointmentId?: string;
+      content: VisitContent;
+      followUp?: FollowUpInput;
+      acks?: Record<string, string>;
+      noKnownAllergiesConfirmed?: boolean;
+    },
     by: string
   ): { snapshot: ClinicSyncSnapshot; visitId: string } {
     const patient = this.snapshot.patients.find((p) => p.id === input.patientId);
     if (!patient) throw new VisitError('NOT_FOUND', 'Patient not found.');
+    const review = this.reviewOrThrow(patient, input.content, input.followUp?.dueDate ?? undefined, input.acks, input.noKnownAllergiesConfirmed);
     const apt = input.appointmentId ? this.snapshot.appointments.find((a) => a.id === input.appointmentId) : undefined;
     if (input.appointmentId && (!apt || apt.patientId !== input.patientId)) {
       throw new VisitError('NOT_FOUND', 'Appointment not found for this patient.');
@@ -982,6 +991,7 @@ class LanSyncStoreManager {
         patient: { allergies: patient.allergies ?? [], chronicConditions: patient.chronicConditions ?? [] },
         // An appointment finished late keeps its own day; never a future date.
         date: apt && apt.appointmentDate <= today ? apt.appointmentDate : today,
+        review,
       },
       by,
       now
@@ -1006,12 +1016,38 @@ class LanSyncStoreManager {
     return { snapshot, visitId };
   }
 
+  /**
+   * Runs the 11-point review on the server. Critical findings without a written
+   * reason stop the signature, whatever the browser showed.
+   */
+  private reviewOrThrow(
+    patient: UnifiedPatient,
+    content: VisitContent,
+    followUpDate: string | undefined,
+    acks: Record<string, string> = {},
+    noKnownAllergiesConfirmed?: boolean
+  ): StoredReview {
+    const review = preRxReview({ content, patient: reviewPatientOf(patient), today: todayIso(), followUpDate, noKnownAllergiesConfirmed });
+    const open = unacknowledged(review, acks);
+    if (open.length) {
+      throw new VisitError(
+        'REVIEW_REQUIRED',
+        `Write a reason for each critical finding before signing: ${open.map((f) => f.titleEn).join('; ')}.`
+      );
+    }
+    return toStoredReview(review, acks, noKnownAllergiesConfirmed);
+  }
+
   /** Adds a corrected version of a signed visit; earlier versions are kept. */
-  public amendSignedVisit(input: { visitId: string; content: VisitContent; reason: string }, by: string): ClinicSyncSnapshot {
+  public amendSignedVisit(
+    input: { visitId: string; content: VisitContent; reason: string; acks?: Record<string, string>; noKnownAllergiesConfirmed?: boolean },
+    by: string
+  ): ClinicSyncSnapshot {
     const visit = (this.snapshot.visits ?? []).find((v) => v.id === input.visitId);
     if (!visit) throw new VisitError('NOT_FOUND', 'Visit not found.');
     const patient = this.snapshot.patients.find((p) => p.id === visit.patientId);
     if (!patient) throw new VisitError('NOT_FOUND', 'Patient not found.');
+    const review = this.reviewOrThrow(patient, input.content, undefined, input.acks, input.noKnownAllergiesConfirmed);
     const visits = amendVisitRecord(
       this.snapshot.visits ?? [],
       {
@@ -1019,6 +1055,7 @@ class LanSyncStoreManager {
         content: input.content,
         reason: input.reason,
         patient: { allergies: patient.allergies ?? [], chronicConditions: patient.chronicConditions ?? [] },
+        review,
       },
       by,
       new Date().toISOString()

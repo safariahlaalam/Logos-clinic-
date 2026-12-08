@@ -97,6 +97,21 @@ describe('signed visits in the store (real store, temporary data folder)', () =>
     expect(snap.encounters[patientId]).toBeUndefined();
   });
 
+  it('the server refuses a signature with an unacknowledged critical finding, then keeps the reason', async () => {
+    const rxDraft = draft({ appointmentId: undefined, prescriptionItems: [{ id: 'r1', drugName: 'Amoxicillin', dosage: '500 mg', frequency: 'tds', duration: '7 days', instructions: '' }] });
+    const content = normalizeVisitContent(rxDraft);
+    await expect(store().transaction(() => store().signVisit({ patientId, content }, 'Dr Visit'))).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+    const before = store().getSnapshot().visits!.length;
+    const { visitId } = await store().transaction(() =>
+      store().signVisit({ patientId, content, acks: { 'med-allergy-r1': 'Allergy was a rash to cloxacillin; tolerated amoxicillin before' } }, 'Dr Visit')
+    );
+    const snap = store().getSnapshot();
+    expect(snap.visits!.length).toBe(before + 1);
+    const review = snap.visits!.find((v) => v.id === visitId)!.versions[0].review!;
+    expect(review.acknowledgements[0]).toMatchObject({ findingId: 'med-allergy-r1' });
+    expect(review.findings.find((f) => f.id === 'med-allergy-r1')?.tier).toBe('critical');
+  });
+
   it('lab results: stored, voided with a reason, and hidden from reception', async () => {
     const input = normalizeLabInput({ id: 'lab-1', patientId, test: 'CRP', value: 48, unit: 'mg/L', refHigh: 5, date: TODAY }, TODAY);
     await store().transaction(() => store().addLabResult(input, 'Nurse'));
@@ -107,6 +122,6 @@ describe('signed visits in the store (real store, temporary data folder)', () =>
     const reception = mod.sanitizeSnapshotForRole('secretary', snap);
     expect(reception.visits).toEqual([]);
     expect(reception.labResults).toEqual([]);
-    expect(mod.sanitizeSnapshotForRole('doctor', snap).visits).toHaveLength(1);
+    expect(mod.sanitizeSnapshotForRole('doctor', snap).visits).toHaveLength(2);
   });
 });
