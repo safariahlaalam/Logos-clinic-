@@ -13,6 +13,7 @@ import {
 } from '@/lib/arabic-normalizer';
 import { getServerLanSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
+import { aiUseAllowed } from '@/lib/clinic-profile';
 import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
@@ -150,6 +151,13 @@ async function handlePOST(req: NextRequest) {
     }
 
     // Subscription: voice-to-structured documentation is an Ultra feature (plan + monthly quota).
+    const clinicGate = aiUseAllowed(lanSnap.aiPreferences, session.role, 'ai_voice_documentation');
+    if (!clinicGate.ok) {
+      return NextResponse.json(
+        { ok: false, code: clinicGate.code, error: clinicGate.messageAr, errorEn: clinicGate.messageEn },
+        { status: 403 }
+      );
+    }
     const planGate = requireFeature('ai_voice_documentation');
     if (planGate) return planGate;
 

@@ -79,6 +79,8 @@ export interface UnifiedPatient {
   legacyId?: string;
   /** YYYY-MM-DD of the last visit recorded in the previous system. */
   lastVisitDate?: string;
+  /** YYYY-MM-DD the patient was first registered in the previous system (imported). */
+  originalCreatedAt?: string;
   /** Free-text notes brought over from the previous system. Clinical data. */
   importedNotes?: string;
   /** Import batch that created this patient (for undo). */

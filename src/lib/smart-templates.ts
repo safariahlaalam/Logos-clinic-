@@ -217,11 +217,29 @@ export function deleteCustomTemplate(templateId: string): SmartMedicalTemplate[]
   return next;
 }
 
+/** Removes templates kept in this browser once they have been moved to the clinic server. */
+export function clearLocalCustomTemplates(ids: string[]): void {
+  if (typeof window === 'undefined' || ids.length === 0) return;
+  const drop = new Set(ids);
+  try {
+    const left = loadCustomTemplates().filter((t) => !drop.has(t.id));
+    if (left.length) localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(left));
+    else localStorage.removeItem(CUSTOM_TEMPLATES_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Built-in templates plus the clinic's own. Pass `custom` (the clinic-wide list
+ * from the server) to use it instead of templates kept only in this browser.
+ */
 export function getTemplatesForSpecialty(
   specialtyId: SpecialtyId,
-  category?: TemplateCategory
+  category?: TemplateCategory,
+  custom?: SmartMedicalTemplate[]
 ): SmartMedicalTemplate[] {
-  const all = [...loadCustomTemplates(), ...BUILTIN_SMART_TEMPLATES];
+  const all = [...(custom ?? loadCustomTemplates()), ...BUILTIN_SMART_TEMPLATES];
   return all.filter((tpl) => {
     const matchesSpec =
       tpl.specialties.includes('all') || tpl.specialties.includes(specialtyId);

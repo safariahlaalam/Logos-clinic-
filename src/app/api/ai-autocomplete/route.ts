@@ -13,6 +13,7 @@ import {
 } from '@/lib/arabic-normalizer';
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
+import { aiUseAllowed } from '@/lib/clinic-profile';
 import { TypeaheadField } from '@/lib/medical-typeahead-index';
 import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
@@ -155,6 +156,12 @@ Return ONLY valid JSON:
       : '';
     const userPrompt = `Prefix: "${prefix}"
 ${candidateBlock}De-identified Context: ${JSON.stringify(safeContext)}`;
+
+    // The clinic's own AI switch: like a quota denial, the offline library keeps answering.
+    const clinicGate = aiUseAllowed(lanSnap.aiPreferences, session.role, 'ai_autotyping');
+    if (!clinicGate.ok) {
+      return NextResponse.json({ ok: true, suggestions: [], aiUnavailable: clinicGate.code, aiUnavailableReason: clinicGate.messageEn });
+    }
 
     // Plan + monthly quota (server-side). Without AI the client's offline library still answers.
     const denied = checkFeature('ai_autotyping');

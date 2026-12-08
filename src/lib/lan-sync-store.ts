@@ -21,6 +21,15 @@ import {
   type PaymentInput,
 } from '@/lib/finance/billing';
 import type { ClinicService, CommissionRule } from '@/lib/finance/price-list';
+import {
+  MAX_CLINIC_TEMPLATES,
+  ProfileError,
+  type AiPreferences,
+  type ClinicBranding,
+  type ClinicNamesUpdate,
+} from '@/lib/clinic-profile';
+import type { SmartMedicalTemplate } from '@/lib/smart-templates';
+import { DocumentParseError, type DocumentInput, type PatientDocument } from '@/lib/import/documents';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -229,6 +238,14 @@ export interface ClinicSyncSnapshot {
   services?: ClinicService[];
   /** Doctor commission rules, versioned by effective date (view_finances only). */
   commissionRules?: CommissionRule[];
+  /** Letterhead for printed documents (doctor, licence, logo, stamp, signature). */
+  branding?: ClinicBranding;
+  /** The clinic's own AI switches (plan and wallet rules still apply on top). */
+  aiPreferences?: AiPreferences;
+  /** Clinic-wide custom clinical templates (clinical data). */
+  clinicalTemplates?: SmartMedicalTemplate[];
+  /** Index of imported PDF/DICOM files: metadata only, never the file itself (clinical data). */
+  patientDocuments?: PatientDocument[];
 }
 
 /**
@@ -250,6 +267,8 @@ export function sanitizeSnapshotForRole(
   return {
     ...snapshot,
     importBatches: canReadClinical ? importBatches : undefined,
+    clinicalTemplates: canReadClinical ? snapshot.clinicalTemplates : [],
+    patientDocuments: canReadClinical ? snapshot.patientDocuments : [],
     patients: canReadClinical
       ? snapshot.patients
       : snapshot.patients.map(({ pediatric: _clinical, importedNotes: _notes, ...rest }) => rest),
@@ -675,6 +694,7 @@ class LanSyncStoreManager {
         if (!after.address && p.address) after.address = p.address;
         if (!after.legacyId && p.legacyId) after.legacyId = p.legacyId;
         if (!after.lastVisitDate && p.lastVisitDate) after.lastVisitDate = p.lastVisitDate;
+        if (!after.originalCreatedAt && p.originalCreatedAt) after.originalCreatedAt = p.originalCreatedAt;
         after.allergies = mergeList(after.allergies, p.allergies);
         after.chronicConditions = mergeList(after.chronicConditions, p.chronicConditions);
         after.currentMedications = mergeList(after.currentMedications, p.currentMedications);
@@ -711,6 +731,7 @@ class LanSyncStoreManager {
         address: p.address,
         legacyId: p.legacyId,
         lastVisitDate: p.lastVisitDate,
+        originalCreatedAt: p.originalCreatedAt,
         importedNotes: p.notes,
         importBatchId: input.batchId,
         createdAt: now,
@@ -976,6 +997,97 @@ class LanSyncStoreManager {
       ...this.snapshot,
       invoices: invoices.map((i) => (i.id === invoice.id ? { ...i, status: 'void' as const, voidedAt: now, voidedBy: by, voidReason: input.reason } : i)),
     });
+  }
+
+  /** Replaces the letterhead (already validated with normalizeBrandingUpdate) and optionally the clinic names. */
+  public updateBranding(branding: ClinicBranding, names: ClinicNamesUpdate = {}): ClinicSyncSnapshot {
+    return this.commit({
+      ...this.snapshot,
+      ...names,
+      branding: { ...branding, updatedAt: new Date().toISOString() },
+    });
+  }
+
+  public updateAiPreferences(prefs: AiPreferences): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, aiPreferences: prefs });
+  }
+
+  /** Adds or replaces a clinic-wide template (validated with normalizeTemplateInput). */
+  public upsertClinicalTemplate(template: SmartMedicalTemplate): ClinicSyncSnapshot {
+    const list = this.snapshot.clinicalTemplates ?? [];
+    const exists = list.some((t) => t.id === template.id);
+    if (!exists && list.length >= MAX_CLINIC_TEMPLATES) throw new ProfileError('Template limit reached; delete unused templates first.');
+    const next = { ...template, isCustom: true };
+    return this.commit({
+      ...this.snapshot,
+      clinicalTemplates: exists ? list.map((t) => (t.id === template.id ? next : t)) : [...list, next],
+    });
+  }
+
+  public deleteClinicalTemplate(id: string): ClinicSyncSnapshot {
+    const list = this.snapshot.clinicalTemplates ?? [];
+    if (!list.some((t) => t.id === id)) return this.snapshot;
+    return this.commit({ ...this.snapshot, clinicalTemplates: list.filter((t) => t.id !== id) });
+  }
+
+  /**
+   * Adds entries to the document index. Every patient must exist; a file already indexed for
+   * the same patient (same SHA-256) is skipped, so re-running an import never duplicates.
+   */
+  public importDocuments(input: { batchId: string; by: string; documents: DocumentInput[] }): {
+    snapshot: ClinicSyncSnapshot;
+    added: number;
+    duplicates: number;
+  } {
+    const patientIds = new Set(this.snapshot.patients.map((p) => p.id));
+    const missing = input.documents.find((d) => !patientIds.has(d.patientId));
+    if (missing) throw new DocumentParseError(`Patient not found for ${missing.fileName}.`);
+    const list = this.snapshot.patientDocuments ?? [];
+    const seen = new Set(list.map((d) => `${d.patientId}:${d.sha256}`));
+    const ids = new Set(list.map((d) => d.id));
+    const now = new Date().toISOString();
+    const added: PatientDocument[] = [];
+    let duplicates = 0;
+    for (const d of input.documents) {
+      const key = `${d.patientId}:${d.sha256}`;
+      if (seen.has(key) || ids.has(d.id)) {
+        duplicates++;
+        continue;
+      }
+      seen.add(key);
+      ids.add(d.id);
+      added.push({ ...d, importBatchId: input.batchId, importedAt: now, importedBy: input.by });
+    }
+    if (list.length + added.length > 50_000) throw new DocumentParseError('Document index is full.');
+    if (!added.length) return { snapshot: this.snapshot, added: 0, duplicates };
+    const snapshot = this.commit({
+      ...this.snapshot,
+      patientDocuments: [...list, ...added],
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: `استيراد ${added.length} مستند (PDF/DICOM)`,
+        messageEn: `Imported ${added.length} document(s) (PDF/DICOM)`,
+      }),
+    });
+    return { snapshot, added: added.length, duplicates };
+  }
+
+  /** Removes the index entries one document import added. */
+  public undoDocumentImport(batchId: string): { snapshot: ClinicSyncSnapshot; removed: number } {
+    const list = this.snapshot.patientDocuments ?? [];
+    const keep = list.filter((d) => d.importBatchId !== batchId);
+    const removed = list.length - keep.length;
+    if (!removed) throw new DocumentParseError('Nothing to undo for this import.');
+    const snapshot = this.commit({
+      ...this.snapshot,
+      patientDocuments: keep,
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: `تراجع عن استيراد ${removed} مستند`,
+        messageEn: `Undid import of ${removed} document(s)`,
+      }),
+    });
+    return { snapshot, removed };
   }
 
   public updateClinicSettings(input: {

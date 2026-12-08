@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   History,
   Stethoscope,
@@ -39,7 +39,9 @@ import {
 } from '@/components/VoiceFullReportModal';
 import {
   SmartMedicalTemplate,
+  clearLocalCustomTemplates,
   getTemplatesForSpecialty,
+  loadCustomTemplates,
   saveCustomTemplate,
 } from '@/lib/smart-templates';
 import type { StructuredScribePayload } from '@/app/api/ai-scribe/route';
@@ -63,6 +65,10 @@ export interface ConsultationWorkflowPanelProps {
   lang?: UiLanguage;
   /** Hide the built-in patient strip when the host screen already shows one. */
   showPatientHeader?: boolean;
+  /** Clinic-wide templates from the server. When given, templates are shared by every station. */
+  clinicTemplates?: SmartMedicalTemplate[];
+  onSaveTemplate?: (template: SmartMedicalTemplate) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteTemplate?: (id: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const STAGE_ITEMS: Array<{
@@ -90,6 +96,9 @@ export function ConsultationWorkflowPanel({
   onActiveFieldChange,
   lang = 'ar',
   showPatientHeader = true,
+  clinicTemplates,
+  onSaveTemplate,
+  onDeleteTemplate,
 }: ConsultationWorkflowPanelProps) {
   const isAr = lang === 'ar';
   const [activeStage, setActiveStage] = useState<ConsultationStageId>('hx');
@@ -131,11 +140,36 @@ export function ConsultationWorkflowPanel({
     setPrintState({ open: true, context, focusedOrderId });
   };
 
+  const serverTemplates = Boolean(onSaveTemplate) && clinicTemplates !== undefined;
+  const [tplError, setTplError] = useState<string | null>(null);
   const templates = useMemo(
-    () => getTemplatesForSpecialty(clinicSettings.specialtyId),
+    () => getTemplatesForSpecialty(clinicSettings.specialtyId, undefined, serverTemplates ? clinicTemplates : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clinicSettings.specialtyId, customTplVersion]
+    [clinicSettings.specialtyId, customTplVersion, serverTemplates, clinicTemplates]
   );
+
+  // One-time move of templates this browser kept locally to the shared clinic list.
+  const migratedRef = useRef(false);
+  useEffect(() => {
+    if (!serverTemplates || !onSaveTemplate || migratedRef.current) return;
+    migratedRef.current = true;
+    const local = loadCustomTemplates();
+    if (!local.length) return;
+    const known = new Set((clinicTemplates ?? []).map((t) => t.id));
+    void (async () => {
+      const moved: string[] = [];
+      for (const t of local) {
+        if (known.has(t.id)) {
+          moved.push(t.id);
+          continue;
+        }
+        const r = await onSaveTemplate({ ...t, isCustom: true });
+        // Invalid or empty local templates cannot be moved; drop them too so this does not repeat.
+        if (r.ok || (r.error && !/offline|network|fetch/i.test(r.error))) moved.push(t.id);
+      }
+      clearLocalCustomTemplates(moved);
+    })();
+  }, [serverTemplates, onSaveTemplate, clinicTemplates]);
 
   // De-identified clinical context for field-aware typeahead
   const clinicalContext = useMemo(
@@ -322,13 +356,31 @@ export function ConsultationWorkflowPanel({
     setTemplatesOpen(false);
   };
 
-  const handleSaveCurrentAsTemplate = () => {
+  const handleSaveCurrentAsTemplate = async () => {
     if (!customTplTitle.trim()) return;
-    saveCustomTemplate({
+    setTplError(null);
+    const medications = (visit.prescriptions || [])
+      .filter((m) => m.drugName?.trim())
+      .map((m) => ({
+        drugName: m.drugName,
+        genericName: m.genericName,
+        dosage: m.dosage || '',
+        route: m.route || '',
+        frequency: m.frequency || '',
+        duration: m.duration || '',
+        instructions: m.instructions,
+      }));
+    const orders = (visit.diagnostics || []).flatMap((d) => {
+      const type = d.type === 'pathology' ? 'histopathology' : d.type;
+      if (type !== 'lab' && type !== 'radiology' && type !== 'histopathology' && type !== 'procedure') return [];
+      return [{ type, name: d.name, urgency: d.urgency, indication: orderMetaMap[d.id]?.indication }];
+    });
+    const template: SmartMedicalTemplate = {
       id: `custom-${Date.now()}`,
       nameAr: customTplTitle.trim(),
       nameEn: customTplTitle.trim(),
-      category: 'hx',
+      // A template with medicines is a prescription template (the usual reason to save one).
+      category: medications.length ? 'prescription' : 'hx',
       specialties: [clinicSettings.specialtyId],
       language: 'bilingual',
       payload: {
@@ -337,10 +389,28 @@ export function ConsultationWorkflowPanel({
         examText: visit.examinationFindings,
         diagnosisText: visit.diagnosis,
         clinicalAdvice: visit.clinicalAdvice,
+        ...(medications.length ? { medications } : {}),
+        ...(orders.length ? { orders } : {}),
       },
-    });
+    };
+    if (serverTemplates && onSaveTemplate) {
+      const r = await onSaveTemplate(template);
+      if (!r.ok) {
+        setTplError(isAr ? `تعذر حفظ القالب: ${r.error ?? ''}` : r.error || 'Could not save the template.');
+        return;
+      }
+    } else {
+      saveCustomTemplate(template);
+    }
     setCustomTplTitle('');
     setCustomTplVersion((v) => v + 1);
+  };
+
+  const handleDeleteTemplate = async (tpl: SmartMedicalTemplate) => {
+    if (!onDeleteTemplate) return;
+    if (!window.confirm(isAr ? `حذف القالب "${tpl.nameAr}" من كل أجهزة العيادة؟` : `Delete template "${tpl.nameEn}" for every station?`)) return;
+    const r = await onDeleteTemplate(tpl.id);
+    if (!r.ok) setTplError(isAr ? `تعذر حذف القالب: ${r.error ?? ''}` : r.error || 'Could not delete the template.');
   };
 
   const handleApplyVoiceScribe = (
@@ -569,7 +639,7 @@ export function ConsultationWorkflowPanel({
               <button
                 type="button"
                 disabled={!customTplTitle.trim()}
-                onClick={handleSaveCurrentAsTemplate}
+                onClick={() => void handleSaveCurrentAsTemplate()}
                 className="inline-flex items-center gap-1 rounded-xl bg-clinic-accent px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
               >
                 <BookmarkPlus className="h-3.5 w-3.5" />
@@ -578,28 +648,41 @@ export function ConsultationWorkflowPanel({
             </div>
           </div>
 
+          {tplError && <p className="mb-2 text-xs font-semibold text-rose-700">{tplError}</p>}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {templates.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => handleApplyTemplate(tpl)}
-                className="flex flex-col items-start rounded-xl border border-clinic-border bg-clinic-subtle/50 p-3 text-start transition hover:border-clinic-accent hover:bg-clinic-accentSoft/40"
-              >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="truncate text-xs font-extrabold text-clinic-ink">
-                    {isAr ? tpl.nameAr : tpl.nameEn}
-                  </span>
-                  {tpl.isCustom && (
-                    <span className="rounded bg-clinic-accentSoft px-1.5 py-0.5 text-[10px] font-bold text-clinic-accent">
-                      Custom
+              <div key={tpl.id} className="relative">
+                <button
+                  type="button"
+                  onClick={() => handleApplyTemplate(tpl)}
+                  className="flex w-full flex-col items-start rounded-xl border border-clinic-border bg-clinic-subtle/50 p-3 text-start transition hover:border-clinic-accent hover:bg-clinic-accentSoft/40"
+                >
+                  <div className="flex w-full items-center justify-between gap-2 pe-5">
+                    <span className="truncate text-xs font-extrabold text-clinic-ink">
+                      {isAr ? tpl.nameAr : tpl.nameEn}
                     </span>
-                  )}
-                </div>
-                <span className="mt-1 text-[10px] font-semibold uppercase text-clinic-muted">
-                  {tpl.category}
-                </span>
-              </button>
+                    {tpl.isCustom && (
+                      <span className="rounded bg-clinic-accentSoft px-1.5 py-0.5 text-[10px] font-bold text-clinic-accent">
+                        {isAr ? 'العيادة' : 'Clinic'}
+                      </span>
+                    )}
+                  </div>
+                  <span className="mt-1 text-[10px] font-semibold uppercase text-clinic-muted">
+                    {tpl.category}
+                    {tpl.payload.medications?.length ? ` • ${tpl.payload.medications.length} Rx` : ''}
+                  </span>
+                </button>
+                {tpl.isCustom && serverTemplates && onDeleteTemplate && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteTemplate(tpl)}
+                    aria-label={isAr ? 'حذف القالب' : 'Delete template'}
+                    className="absolute end-2 top-2 rounded p-0.5 text-clinic-muted hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>

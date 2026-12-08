@@ -57,6 +57,8 @@ import {
 } from '@/lib/rbac';
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
+import { DocumentImport } from '@/components/import/DocumentImport';
+import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettings';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
 import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
@@ -170,9 +172,16 @@ export function DoctorReceptionWorkspace() {
     voidInvoice,
     upsertService,
     upsertCommissionRule,
+    updateBranding,
+    updateAiPreferences,
+    upsertClinicalTemplate,
+    deleteClinicalTemplate,
+    importDocuments,
+    undoDocumentImport,
   } = useClinicRealtimeSync();
 
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
+  const [importTab, setImportTab] = useState<'patients' | 'documents'>('patients');
   const [darkMode, setDarkMode] = useState<boolean>(false);
   // Live appointments feed the WhatsApp reminder scheduler and event notifications.
   const schedulableAppointments = useMemo<SchedulableAppointment[]>(() => {
@@ -356,8 +365,9 @@ export function DoctorReceptionWorkspace() {
         clinicNameAr: snapshot?.clinicNameAr ?? '',
         clinicNameEn: snapshot?.clinicNameEn ?? '',
         specialty: snapshot?.specialty ?? 'internal_medicine',
+        branding: snapshot?.branding,
       }),
-    [snapshot?.clinicNameAr, snapshot?.clinicNameEn, snapshot?.specialty]
+    [snapshot?.clinicNameAr, snapshot?.clinicNameEn, snapshot?.specialty, snapshot?.branding]
   );
 
   const panelPatient = useMemo(
@@ -1203,6 +1213,16 @@ export function DoctorReceptionWorkspace() {
           {section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
               <SubscriptionUsagePanel isAr={isAr} />
+              <ClinicProfileSettings
+                isAr={isAr}
+                canManage={canManagePermissions}
+                clinicNameAr={snapshot?.clinicNameAr ?? ''}
+                clinicNameEn={snapshot?.clinicNameEn ?? ''}
+                branding={snapshot?.branding}
+                aiPreferences={snapshot?.aiPreferences}
+                onSaveBranding={updateBranding}
+                onSaveAi={updateAiPreferences}
+              />
               <div className="logos-card p-5">
                 <h2 className="text-base font-black text-[var(--clinic-ink)]">
                   {isAr ? 'إعدادات العيادة والتخصص والصلاحيات' : 'Clinic Profile, Specialty & RBAC'}
@@ -1304,14 +1324,49 @@ export function DoctorReceptionWorkspace() {
               </div>
             </div>
           ) : section === 'import_legacy' ? (
-            <ImportCenter
-              language={language}
-              canImport={canWritePediatrics}
-              patients={snapshot?.patients ?? []}
-              batches={snapshot?.importBatches ?? []}
-              onImport={importPatients}
-              onUndo={undoPatientImport}
-            />
+            <div className="space-y-3">
+              {canWritePediatrics && (
+                <div className="logos-card flex gap-1 p-1" role="tablist">
+                  {(
+                    [
+                      ['patients', 'ملفات المرضى (Excel، CSV…)', 'Patient files (Excel, CSV…)'],
+                      ['documents', 'التقارير والصور (PDF / DICOM)', 'Reports & scans (PDF / DICOM)'],
+                    ] as const
+                  ).map(([id, ar, en]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={importTab === id}
+                      onClick={() => setImportTab(id)}
+                      className={`flex-1 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                        importTab === id ? 'logos-btn-primary' : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]'
+                      }`}
+                    >
+                      {isAr ? ar : en}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {importTab === 'documents' && canWritePediatrics ? (
+                <DocumentImport
+                  language={language}
+                  patients={snapshot?.patients ?? []}
+                  documents={snapshot?.patientDocuments ?? []}
+                  onImport={importDocuments}
+                  onUndo={undoDocumentImport}
+                />
+              ) : (
+                <ImportCenter
+                  language={language}
+                  canImport={canWritePediatrics}
+                  patients={snapshot?.patients ?? []}
+                  batches={snapshot?.importBatches ?? []}
+                  onImport={importPatients}
+                  onUndo={undoPatientImport}
+                />
+              )}
+            </div>
           ) : section === 'pediatrics' ? (
             <PediatricWorkspace
               patient={activePatient}
@@ -1511,6 +1566,9 @@ export function DoctorReceptionWorkspace() {
                       onActiveFieldChange={(stage) => setPanelStage(stage)}
                       lang={language}
                       showPatientHeader={false}
+                      clinicTemplates={snapshot ? snapshot.clinicalTemplates ?? [] : undefined}
+                      onSaveTemplate={canWritePediatrics ? upsertClinicalTemplate : undefined}
+                      onDeleteTemplate={canWritePediatrics ? deleteClinicalTemplate : undefined}
                     />
 
                     {/* Fields the workflow panel does not cover, kept so no existing data is lost */}

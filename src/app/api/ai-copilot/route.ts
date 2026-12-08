@@ -19,6 +19,7 @@ import {
 } from '@/lib/clinical-safety-gate';
 import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore } from '@/lib/lan-sync-store';
+import { aiUseAllowed } from '@/lib/clinic-profile';
 import { MedicalCitation, runMedicalEvidenceRag } from '@/lib/medical-rag';
 import { hasClinicPermission } from '@/lib/rbac';
 import { SpecialtyId } from '@/types/logos';
@@ -233,6 +234,13 @@ async function handlePOST(req: NextRequest) {
     }
 
     // Subscription: the Clinical Copilot is an Ultra feature (plan + monthly quota).
+    const clinicGate = aiUseAllowed(lanSnap.aiPreferences, session.role, 'ai_clinical_copilot');
+    if (!clinicGate.ok) {
+      return NextResponse.json(
+        { ok: false, code: clinicGate.code, error: clinicGate.messageAr, errorEn: clinicGate.messageEn },
+        { status: 403 }
+      );
+    }
     const planGate = requireFeature('ai_clinical_copilot');
     if (planGate) return planGate;
 

@@ -423,6 +423,12 @@ export interface ClinicSettings {
   themeMode?: ThemeMode;
   doctorStampDataUrl?: string;
   doctorSignatureDataUrl?: string;
+  /** Letterhead accent colour (#rrggbb) from the clinic branding. */
+  brandColor?: string;
+  addressEn?: string;
+  /** Short line printed at the bottom of documents. */
+  printFooterNoteAr?: string;
+  printFooterNoteEn?: string;
   splashEnabled?: boolean;
   copilotEnabled?: boolean;
   defaultPrintMode?: PrintDocumentMode;

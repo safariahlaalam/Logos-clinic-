@@ -185,15 +185,28 @@ export function UniversalPrintSelectorModal({
   lang = 'ar',
 }: UniversalPrintSelectorModalProps) {
   const isAr = lang === 'ar';
-  const [sel, setSel] = useState<PrintSelectionState>(() =>
-    buildContextDefaults(context)
-  );
+  // Clinics printing on pre-printed letterhead paper switch the header off in branding.
+  const headerDefault = clinicSettings.showHeaderOnPrint !== false;
+  const [sel, setSel] = useState<PrintSelectionState>(() => ({
+    ...buildContextDefaults(context),
+    includeClinicHeader: headerDefault,
+  }));
 
   useEffect(() => {
     if (isOpen) {
-      setSel(buildContextDefaults(context));
+      setSel({ ...buildContextDefaults(context), includeClinicHeader: headerDefault });
     }
-  }, [isOpen, context, focusedOrderId]);
+  }, [isOpen, context, focusedOrderId, headerDefault]);
+
+  const brand = /^#[0-9a-fA-F]{6}$/.test(clinicSettings.brandColor ?? '') ? clinicSettings.brandColor! : '#0f766e';
+  const doctorLine = isAr
+    ? clinicSettings.doctorNameAr || clinicSettings.doctorName
+    : clinicSettings.doctorNameEn || clinicSettings.doctorName;
+  const titleLine = isAr ? clinicSettings.doctorTitle : clinicSettings.doctorTitleEn || clinicSettings.doctorTitle;
+  const addressLine = isAr
+    ? clinicSettings.addressAr || clinicSettings.address
+    : clinicSettings.addressEn || clinicSettings.address || clinicSettings.addressAr;
+  const footerNote = isAr ? clinicSettings.printFooterNoteAr : clinicSettings.printFooterNoteEn || clinicSettings.printFooterNoteAr;
 
   const resolvedOrders: PrintableOrderItem[] = useMemo(() => {
     if (orders && orders.length > 0) return orders;
@@ -232,23 +245,33 @@ export function UniversalPrintSelectorModal({
   const renderClinicHeader = (docTitleAr: string, docTitleEn: string) => {
     if (!sel.includeClinicHeader) return <div className="h-16" />;
     return (
-      <header className="mb-4 flex items-start justify-between border-b-2 border-teal-700 pb-3">
-        <div>
-          <h1 className="text-base font-black text-teal-800">
-            {clinicSettings.clinicName}
-          </h1>
-          <p className="text-xs font-bold text-slate-800">
-            {clinicSettings.doctorName}
-          </p>
-          {clinicSettings.address && (
-            <p className="text-[10px] text-slate-500">
-              {clinicSettings.address}
-              {clinicSettings.phone ? ` • ${clinicSettings.phone}` : ''}
-            </p>
+      <header className="mb-4 flex items-start justify-between border-b-2 pb-3" style={{ borderColor: brand }}>
+        <div className="flex items-start gap-3">
+          {clinicSettings.clinicLogoDataUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={clinicSettings.clinicLogoDataUrl} alt="" className="h-14 w-14 shrink-0 object-contain" />
           )}
+          <div>
+            <h1 className="text-base font-black" style={{ color: brand }}>
+              {isAr ? clinicSettings.clinicNameAr || clinicSettings.clinicName : clinicSettings.clinicNameEn || clinicSettings.clinicName}
+            </h1>
+            {doctorLine && <p className="text-xs font-bold text-slate-800">{doctorLine}</p>}
+            {(titleLine || clinicSettings.licenseNumber) && (
+              <p className="text-[10px] text-slate-600">
+                {[titleLine, clinicSettings.licenseNumber ? `${isAr ? 'رقم الإجازة' : 'Licence'}: ${clinicSettings.licenseNumber}` : '']
+                  .filter(Boolean)
+                  .join(' • ')}
+              </p>
+            )}
+            {(addressLine || clinicSettings.phone) && (
+              <p className="text-[10px] text-slate-500">
+                {[addressLine, clinicSettings.phone].filter(Boolean).join(' • ')}
+              </p>
+            )}
+          </div>
         </div>
         <div className="text-end">
-          <div className="rounded-md bg-teal-50 px-2.5 py-1 text-xs font-extrabold text-teal-800">
+          <div className="rounded-md px-2.5 py-1 text-xs font-extrabold" style={{ color: brand, backgroundColor: `${brand}14` }}>
             {isAr ? docTitleAr : docTitleEn}
           </div>
           <div className="mt-1 font-mono text-[10px] text-slate-500">
@@ -455,12 +478,23 @@ export function UniversalPrintSelectorModal({
             {[visit.clinicalAdvice, specialNotes].filter(Boolean).join(' — ')}
           </div>
         )}
-        <div>LOGOS Clinic • Verified Clinical Document</div>
+        {footerNote && <div className="mb-0.5 text-slate-600">{footerNote}</div>}
+        <div>LOGOS Clinic</div>
       </div>
-      <div className="text-center font-bold text-slate-800">
-        <div>Ordering Physician</div>
-        <div className="mt-5 border-t border-slate-400 px-6 pt-1">
-          {clinicSettings.doctorName}
+      <div className="relative text-center font-bold text-slate-800">
+        <div>{isAr ? 'الطبيب المعالج' : 'Ordering Physician'}</div>
+        <div className="relative flex h-14 items-end justify-center">
+          {clinicSettings.clinicStampDataUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={clinicSettings.clinicStampDataUrl} alt="" className="absolute bottom-0 left-1/2 h-14 w-14 -translate-x-1/2 object-contain opacity-80" />
+          )}
+          {clinicSettings.doctorSignatureDataUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={clinicSettings.doctorSignatureDataUrl} alt="" className="relative h-10 max-w-[9rem] object-contain" />
+          )}
+        </div>
+        <div className="border-t border-slate-400 px-6 pt-1">
+          {doctorLine}
         </div>
       </div>
     </footer>

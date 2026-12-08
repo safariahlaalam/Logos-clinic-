@@ -425,6 +425,45 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Clinic profile: letterhead, AI switches, shared templates, document index (never queued offline).
+  const updateBranding = useCallback(
+    (payload: { clinicNameAr?: string; clinicNameEn?: string; branding: Record<string, unknown> }) =>
+      sendMutation({ action: 'update_branding', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const updateAiPreferences = useCallback(
+    (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean }) =>
+      sendMutation({ action: 'update_ai_preferences', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const upsertClinicalTemplate = useCallback(
+    (payload: unknown) => sendMutation({ action: 'upsert_clinical_template', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const deleteClinicalTemplate = useCallback(
+    (id: string) => sendMutation({ action: 'delete_clinical_template', payload: { id } }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const importDocuments = useCallback(
+    async (batchId: string, documents: unknown[]) => {
+      const res = await sendMutation({ action: 'import_documents', payload: { batchId, documents } }, { queueIfOffline: false });
+      return { ...res, result: res.result as { added: number; duplicates: number } | undefined };
+    },
+    [sendMutation]
+  );
+
+  const undoDocumentImport = useCallback(
+    async (batchId: string) => {
+      const res = await sendMutation({ action: 'undo_document_import', payload: { batchId } }, { queueIfOffline: false });
+      return { ...res, result: res.result as { removed: number } | undefined };
+    },
+    [sendMutation]
+  );
+
   const switchRole = useCallback(
     (role: PlatformRole, pin: string, displayName?: string) =>
       sendMutation(
@@ -460,6 +499,12 @@ export function useClinicRealtimeSync() {
     voidInvoice,
     upsertService,
     upsertCommissionRule,
+    updateBranding,
+    updateAiPreferences,
+    upsertClinicalTemplate,
+    deleteClinicalTemplate,
+    importDocuments,
+    undoDocumentImport,
     switchRole,
   };
 }

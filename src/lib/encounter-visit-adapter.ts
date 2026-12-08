@@ -81,24 +81,38 @@ export function unifiedPatientToRecord(p: UnifiedPatient): PatientRecord {
 }
 
 /**
- * The LAN snapshot only stores clinic names and specialty. Doctor name, phone
- * and address are left blank (not filled with placeholder values) so printed
- * documents never show invented details.
+ * Print settings from the shared clinic document. Doctor, phone, address and
+ * images come only from the clinic's saved branding; anything not entered stays
+ * blank (never placeholder values), so printed documents never show invented details.
  */
 export function clinicSettingsFromSnapshot(
-  snapshot: Pick<ClinicSyncSnapshot, 'clinicNameAr' | 'clinicNameEn' | 'specialty'>
+  snapshot: Pick<ClinicSyncSnapshot, 'clinicNameAr' | 'clinicNameEn' | 'specialty' | 'branding'>
 ): ClinicSettings {
+  const b = snapshot.branding;
   return {
     ...DEFAULT_CLINIC_SETTINGS,
     clinicName: snapshot.clinicNameAr,
     clinicNameAr: snapshot.clinicNameAr,
     clinicNameEn: snapshot.clinicNameEn,
     specialtyId: snapshot.specialty as SpecialtyId,
-    doctorName: '',
-    doctorNameAr: '',
-    doctorNameEn: '',
-    phone: '',
-    addressAr: '',
+    doctorName: b?.doctorNameAr || b?.doctorNameEn || '',
+    doctorNameAr: b?.doctorNameAr || '',
+    doctorNameEn: b?.doctorNameEn || '',
+    doctorTitle: b?.doctorTitleAr || undefined,
+    doctorTitleEn: b?.doctorTitleEn || undefined,
+    licenseNumber: b?.licenseNumber || undefined,
+    phone: b?.phone || '',
+    whatsappPhone: b?.whatsappPhone || undefined,
+    addressAr: b?.addressAr || '',
+    addressEn: b?.addressEn || undefined,
+    address: b?.addressAr || b?.addressEn || undefined,
+    clinicLogoDataUrl: b?.logoDataUrl || undefined,
+    clinicStampDataUrl: b?.stampDataUrl || undefined,
+    doctorSignatureDataUrl: b?.signatureDataUrl || undefined,
+    brandColor: b?.primaryColor || undefined,
+    printFooterNoteAr: b?.footerNoteAr || undefined,
+    printFooterNoteEn: b?.footerNoteEn || undefined,
+    showHeaderOnPrint: b ? b.showHeaderOnPrint !== false : true,
   };
 }
 

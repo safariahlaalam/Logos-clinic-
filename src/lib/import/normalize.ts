@@ -17,6 +17,7 @@ export type ImportFieldId =
   | 'currentMedications'
   | 'legacyId'
   | 'lastVisitDate'
+  | 'registeredDate'
   | 'notes'
   | 'ignore';
 
@@ -44,6 +45,7 @@ export const IMPORT_FIELDS: ImportFieldDef[] = [
   { id: 'currentMedications', ar: 'الأدوية الحالية', en: 'Current medications', multi: true },
   { id: 'legacyId', ar: 'رقم الملف في النظام القديم', en: 'File number in old system', multi: false },
   { id: 'lastVisitDate', ar: 'تاريخ آخر زيارة', en: 'Last visit date', multi: false },
+  { id: 'registeredDate', ar: 'تاريخ التسجيل / فتح الملف', en: 'Registration date (file opened)', multi: false },
   { id: 'notes', ar: 'ملاحظات (تُحفظ مع اسم العمود)', en: 'Notes (kept with column name)', multi: true },
   { id: 'ignore', ar: 'تجاهل هذا العمود', en: 'Ignore this column', multi: true },
 ];
@@ -74,6 +76,7 @@ export function foldText(s: string): string {
 // Header synonyms (folded). Order matters: more specific fields first.
 const HEADER_RULES: Array<[ImportFieldId, RegExp]> = [
   ['phone2', /^(phone ?2|mobile ?2|second (phone|mobile)|alt(ernate)? phone|هاتف ?2|هاتف (اخر|ثاني|اضافي)|موبايل ?2|رقم (اخر|ثاني))$/],
+  ['registeredDate', /(regist|created|date added|added (on|date)|open(ed)? (on|date)|file (open|date)|تاريخ (التسجيل|فتح|الاضافه|الادخال)|فتح الملف|الاضافه|التسجيل)/],
   ['lastVisitDate', /(last ?visit|visit date|آخر زياره|اخر زياره|اخر مراجعه|تاريخ (الزياره|المراجعه|اخر))/],
   ['dateOfBirth', /(dob|birth|b ?date|date of birth|تاريخ (الميلاد|الولاده)|المواليد|مواليد|الميلاد)/],
   ['namePart', /^(name )?(first|last|middle|given|family|father|grand ?father|surname)( ?name)?$/],
@@ -224,6 +227,8 @@ export interface ImportedPatientInput {
   currentMedications: string[];
   legacyId?: string;
   lastVisitDate?: string;
+  /** YYYY-MM-DD the patient was registered in the previous system. */
+  originalCreatedAt?: string;
   notes?: string;
 }
 
@@ -314,6 +319,12 @@ export function rowToPatient(row: string[], headers: string[], mapping: ColumnMa
     const d = normalizeDate(lv);
     if (d) p.lastVisitDate = d.iso;
   }
+  const reg = first('registeredDate');
+  if (reg) {
+    const d = normalizeDate(reg);
+    if (d && d.iso <= new Date().toISOString().slice(0, 10)) p.originalCreatedAt = d.iso;
+    else issues.push({ level: 'warning', ar: `تاريخ تسجيل غير صالح: ${reg}`, en: `Invalid registration date: ${reg}` });
+  }
 
   mapping.forEach((m, i) => {
     const v = String(row[i] ?? '').trim();
@@ -373,6 +384,8 @@ export function sanitizeImportedPatient(raw: unknown): ImportedPatientInput {
   out.legacyId = str(r.legacyId, 60);
   const lv = str(r.lastVisitDate, 10);
   if (lv && /^\d{4}-\d{2}-\d{2}$/.test(lv)) out.lastVisitDate = lv;
+  const reg = str(r.originalCreatedAt, 10);
+  if (reg && /^\d{4}-\d{2}-\d{2}$/.test(reg) && reg <= new Date().toISOString().slice(0, 10)) out.originalCreatedAt = reg;
   out.notes = str(r.notes, 4000);
   return out;
 }
@@ -405,7 +418,7 @@ export function autoMapColumns(headers: string[], sampleRows: string[][]): Colum
     if (guess) mapping[i] = guess;
     else if (headers[i] && sampleRows.some((r) => String(r[i] ?? '').trim())) mapping[i] = 'notes';
   });
-  const singles: ImportFieldId[] = ['fullName', 'phone', 'phone2', 'gender', 'dateOfBirth', 'age', 'bloodGroup', 'weightKg', 'legacyId', 'lastVisitDate'];
+  const singles: ImportFieldId[] = ['fullName', 'phone', 'phone2', 'gender', 'dateOfBirth', 'age', 'bloodGroup', 'weightKg', 'legacyId', 'lastVisitDate', 'registeredDate'];
   for (const f of singles) {
     const idx = mapping.map((m, i) => (m === f ? i : -1)).filter((i) => i >= 0);
     idx.slice(1).forEach((i) => (mapping[i] = f === 'phone' ? 'phone2' : 'notes'));

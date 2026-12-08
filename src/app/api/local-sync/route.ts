@@ -18,7 +18,15 @@ import { normalizePediatricUpdate } from '@/lib/pediatrics/validate';
 import { isBillingError, normalizeInvoiceInput, normalizePaymentInput } from '@/lib/finance/billing';
 import { normalizeCommissionRuleInput, normalizeServiceInput } from '@/lib/finance/price-list';
 import { sanitizeImportedPatient, type ImportedPatientInput } from '@/lib/import/normalize';
-import { ClinicAccessPolicy, hasClinicPermission } from '@/lib/rbac';
+import { ClinicAccessPolicy, DEFAULT_ACCESS_POLICY, hasClinicPermission } from '@/lib/rbac';
+import {
+  normalizeAiPreferences,
+  normalizeBrandingUpdate,
+  normalizeClinicNames,
+  normalizeTemplateInput,
+  ProfileError,
+} from '@/lib/clinic-profile';
+import { normalizeDocumentInput, type DocumentInput } from '@/lib/import/documents';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
@@ -139,6 +147,12 @@ type SyncMutationBody =
   | { action: 'void_invoice'; expectedVersion?: number; payload: { invoiceId?: unknown; reason?: unknown } }
   | { action: 'upsert_service'; expectedVersion?: number; payload: unknown }
   | { action: 'upsert_commission_rule'; expectedVersion?: number; payload: unknown }
+  | { action: 'update_branding'; expectedVersion?: number; payload: unknown }
+  | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
+  | { action: 'upsert_clinical_template'; expectedVersion?: number; payload: unknown }
+  | { action: 'delete_clinical_template'; expectedVersion?: number; payload: { id?: unknown } }
+  | { action: 'import_documents'; expectedVersion?: number; payload: { batchId?: unknown; documents?: unknown } }
+  | { action: 'undo_document_import'; expectedVersion?: number; payload: { batchId?: unknown } }
   | {
       action: 'import_finance';
       expectedVersion?: number;
@@ -155,6 +169,10 @@ const FINANCE_ACTIONS = new Set([
 const MAX_IMPORT_RECORDS = 5000;
 /** Patients per import request; the client sends large files in chunks of this size. */
 const MAX_PATIENT_IMPORT_CHUNK = 1000;
+/** Document index entries per request. */
+const MAX_DOCUMENT_IMPORT_CHUNK = 500;
+const POLICY_KEYS = Object.keys(DEFAULT_ACCESS_POLICY) as Array<keyof ClinicAccessPolicy>;
+const isProfileError = (e: unknown): e is Error => e instanceof Error && (e.name === 'ProfileError' || e.name === 'DocumentParseError' || e instanceof ProfileError);
 
 
 export async function GET() {
@@ -487,7 +505,27 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const payload = body.payload;
+      // Only known fields: bounded names, a simple specialty id and the known policy switches.
+      const raw = (body.payload && typeof body.payload === 'object' ? body.payload : {}) as Record<string, unknown>;
+      let payload: Parameters<typeof lanSyncStore.updateClinicSettings>[0];
+      try {
+        payload = { ...normalizeClinicNames(raw) };
+      } catch (err) {
+        return NextResponse.json({ ok: false, error: (err as Error).message }, { status: 400 });
+      }
+      if ('specialty' in raw) {
+        const specialty = String(raw.specialty ?? '').trim();
+        if (!/^[a-z][a-z0-9_]{1,40}$/.test(specialty)) {
+          return NextResponse.json({ ok: false, error: 'Invalid specialty.' }, { status: 400 });
+        }
+        payload.specialty = specialty;
+      }
+      if (raw.accessPolicy && typeof raw.accessPolicy === 'object') {
+        const ap = raw.accessPolicy as Record<string, unknown>;
+        const policy: Partial<ClinicAccessPolicy> = {};
+        for (const k of POLICY_KEYS) if (typeof ap[k] === 'boolean') policy[k] = ap[k] as boolean;
+        payload.accessPolicy = policy;
+      }
       const updated = await lanSyncStore.transaction(() =>
         lanSyncStore.updateClinicSettings(payload)
       );
@@ -496,6 +534,67 @@ export async function POST(req: NextRequest) {
         session: currentSession,
         snapshot: sanitizeSnapshotForRole(currentSession.role, updated),
       });
+    }
+
+    if (
+      body.action === 'update_branding' ||
+      body.action === 'update_ai_preferences' ||
+      body.action === 'upsert_clinical_template' ||
+      body.action === 'delete_clinical_template' ||
+      body.action === 'import_documents' ||
+      body.action === 'undo_document_import'
+    ) {
+      const policy = currentSnapshot.accessPolicy;
+      const settingsAction = body.action === 'update_branding' || body.action === 'update_ai_preferences';
+      const permission = settingsAction ? 'manage_users_permissions' : 'write_clinical_records';
+      if (!hasClinicPermission(currentSession.role, permission, policy)) {
+        return NextResponse.json(
+          { ok: false, code: 'FORBIDDEN', error: settingsAction ? 'Only doctors or admins can change clinic settings.' : 'Only authorized doctors can change clinical templates or documents.' },
+          { status: 403 }
+        );
+      }
+      const by = (currentSession.displayName || currentSession.userId || currentSession.role).slice(0, 80);
+      const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>, result?: unknown) =>
+        NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot), result });
+      try {
+        if (body.action === 'update_branding') {
+          const raw = (body.payload && typeof body.payload === 'object' ? body.payload : {}) as Record<string, unknown>;
+          const names = normalizeClinicNames(raw);
+          const branding = normalizeBrandingUpdate(raw.branding ?? {}, currentSnapshot.branding);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.updateBranding(branding, names)));
+        }
+        if (body.action === 'update_ai_preferences') {
+          const prefs = normalizeAiPreferences(body.payload, currentSnapshot.aiPreferences);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.updateAiPreferences(prefs)));
+        }
+        if (body.action === 'upsert_clinical_template') {
+          const template = normalizeTemplateInput(body.payload);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.upsertClinicalTemplate(template)), { templateId: template.id });
+        }
+        if (body.action === 'delete_clinical_template') {
+          const id = String(body.payload?.id ?? '').trim();
+          if (!id) return NextResponse.json({ ok: false, error: 'id is required.' }, { status: 400 });
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.deleteClinicalTemplate(id)));
+        }
+        const batchId = typeof body.payload?.batchId === 'string' ? body.payload.batchId.trim() : '';
+        if (!/^docimp-[a-z0-9-]{6,60}$/.test(batchId)) {
+          return NextResponse.json({ ok: false, error: 'Invalid import batch id.' }, { status: 400 });
+        }
+        if (body.action === 'undo_document_import') {
+          const r = await lanSyncStore.transaction(() => lanSyncStore.undoDocumentImport(batchId));
+          return respond(r.snapshot, { removed: r.removed });
+        }
+        const rawDocs = Array.isArray(body.payload?.documents) ? body.payload.documents : null;
+        if (!rawDocs || rawDocs.length === 0 || rawDocs.length > MAX_DOCUMENT_IMPORT_CHUNK) {
+          return NextResponse.json({ ok: false, error: `Send between 1 and ${MAX_DOCUMENT_IMPORT_CHUNK} documents per request.` }, { status: 400 });
+        }
+        const documents: DocumentInput[] = rawDocs.map(normalizeDocumentInput);
+        const r = await lanSyncStore.transaction(() => lanSyncStore.importDocuments({ batchId, by, documents }));
+        return respond(r.snapshot, { added: r.added, duplicates: r.duplicates });
+      } catch (err) {
+        if (isProfileError(err)) return NextResponse.json({ ok: false, code: 'INVALID_INPUT', error: err.message }, { status: 400 });
+        throw err;
+      }
     }
 
     if (
