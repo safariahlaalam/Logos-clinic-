@@ -576,7 +576,7 @@ export function useClinicRealtimeSync() {
   );
 
   const updateAiPreferences = useCallback(
-    (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean }) =>
+    (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean }) =>
       sendMutation({ action: 'update_ai_preferences', payload }, { queueIfOffline: false }),
     [sendMutation]
   );

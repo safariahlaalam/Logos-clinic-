@@ -187,6 +187,22 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
+    // The patient (or guardian) must have agreed to the recording; the consent is logged.
+    const patientId = typeof body.patientId === 'string' ? body.patientId.slice(0, 80) : '';
+    const consentPatient = lanSnap.patients.find((p) => p.id === patientId);
+    if (!consentPatient) {
+      return NextResponse.json({ ok: false, code: 'PATIENT_REQUIRED', error: 'اختر المريض أولاً.', errorEn: 'Choose the patient first.' }, { status: 400 });
+    }
+    if (body.consent !== true) {
+      return NextResponse.json(
+        { ok: false, code: 'CONSENT_REQUIRED', error: 'سجّل موافقة المريض على تسجيل المعاينة أولاً.', errorEn: "Record the patient's consent to recording first." },
+        { status: 409 }
+      );
+    }
+    await lanSyncStore.transaction(() =>
+      lanSyncStore.recordScribeConsent(patientId, (session.displayName || session.userId || session.role).slice(0, 80))
+    );
+
     const rawLang = body.outputLanguage;
     const outputLanguage: 'en' | 'ar' | 'mixed' =
       rawLang === 'en' || rawLang === 'ar' || rawLang === 'mixed'
@@ -209,7 +225,7 @@ async function handlePOST(req: NextRequest) {
         ? rawPatient.fullName
         : typeof rawPatient.name === 'string'
           ? rawPatient.name
-          : undefined;
+          : consentPatient.fullName;
 
     const safePatient = deidentifyClinicalContext(rawPatient);
     const safeTranscript = scrubClinicalTextPii(rawTranscript, patientFullName);

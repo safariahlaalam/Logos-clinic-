@@ -37,6 +37,7 @@ import {
   AiScribeTargetSections,
   VoiceFullReportModal,
 } from '@/components/VoiceFullReportModal';
+import { applyScribeReport } from '@/lib/voice/scribe-apply';
 import {
   SmartMedicalTemplate,
   clearLocalCustomTemplates,
@@ -413,78 +414,11 @@ export function ConsultationWorkflowPanel({
     if (!r.ok) setTplError(isAr ? `تعذر حذف القالب: ${r.error ?? ''}` : r.error || 'Could not delete the template.');
   };
 
-  const handleApplyVoiceScribe = (
-    data: StructuredScribePayload,
-    selected: AiScribeTargetSections
-  ) => {
-    const nextDiagnostics = [...(visit.diagnostics || [])];
-    if (selected.diagnostics || selected.specialProcedures) {
-      (data.diagnostics || []).forEach((d, idx) => {
-        nextDiagnostics.push({
-          id: `voice-ord-${Date.now()}-${idx}`,
-          type: d.type,
-          name: d.name,
-          urgency: d.urgency || 'routine',
-        });
-      });
-    }
-
-    const nextMeds = [...(visit.prescriptions || [])];
-    if (selected.medications) {
-      (data.prescriptions || []).forEach((m, idx) => {
-        nextMeds.push({
-          id: `voice-rx-${Date.now()}-${idx}`,
-          drugName: m.drugName,
-          genericName: m.genericName,
-          dosage: m.dosage,
-          frequency: m.frequency,
-          duration: m.duration,
-          instructions: [m.route ? `[${m.route}]` : '', m.instructions]
-            .filter(Boolean)
-            .join(' '),
-        });
-      });
-    }
-
-    onChangeVisit({
-      ...visit,
-      chiefComplaint:
-        selected.history && data.chiefComplaint
-          ? data.chiefComplaint
-          : visit.chiefComplaint,
-      historyOfPresentIllness:
-        selected.history && data.historyOfPresentIllness
-          ? data.historyOfPresentIllness
-          : visit.historyOfPresentIllness,
-      examinationFindings:
-        selected.examination && data.examinationFindings
-          ? data.examinationFindings
-          : visit.examinationFindings,
-      diagnosis:
-        selected.diagnosis && data.diagnosis ? data.diagnosis : visit.diagnosis,
-      clinicalAdvice: data.clinicalAdvice || visit.clinicalAdvice,
-      vitalSigns: {
-        ...(visit.vitalSigns || {}),
-        ...(data.vitalSigns || {}),
-      },
-      diagnostics: nextDiagnostics,
-      prescriptions: nextMeds,
-      referralLetter:
-        selected.referralLetter && data.referralLetter?.referredToSpecialty
-          ? {
-              referredTo: data.referralLetter.referredToSpecialty || '',
-              reasonForReferral: data.referralLetter.reasonForReferral || '',
-              clinicalSummary: data.referralLetter.clinicalSummary || '',
-            }
-          : visit.referralLetter,
-      updatedAt: new Date().toISOString(),
-    });
-
-    if (selected.specialClinicalExams && data.specialClinicalNotes) {
-      setSpecialNotes((prev) =>
-        [prev, data.specialClinicalNotes].filter(Boolean).join('\n')
-      );
-    }
+  // The modal sends only the parts the doctor accepted (see acceptedReport).
+  const handleApplyVoiceScribe = (data: StructuredScribePayload) => {
+    const { visit: next, specialNotes: notes } = applyScribeReport(visit, data);
+    onChangeVisit(next);
+    if (notes) setSpecialNotes((prev) => [prev, notes].filter(Boolean).join('\n'));
   };
 
   const specialOrderFieldMap: Record<
@@ -1359,10 +1293,12 @@ export function ConsultationWorkflowPanel({
 
       {/* Voice Scribe Modal */}
       <VoiceFullReportModal
+        key={patient.id}
         isOpen={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
         specialtyId={clinicSettings.specialtyId}
         patientName={patient.fullName}
+        patientId={patient.id}
         onApplyStructuredData={handleApplyVoiceScribe}
       />
 

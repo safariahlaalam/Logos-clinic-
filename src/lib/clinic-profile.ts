@@ -182,12 +182,19 @@ export interface AiPreferences {
   enabled: Record<ClinicAiFeature, boolean>;
   /** Reception may use AI writing help (autotyping). Clinical AI is never offered to reception. */
   secretaryCanUseAi: boolean;
+  /**
+   * Browser speech recognition for text fields and the scribe. Off until the
+   * clinic turns it on: the browser sends audio to Google (Chrome) or
+   * Microsoft (Edge). LOGOS keeps no audio.
+   */
+  browserDictation?: boolean;
   updatedAt?: string;
 }
 
 export const DEFAULT_AI_PREFERENCES: AiPreferences = {
   enabled: { ai_autotyping: true, ai_clinical_copilot: true, ai_voice_documentation: true },
   secretaryCanUseAi: true,
+  browserDictation: false,
 };
 
 export function normalizeAiPreferences(raw: unknown, current: AiPreferences = DEFAULT_AI_PREFERENCES): AiPreferences {
@@ -199,6 +206,7 @@ export function normalizeAiPreferences(raw: unknown, current: AiPreferences = DE
   return {
     enabled,
     secretaryCanUseAi: 'secretaryCanUseAi' in r ? r.secretaryCanUseAi === true : current.secretaryCanUseAi,
+    browserDictation: 'browserDictation' in r ? r.browserDictation === true : current.browserDictation === true,
     updatedAt: new Date().toISOString(),
   };
 }

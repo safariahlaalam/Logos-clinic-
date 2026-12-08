@@ -43,6 +43,7 @@ import {
   evaluatePrescriptionSafetyGate,
 } from '@/lib/clinical-safety-gate';
 import { SpecialtyId, UiLanguage } from '@/types/logos';
+import { useVoiceInput } from '@/components/voice/DictationButton';
 
 export interface CopilotMessageItem {
   id: string;
@@ -291,6 +292,7 @@ export function DynamicClinicalCopilot({
   const isAr = language === 'ar';
   const patientKey = clinicalSnapshot?.patientId || 'general-clinic-session';
 
+  const voiceInput = useVoiceInput();
   const [isOpen, setIsOpen] = useState(embedded);
   const [expanded, setExpanded] = useState(false);
   const [animationPaused, setAnimationPaused] = useState(false);
@@ -492,6 +494,14 @@ export function DynamicClinicalCopilot({
     setVoiceError(null);
     if (isRecording) {
       stopVoiceInput();
+      return;
+    }
+    if (!voiceInput.enabled) {
+      setVoiceError(
+        isAr
+          ? 'الإملاء الصوتي موقوف في إعدادات الذكاء الاصطناعي للعيادة.'
+          : 'Voice input is switched off in the clinic AI settings.'
+      );
       return;
     }
 

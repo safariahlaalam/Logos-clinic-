@@ -7,6 +7,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ImagePlus, Trash2, Save, Sparkles, Stamp, PenLine } from 'lucide-react';
+import { DICTATION_NOTICE } from '@/lib/voice/dictation';
 import {
   CLINIC_AI_FEATURES,
   DEFAULT_AI_PREFERENCES,
@@ -27,7 +28,7 @@ interface Props {
   branding?: ClinicBranding;
   aiPreferences?: AiPreferences;
   onSaveBranding: (payload: { clinicNameAr?: string; clinicNameEn?: string; branding: Record<string, unknown> }) => Promise<MutationResult>;
-  onSaveAi: (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean }) => Promise<MutationResult>;
+  onSaveAi: (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean }) => Promise<MutationResult>;
 }
 
 type ImageKey = 'logoDataUrl' | 'stampDataUrl' | 'signatureDataUrl';
@@ -150,7 +151,7 @@ export function ClinicProfileSettings(props: Props) {
   };
 
   const ai = props.aiPreferences ?? DEFAULT_AI_PREFERENCES;
-  const saveAi = async (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean }) => {
+  const saveAi = async (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean }) => {
     setAiBusy(true);
     setAiMsg(null);
     try {
@@ -367,6 +368,19 @@ export function ClinicProfileSettings(props: Props) {
               disabled={!canManage || aiBusy}
               checked={ai.secretaryCanUseAi}
               onChange={(e) => void saveAi({ secretaryCanUseAi: e.target.checked })}
+              className="h-4 w-4 shrink-0 accent-[var(--clinic-accent)]"
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3.5 py-2.5">
+            <span>
+              <span className="block text-xs font-semibold text-[var(--clinic-ink)]">{T('الإملاء الصوتي في الحقول', 'Voice input in text fields')}</span>
+              <span className="block text-[10px] text-[var(--clinic-muted)]">{T(DICTATION_NOTICE[0], DICTATION_NOTICE[1])}</span>
+            </span>
+            <input
+              type="checkbox"
+              disabled={!canManage || aiBusy}
+              checked={ai.browserDictation === true}
+              onChange={(e) => void saveAi({ browserDictation: e.target.checked })}
               className="h-4 w-4 shrink-0 accent-[var(--clinic-accent)]"
             />
           </label>

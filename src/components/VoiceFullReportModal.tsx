@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { SpecialtyId } from '@/types/logos';
 import type { StructuredScribePayload } from '@/app/api/ai-scribe/route';
+import { useVoiceInput } from '@/components/voice/DictationButton';
+import { SCRIBE_PART_LABEL, acceptedReport, scribeParts, type ScribePart } from '@/lib/voice/scribe-apply';
 
 export interface AiScribeTargetSections {
   history: boolean;
@@ -55,6 +57,7 @@ interface VoiceFullReportModalProps {
   onClose: () => void;
   specialtyId: SpecialtyId;
   patientName: string;
+  patientId: string;
   onApplyStructuredData: (
     data: StructuredScribePayload,
     selectedSections: AiScribeTargetSections
@@ -66,8 +69,12 @@ export function VoiceFullReportModal({
   onClose,
   specialtyId,
   patientName,
+  patientId,
   onApplyStructuredData,
 }: VoiceFullReportModalProps) {
+  const voice = useVoiceInput();
+  const [consent, setConsent] = useState(false);
+  const [accepted, setAccepted] = useState<Set<ScribePart>>(new Set());
   const [sections, setSections] =
     useState<AiScribeTargetSections>(DEFAULT_SECTIONS);
   const [dictationLang, setDictationLang] = useState<'ar-IQ' | 'en-US'>('ar-IQ');
@@ -101,6 +108,14 @@ export function VoiceFullReportModal({
     if (recording && recognitionRef.current) {
       recognitionRef.current.stop();
       setRecording(false);
+      return;
+    }
+    if (!consent) {
+      setErrorMsg('سجّل موافقة المريض على تسجيل المعاينة أولاً.');
+      return;
+    }
+    if (!voice.enabled) {
+      setErrorMsg('الإملاء الصوتي موقوف في إعدادات الذكاء الاصطناعي للعيادة. يمكنك كتابة أو لصق النص أدناه.');
       return;
     }
 
@@ -157,6 +172,8 @@ export function VoiceFullReportModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           transcript,
+          patientId,
+          consent,
           specialtyId,
           outputLanguage,
           requestedSections: sections,
@@ -171,6 +188,7 @@ export function VoiceFullReportModal({
       setAiNotice(json.aiUnavailable?.message ?? null);
       setReviewDraft(json.report as StructuredScribePayload);
       setRxVerified({});
+      setAccepted(new Set());
     } catch {
       setErrorMsg('تعذر الاتصال بخدمة التحليل الصوتي.');
     } finally {
@@ -180,17 +198,11 @@ export function VoiceFullReportModal({
 
   const handleConfirmAndApply = () => {
     if (!reviewDraft) return;
-    // Only include medications explicitly verified by the physician
-    const approvedMeds = (reviewDraft.prescriptions || []).filter(
-      (_, idx) => rxVerified[idx] === true
-    );
-    onApplyStructuredData(
-      {
-        ...reviewDraft,
-        prescriptions: approvedMeds,
-      },
-      sections
-    );
+    // Only accepted parts, and only medicines the doctor ticked one by one.
+    const verified = new Set(Object.keys(rxVerified).filter((k) => rxVerified[Number(k)]).map(Number));
+    const parts = new Set(accepted);
+    if (verified.size) parts.add('medications');
+    onApplyStructuredData(acceptedReport(reviewDraft, parts, verified), sections);
     setReviewDraft(null);
     onClose();
   };
@@ -206,6 +218,7 @@ export function VoiceFullReportModal({
     { key: 'referralLetter', label: 'الإحالة (Referral)' },
   ];
 
+  const anythingAccepted = accepted.size > 0 || Object.values(rxVerified).some(Boolean);
   const hasUnverifiedMeds =
     (reviewDraft?.prescriptions?.length || 0) > 0 &&
     reviewDraft!.prescriptions.some((_, idx) => !rxVerified[idx]);
@@ -289,6 +302,17 @@ export function VoiceFullReportModal({
                   ))}
                 </div>
               </div>
+
+              <label className="flex items-start gap-2 rounded-2xl border border-clinic-border bg-clinic-subtle/40 p-3 text-xs font-bold text-clinic-ink">
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-teal-600" />
+                <span>
+                  وافق المريض (أو وليّ أمره) على تسجيل هذه المعاينة وتحويلها إلى مسودة ملاحظة. تُسجَّل الموافقة باسمك ووقتها.
+                  <span className="mt-1 block text-[10px] font-normal text-clinic-secondary">
+                    لا يُحفظ أي تسجيل صوتي. يُحذف اسم المريض ورقم هاتفه من النص قبل إرساله للتحليل. لا يُضاف شيء إلى الملف قبل أن تقبل كل جزء.
+                    {!voice.enabled && ' الميكروفون موقوف في إعدادات العيادة؛ يمكن كتابة النص أو لصقه.'}
+                  </span>
+                </span>
+              </label>
 
               {/* Dictation Area */}
               <div className="space-y-2">
@@ -382,6 +406,34 @@ export function VoiceFullReportModal({
                   ))}
                 </div>
               )}
+
+              {/* Accept each part separately */}
+              <div className="space-y-1.5 rounded-2xl border border-clinic-border bg-clinic-card p-3.5 text-xs">
+                <div className="font-extrabold text-clinic-ink">اختر ما يُضاف إلى ملف المريض (لا شيء يُضاف دون قبولك):</div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {scribeParts(reviewDraft).filter((p) => p !== 'medications').map((p) => (
+                    <label key={p} className="flex items-center gap-2 rounded-lg bg-clinic-subtle/50 px-2.5 py-1.5 font-bold text-clinic-ink">
+                      <input
+                        type="checkbox"
+                        checked={accepted.has(p)}
+                        onChange={(e) =>
+                          setAccepted((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(p);
+                            else next.delete(p);
+                            return next;
+                          })
+                        }
+                        className="h-4 w-4 accent-teal-600"
+                      />
+                      <span>قبول: {SCRIBE_PART_LABEL[p][0]}</span>
+                    </label>
+                  ))}
+                </div>
+                {reviewDraft.prescriptions.length > 0 && (
+                  <p className="text-[11px] text-clinic-secondary">الأدوية تُقبل كلٌّ على حدة في الجدول أدناه، ثم تمر بمراجعة النقاط الـ11 قبل التوقيع.</p>
+                )}
+              </div>
 
               {/* Editable Structured Clinical Fields */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -540,7 +592,7 @@ export function VoiceFullReportModal({
           {!reviewDraft ? (
             <button
               type="button"
-              disabled={loading || !transcript.trim()}
+              disabled={loading || !transcript.trim() || !consent}
               onClick={handleAnalyzeToReview}
               className="logos-btn-primary rounded-xl px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
             >
@@ -550,13 +602,14 @@ export function VoiceFullReportModal({
             <button
               type="button"
               onClick={handleConfirmAndApply}
-              className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold"
+              disabled={!anythingAccepted}
+              className="logos-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>
                 {hasUnverifiedMeds
-                  ? 'اعتماد الأقسام (تجاهل الأدوية غير المؤشرة)'
-                  : 'اعتماد وإدراج البيانات في ملف المريض'}
+                  ? 'إضافة الأجزاء المقبولة (دون الأدوية غير المؤشرة)'
+                  : 'إضافة الأجزاء المقبولة إلى ملف المريض'}
               </span>
             </button>
           )}

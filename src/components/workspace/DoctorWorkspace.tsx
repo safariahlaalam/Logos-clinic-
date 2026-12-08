@@ -61,6 +61,7 @@ import {
 } from '@/lib/rbac';
 import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
+import { DictationButton, VoiceInputProvider } from '@/components/voice/DictationButton';
 import { DocumentImport } from '@/components/import/DocumentImport';
 import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettings';
 import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSettings';
@@ -1285,6 +1286,7 @@ export function DoctorReceptionWorkspace() {
   );
 
   return (
+    <VoiceInputProvider enabled={snapshot?.aiPreferences?.browserDictation === true} initialLang={isAr ? 'ar-IQ' : 'en-US'}>
     <div
       dir={isAr ? 'rtl' : 'ltr'}
       className="flex min-h-screen bg-[var(--clinic-bg)] text-[var(--clinic-ink)]"
@@ -1983,7 +1985,10 @@ export function DoctorReceptionWorkspace() {
                           />
                         </label>
                         <label className="block text-xs font-bold text-[var(--clinic-secondary)] sm:col-span-2">
-                          {isAr ? 'ملاحظة للمراجعة' : 'Follow-up note'}
+                          <span className="flex items-center gap-1">
+                            {isAr ? 'ملاحظة للمراجعة' : 'Follow-up note'}
+                            <DictationButton value={finishFollowUp.note} onChange={(note) => setFinishFollowUp({ ...finishFollowUp, note: note.slice(0, 200) })} disabled={!finishFollowUp.date} />
+                          </span>
                           <input
                             type="text"
                             value={finishFollowUp.note}
@@ -2592,16 +2597,19 @@ export function DoctorReceptionWorkspace() {
                       </div>
                     </div>
 
-                    <input
-                      required
-                      type="text"
-                      value={quickForm.fullName}
-                      onChange={(e) =>
-                        setQuickForm({ ...quickForm, fullName: e.target.value })
-                      }
-                      placeholder={isAr ? 'الاسم الكامل للمريض *' : 'Patient Full Name *'}
-                      className="logos-input w-full text-xs"
-                    />
+                    <div className="relative">
+                      <input
+                        required
+                        type="text"
+                        value={quickForm.fullName}
+                        onChange={(e) =>
+                          setQuickForm({ ...quickForm, fullName: e.target.value })
+                        }
+                        placeholder={isAr ? 'الاسم الكامل للمريض *' : 'Patient Full Name *'}
+                        className="logos-input w-full text-xs"
+                      />
+                      <DictationButton value={quickForm.fullName} onChange={(v) => setQuickForm((f) => ({ ...f, fullName: v }))} className="absolute end-1 top-1" />
+                    </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -2656,6 +2664,8 @@ export function DoctorReceptionWorkspace() {
                       }}
                     />
 
+                    <div className="relative">
+                    <DictationButton value={quickForm.allergies} onChange={(v) => setQuickForm((f) => ({ ...f, allergies: v }))} className="absolute end-1 top-1 z-10" />
                     <input
                       type="text"
                       value={quickForm.allergies}
@@ -2669,6 +2679,7 @@ export function DoctorReceptionWorkspace() {
                       }
                       className="logos-input w-full text-xs"
                     />
+                    </div>
 
                     <label className="flex items-center gap-2 text-[11px] font-semibold text-[var(--clinic-secondary)]">
                       <input
@@ -2875,6 +2886,7 @@ export function DoctorReceptionWorkspace() {
         </div>
       )}
     </div>
+    </VoiceInputProvider>
   );
 }
 

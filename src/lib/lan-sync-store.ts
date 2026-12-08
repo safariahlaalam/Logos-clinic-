@@ -338,6 +338,16 @@ export interface ClinicSyncSnapshot {
   labResults?: LabResult[];
   /** Physician sign-offs of the paediatric dose table (not patient data). */
   doseSignOffs?: DoseSignOff[];
+  /** Patients' consent to a recorded consultation for the scribe (clinical data). */
+  scribeConsents?: ScribeConsent[];
+}
+
+export interface ScribeConsent {
+  id: string;
+  patientId: string;
+  /** Who confirmed the consent. */
+  by: string;
+  at: string; // ISO
 }
 
 /**
@@ -367,6 +377,7 @@ export function sanitizeSnapshotForRole(
     encounters: canReadClinical ? snapshot.encounters : {},
     visits: canReadClinical ? snapshot.visits : [],
     labResults: canReadClinical ? snapshot.labResults : [],
+    scribeConsents: canReadClinical ? snapshot.scribeConsents : [],
     expenses: canViewFinances ? snapshot.expenses : [],
     staffPayroll: canViewFinances ? snapshot.staffPayroll : [],
     invoices: !canBill
@@ -1093,6 +1104,13 @@ class LanSyncStoreManager {
   }
 
   /** Marks a lab result as entered in error. It stays in the record with the reason. */
+  /** Records that the patient agreed to the consultation being recorded for the scribe. */
+  public recordScribeConsent(patientId: string, by: string): ClinicSyncSnapshot {
+    if (!this.snapshot.patients.some((p) => p.id === patientId)) throw new VisitError('NOT_FOUND', 'Patient not found.');
+    const entry: ScribeConsent = { id: `consent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, patientId, by: by.slice(0, 80), at: new Date().toISOString() };
+    return this.commit({ ...this.snapshot, scribeConsents: [...(this.snapshot.scribeConsents ?? []), entry].slice(-5000) });
+  }
+
   /** A physician signs off the current version of a dose table entry. Input from normalizeSignOff. */
   public signOffDoseEntry(input: { entryId: string; checkedAgainst: string }, by: string): ClinicSyncSnapshot {
     const entry = DOSE_TABLE.find((e) => e.id === input.entryId);

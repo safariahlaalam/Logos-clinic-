@@ -22,6 +22,7 @@ import {
   searchTerminologyLibrary,
 } from '@/lib/terminology/library';
 import { SpecialtyId } from '@/types/logos';
+import { DictationButton } from '@/components/voice/DictationButton';
 
 export interface SmartAutocompleteInputProps {
   field: TypeaheadField;
@@ -266,7 +267,10 @@ export function SmartAutocompleteInput({
     <div ref={containerRef} className={`relative w-full ${className}`}>
       {label && (
         <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-clinic-secondary">
-          <span>{label}</span>
+          <span className="flex items-center gap-1">
+            <span>{label}</span>
+            <DictationButton value={value} onChange={onChange} multiline={multiline} disabled={disabled} />
+          </span>
           {aiLoading && (
             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-clinic-accent">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -327,6 +331,10 @@ export function SmartAutocompleteInput({
           />
         )}
       </div>
+
+      {!label && (
+        <DictationButton value={value} onChange={onChange} multiline={multiline} disabled={disabled} className="absolute end-1 top-1 z-20 rounded-md bg-[var(--clinic-card)]/80" />
+      )}
 
       {/* Dropdown Suggestions */}
       {showDropdown && (
