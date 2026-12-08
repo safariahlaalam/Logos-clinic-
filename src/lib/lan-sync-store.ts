@@ -68,6 +68,7 @@ import {
   type FollowUpInput,
   type RecallRules,
 } from '@/lib/retention/recall';
+import { phoneKey } from '@/lib/whatsapp/outbox-rules';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -1149,6 +1150,36 @@ class LanSyncStoreManager {
   public setServiceItemUse(use: ServiceItemUse): ClinicSyncSnapshot {
     if (!(this.snapshot.services ?? []).some((s) => s.id === use.serviceId)) throw new InventoryError('NOT_FOUND', 'Service not found.');
     return this.commit({ ...this.snapshot, inventory: setServiceUse(this.inv, use) });
+  }
+
+  /* ------------------------------ WhatsApp consent ------------------------------ */
+
+  /**
+   * Sets WhatsApp consent in the patient file for one patient, or for every
+   * patient with this number (a STOP / START reply). Returns how many changed.
+   */
+  public setWhatsAppConsent(input: { patientId?: string; phone?: string; consent: boolean; source: 'reply' | 'staff' }): {
+    snapshot: ClinicSyncSnapshot;
+    changed: number;
+  } {
+    const key = input.phone ? phoneKey(input.phone) : '';
+    const hit = (p: UnifiedPatient) => (input.patientId ? p.id === input.patientId : !!key && phoneKey(p.phone) === key);
+    const targets = this.snapshot.patients.filter((p) => hit(p) && p.whatsappConsent !== input.consent);
+    if (targets.length === 0) return { snapshot: this.snapshot, changed: 0 };
+    const now = new Date().toISOString();
+    const ids = new Set(targets.map((p) => p.id));
+    const names = targets.map((p) => p.fullName).join('، ');
+    const how = input.source === 'reply' ? (input.consent ? 'START' : 'STOP') : 'staff';
+    const snapshot = this.commit({
+      ...this.snapshot,
+      patients: this.snapshot.patients.map((p) => (ids.has(p.id) ? { ...p, whatsappConsent: input.consent, updatedAt: now } : p)),
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'patient',
+        messageAr: input.consent ? `تفعيل رسائل واتساب: ${names} (${how})` : `إيقاف رسائل واتساب: ${names} (${how})`,
+        messageEn: input.consent ? `WhatsApp messages on: ${names} (${how})` : `WhatsApp messages off: ${names} (${how})`,
+      }),
+    });
+    return { snapshot, changed: targets.length };
   }
 
   /* ------------------------------ recall ------------------------------ */

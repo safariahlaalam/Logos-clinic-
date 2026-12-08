@@ -162,6 +162,8 @@ export function DoctorReceptionWorkspace() {
     session,
     connectionState,
     pendingCount,
+    offlineRejected,
+    dismissOfflineRejected,
     lastError,
     storage,
     clearError,
@@ -914,7 +916,7 @@ export function DoctorReceptionWorkspace() {
               }`}
             >
               <MessageSquare className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'تذكيرات واتساب' : 'WhatsApp Reminders'}</span>
+              <span>{isAr ? 'مركز واتساب' : 'WhatsApp centre'}</span>
             </button>
           )}
 
@@ -1304,6 +1306,53 @@ export function DoctorReceptionWorkspace() {
           <div className="mb-3 empty:hidden">
             <UsageAlertBanner isAr={isAr} onOpenUsage={section === 'settings' ? undefined : () => setSection('settings')} />
           </div>
+          {offlineRejected.length > 0 && (
+            <div
+              role="alert"
+              className="mb-3 space-y-2 rounded-2xl border border-[color-mix(in_srgb,var(--alert-critical)_35%,transparent)] bg-[var(--alert-danger-soft)] p-3 text-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 font-extrabold text-[var(--alert-critical)]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {isAr
+                      ? 'تغييرات حُفظت أثناء انقطاع الاتصال ورفضها الخادم عند عودته. لم تُسجَّل، يرجى معالجتها يدوياً:'
+                      : 'Changes saved while offline were refused when the connection came back. They were not recorded; please handle them by hand:'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissOfflineRejected()}
+                  className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]"
+                >
+                  {isAr ? 'إخفاء الكل' : 'Dismiss all'}
+                </button>
+              </div>
+              <ul className="space-y-1">
+                {offlineRejected.map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--clinic-card)] px-2.5 py-1.5">
+                    <span className="text-[var(--clinic-ink)]">
+                      <span className="font-bold">{r.what[isAr ? 0 : 1]}</span>
+                      {' · '}
+                      {r.action === 'register_and_book'
+                        ? bookingRejectMessage(r.code, isAr)
+                        : r.code === 'FORBIDDEN'
+                          ? isAr ? 'لا توجد صلاحية.' : 'No permission.'
+                          : r.error || (isAr ? 'رُفض التغيير.' : 'The change was refused.')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => dismissOfflineRejected(r.id)}
+                      aria-label={isAr ? 'إخفاء' : 'Dismiss'}
+                      className="rounded p-1 text-[var(--clinic-muted)] hover:bg-[var(--clinic-subtle)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
               <SubscriptionUsagePanel isAr={isAr} />

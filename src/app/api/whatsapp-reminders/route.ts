@@ -176,6 +176,15 @@ async function handlePOST(req: NextRequest) {
           ? (body.groups as PatientGroupTag[])
           : undefined,
       });
+      // The patient file holds the same consent; keep both in step.
+      await lanSyncStore.transaction(() =>
+        lanSyncStore.setWhatsAppConsent({
+          patientId: body.patientId ? String(body.patientId) : undefined,
+          phone: body.patientId ? undefined : String(body.phone || ''),
+          consent: Boolean(body.consentOptIn),
+          source: 'staff',
+        })
+      );
       return NextResponse.json({
         ok: true,
         preference: pref,
@@ -201,6 +210,7 @@ async function handlePOST(req: NextRequest) {
         bypassDuplicateCheck: action === 'send_individual',
         reason: body.reason ? String(body.reason) : undefined,
         queuePosition: body.queuePosition ? String(body.queuePosition) : undefined,
+        purpose: body.purpose === 'recall' ? 'recall' : undefined,
       });
 
       return NextResponse.json({

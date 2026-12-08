@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MAX_REJECTIONS, describeQueued, replayOutcome, type OfflineRejection } from '@/lib/sync/offline-replay';
 import type { ImportedPatientInput } from '@/lib/import/normalize';
 import type {
   ClinicalEncounterDraft,
@@ -29,6 +30,7 @@ interface QueuedMutation {
 
 const SNAPSHOT_CACHE_KEY = 'logos_realtime_snapshot_cache_v2';
 const OFFLINE_QUEUE_KEY = 'logos_realtime_offline_queue_v2';
+const OFFLINE_REJECTED_KEY = 'logos_realtime_offline_rejected_v1';
 
 export function useClinicRealtimeSync() {
   const [snapshot, setSnapshot] = useState<ClinicSyncSnapshot | null>(null);
@@ -44,6 +46,8 @@ export function useClinicRealtimeSync() {
     useState<SyncConnectionState>('reconnecting');
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [lastError, setLastError] = useState<string | null>(null);
+  // Changes saved offline that the server refused when they were replayed.
+  const [offlineRejected, setOfflineRejected] = useState<OfflineRejection[]>([]);
   // Where the server keeps data: clinic PC (with cloud backup status) or the read-only cloud copy.
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const versionRef = useRef<number | undefined>(undefined);
@@ -102,34 +106,84 @@ export function useClinicRealtimeSync() {
     }
   }, [persistSnapshotLocally]);
 
+  const saveRejected = useCallback((items: OfflineRejection[]) => {
+    const kept = items.slice(0, MAX_REJECTIONS);
+    setOfflineRejected(kept);
+    try {
+      localStorage.setItem(OFFLINE_REJECTED_KEY, JSON.stringify(kept));
+    } catch {
+      // Ignore quota errors
+    }
+  }, []);
+
+  const dismissOfflineRejected = useCallback(
+    (id?: string) => {
+      let current: OfflineRejection[] = [];
+      try {
+        current = JSON.parse(localStorage.getItem(OFFLINE_REJECTED_KEY) || '[]') as OfflineRejection[];
+      } catch {
+        current = [];
+      }
+      saveRejected(id ? current.filter((r) => r.id !== id) : []);
+    },
+    [saveRejected]
+  );
+
   const flushOfflineQueue = useCallback(async () => {
     const queue = readOfflineQueue();
     if (queue.length === 0) return;
 
     const remaining: QueuedMutation[] = [];
+    const rejected: OfflineRejection[] = [];
     for (const item of queue) {
+      let status: number | null = null;
+      let data: { snapshot?: ClinicSyncSnapshot; code?: unknown; error?: unknown } = {};
       try {
         const res = await fetch('/api/local-sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(item.body),
         });
-        if (!res.ok && res.status !== 409) {
-          remaining.push(item);
-        } else {
-          const data = await res.json();
-          if (data.snapshot) persistSnapshotLocally(data.snapshot);
-        }
+        status = res.status;
+        data = await res.json().catch(() => ({}));
       } catch {
-        remaining.push(item);
+        status = null;
+      }
+      if (data.snapshot) persistSnapshotLocally(data.snapshot);
+      const outcome = replayOutcome(status);
+      if (outcome === 'retry') remaining.push(item);
+      if (outcome === 'rejected') {
+        // Retrying will not help (slot taken, clinic closed, no permission): tell staff instead of losing it quietly.
+        rejected.push({
+          id: item.id,
+          action: String(item.body.action ?? ''),
+          what: describeQueued(item.body),
+          code: typeof data.code === 'string' ? data.code : undefined,
+          error: typeof data.error === 'string' ? data.error : undefined,
+          savedAt: item.createdAt,
+        });
       }
     }
     writeOfflineQueue(remaining);
-  }, [persistSnapshotLocally, readOfflineQueue, writeOfflineQueue]);
+    if (rejected.length > 0) {
+      let current: OfflineRejection[] = [];
+      try {
+        current = JSON.parse(localStorage.getItem(OFFLINE_REJECTED_KEY) || '[]') as OfflineRejection[];
+      } catch {
+        current = [];
+      }
+      saveRejected([...rejected, ...current]);
+    }
+  }, [persistSnapshotLocally, readOfflineQueue, writeOfflineQueue, saveRejected]);
 
   // Initial load + SSE real-time subscription
   useEffect(() => {
     setPendingCount(readOfflineQueue().length);
+    try {
+      setOfflineRejected(JSON.parse(localStorage.getItem(OFFLINE_REJECTED_KEY) || '[]') as OfflineRejection[]);
+    } catch {
+      // Ignore
+    }
     void fetchInitialState();
 
     let eventSource: EventSource | null = null;
@@ -554,6 +608,8 @@ export function useClinicRealtimeSync() {
     session,
     connectionState,
     pendingCount,
+    offlineRejected,
+    dismissOfflineRejected,
     lastError,
     storage,
     clearError: () => setLastError(null),

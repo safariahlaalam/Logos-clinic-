@@ -53,6 +53,7 @@ export interface RecallPanelProps {
     customMessage: string;
     language: 'ar' | 'en';
     reason: string;
+    purpose: 'recall';
   }) => Promise<{ ok?: boolean; error?: string; record?: { status?: string; deliveryMode?: string } }>;
 }
 
@@ -132,6 +133,7 @@ export function RecallPanel(props: RecallPanelProps) {
       customMessage: text,
       language: lang,
       reason: 'recall',
+      purpose: 'recall',
     });
     const status = r.record?.status;
     const attempt = () =>

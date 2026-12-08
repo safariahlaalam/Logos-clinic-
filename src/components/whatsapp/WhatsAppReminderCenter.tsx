@@ -28,6 +28,7 @@ import type {
   TemplateLang,
   TemplateVariables,
   WeekdayIndex,
+  WhatsAppDeliveryRecord,
   WhatsAppDeliveryStatus,
   WhatsAppEventTrigger,
   WhatsAppMessageTemplate,
@@ -111,6 +112,40 @@ const STATUS_BADGE: Record<
   },
 };
 
+type OutboxKind = 'reminder' | 'change' | 'queue' | 'recall' | 'manual';
+
+const KIND_LABEL: Record<OutboxKind, [string, string]> = {
+  reminder: ['تذكير', 'Reminder'],
+  change: ['تغيير موعد', 'Appointment change'],
+  queue: ['الطابور', 'Queue update'],
+  recall: ['استدعاء', 'Recall'],
+  manual: ['يدوية', 'Manual'],
+};
+
+/** One outbox, several reasons: what each message was for. */
+function outboxKind(rec: WhatsAppDeliveryRecord): OutboxKind {
+  if (rec.purpose === 'recall') return 'recall';
+  if (rec.ruleId || rec.trigger === 'appointment_approaching') return 'reminder';
+  if (['appointment_postponed', 'appointment_rescheduled', 'time_changed', 'schedule_changed'].includes(rec.trigger)) return 'change';
+  if (rec.trigger === 'queue_update') return 'queue';
+  return 'manual';
+}
+
+/** Plain words for the errors staff can act on. */
+const ERROR_TEXT: Record<string, [string, string]> = {
+  CLOUD_API_NOT_CONFIGURED: ['الإرسال التلقائي غير مفعّل. أرسلها بنفسك عبر رابط wa.me.', 'Automatic sending is not set up. Send it yourself with the wa.me link.'],
+  WHATSAPP_UNITS_EXHAUSTED: ['نفد رصيد رسائل واتساب. لم تُرسل الرسالة ولم يُخصم شيء.', 'No WhatsApp units left. Nothing was sent or charged.'],
+  WALLET_UNAVAILABLE: ['تعذر الوصول إلى المحفظة. لم تُرسل الرسالة ولم يُخصم شيء.', 'The wallet could not be reached. Nothing was sent or charged.'],
+  INVALID_PHONE: ['رقم الهاتف غير صالح.', 'The phone number is not valid.'],
+  NETWORK_ERROR: ['انقطع الاتصال. ستُعاد المحاولة تلقائياً.', 'Connection lost. It will be retried automatically.'],
+};
+
+const MODE_LABEL: Record<WhatsAppDeliveryRecord['deliveryMode'], [string, string]> = {
+  cloud_template: ['قالب معتمد (يُخصم من الرصيد)', 'Approved template (uses units)'],
+  cloud_text: ['رسالة نصية', 'Text message'],
+  fallback_manual: ['إرسال يدوي', 'Manual send'],
+};
+
 export function WhatsAppReminderCenter({
   appointments,
   language = 'ar',
@@ -124,6 +159,7 @@ export function WhatsAppReminderCenter({
   const [historyFilter, setHistoryFilter] = useState<'all' | 'failed' | 'sent'>(
     'all'
   );
+  const [kindFilter, setKindFilter] = useState<OutboxKind | 'all'>('all');
 
   // Rule Editor State
   const [ruleName, setRuleName] = useState('');
@@ -165,16 +201,22 @@ export function WhatsAppReminderCenter({
   }, [wa.deliveries, wa.rules]);
 
   const filteredDeliveries = useMemo(() => {
+    const byKind = kindFilter === 'all' ? wa.deliveries : wa.deliveries.filter((d) => outboxKind(d) === kindFilter);
     if (historyFilter === 'failed') {
-      return wa.deliveries.filter((d) => d.status === 'failed');
+      return byKind.filter((d) => d.status === 'failed');
     }
     if (historyFilter === 'sent') {
-      return wa.deliveries.filter((d) =>
+      return byKind.filter((d) =>
         ['sent', 'delivered', 'read'].includes(d.status)
       );
     }
-    return wa.deliveries;
-  }, [wa.deliveries, historyFilter]);
+    return byKind;
+  }, [wa.deliveries, historyFilter, kindFilter]);
+  const kindCounts = useMemo(() => {
+    const c: Record<OutboxKind, number> = { reminder: 0, change: 0, queue: 0, recall: 0, manual: 0 };
+    for (const d of wa.deliveries) c[outboxKind(d)] += 1;
+    return c;
+  }, [wa.deliveries]);
 
   const activeSelectedAppointment = useMemo(
     () =>
@@ -1165,7 +1207,37 @@ export function WhatsAppReminderCenter({
       {/* TAB 4: DELIVERY MANAGEMENT, RETRIES & SCHEDULER LOGS */}
       {tab === 'history' && (
         <div className="space-y-4">
+          <div className="logos-card space-y-1 p-4 text-[11px] text-[var(--clinic-secondary)]">
+            <p className="text-xs font-extrabold text-[var(--clinic-ink)]">
+              {isAr ? 'صندوق الرسائل الموحّد' : 'One outbox'}
+            </p>
+            <p>
+              {isAr
+                ? 'كل رسائل العيادة هنا: التذكيرات، وإشعارات تغيير المواعيد، والاستدعاء، والرسائل اليدوية. القوالب المعتمدة تُخصم من رصيد واتساب عند قبولها فقط، ولا يُخصم شيء عند الفشل. من أرسل "إيقاف" لا تصله أي رسالة حتى يرسل "تفعيل".'
+                : 'Every clinic message is here: reminders, appointment changes, recalls and manual messages. Approved templates use WhatsApp units only when accepted; nothing is charged on failure. Anyone who replied STOP gets nothing until they reply START.'}
+            </p>
+            <p>
+              {isAr
+                ? 'يستطيع المرضى الحجز بأنفسهم بإرسال "حجز" إلى رقم العيادة: تُعرض عليهم أقرب المواعيد الفارغة من جدول العيادة، ويظهر الحجز مباشرة في الاستقبال. "موعدي" يعرض موعدهم، و"إلغاء" يلغيه بعد التأكيد.'
+                : 'Patients can book themselves by sending "book" to the clinic number: they are offered the next free slots from the clinic schedule and the booking appears in reception at once. "my booking" shows it and "cancel" cancels it after confirmation.'}
+            </p>
+          </div>
           <div className="logos-card p-4">
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              {(['all', 'reminder', 'change', 'recall', 'queue', 'manual'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setKindFilter(k)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    kindFilter === k ? 'logos-btn-primary' : 'bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]'
+                  }`}
+                >
+                  {k === 'all' ? (isAr ? 'كل الأنواع' : 'All kinds') : KIND_LABEL[k][isAr ? 0 : 1]}
+                  {k !== 'all' && <span className="ms-1 opacity-70">{kindCounts[k]}</span>}
+                </button>
+              ))}
+            </div>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 {(['all', 'sent', 'failed'] as const).map((f) => (
@@ -1240,8 +1312,11 @@ export function WhatsAppReminderCenter({
                           >
                             {isAr ? st.ar : st.en}
                           </span>
-                          <span className="rounded bg-[var(--clinic-card)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--clinic-muted)]">
-                            {rec.deliveryMode}
+                          <span className="rounded bg-[var(--clinic-card)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--clinic-secondary)]">
+                            {KIND_LABEL[outboxKind(rec)][isAr ? 0 : 1]}
+                          </span>
+                          <span className="rounded bg-[var(--clinic-card)] px-1.5 py-0.5 text-[10px] text-[var(--clinic-muted)]">
+                            {MODE_LABEL[rec.deliveryMode]?.[isAr ? 0 : 1] ?? rec.deliveryMode}
                           </span>
                         </div>
                         <p className="line-clamp-2 text-[11px] text-[var(--clinic-secondary)]">
@@ -1249,8 +1324,9 @@ export function WhatsAppReminderCenter({
                         </p>
                         {rec.errorMessage && (
                           <p className="text-[11px] font-semibold text-[var(--alert-critical)]">
-                            {rec.errorCode ? `[${rec.errorCode}] ` : ''}
-                            {rec.errorMessage}
+                            {rec.errorCode && ERROR_TEXT[rec.errorCode]
+                              ? ERROR_TEXT[rec.errorCode][isAr ? 0 : 1]
+                              : `${rec.errorCode ? `[${rec.errorCode}] ` : ''}${rec.errorMessage}`}
                           </p>
                         )}
                       </div>

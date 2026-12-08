@@ -6,6 +6,16 @@ import {
 import { UsageExhaustedError, beginWhatsAppTemplateCharge } from '@/lib/wallet/usage-gate';
 import { whatsappTemplateUnits } from '@/lib/wallet/unit-rates';
 import type { Charge } from '@/lib/wallet/gate-core';
+import { lanSyncStore } from '@/lib/lan-sync-store';
+import { nextDeliveryStatus, phoneKey, resolveConsent } from '@/lib/whatsapp/outbox-rules';
+
+/** The clinic patient file's WhatsApp consent for this person, if they are a patient. */
+function clinicPatientConsent(patientId: string | undefined, phone: string): boolean | undefined {
+  const key = phoneKey(phone);
+  const patients = lanSyncStore.getSnapshot().patients;
+  const p = (patientId && patients.find((x) => x.id === patientId)) || (key ? patients.find((x) => phoneKey(x.phone) === key) : undefined);
+  return p ? p.whatsappConsent : undefined;
+}
 
 export type ReminderUnit = 'minutes' | 'hours' | 'days';
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun ... 6 = Sat
@@ -127,6 +137,8 @@ export interface WhatsAppDeliveryRecord {
   createdAt: string;
   updatedAt: string;
   nextRetryAt?: string;
+  /** Why it was sent, when the trigger alone does not say (a patient recall). */
+  purpose?: 'recall';
 }
 
 export interface WhatsAppScheduleRunLog {
@@ -687,11 +699,14 @@ class WhatsAppReminderStore {
     const target = this.state.deliveries.find((d) => d.wamid === params.wamid);
     if (!target) return false;
 
-    target.status = params.status;
+    // Webhooks can arrive out of order; a status never moves backwards.
+    const next = nextDeliveryStatus(target.status, params.status);
+    if (next === target.status) return true;
+    target.status = next;
     target.updatedAt = new Date().toISOString();
-    if (params.errorCode) target.errorCode = params.errorCode;
-    if (params.errorMessage) target.errorMessage = params.errorMessage;
-    if (params.status === 'failed' && target.attempts < target.maxAttempts) {
+    if (next === 'failed' && params.errorCode) target.errorCode = params.errorCode;
+    if (next === 'failed' && params.errorMessage) target.errorMessage = params.errorMessage;
+    if (next === 'failed' && target.attempts < target.maxAttempts) {
       target.nextRetryAt = new Date(Date.now() + 5 * 60_000).toISOString();
     }
 
@@ -764,7 +779,9 @@ class WhatsAppReminderStore {
     bypassDuplicateCheck?: boolean;
     reason?: string;
     queuePosition?: string;
+    purpose?: 'recall';
   }): Promise<{ record: WhatsAppDeliveryRecord; skippedDuplicate?: boolean }> {
+    const purpose = params.purpose ? { purpose: params.purpose } : {};
     const normPhone = normalizeWhatsAppPhone(params.patientPhone);
     const pref = this.getPatientPreference(normPhone, params.patientId);
     const lang: TemplateLang =
@@ -823,11 +840,13 @@ class WhatsAppReminderStore {
 
     const now = new Date().toISOString();
 
-    // Enforce patient consent preference (opt-out blocks automated delivery)
-    const isConsented =
-      pref !== undefined
-        ? pref.consentOptIn
-        : params.explicitConsent !== false;
+    // One consent rule for every message: a "no" in the patient file, the
+    // preference list (STOP reply) or from the caller blocks it.
+    const isConsented = resolveConsent({
+      patientConsent: clinicPatientConsent(params.patientId, normPhone),
+      preferenceConsent: pref?.consentOptIn,
+      explicit: params.explicitConsent,
+    });
 
     if (!isConsented) {
       const skipped: WhatsAppDeliveryRecord = {
@@ -849,6 +868,7 @@ class WhatsAppReminderStore {
         attempts: 0,
         maxAttempts: 3,
         errorMessage: 'Patient opted out of WhatsApp communications.',
+        ...purpose,
         waMeFallbackUrl,
         createdAt: now,
         updatedAt: now,
@@ -897,6 +917,7 @@ class WhatsAppReminderStore {
         waMeFallbackUrl: '',
         createdAt: now,
         updatedAt: now,
+        ...purpose,
       };
       this.recordExternalDelivery(held);
       return { record: held };
@@ -904,7 +925,7 @@ class WhatsAppReminderStore {
     // Profile is complete now: the real attempt replaces any held record.
     this.state.deliveries = this.state.deliveries.filter((d) => !isHeldForKey(d));
 
-    const delivery = await this.executeCloudSend({
+    const sent = await this.executeCloudSend({
       idempotencyKey,
       appointmentId: params.appointmentId,
       patientId: params.patientId,
@@ -920,6 +941,7 @@ class WhatsAppReminderStore {
       waMeFallbackUrl,
       hasCustomText: Boolean(params.customMessage?.trim()),
     });
+    const delivery: WhatsAppDeliveryRecord = { ...sent, ...purpose };
 
     this.recordExternalDelivery(delivery);
     return { record: delivery };
@@ -973,6 +995,7 @@ class WhatsAppReminderStore {
       waMeFallbackUrl: input.waMeFallbackUrl,
       createdAt: input.existingRecord?.createdAt || now,
       updatedAt: now,
+      ...(input.existingRecord?.purpose ? { purpose: input.existingRecord.purpose } : {}),
     };
 
     if (!input.toPhone || input.toPhone.length < 10) {

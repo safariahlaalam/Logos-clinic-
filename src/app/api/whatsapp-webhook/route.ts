@@ -1,12 +1,9 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { processIncomingWhatsAppBookingMessage } from '@/lib/booking-engine';
-import {
-  dispatchBookingOutboundActions,
-  getPatientBookingSession,
-  resolveClinicByPhoneNumberId,
-  savePatientBookingSession,
-} from '@/lib/booking-store';
+import { resolveClinicByPhoneNumberId } from '@/lib/booking-store';
+import { lanSyncStore } from '@/lib/lan-sync-store';
+import { hasActiveChat, runPatientChat } from '@/lib/whatsapp/chat-runner';
+import { consentCommand } from '@/lib/whatsapp/outbox-rules';
 import { buildGoogleReviewRewardMessage } from '@/lib/clinical-calculators';
 import {
   dispatchWhatsAppCloudText,
@@ -22,25 +19,6 @@ import { whatsappReminderStore as __waStore } from '@/lib/whatsapp-reminder-engi
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const OPT_OUT_KEYWORDS = new Set([
-  'stop',
-  'unsubscribe',
-  'cancel reminders',
-  'إيقاف',
-  'ايقاف',
-  'الغاء التذكير',
-  'إلغاء التذكير',
-  'توقف',
-]);
-
-const OPT_IN_KEYWORDS = new Set([
-  'start',
-  'subscribe',
-  'تفعيل',
-  'تفعيل التذكير',
-  'اشتراك',
-]);
 
 function verifyMetaSignature(
   rawBody: string,
@@ -130,153 +108,69 @@ async function handlePOST(req: NextRequest) {
           }
         }
 
-        // 2. Process inbound patient text messages
+        // 2. Inbound patient messages: consent replies, the booking chat on the
+        //    clinic schedule, and replies to post-visit recovery check-ins.
         const messages = value?.messages || [];
         const contacts = value?.contacts || [];
+        const snap = lanSyncStore.getSnapshot();
+        const clinicName = snap.clinicNameAr || snap.clinicNameEn || bucket.settings.clinicName;
+        const doctorName = snap.branding?.doctorNameAr || snap.branding?.doctorNameEn || bucket.settings.doctorName;
+        const reply = (toPhone: string, bodyText: string) =>
+          dispatchWhatsAppCloudText({ toPhone, bodyText, phoneNumberId: phoneNumberId || bucket.settings.phoneNumberId });
 
         for (const msg of messages) {
           if (msg.type !== 'text' || !msg.text?.body) continue;
 
-          const rawFrom = String(msg.from || '');
-          const phone = normalizeIraqWhatsAppPhone(rawFrom);
+          const phone = normalizeIraqWhatsAppPhone(String(msg.from || ''));
           const textBody = String(msg.text.body || '').trim();
-          const normalizedCmd = textBody.toLowerCase();
-          const profileName = contacts?.[0]?.profile?.name as
-            | string
-            | undefined;
+          const profileName = contacts?.[0]?.profile?.name as string | undefined;
 
-          // 2a. Respect patient opt-out / opt-in communication consent
-          if (OPT_OUT_KEYWORDS.has(normalizedCmd)) {
-            whatsappReminderStore.upsertPatientPreference({
-              patientName: profileName || 'Patient',
+          // 2a. STOP / START: one consent, written to the preference list and the patient file.
+          const consent = consentCommand(textBody);
+          if (consent) {
+            const on = consent === 'start';
+            whatsappReminderStore.upsertPatientPreference({ patientName: profileName || 'Patient', phone, consentOptIn: on });
+            await lanSyncStore.transaction(() => lanSyncStore.setWhatsAppConsent({ phone, consent: on, source: 'reply' }));
+            await reply(
               phone,
-              consentOptIn: false,
-            });
-            await dispatchWhatsAppCloudText({
-              toPhone: phone,
-              bodyText:
-                'تم إيقاف رسائل التذكير الآلية بنجاح. لإعادة التفعيل أرسل كلمة "تفعيل".\nReminders paused. Reply START to re-enable.',
-              phoneNumberId: bucket.settings.phoneNumberId,
-            });
-            continue;
-          }
-
-          if (OPT_IN_KEYWORDS.has(normalizedCmd)) {
-            whatsappReminderStore.upsertPatientPreference({
-              patientName: profileName || 'Patient',
-              phone,
-              consentOptIn: true,
-            });
-            await dispatchWhatsAppCloudText({
-              toPhone: phone,
-              bodyText:
-                'تم إعادة تفعيل تذكيرات المواعيد عبر واتساب بنجاح.\nAppointment reminders have been re-enabled.',
-              phoneNumberId: bucket.settings.phoneNumberId,
-            });
-            continue;
-          }
-
-          const existingSession = getPatientBookingSession(
-            bucket.settings.clinicId,
-            phone
-          );
-
-          // 2b. Existing booking & waitlist confirmation state machine
-          const bookingResult = processIncomingWhatsAppBookingMessage({
-            rawPhone: phone,
-            rawText: textBody,
-            profileName,
-            settings: bucket.settings,
-            queue: bucket.queue,
-            session: existingSession,
-          });
-
-          if (bookingResult.handled) {
-            bucket.queue = bookingResult.updatedQueue;
-            savePatientBookingSession(
-              bucket.settings.clinicId,
-              bookingResult.updatedSession
-            );
-            await dispatchBookingOutboundActions(
-              bookingResult.outboundActions,
-              bucket.settings.phoneNumberId
+              on
+                ? 'تم إعادة تفعيل رسائل العيادة عبر واتساب.\nClinic messages on WhatsApp are on again.'
+                : 'تم إيقاف رسائل العيادة عبر واتساب. لإعادة التفعيل أرسل: تفعيل\nClinic messages stopped. Reply START to turn them on again.'
             );
             continue;
           }
 
-          // 2c. Existing recovery follow-up & Google review flow
-          const recoveryRecord = findRecoveryByPhone(phone);
-          if (recoveryRecord) {
-            const parsedStatus = parsePatientRecoveryReply(textBody);
-            if (parsedStatus) {
-              const updatedRecord = upsertServerRecoveryEntry({
-                ...recoveryRecord,
-                recoveryStatus: parsedStatus,
-                lastPatientReply: textBody,
-                googleReviewSent:
-                  parsedStatus === 'improved'
-                    ? true
-                    : recoveryRecord.googleReviewSent,
-                urgentDoctorAlert:
-                  parsedStatus === 'same'
-                    ? true
-                    : recoveryRecord.urgentDoctorAlert,
-              });
-
-              if (parsedStatus === 'improved') {
-                const reviewMsg = buildGoogleReviewRewardMessage({
-                  clinicName: bucket.settings.clinicName,
+          // 2b. Reply to a post-visit recovery check-in (unless a booking chat is in progress).
+          const recoveryRecord = hasActiveChat(phone) ? undefined : findRecoveryByPhone(phone);
+          const parsedStatus = recoveryRecord ? parsePatientRecoveryReply(textBody) : null;
+          if (recoveryRecord && parsedStatus) {
+            const updatedRecord = upsertServerRecoveryEntry({
+              ...recoveryRecord,
+              recoveryStatus: parsedStatus,
+              lastPatientReply: textBody,
+              googleReviewSent: parsedStatus === 'improved' ? true : recoveryRecord.googleReviewSent,
+              urgentDoctorAlert: parsedStatus === 'same' ? true : recoveryRecord.urgentDoctorAlert,
+            });
+            if (parsedStatus === 'improved') {
+              await reply(
+                phone,
+                buildGoogleReviewRewardMessage({
+                  clinicName,
                   patientName: updatedRecord.patientName,
-                  googleMapsUrl:
-                    updatedRecord.googleMapsUrl ||
-                    bucket.settings.googleReviewUrl ||
-                    '',
-                });
-                await dispatchWhatsAppCloudText({
-                  toPhone: phone,
-                  bodyText: reviewMsg,
-                  phoneNumberId: bucket.settings.phoneNumberId,
-                });
-              } else if (parsedStatus === 'slight') {
-                await dispatchWhatsAppCloudText({
-                  toPhone: phone,
-                  bodyText: `شكراً لتواصلك ${updatedRecord.patientName}. يرجى الاستمرار على العلاج الموصوف، وسيقوم فريق ${bucket.settings.clinicName} بمتابعتك للاطمئنان الكامل.`,
-                  phoneNumberId: bucket.settings.phoneNumberId,
-                });
-              } else if (parsedStatus === 'same') {
-                await dispatchWhatsAppCloudText({
-                  toPhone: phone,
-                  bodyText: `سلامتك ${updatedRecord.patientName}. تم رفع تنبيه عاجل لـ ${bucket.settings.doctorName} لمراجعة حالتك والتواصل معك في أقرب وقت.`,
-                  phoneNumberId: bucket.settings.phoneNumberId,
-                });
-              }
-              continue;
+                  googleMapsUrl: updatedRecord.googleMapsUrl || bucket.settings.googleReviewUrl || '',
+                })
+              );
+            } else if (parsedStatus === 'slight') {
+              await reply(phone, `شكراً لتواصلك ${updatedRecord.patientName}. يرجى الاستمرار على العلاج الموصوف، وسيقوم فريق ${clinicName} بمتابعتك للاطمئنان الكامل.`);
+            } else if (parsedStatus === 'same') {
+              await reply(phone, `سلامتك ${updatedRecord.patientName}. تم رفع تنبيه عاجل لـ ${doctorName} لمراجعة حالتك والتواصل معك في أقرب وقت.`);
             }
+            continue;
           }
 
-          // 2d. Default fallback to automated booking greeting
-          const fallbackBooking = processIncomingWhatsAppBookingMessage({
-            rawPhone: phone,
-            rawText: 'حجز',
-            profileName,
-            settings: bucket.settings,
-            queue: bucket.queue,
-            session: {
-              phone,
-              clinicId: bucket.settings.clinicId,
-              state: 'IDLE',
-              updatedAt: new Date().toISOString(),
-            },
-          });
-          bucket.queue = fallbackBooking.updatedQueue;
-          savePatientBookingSession(
-            bucket.settings.clinicId,
-            fallbackBooking.updatedSession
-          );
-          await dispatchBookingOutboundActions(
-            fallbackBooking.outboundActions,
-            bucket.settings.phoneNumberId
-          );
+          // 2c. Booking chat on the clinic schedule (book, my appointment, cancel).
+          const replies = await runPatientChat({ phone, text: textBody, clinicPhone: snap.branding?.phone });
+          for (const text of replies) await reply(phone, text);
         }
       }
     }
@@ -293,5 +187,5 @@ export async function GET(req: NextRequest) {
   return withStores([__recoveryStore, __waStore], () => handleGET(req));
 }
 export async function POST(req: NextRequest) {
-  return withStores([__recoveryStore, __waStore], () => handlePOST(req));
+  return withStores([__recoveryStore, __waStore, lanSyncStore], () => handlePOST(req));
 }
