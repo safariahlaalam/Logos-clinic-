@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Bell,
+  BellRing,
   Boxes,
   CalendarClock,
   Bot,
@@ -65,6 +66,7 @@ import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSett
 import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/components/scheduling/BookingSlotPicker';
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
+import { RecallPanel } from '@/components/retention/RecallPanel';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
 import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
@@ -110,6 +112,7 @@ type WorkspaceSection =
   | 'financial_overview'
   | 'billing'
   | 'inventory'
+  | 'recall'
   | 'profit_insights'
   | 'whatsapp_automation'
   | 'import_legacy'
@@ -184,6 +187,10 @@ export function DoctorReceptionWorkspace() {
     receiveStock,
     recordInventoryMovement,
     setServiceItemUse,
+    setRecallRules,
+    setFollowUp,
+    recordRecallContact,
+    allowRecallContact,
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
@@ -220,7 +227,7 @@ export function DoctorReceptionWorkspace() {
       };
     });
   }, [snapshot]);
-  const { notifyAppointmentChange } = useWhatsAppReminders(schedulableAppointments);
+  const { notifyAppointmentChange, mutate: whatsappMutate } = useWhatsAppReminders(schedulableAppointments);
 
   const [roomMode, setRoomMode] = useState<RoomMode>('doctor');
   const [section, setSection] = useState<WorkspaceSection>('workspace');
@@ -753,6 +760,7 @@ export function DoctorReceptionWorkspace() {
 
   const canViewFinance = hasClinicPermission(session.role, 'view_finances', policy);
   const canBill = canViewFinance || hasClinicPermission(session.role, 'manage_appointments', policy);
+  const canCallPatients = hasClinicPermission(session.role, 'manage_appointments', policy);
   const canManagePermissions = hasClinicPermission(
     session.role,
     'manage_users_permissions',
@@ -943,6 +951,24 @@ export function DoctorReceptionWorkspace() {
             >
               <Boxes className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'المخزون' : 'Inventory'}</span>
+            </button>
+          )}
+
+          {canCallPatients && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('recall');
+                setMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'recall'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <BellRing className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'استدعاء المرضى' : 'Patient recall'}</span>
             </button>
           )}
 
@@ -1522,6 +1548,30 @@ export function DoctorReceptionWorkspace() {
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
                 {isAr ? 'لا تملك صلاحية عرض المخزون.' : 'You do not have permission to see the inventory.'}
+              </div>
+            )
+          ) : section === 'recall' ? (
+            canCallPatients && snapshot ? (
+              <RecallPanel
+                isAr={isAr}
+                today={today}
+                clinicName={(isAr ? snapshot.clinicNameAr : snapshot.clinicNameEn) || snapshot.clinicNameAr || snapshot.clinicNameEn || 'LOGOS Clinic'}
+                recall={snapshot.recall}
+                patients={snapshot.patients}
+                appointments={snapshot.appointments}
+                canCall={canCallPatients}
+                canEditRules={hasClinicPermission(session.role, 'manage_users_permissions', policy)}
+                canWhatsApp={hasClinicPermission(session.role, 'manage_whatsapp', policy)}
+                canSeeClinical={hasClinicPermission(session.role, 'read_clinical_records', policy)}
+                setRules={setRecallRules}
+                setFollowUp={setFollowUp}
+                recordContact={recordRecallContact}
+                allowContact={allowRecallContact}
+                sendWhatsApp={(p) => whatsappMutate({ action: 'send_individual', ...p })}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
+                {isAr ? 'لا تملك صلاحية استدعاء المرضى.' : 'You do not have permission to recall patients.'}
               </div>
             )
           ) : section === 'profit_insights' ? (

@@ -57,6 +57,17 @@ import {
   type ReceiveInput,
   type ServiceItemUse,
 } from '@/lib/inventory/inventory';
+import {
+  allowContactAgain,
+  emptyRecall,
+  RecallError,
+  recordContact,
+  setFollowUp as setRecallFollowUp,
+  type ClinicRecall,
+  type ContactInput,
+  type FollowUpInput,
+  type RecallRules,
+} from '@/lib/retention/recall';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -301,6 +312,8 @@ export interface ClinicSyncSnapshot {
   postponeBatches?: PostponeBatch[];
   /** Stock: items, batches, movements and the items each service uses. */
   inventory?: ClinicInventory;
+  /** Patient recall: rules, follow-up dates, contact attempts and opt-outs. */
+  recall?: ClinicRecall;
 }
 
 /**
@@ -340,6 +353,12 @@ export function sanitizeSnapshotForRole(
     commissionRules: canViewFinances ? snapshot.commissionRules : [],
     // Staff who bill see stock; unit costs only with view_finances.
     inventory: !snapshot.inventory || !canBill ? undefined : canViewFinances ? snapshot.inventory : inventoryWithoutCosts(snapshot.inventory),
+    // Reception makes recall calls; the doctor's follow-up notes stay clinical.
+    recall: !snapshot.recall || !canBill
+      ? undefined
+      : canReadClinical
+        ? snapshot.recall
+        : { ...snapshot.recall, followUps: snapshot.recall.followUps.map(({ note: _n, ...f }) => f) },
   };
 }
 
@@ -1130,6 +1149,40 @@ class LanSyncStoreManager {
   public setServiceItemUse(use: ServiceItemUse): ClinicSyncSnapshot {
     if (!(this.snapshot.services ?? []).some((s) => s.id === use.serviceId)) throw new InventoryError('NOT_FOUND', 'Service not found.');
     return this.commit({ ...this.snapshot, inventory: setServiceUse(this.inv, use) });
+  }
+
+  /* ------------------------------ recall ------------------------------ */
+
+  private get rec(): ClinicRecall {
+    return this.snapshot.recall ?? emptyRecall();
+  }
+
+  private requirePatient(patientId: string): void {
+    if (!this.snapshot.patients.some((p) => p.id === patientId)) throw new RecallError('NOT_FOUND', 'Patient not found.');
+  }
+
+  /** Replaces the recall rules (validated with normalizeRules). */
+  public setRecallRules(rules: RecallRules): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, recall: { ...this.rec, rules: { ...rules, updatedAt: new Date().toISOString() } } });
+  }
+
+  /** Sets or clears a patient's follow-up date (validated with normalizeFollowUpInput). */
+  public setPatientFollowUp(input: FollowUpInput, by: string): ClinicSyncSnapshot {
+    this.requirePatient(input.patientId);
+    const id = `fu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    return this.commit({ ...this.snapshot, recall: setRecallFollowUp(this.rec, input, by, todayIso(), id) });
+  }
+
+  /** Records a recall call or message and its outcome (validated with normalizeContactInput). */
+  public recordRecallContact(input: ContactInput, by: string): ClinicSyncSnapshot {
+    this.requirePatient(input.patientId);
+    return this.commit({ ...this.snapshot, recall: recordContact(this.rec, input, by, new Date().toISOString()) });
+  }
+
+  /** Lets recall contact a patient who had opted out. */
+  public allowRecallContact(patientId: string): ClinicSyncSnapshot {
+    this.requirePatient(patientId);
+    return this.commit({ ...this.snapshot, recall: allowContactAgain(this.rec, patientId) });
   }
 
   /** Replaces the letterhead (already validated with normalizeBrandingUpdate) and optionally the clinic names. */

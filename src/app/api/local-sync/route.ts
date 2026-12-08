@@ -39,9 +39,16 @@ import {
   normalizeReceiveInput,
   normalizeServiceUseInput,
 } from '@/lib/inventory/inventory';
+import { isRecallError, normalizeContactInput, normalizeFollowUpInput, normalizeRules } from '@/lib/retention/recall';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+/** The clinic computer's date (YYYY-MM-DD). */
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 // Sliding-window PIN brute-force protection (5 failed attempts / 15 minutes)
 const PIN_MAX_ATTEMPTS = 5;
@@ -164,6 +171,10 @@ type SyncMutationBody =
   | { action: 'receive_stock'; expectedVersion?: number; payload: unknown }
   | { action: 'record_inventory_movement'; expectedVersion?: number; payload: unknown }
   | { action: 'set_service_item_use'; expectedVersion?: number; payload: unknown }
+  | { action: 'set_recall_rules'; expectedVersion?: number; payload: unknown }
+  | { action: 'set_follow_up'; expectedVersion?: number; payload: unknown }
+  | { action: 'record_recall_contact'; expectedVersion?: number; payload: unknown }
+  | { action: 'allow_recall_contact'; expectedVersion?: number; payload: { patientId?: unknown } }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
   | { action: 'upsert_clinical_template'; expectedVersion?: number; payload: unknown }
   | { action: 'delete_clinical_template'; expectedVersion?: number; payload: { id?: unknown } }
@@ -777,6 +788,51 @@ export async function POST(req: NextRequest) {
         if (isInventoryError(err)) {
           const status = err.code === 'INVALID_INVENTORY' ? 400 : err.code === 'NOT_FOUND' ? 404 : 409;
           return NextResponse.json({ ok: false, code: err.code, error: err.message, details: err.details }, { status });
+        }
+        throw err;
+      }
+    }
+
+    if (
+      body.action === 'set_recall_rules' ||
+      body.action === 'set_follow_up' ||
+      body.action === 'record_recall_contact' ||
+      body.action === 'allow_recall_contact'
+    ) {
+      const policy = currentSnapshot.accessPolicy;
+      const role = currentSession.role;
+      // Rules are clinic settings (doctor, admin). Reception and doctors set
+      // follow-ups and make the calls.
+      const allowed =
+        body.action === 'set_recall_rules'
+          ? hasClinicPermission(role, 'manage_users_permissions', policy)
+          : body.action === 'set_follow_up'
+            ? hasClinicPermission(role, 'manage_appointments', policy) || hasClinicPermission(role, 'write_clinical_records', policy)
+            : hasClinicPermission(role, 'manage_appointments', policy);
+      if (!allowed) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You do not have permission for this recall action.' }, { status: 403 });
+      }
+      const by = (currentSession.displayName || currentSession.userId || role).slice(0, 80);
+      const respond = (snapshot: ReturnType<typeof lanSyncStore.getSnapshot>) =>
+        NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(role, snapshot) });
+      try {
+        if (body.action === 'set_recall_rules') {
+          const rules = normalizeRules(body.payload);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.setRecallRules(rules)));
+        }
+        if (body.action === 'set_follow_up') {
+          const input = normalizeFollowUpInput(body.payload, localToday());
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.setPatientFollowUp(input, by)));
+        }
+        if (body.action === 'record_recall_contact') {
+          const input = normalizeContactInput(body.payload);
+          return respond(await lanSyncStore.transaction(() => lanSyncStore.recordRecallContact(input, by)));
+        }
+        const patientId = String(body.payload?.patientId ?? '').slice(0, 80);
+        return respond(await lanSyncStore.transaction(() => lanSyncStore.allowRecallContact(patientId)));
+      } catch (err) {
+        if (isRecallError(err)) {
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status: err.code === 'NOT_FOUND' ? 404 : 400 });
         }
         throw err;
       }

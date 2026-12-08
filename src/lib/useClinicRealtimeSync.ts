@@ -450,6 +450,27 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Patient recall (never queued offline: outcomes must not be replayed late).
+  const setRecallRules = useCallback(
+    (payload: { chronic: Array<{ id: string; condition: string; intervalDays: number }>; lapsedDays: number; followUpLeadDays: number; snoozeDays: number }) =>
+      sendMutation({ action: 'set_recall_rules', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const setFollowUp = useCallback(
+    (payload: { patientId: string; dueDate: string | null; note?: string }) =>
+      sendMutation({ action: 'set_follow_up', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const recordRecallContact = useCallback(
+    (payload: { id: string; patientId: string; recallKey: string; outcome: string; channel: 'phone' | 'whatsapp'; note?: string; date: string }) =>
+      sendMutation({ action: 'record_recall_contact', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const allowRecallContact = useCallback(
+    (patientId: string) => sendMutation({ action: 'allow_recall_contact', payload: { patientId } }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
   const upsertCommissionRule = useCallback(
     (payload: { id: string; practitioner: string; percent: number; basis: string; kinds: string[]; effectiveFrom: string; active: boolean }) =>
       sendMutation({ action: 'upsert_commission_rule', payload }, { queueIfOffline: false }),
@@ -557,6 +578,10 @@ export function useClinicRealtimeSync() {
     receiveStock,
     recordInventoryMovement,
     setServiceItemUse,
+    setRecallRules,
+    setFollowUp,
+    recordRecallContact,
+    allowRecallContact,
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
