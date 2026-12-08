@@ -19,6 +19,7 @@ import {
   type RecallOutcome,
 } from '@/lib/retention/recall';
 import { formatIraqiWhatsAppPhone } from '@/lib/queueDelay';
+import { AiMessageComposer } from '@/components/ai/AiMessageComposer';
 import type { UnifiedAppointment, UnifiedPatient } from '@/types/clinic-platform';
 
 type Result = { ok: boolean; error?: string; code?: string };
@@ -39,6 +40,8 @@ export interface RecallPanelProps {
   canWhatsApp: boolean;
   /** read_clinical_records: show matched conditions and follow-up notes. */
   canSeeClinical: boolean;
+  /** Offer AI-drafted messages (clinic switch on). */
+  aiDrafts?: boolean;
   setRules: (p: { chronic: Array<{ id: string; condition: string; intervalDays: number }>; lapsedDays: number; followUpLeadDays: number; snoozeDays: number }) => Promise<Result>;
   setFollowUp: (p: { patientId: string; dueDate: string | null; note?: string }) => Promise<Result>;
   recordContact: (p: { id: string; patientId: string; recallKey: string; outcome: string; channel: 'phone' | 'whatsapp'; note?: string; date: string }) => Promise<Result>;
@@ -303,6 +306,17 @@ export function RecallPanel(props: RecallPanelProps) {
                           {OUTCOME_LABEL[o][isAr ? 0 : 1]}
                         </button>
                       ))}
+                      {canWhatsApp && p.whatsappConsent && props.aiDrafts && (
+                        <AiMessageComposer
+                          isAr={isAr}
+                          patientId={p.id}
+                          purpose={item.kind === 'follow_up' ? 'follow_up' : 'recall'}
+                          canSend={canWhatsApp}
+                          onSent={() =>
+                            void props.recordContact({ id: uid('rc'), patientId: p.id, recallKey: item.key, outcome: 'no_answer', channel: 'whatsapp', note: 'AI-drafted message', date: today })
+                          }
+                        />
+                      )}
                       {canWhatsApp && p.whatsappConsent && (
                         <button
                           type="button"

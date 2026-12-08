@@ -107,6 +107,8 @@ import { BillingPanel } from '@/components/finance/BillingPanel';
 import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
 import { MonitoringBell } from '@/components/monitoring/MonitoringBell';
+import { AiTasksPanel } from '@/components/ai/AiTasksPanel';
+import { agentEnabled } from '@/lib/clinic-profile';
 import { unbilledVisits } from '@/lib/finance/billing';
 
 // Keys used by older builds that kept finance data in the browser only.
@@ -1564,6 +1566,18 @@ export function DoctorReceptionWorkspace() {
                   onDecide={decideAiAction}
                 />
               )}
+              {(session.role === 'doctor' || session.role === 'admin') && snapshot && (
+                <AiTasksPanel
+                  isAr={isAr}
+                  patients={snapshot.patients.map((p) => ({ id: p.id, fullName: p.fullName, patientCode: p.patientCode }))}
+                  openVisits={Object.keys(snapshot.encounters ?? {})}
+                  canSendWhatsApp={hasClinicPermission(session.role, 'manage_whatsapp', policy)}
+                  canWriteClinical={hasClinicPermission(session.role, 'write_clinical_records', policy)}
+                  tasksOn={agentEnabled(snapshot.aiPreferences, 'task_execution')}
+                  messagesOn={agentEnabled(snapshot.aiPreferences, 'patient_messages')}
+                  onDecide={decideAiAction}
+                />
+              )}
               <ClinicScheduleSettings
                 isAr={isAr}
                 canEdit={canManagePermissions}
@@ -1821,6 +1835,7 @@ export function DoctorReceptionWorkspace() {
                 canEditRules={hasClinicPermission(session.role, 'manage_users_permissions', policy)}
                 canWhatsApp={hasClinicPermission(session.role, 'manage_whatsapp', policy)}
                 canSeeClinical={hasClinicPermission(session.role, 'read_clinical_records', policy)}
+                aiDrafts={agentEnabled(snapshot.aiPreferences, 'patient_messages') && (session.role !== 'secretary' || snapshot.aiPreferences?.secretaryCanUseAi !== false)}
                 setRules={setRecallRules}
                 setFollowUp={setFollowUp}
                 recordContact={recordRecallContact}

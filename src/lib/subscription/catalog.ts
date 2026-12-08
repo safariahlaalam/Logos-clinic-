@@ -21,6 +21,8 @@ export type FeatureId =
   | 'ai_financial_consultant'
   | 'proactive_monitoring'
   | 'ai_monitoring_explanations'
+  | 'ai_patient_messages'
+  | 'ai_task_execution'
   | 'org_financial_intelligence'
   | 'multi_doctor_org';
 
@@ -52,6 +54,8 @@ export const FEATURES: FeatureDefinition[] = [
   { id: 'ai_financial_consultant', nameAr: 'المستشار المالي الذكي', nameEn: 'AI Financial Consultant', plans: ENTERPRISE, usesAi: true },
   { id: 'proactive_monitoring', nameAr: 'المراقبة الاستباقية وفحوص الجودة والسلامة', nameEn: 'Proactive monitoring, quality and safety checks', plans: ULTRA_UP, usesAi: false },
   { id: 'ai_monitoring_explanations', nameAr: 'شرح التنبيهات بالذكاء الاصطناعي', nameEn: 'AI explanations of alerts', plans: ULTRA_UP, usesAi: true },
+  { id: 'ai_patient_messages', nameAr: 'صياغة رسائل المرضى بالذكاء الاصطناعي', nameEn: 'AI-drafted patient messages', plans: PRO_UP, usesAi: true },
+  { id: 'ai_task_execution', nameAr: 'مهام الذكاء الاصطناعي (ملخص المريض ورسالة الإحالة)', nameEn: 'AI tasks (patient summary, referral letter)', plans: ULTRA_UP, usesAi: true },
   { id: 'org_financial_intelligence', nameAr: 'الذكاء المالي على مستوى المؤسسة', nameEn: 'Organization-wide financial intelligence', plans: ENTERPRISE, usesAi: false },
   { id: 'multi_doctor_org', nameAr: 'إدارة مؤسسة متعددة الأطباء', nameEn: 'Multi-doctor organization management', plans: ENTERPRISE, usesAi: false },
 ];

@@ -188,7 +188,20 @@ export interface AiPreferences {
    * Microsoft (Edge). LOGOS keeps no audio.
    */
   browserDictation?: boolean;
+  /** Per-agent switches on top of the plan (absent = on). */
+  agents?: Partial<Record<AgentSwitch, boolean>>;
   updatedAt?: string;
+}
+
+/**
+ * Agents the clinic can switch off. The copilot and the scribe are the
+ * ai_clinical_copilot and ai_voice_documentation switches above.
+ */
+export const AGENT_SWITCHES = ['safety_checks', 'proactive_monitoring', 'task_execution', 'patient_messages'] as const;
+export type AgentSwitch = (typeof AGENT_SWITCHES)[number];
+
+export function agentEnabled(prefs: AiPreferences | undefined, agent: AgentSwitch): boolean {
+  return prefs?.agents?.[agent] !== false;
 }
 
 export const DEFAULT_AI_PREFERENCES: AiPreferences = {
@@ -207,6 +220,12 @@ export function normalizeAiPreferences(raw: unknown, current: AiPreferences = DE
     enabled,
     secretaryCanUseAi: 'secretaryCanUseAi' in r ? r.secretaryCanUseAi === true : current.secretaryCanUseAi,
     browserDictation: 'browserDictation' in r ? r.browserDictation === true : current.browserDictation === true,
+    agents: (() => {
+      const raw = (r.agents && typeof r.agents === 'object' && !Array.isArray(r.agents) ? r.agents : {}) as Record<string, unknown>;
+      const out: Partial<Record<AgentSwitch, boolean>> = { ...current.agents };
+      for (const a of AGENT_SWITCHES) if (a in raw) out[a] = raw[a] === true;
+      return out;
+    })(),
     updatedAt: new Date().toISOString(),
   };
 }

@@ -23,6 +23,7 @@ import {
 import type { ClinicService, CommissionRule } from '@/lib/finance/price-list';
 import {
   MAX_CLINIC_TEMPLATES,
+  agentEnabled,
   ProfileError,
   type AiPreferences,
   type ClinicBranding,
@@ -82,7 +83,7 @@ import {
 } from '@/lib/clinical/visits';
 import { DOSE_TABLE, type DoseSignOff } from '@/lib/pediatrics/dosing';
 import { addMemory, removeMemory, type ClinicMemoryEntry } from '@/lib/ai/clinic-memory';
-import { addProposals, appendAudit, applyAction, dismissAction, undoAction, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
+import { addProposals, appendAudit, applyAction, dismissAction, markMessageSent, undoAction, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
 import { mergeFindings, monitoringForRole, runChecks, type ClinicMonitoring } from '@/lib/monitoring/checks';
 import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
@@ -1148,7 +1149,12 @@ class LanSyncStoreManager {
   /** Runs the monitoring rules and folds the result into the notifications; saves nothing when nothing changed. */
   public runMonitoring(today: string, now: string): ClinicSyncSnapshot {
     const prev = this.snapshot.monitoring;
-    const next = mergeFindings(prev, runChecks(this.snapshot, today), now);
+    const prefs = this.snapshot.aiPreferences;
+    const safety = agentEnabled(prefs, 'safety_checks');
+    const monitoring = agentEnabled(prefs, 'proactive_monitoring');
+    // Switched-off agents raise nothing; their open notifications resolve.
+    const findings = runChecks(this.snapshot, today).filter((f) => (f.area === 'quality' ? safety : monitoring));
+    const next = mergeFindings(prev, findings, now);
     // A quiet run saves nothing, including the first run of a clinic with no alerts.
     if (next === prev || (!prev && next.notifications.length === 0)) return this.snapshot;
     return this.commit({ ...this.snapshot, monitoring: next });
@@ -1168,9 +1174,19 @@ class LanSyncStoreManager {
   }
 
   /** Confirms, undoes or dismisses a proposal. Permission is checked by the caller. */
+  /** Staff sent a drafted message through the WhatsApp centre. */
+  public recordMessageSent(id: string, by: string, text: string, result: string, audit: AiAuditEntry): ClinicSyncSnapshot {
+    const now = new Date().toISOString();
+    return this.commit({
+      ...this.snapshot,
+      aiActions: markMessageSent(this.snapshot.aiActions ?? [], id, by, now, text, result),
+      aiAudit: appendAudit(this.snapshot.aiAudit ?? [], [audit]),
+    });
+  }
+
   public decideAiAction(id: string, decision: 'confirm' | 'undo' | 'dismiss', by: string, audit: AiAuditEntry): ClinicSyncSnapshot {
     const now = new Date().toISOString();
-    const target = { services: this.snapshot.services ?? [], clinicMemory: this.snapshot.clinicMemory ?? [], aiActions: this.snapshot.aiActions ?? [] };
+    const target = { services: this.snapshot.services ?? [], clinicMemory: this.snapshot.clinicMemory ?? [], aiActions: this.snapshot.aiActions ?? [], encounters: this.snapshot.encounters };
     const next =
       decision === 'dismiss'
         ? { ...target, aiActions: dismissAction(target.aiActions, id) }

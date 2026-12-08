@@ -162,11 +162,16 @@ export function ClinicAiPanel({ isAr, memory, actions, audit, onAddMemory, onRem
                   <span className="min-w-0 flex-1">
                     <span className="font-bold text-[var(--clinic-ink)]">{isAr ? ar : en}</span>
                     {a.reason && <span className="block text-[10px] text-[var(--clinic-secondary)]">{a.reason}</span>}
+                    {a.payload.kind === 'patient_message' && <span className="block whitespace-pre-wrap text-[11px] text-[var(--clinic-ink)]">{a.payload.text}</span>}
+                    {a.result && <span className="block text-[10px] text-[var(--clinic-secondary)]">{isAr ? 'النتيجة' : 'Result'}: {a.result}</span>}
                   </span>
                   <span className="rounded-full bg-[var(--clinic-subtle)] px-2 py-px text-[10px] font-bold text-[var(--clinic-secondary)]">
                     {expired ? (isAr ? 'انتهت صلاحيته' : 'Expired') : STATUS_LABEL[a.status][isAr ? 0 : 1]}
                   </span>
-                  {a.status === 'proposed' && !expired && (
+                  {a.status === 'proposed' && !expired && a.payload.kind === 'patient_message' && (
+                    <span className="text-[10px] text-[var(--clinic-secondary)]">{isAr ? 'تُرسل من حيث كُتبت (قائمة الاستدعاء أو قائمة الغد)' : 'Sent from where it was drafted (recall or tomorrow’s list)'}</span>
+                  )}
+                  {a.status === 'proposed' && !expired && a.payload.kind !== 'patient_message' && (
                     <>
                       <button type="button" disabled={busy !== null} onClick={() => void run(a.id, () => onDecide(a.id, 'dismiss'))} className="inline-flex items-center gap-1 rounded px-2 py-1 font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] disabled:opacity-50">
                         <X className="h-3.5 w-3.5" />
@@ -178,7 +183,7 @@ export function ClinicAiPanel({ isAr, memory, actions, audit, onAddMemory, onRem
                       </button>
                     </>
                   )}
-                  {a.status === 'applied' && (
+                  {a.status === 'applied' && a.payload.kind !== 'patient_message' && (
                     <button type="button" disabled={busy !== null} onClick={() => void run(a.id, () => onDecide(a.id, 'undo'))} className="inline-flex items-center gap-1 rounded border border-[var(--clinic-border)] px-2 py-1 font-bold text-[var(--clinic-ink)] hover:bg-[var(--clinic-subtle)] disabled:opacity-50">
                       <Undo2 className="h-3.5 w-3.5" />
                       {isAr ? 'تراجع' : 'Undo'}

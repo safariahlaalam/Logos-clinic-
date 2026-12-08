@@ -839,7 +839,11 @@ export async function POST(req: NextRequest) {
           if (!decision) return NextResponse.json({ ok: false, code: 'INVALID', error: 'Unknown decision.' }, { status: 400 });
           const action = (currentSnapshot.aiActions ?? []).find((a) => a.id === id);
           if (!action) return NextResponse.json({ ok: false, code: 'NOT_FOUND', error: 'This proposal was not found.' }, { status: 404 });
-          if (decision !== 'dismiss' && !mayDecide(action.payload.kind, role, hasClinicPermission(role, 'manage_finances', currentSnapshot.accessPolicy))) {
+          const can = {
+            writeClinical: hasClinicPermission(role, 'write_clinical_records', currentSnapshot.accessPolicy),
+            sendWhatsApp: hasClinicPermission(role, 'manage_whatsapp', currentSnapshot.accessPolicy),
+          };
+          if (decision !== 'dismiss' && !mayDecide(action.payload.kind, role, hasClinicPermission(role, 'manage_finances', currentSnapshot.accessPolicy), can)) {
             return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Your role may not make this change.' }, { status: 403 });
           }
           snapshot = await lanSyncStore.transaction(() => lanSyncStore.decideAiAction(id, decision, by, audit(decision, action.payload.kind, id)));

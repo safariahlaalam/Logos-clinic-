@@ -9,6 +9,9 @@ import React, { useEffect, useState } from 'react';
 import { ImagePlus, Trash2, Save, Sparkles, Stamp, PenLine } from 'lucide-react';
 import { DICTATION_NOTICE } from '@/lib/voice/dictation';
 import {
+  AGENT_SWITCHES,
+  agentEnabled,
+  type AgentSwitch,
   CLINIC_AI_FEATURES,
   DEFAULT_AI_PREFERENCES,
   DEFAULT_BRANDING,
@@ -28,7 +31,7 @@ interface Props {
   branding?: ClinicBranding;
   aiPreferences?: AiPreferences;
   onSaveBranding: (payload: { clinicNameAr?: string; clinicNameEn?: string; branding: Record<string, unknown> }) => Promise<MutationResult>;
-  onSaveAi: (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean }) => Promise<MutationResult>;
+  onSaveAi: (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean; agents?: Record<string, boolean> }) => Promise<MutationResult>;
 }
 
 type ImageKey = 'logoDataUrl' | 'stampDataUrl' | 'signatureDataUrl';
@@ -52,6 +55,33 @@ const AI_LABELS: Record<ClinicAiFeature, { ar: string; en: string; hintAr: strin
     en: 'Voice documentation',
     hintAr: 'تحويل الإملاء الصوتي إلى تقرير منظم للمراجعة.',
     hintEn: 'Turns dictation into a structured report for review.',
+  },
+};
+
+const AGENT_LABELS: Record<AgentSwitch, { ar: string; en: string; hintAr: string; hintEn: string }> = {
+  safety_checks: {
+    ar: 'فحوص الجودة والسلامة',
+    en: 'Quality and safety checks',
+    hintAr: 'تنبيه عن زيارات ناقصة: دون علامات حيوية، تشخيص دون خطة، وصفة طفل دون وزن.',
+    hintEn: "Alerts on incomplete visits: no vitals, a diagnosis without a plan, a child's prescription without weight.",
+  },
+  proactive_monitoring: {
+    ar: 'المراقبة الاستباقية',
+    en: 'Proactive monitoring',
+    hintAr: 'تنبيهات الإيراد والحضور والانتظار والمخزون والديون في الجرس.',
+    hintEn: 'Revenue, attendance, waiting, stock and unpaid-invoice alerts in the bell.',
+  },
+  task_execution: {
+    ar: 'تنفيذ المهام',
+    en: 'Task execution',
+    hintAr: 'ملخص المريض ومسودة رسالة الإحالة، بتأكيد الطبيب.',
+    hintEn: "Patient summary and referral letter drafts, confirmed by the doctor.",
+  },
+  patient_messages: {
+    ar: 'رسائل المرضى',
+    en: 'Patient messages',
+    hintAr: 'مسودات تذكير ومتابعة واستدعاء بلغة المريض؛ يراجعها الموظف قبل الإرسال.',
+    hintEn: "Reminder, follow-up and recall drafts in the patient's language; staff check them before sending.",
   },
 };
 
@@ -151,7 +181,7 @@ export function ClinicProfileSettings(props: Props) {
   };
 
   const ai = props.aiPreferences ?? DEFAULT_AI_PREFERENCES;
-  const saveAi = async (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean }) => {
+  const saveAi = async (payload: { enabled?: Record<string, boolean>; secretaryCanUseAi?: boolean; browserDictation?: boolean; agents?: Record<string, boolean> }) => {
     setAiBusy(true);
     setAiMsg(null);
     try {
@@ -384,6 +414,25 @@ export function ClinicProfileSettings(props: Props) {
               className="h-4 w-4 shrink-0 accent-[var(--clinic-accent)]"
             />
           </label>
+        </div>
+        <h3 className="mt-5 text-sm font-black text-[var(--clinic-ink)]">{T('الوكلاء', 'Agents')}</h3>
+        <p className="mt-0.5 text-[11px] text-[var(--clinic-secondary)]">{T('المساعد السريري والتوثيق الصوتي في الأعلى. الموقوف لا يعمل ولا يستهلك رصيداً.', 'The clinical copilot and voice documentation are above. A switched-off agent does not run and uses no credit.')}</p>
+        <div className="mt-2 space-y-2.5" data-testid="agent-switches">
+          {AGENT_SWITCHES.map((a) => (
+            <label key={a} className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3.5 py-2.5">
+              <span>
+                <span className="block text-xs font-semibold text-[var(--clinic-ink)]">{T(AGENT_LABELS[a].ar, AGENT_LABELS[a].en)}</span>
+                <span className="block text-[10px] text-[var(--clinic-muted)]">{T(AGENT_LABELS[a].hintAr, AGENT_LABELS[a].hintEn)}</span>
+              </span>
+              <input
+                type="checkbox"
+                disabled={!canManage || aiBusy}
+                checked={agentEnabled(ai, a)}
+                onChange={(e) => void saveAi({ agents: { [a]: e.target.checked } })}
+                className="h-4 w-4 shrink-0 accent-[var(--clinic-accent)]"
+              />
+            </label>
+          ))}
         </div>
         {aiMsg && <p className="mt-2 text-xs font-semibold text-[var(--alert-critical)]">{aiMsg}</p>}
       </div>
