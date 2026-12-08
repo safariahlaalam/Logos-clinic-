@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  LayoutDashboard,
   Activity,
   AlertTriangle,
   ArrowLeftRight,
@@ -107,6 +108,7 @@ import { BillingPanel } from '@/components/finance/BillingPanel';
 import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
 import { MonitoringBell } from '@/components/monitoring/MonitoringBell';
+import { ClinicOverviewPanel } from '@/components/overview/ClinicOverviewPanel';
 import { AiTasksPanel } from '@/components/ai/AiTasksPanel';
 import { agentEnabled } from '@/lib/clinic-profile';
 import { unbilledVisits } from '@/lib/finance/billing';
@@ -119,6 +121,7 @@ import { useWhatsAppReminders } from '@/hooks/useWhatsAppReminders';
 import type { SchedulableAppointment } from '@/lib/whatsapp-reminder-engine';
 
 type WorkspaceSection =
+  | 'overview'
   | 'workspace'
   | 'anatomical_models'
   | 'pediatrics'
@@ -255,6 +258,13 @@ export function DoctorReceptionWorkspace() {
 
   const [roomMode, setRoomMode] = useState<RoomMode>('doctor');
   const [section, setSection] = useState<WorkspaceSection>('workspace');
+  // Doctors and admins start on the overview once per sign-in; reception starts on the queue.
+  const overviewShownFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!session.userId || overviewShownFor.current === session.userId) return;
+    overviewShownFor.current = session.userId;
+    if (session.role === 'doctor' || session.role === 'admin') setSection('overview');
+  }, [session.userId, session.role]);
   const [panelStage, setPanelStage] = useState<ConsultationStageId>('hx');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
@@ -1020,6 +1030,22 @@ export function DoctorReceptionWorkspace() {
           <button
             type="button"
             onClick={() => {
+              setSection('overview');
+              setMobileNavOpen(false);
+            }}
+            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+              section === 'overview'
+                ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+            }`}
+            data-testid="nav-overview"
+          >
+            <LayoutDashboard className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'نظرة عامة' : 'Overview'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setSection('workspace');
               setMobileNavOpen(false);
             }}
@@ -1542,7 +1568,19 @@ export function DoctorReceptionWorkspace() {
               </ul>
             </div>
           )}
-          {section === 'settings' ? (
+          {section === 'overview' ? (
+            snapshot ? (
+              <ClinicOverviewPanel
+                isAr={isAr}
+                snapshot={snapshot}
+                today={today}
+                canViewFinances={canViewFinance}
+                onNavigate={(t) => setSection(t)}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">{isAr ? 'جارٍ تحميل بيانات العيادة…' : 'Loading clinic data…'}</div>
+            )
+          ) : section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
               <SubscriptionUsagePanel isAr={isAr} />
               <ClinicProfileSettings
