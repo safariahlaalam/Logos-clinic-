@@ -531,6 +531,16 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  // Paediatric dose table sign-off (physicians only; never queued offline).
+  const signOffDoseEntry = useCallback(
+    (payload: { entryId: string; checkedAgainst: string }) => sendMutation({ action: 'sign_off_dose_entry', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+  const withdrawDoseSignOff = useCallback(
+    (payload: { entryId: string; reason: string }) => sendMutation({ action: 'withdraw_dose_sign_off', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
   // Patient recall (never queued offline: outcomes must not be replayed late).
   const setRecallRules = useCallback(
     (payload: { chronic: Array<{ id: string; condition: string; intervalDays: number }>; lapsedDays: number; followUpLeadDays: number; snoozeDays: number }) =>
@@ -669,6 +679,8 @@ export function useClinicRealtimeSync() {
     amendVisit,
     addLabResult,
     voidLabResult,
+    signOffDoseEntry,
+    withdrawDoseSignOff,
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,

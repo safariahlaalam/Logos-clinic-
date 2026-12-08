@@ -126,9 +126,25 @@ export interface MilestoneObservation {
   observedOn: string; // YYYY-MM-DD
 }
 
+/** A vaccine dose given to the child. */
+export interface VaccinationRecord {
+  id: string;
+  vaccine: string;
+  /** e.g. "Dose 2" or "Booster". */
+  doseLabel?: string;
+  /** Links the record to a dose of the national schedule, once one is configured. */
+  scheduleDoseId?: string;
+  givenOn: string; // YYYY-MM-DD
+  lot?: string;
+  site?: string;
+  note?: string;
+  recordedBy?: string;
+}
+
 export interface PediatricProfile {
   measurements: GrowthMeasurement[];
   milestones: MilestoneObservation[];
+  vaccinations?: VaccinationRecord[];
   gestationalAgeWeeks?: number;
   birthWeightKg?: number;
   updatedAt: string;

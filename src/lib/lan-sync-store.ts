@@ -80,6 +80,7 @@ import {
   type SignedVisit,
   type VisitContent,
 } from '@/lib/clinical/visits';
+import { DOSE_TABLE, type DoseSignOff } from '@/lib/pediatrics/dosing';
 import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export interface ClinicalEncounterDraft {
@@ -95,6 +96,8 @@ export interface ClinicalEncounterDraft {
     spo2: string;
     weightKg: string;
     rbs?: string;
+    /** Breathing rate, per minute. */
+    rr?: string;
   };
   examinationNotes: string;
   investigations: {
@@ -333,6 +336,8 @@ export interface ClinicSyncSnapshot {
   visits?: SignedVisit[];
   /** Lab results entered as values (clinical data). */
   labResults?: LabResult[];
+  /** Physician sign-offs of the paediatric dose table (not patient data). */
+  doseSignOffs?: DoseSignOff[];
 }
 
 /**
@@ -1088,6 +1093,31 @@ class LanSyncStoreManager {
   }
 
   /** Marks a lab result as entered in error. It stays in the record with the reason. */
+  /** A physician signs off the current version of a dose table entry. Input from normalizeSignOff. */
+  public signOffDoseEntry(input: { entryId: string; checkedAgainst: string }, by: string): ClinicSyncSnapshot {
+    const entry = DOSE_TABLE.find((e) => e.id === input.entryId);
+    if (!entry) throw new VisitError('NOT_FOUND', 'Unknown dose table entry.');
+    const list = this.snapshot.doseSignOffs ?? [];
+    if (list.some((s) => s.entryId === entry.id && s.entryVersion === entry.version && !s.withdrawn)) {
+      throw new VisitError('ALREADY_SIGNED', 'This entry version is already signed off.');
+    }
+    const record: DoseSignOff = { entryId: entry.id, entryVersion: entry.version, by, on: new Date().toISOString(), checkedAgainst: input.checkedAgainst };
+    return this.commit({ ...this.snapshot, doseSignOffs: [...list, record] });
+  }
+
+  /** Withdraws the active sign-off of an entry; the record stays with who withdrew it and why. */
+  public withdrawDoseSignOff(entryId: string, reason: string, by: string): ClinicSyncSnapshot {
+    const why = reason.trim().slice(0, 300);
+    if (why.length < 3) throw new VisitError('REASON_REQUIRED', 'Write why the sign-off is withdrawn.');
+    const list = this.snapshot.doseSignOffs ?? [];
+    if (!list.some((s) => s.entryId === entryId && !s.withdrawn)) throw new VisitError('NOT_FOUND', 'No active sign-off for this entry.');
+    const on = new Date().toISOString();
+    return this.commit({
+      ...this.snapshot,
+      doseSignOffs: list.map((s) => (s.entryId === entryId && !s.withdrawn ? { ...s, withdrawn: { by, on, reason: why } } : s)),
+    });
+  }
+
   public voidLabResult(id: string, reason: string, by: string): ClinicSyncSnapshot {
     return this.commit({
       ...this.snapshot,

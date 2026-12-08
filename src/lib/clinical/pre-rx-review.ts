@@ -11,6 +11,7 @@ import { MEDICATION_SAFETY_ENGINE_VERSION, runMedicationSafetyEngine, type Medic
 import type { CopilotAlertSeverity, CopilotClinicalAlert, PrescriptionItem } from '@/types/logos';
 import { parseVitals, type VisitContent } from '@/lib/clinical/visits';
 import type { UnifiedPatient } from '@/types/clinic-platform';
+import { childVitalFlags } from '@/lib/pediatrics/vital-ranges';
 
 export type ReviewTier = 'critical' | 'important' | 'optional';
 /** definite: a rule matched recorded data. probable: a class-level or review-level rule. insufficient_data: data is missing or the drug is not in the registry. */
@@ -262,7 +263,23 @@ export function preRxReview(input: ReviewInput): PreRxReview {
   // 5. Vitals
   const { vitals, invalid } = parseVitals(c.vitals);
   const vitalCount = Object.keys(vitals).length;
+  const childFlags = childVitalFlags(ageMonths(p, input.today), vitals);
+  for (const f of childFlags) {
+    findings.push({
+      id: `vital-${f.key}`,
+      point: 'vitals',
+      tier: f.severity,
+      certainty: 'definite',
+      titleAr: f.ar,
+      titleEn: f.en,
+      detailAr: `خارج المدى الطبيعي لهذا العمر (${f.rangeText}).`,
+      detailEn: `Outside the normal range for this age (${f.rangeText}).`,
+      source: `${f.source} · LOGOS ranges ${f.version}`,
+      referenceDate: input.today,
+    });
+  }
   if (invalid.length) push('vitals', 'issues', 'قيم غير مقروءة', 'Unreadable values');
+  else if (childFlags.length) push('vitals', 'issues', `${childFlags.length} خارج المدى للعمر`, `${childFlags.length} outside the range for age`);
   else if (vitalCount) push('vitals', 'ok', `${vitalCount} قيم`, `${vitalCount} values`);
   else {
     push('vitals', 'missing', 'غير مسجلة', 'Not recorded');

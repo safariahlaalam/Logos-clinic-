@@ -821,11 +821,12 @@ export function ConsultationWorkflowPanel({
             </div>
 
             {/* Compact Vitals Grid */}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-7">
               {(
                 [
                   ['bp', 'BP (mmHg)', '120/80'],
                   ['hr', 'HR (bpm)', '78'],
+                  ['rr', 'RR (/min)', '16'],
                   ['temp', 'Temp (°C)', '37.0'],
                   ['spo2', 'SpO2 (%)', '98'],
                   ['rbs', 'RBS (mg/dL)', '105'],

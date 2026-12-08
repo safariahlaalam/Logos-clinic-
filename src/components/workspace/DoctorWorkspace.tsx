@@ -69,7 +69,7 @@ import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { RecallPanel } from '@/components/retention/RecallPanel';
 import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
-import { latestVersion, normalizeVisitContent, parseVitals, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
+import { latestVersion, normalizeVisitContent, parseVitals, patientVisits, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
 import { preRxReview, reviewPatientOf, unacknowledged } from '@/lib/clinical/pre-rx-review';
 import { PreRxReviewPanel } from '@/components/clinical/PreRxReviewPanel';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
@@ -200,6 +200,8 @@ export function DoctorReceptionWorkspace() {
     amendVisit,
     addLabResult,
     voidLabResult,
+    signOffDoseEntry,
+    withdrawDoseSignOff,
     recordRecallContact,
     allowRecallContact,
     upsertCommissionRule,
@@ -1652,10 +1654,21 @@ export function DoctorReceptionWorkspace() {
             </div>
           ) : section === 'pediatrics' ? (
             <PediatricWorkspace
+              key={activePatient?.id ?? 'none'}
               patient={activePatient}
               language={language}
               canEdit={canWritePediatrics}
               onUpdate={updatePatientPediatrics}
+              visits={activePatient ? patientVisits(clinicVisits, activePatient.id) : []}
+              doseSignOffs={snapshot?.doseSignOffs ?? []}
+              isPhysician={session.role === 'doctor' && canWritePediatrics}
+              doctorName={session.displayName || 'Doctor'}
+              canAddToPrescription={canWritePediatrics && Boolean(draftEncounter && activePatient && draftEncounter.patientId === activePatient.id)}
+              onSignOffDose={signOffDoseEntry}
+              onWithdrawDose={withdrawDoseSignOff}
+              onAddToPrescription={(line) =>
+                updateDraft({ prescriptionItems: [...(draftEncounter?.prescriptionItems ?? []), { id: `rx-${Date.now()}`, ...line }] })
+              }
             />
           ) : section === 'anatomical_models' ? (
             <div className="space-y-3">

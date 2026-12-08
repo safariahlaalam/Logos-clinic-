@@ -4,6 +4,7 @@ import type {
   GrowthMeasurement,
   MilestoneObservation,
   PediatricProfile,
+  VaccinationRecord,
 } from '@/types/clinic-platform';
 import { MILESTONES } from '@/lib/pediatrics/milestones';
 
@@ -64,7 +65,8 @@ export function normalizePediatricUpdate(raw: unknown, recordedBy: string): Pedi
     if (!p || typeof p !== 'object') throw new Error('Invalid pediatric profile.');
     const rawMeasurements = Array.isArray(p.measurements) ? p.measurements : [];
     const rawMilestones = Array.isArray(p.milestones) ? p.milestones : [];
-    if (rawMeasurements.length > 500 || rawMilestones.length > 500) throw new Error('Too many entries.');
+    const rawVaccinations = Array.isArray(p.vaccinations) ? p.vaccinations : [];
+    if (rawMeasurements.length > 500 || rawMilestones.length > 500 || rawVaccinations.length > 300) throw new Error('Too many entries.');
 
     const measurements: GrowthMeasurement[] = rawMeasurements.map((m: Record<string, unknown>, i) => {
       if (!isValidIsoDate(m?.measuredOn)) throw new Error(`Measurement ${i + 1}: date must be YYYY-MM-DD.`);
@@ -101,9 +103,34 @@ export function normalizePediatricUpdate(raw: unknown, recordedBy: string): Pedi
       };
     });
 
+    const vaccinations: VaccinationRecord[] = rawVaccinations.map((v: Record<string, unknown>, i) => {
+      const vaccine = cleanText(v?.vaccine, 120);
+      if (!vaccine) throw new Error(`Vaccination ${i + 1}: vaccine name is required.`);
+      if (!isValidIsoDate(v.givenOn)) throw new Error(`Vaccination ${i + 1}: date must be YYYY-MM-DD.`);
+      if (v.givenOn > today) throw new Error(`Vaccination ${i + 1}: date cannot be in the future.`);
+      const rec: VaccinationRecord = {
+        id: cleanText(v.id, 60) || `vx-${Date.now()}-${i}`,
+        vaccine,
+        givenOn: v.givenOn as string,
+        recordedBy: cleanText(v.recordedBy, 80) || recordedBy,
+      };
+      const doseLabel = cleanText(v.doseLabel, 40);
+      const scheduleDoseId = cleanText(v.scheduleDoseId, 60);
+      const lot = cleanText(v.lot, 60);
+      const site = cleanText(v.site, 60);
+      const note = cleanText(v.note, 300);
+      if (doseLabel) rec.doseLabel = doseLabel;
+      if (scheduleDoseId) rec.scheduleDoseId = scheduleDoseId;
+      if (lot) rec.lot = lot;
+      if (site) rec.site = site;
+      if (note) rec.note = note;
+      return rec;
+    });
+
     out.pediatric = {
       measurements: measurements.sort((a, b) => a.measuredOn.localeCompare(b.measuredOn)),
       milestones,
+      vaccinations: vaccinations.sort((a, b) => a.givenOn.localeCompare(b.givenOn)),
       gestationalAgeWeeks: num(p.gestationalAgeWeeks, 22, 44),
       birthWeightKg: num(p.birthWeightKg, 0.3, 7),
       updatedAt: new Date().toISOString(),

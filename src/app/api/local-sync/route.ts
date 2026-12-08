@@ -15,6 +15,7 @@ import {
   sanitizeSnapshotForRole,
 } from '@/lib/lan-sync-store';
 import { normalizePediatricUpdate } from '@/lib/pediatrics/validate';
+import { normalizeSignOff } from '@/lib/pediatrics/dosing';
 import { isBillingError, normalizeInvoiceInput, normalizePaymentInput } from '@/lib/finance/billing';
 import { normalizeCommissionRuleInput, normalizeServiceInput } from '@/lib/finance/price-list';
 import { sanitizeImportedPatient, type ImportedPatientInput } from '@/lib/import/normalize';
@@ -179,6 +180,8 @@ type SyncMutationBody =
   | { action: 'amend_visit'; expectedVersion?: number; payload: unknown }
   | { action: 'add_lab_result'; expectedVersion?: number; payload: unknown }
   | { action: 'void_lab_result'; expectedVersion?: number; payload: unknown }
+  | { action: 'sign_off_dose_entry'; expectedVersion?: number; payload: unknown }
+  | { action: 'withdraw_dose_sign_off'; expectedVersion?: number; payload: unknown }
   | { action: 'record_recall_contact'; expectedVersion?: number; payload: unknown }
   | { action: 'allow_recall_contact'; expectedVersion?: number; payload: { patientId?: unknown } }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
@@ -795,6 +798,35 @@ export async function POST(req: NextRequest) {
           const status = err.code === 'INVALID_INVENTORY' ? 400 : err.code === 'NOT_FOUND' ? 404 : 409;
           return NextResponse.json({ ok: false, code: err.code, error: err.message, details: err.details }, { status });
         }
+        throw err;
+      }
+    }
+
+    if (body.action === 'sign_off_dose_entry' || body.action === 'withdraw_dose_sign_off') {
+      const role = currentSession.role;
+      // Only a physician account can approve or withdraw a dose table entry.
+      if (role !== 'doctor' || !hasClinicPermission(role, 'write_clinical_records', currentSnapshot.accessPolicy)) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Only a physician can sign off dose table entries.' }, { status: 403 });
+      }
+      const by = (currentSession.displayName || currentSession.userId || role).slice(0, 80);
+      const p = (body.payload ?? {}) as Record<string, unknown>;
+      try {
+        const snapshot =
+          body.action === 'sign_off_dose_entry'
+            ? await (async () => {
+                const input = normalizeSignOff(p);
+                return lanSyncStore.transaction(() => lanSyncStore.signOffDoseEntry(input, by));
+              })()
+            : await lanSyncStore.transaction(() =>
+                lanSyncStore.withdrawDoseSignOff(String(p.entryId ?? '').slice(0, 80), typeof p.reason === 'string' ? p.reason : '', by)
+              );
+        return NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(role, snapshot) });
+      } catch (err) {
+        if (isVisitError(err)) {
+          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'ALREADY_SIGNED' ? 409 : 400;
+          return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status });
+        }
+        if (err instanceof Error) return NextResponse.json({ ok: false, code: 'INVALID', error: err.message }, { status: 400 });
         throw err;
       }
     }

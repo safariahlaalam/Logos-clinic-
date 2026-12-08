@@ -163,6 +163,7 @@ export function encounterToVisit(
       spo2: draft.vitals.spo2,
       weight: draft.vitals.weightKg,
       rbs: draft.vitals.rbs ?? '',
+      rr: draft.vitals.rr ?? '',
     },
     examinationFindings: draft.examinationNotes,
     diagnosis: draft.diagnosisPrimary,
@@ -217,6 +218,7 @@ export function applyVisitToEncounter(
       spo2: vitals.spo2 ?? '',
       weightKg: vitals.weight ?? '',
       rbs: vitals.rbs ?? '',
+      rr: vitals.rr ?? '',
     },
     examinationNotes: visit.examinationFindings ?? '',
     investigations: {

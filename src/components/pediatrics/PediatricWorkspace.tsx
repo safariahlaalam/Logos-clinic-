@@ -1,12 +1,17 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Baby, LineChart, Footprints, Lightbulb, Save, Loader2 } from 'lucide-react';
+import { Baby, LineChart, Footprints, Lightbulb, Save, Loader2, LayoutGrid, Syringe, Calculator } from 'lucide-react';
 import type { GrowthMeasurement, PediatricProfile, UnifiedPatient } from '@/types/clinic-platform';
 import { ageInMonths, correctedAgeMonths, formatExactAge } from '@/lib/pediatrics/growth';
 import { GrowthStoryteller } from '@/components/pediatrics/GrowthStoryteller';
 import { MilestoneExplorer } from '@/components/pediatrics/MilestoneExplorer';
 import { WhyThisWorks } from '@/components/pediatrics/why/WhyThisWorks';
+import { PediatricOverview } from '@/components/pediatrics/PediatricOverview';
+import { VaccinationPanel } from '@/components/pediatrics/VaccinationPanel';
+import { DosingPanel, type DosingRxLine } from '@/components/pediatrics/DosingPanel';
+import type { SignedVisit } from '@/lib/clinical/visits';
+import type { DoseSignOff } from '@/lib/pediatrics/dosing';
 
 export interface PediatricUpdatePayload {
   patientId: string;
@@ -20,6 +25,15 @@ interface PediatricWorkspaceProps {
   language: 'ar' | 'en';
   canEdit: boolean;
   onUpdate: (payload: PediatricUpdatePayload) => Promise<{ ok: boolean; error?: string }>;
+  /** This child's signed visits, newest first. */
+  visits: SignedVisit[];
+  doseSignOffs: DoseSignOff[];
+  isPhysician: boolean;
+  doctorName: string;
+  canAddToPrescription: boolean;
+  onSignOffDose: (p: { entryId: string; checkedAgainst: string }) => Promise<{ ok: boolean; error?: string }>;
+  onWithdrawDose: (p: { entryId: string; reason: string }) => Promise<{ ok: boolean; error?: string }>;
+  onAddToPrescription: (line: DosingRxLine) => void;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -28,9 +42,22 @@ const emptyProfile = (): PediatricProfile => ({ measurements: [], milestones: []
 const inputCls =
   'w-full rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-2.5 py-1.5 text-xs text-[var(--clinic-ink)] focus:border-[var(--clinic-accent)] focus:outline-none';
 
-export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: PediatricWorkspaceProps) {
+export function PediatricWorkspace({
+  patient,
+  language,
+  canEdit,
+  onUpdate,
+  visits,
+  doseSignOffs,
+  isPhysician,
+  doctorName,
+  canAddToPrescription,
+  onSignOffDose,
+  onWithdrawDose,
+  onAddToPrescription,
+}: PediatricWorkspaceProps) {
   const isAr = language === 'ar';
-  const [tab, setTab] = useState<'growth' | 'milestones' | 'why'>('growth');
+  const [tab, setTab] = useState<'overview' | 'growth' | 'milestones' | 'vaccinations' | 'dosing' | 'why'>('overview');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dobInput, setDobInput] = useState('');
@@ -151,6 +178,12 @@ export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: Ped
   }
 
   const isPremature = !!profile.gestationalAgeWeeks && profile.gestationalAgeWeeks < 37;
+  const lastWeighed = [...profile.measurements].reverse().find((m) => m.weightKg !== undefined);
+  const latestWeight = lastWeighed?.weightKg !== undefined
+    ? { kg: lastWeighed.weightKg, on: lastWeighed.measuredOn }
+    : patient.weightKg
+      ? { kg: patient.weightKg }
+      : undefined;
 
   return (
     <div className="space-y-4">
@@ -229,8 +262,11 @@ export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: Ped
 
       <div className="flex flex-wrap gap-2">
         {([
+          ['overview', LayoutGrid, isAr ? 'نظرة عامة' : 'Overview'],
           ['growth', LineChart, isAr ? 'قصة النمو' : 'Growth story'],
           ['milestones', Footprints, isAr ? 'مستكشف المعالم' : 'Milestone explorer'],
+          ['vaccinations', Syringe, isAr ? 'اللقاحات' : 'Vaccinations'],
+          ['dosing', Calculator, isAr ? 'الجرعات حسب الوزن' : 'Weight-based dosing'],
           ['why', Lightbulb, isAr ? 'لماذا ينفع هذا؟' : 'Why this works'],
         ] as const).map(([id, Icon, label]) => (
           <button
@@ -247,7 +283,41 @@ export function PediatricWorkspace({ patient, language, canEdit, onUpdate }: Ped
         ))}
       </div>
 
-      {tab === 'growth' ? (
+      {tab === 'overview' ? (
+        <PediatricOverview
+          isAr={isAr}
+          dateOfBirth={dob}
+          sex={sex}
+          profile={profile}
+          correctedMonths={ages?.corrected ?? 0}
+          visits={visits}
+          today={today()}
+          onOpen={setTab}
+        />
+      ) : tab === 'vaccinations' ? (
+        <VaccinationPanel
+          isAr={isAr}
+          dateOfBirth={dob}
+          records={profile.vaccinations ?? []}
+          canEdit={canEdit}
+          saving={saving}
+          today={today()}
+          onSave={(next) => save({ pediatric: { ...profile, vaccinations: next } })}
+        />
+      ) : tab === 'dosing' ? (
+        <DosingPanel
+          isAr={isAr}
+          ageMonths={ages?.chrono}
+          latestWeight={latestWeight}
+          signOffs={doseSignOffs}
+          isPhysician={isPhysician}
+          doctorName={doctorName}
+          canAddToPrescription={canAddToPrescription}
+          onSignOff={onSignOffDose}
+          onWithdraw={onWithdrawDose}
+          onAddToPrescription={onAddToPrescription}
+        />
+      ) : tab === 'growth' ? (
         <div className="grid gap-4 xl:grid-cols-[1fr_280px]">
           <GrowthStoryteller
             isAr={isAr}

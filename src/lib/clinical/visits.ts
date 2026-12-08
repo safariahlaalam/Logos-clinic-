@@ -21,6 +21,8 @@ export interface MeasuredVitals {
   spo2?: number;
   weightKg?: number;
   rbs?: number;
+  /** Breathing rate, per minute. */
+  rr?: number;
 }
 
 export interface VisitVersion {
@@ -126,6 +128,7 @@ export function normalizeVisitContent(raw: unknown): VisitContent {
       spo2: text(v.spo2, 10),
       weightKg: text(v.weightKg, 10),
       ...(text(v.rbs, 10) ? { rbs: text(v.rbs, 10) } : {}),
+      ...(text(v.rr, 10) ? { rr: text(v.rr, 10) } : {}),
     },
     examinationNotes: text(r.examinationNotes, 8000),
     investigations: {
@@ -183,6 +186,7 @@ const VITAL_LIMITS: Record<keyof MeasuredVitals, [number, number]> = {
   spo2: [50, 100],
   weightKg: [0.3, 350],
   rbs: [20, 1000],
+  rr: [4, 120],
 };
 
 export const VITAL_LABEL: Record<keyof MeasuredVitals, [string, string, string]> = {
@@ -193,6 +197,7 @@ export const VITAL_LABEL: Record<keyof MeasuredVitals, [string, string, string]>
   spo2: ['تشبع الأوكسجين', 'SpO₂', '%'],
   weightKg: ['الوزن', 'Weight', 'kg'],
   rbs: ['سكر الدم العشوائي', 'Random blood sugar', 'mg/dL'],
+  rr: ['التنفس', 'Breathing rate', '/min'],
 };
 
 function num(s: string | undefined): number | null {
@@ -234,6 +239,7 @@ export function parseVitals(v: ClinicalEncounterDraft['vitals']): { vitals: Meas
   put('spo2', num(v.spo2));
   put('weightKg', num(v.weightKg));
   put('rbs', num(v.rbs));
+  put('rr', num(v.rr));
   return { vitals: out, invalid: Array.from(new Set(invalid)) };
 }
 
