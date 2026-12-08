@@ -59,6 +59,8 @@ import { useClinicRealtimeSync } from '@/lib/useClinicRealtimeSync';
 import { PediatricWorkspace } from '@/components/pediatrics/PediatricWorkspace';
 import { DocumentImport } from '@/components/import/DocumentImport';
 import { ClinicProfileSettings } from '@/components/settings/ClinicProfileSettings';
+import { ClinicScheduleSettings } from '@/components/settings/ClinicScheduleSettings';
+import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/components/scheduling/BookingSlotPicker';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
 import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
@@ -174,6 +176,7 @@ export function DoctorReceptionWorkspace() {
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
+    updateSchedule,
     upsertClinicalTemplate,
     deleteClinicalTemplate,
     importDocuments,
@@ -233,8 +236,12 @@ export function DoctorReceptionWorkspace() {
     visitKind: 'consultation' as UnifiedAppointment['visitKind'],
     feeIqd: '25000',
     scheduledTime: '',
+    appointmentDate: localToday(),
   });
   const [bookingBusy, setBookingBusy] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  // Reception list: today's queue by default; upcoming shows future bookings too.
+  const [dayFilter, setDayFilter] = useState<'today' | 'upcoming' | 'all'>('today');
 
   // Postpone modal state
   const [postponeTarget, setPostponeTarget] = useState<UnifiedAppointment | null>(null);
@@ -530,19 +537,40 @@ export function DoctorReceptionWorkspace() {
     [draftEncounter]
   );
 
-  // Queue KPIs for Reception Room
+  // Today's queue: bookings dated today, plus the overnight part of a shift that started today.
+  const today = localToday();
+  const todayAppointments = useMemo(
+    () => (snapshot?.appointments ?? []).filter((a) => a.appointmentDate === today || a.shiftDate === today),
+    [snapshot?.appointments, today]
+  );
+
+  // Bookings from earlier days that were never closed: not in today's queue, but never hidden silently.
+  const staleOpenCount = useMemo(
+    () =>
+      (snapshot?.appointments ?? []).filter(
+        (a) => (a.shiftDate ?? a.appointmentDate) < today && ['scheduled', 'arrived', 'waiting', 'delayed', 'in_consultation'].includes(a.status)
+      ).length,
+    [snapshot?.appointments, today]
+  );
+
+  // Queue KPIs for Reception Room (today only)
   const kpiCounts = useMemo(() => {
-    const list = snapshot?.appointments ?? [];
+    const list = todayAppointments;
     return {
       waiting: list.filter((a) => a.status === 'waiting' || a.status === 'arrived').length,
       inConsultation: list.filter((a) => a.status === 'in_consultation').length,
       delayed: list.filter((a) => a.status === 'delayed').length,
       postponed: list.filter((a) => a.status === 'postponed').length,
     };
-  }, [snapshot?.appointments]);
+  }, [todayAppointments]);
 
   const filteredAppointments = useMemo(() => {
-    const list = snapshot?.appointments ?? [];
+    const list =
+      dayFilter === 'today'
+        ? todayAppointments
+        : dayFilter === 'upcoming'
+          ? (snapshot?.appointments ?? []).filter((a) => a.appointmentDate >= today || a.shiftDate === today)
+          : snapshot?.appointments ?? [];
     const q = searchQuery.trim().toLowerCase();
     return list
       .filter((a) => (statusFilter === 'all' ? true : a.status === statusFilter))
@@ -554,8 +582,8 @@ export function DoctorReceptionWorkspace() {
           a.patientPhone.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => a.queueNumber - b.queueNumber);
-  }, [snapshot?.appointments, searchQuery, statusFilter]);
+      .sort((a, b) => (a.shiftDate ?? a.appointmentDate).localeCompare(b.shiftDate ?? b.appointmentDate) || a.queueNumber - b.queueNumber);
+  }, [snapshot?.appointments, todayAppointments, today, dayFilter, searchQuery, statusFilter]);
 
   const handleRoomSwitch = (target: RoomMode) => {
     if (!canSwitchToRoom(session.role, target, policy)) {
@@ -602,8 +630,10 @@ export function DoctorReceptionWorkspace() {
       visitKind: quickForm.visitKind,
       feeIqd: Number(quickForm.feeIqd) || 25000,
       scheduledTime: quickForm.scheduledTime || undefined,
+      appointmentDate: quickForm.appointmentDate || undefined,
     });
     setBookingBusy(false);
+    setBookingError(res.ok ? null : bookingRejectMessage(res.code, isAr) + (res.code ? '' : res.error ? ` (${res.error})` : ''));
     if (res.ok) {
       setQuickForm({
         fullName: '',
@@ -615,6 +645,7 @@ export function DoctorReceptionWorkspace() {
         visitKind: 'consultation',
         feeIqd: '25000',
         scheduledTime: '',
+        appointmentDate: localToday(),
       });
     }
   };
@@ -957,13 +988,13 @@ export function DoctorReceptionWorkspace() {
                 {isAr ? 'الطابور الحي' : 'Live Queue'}
               </span>
               <span className="rounded-full bg-[var(--clinic-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--clinic-accent)]">
-                {(snapshot?.appointments ?? []).filter(
+                {todayAppointments.filter(
                   (a) => a.status !== 'completed' && a.status !== 'cancelled'
                 ).length}
               </span>
             </div>
             <div className="space-y-1.5">
-              {(snapshot?.appointments ?? [])
+              {todayAppointments
                 .filter((a) => a.status !== 'cancelled')
                 .slice(0, 8)
                 .map((apt) => {
@@ -1222,6 +1253,12 @@ export function DoctorReceptionWorkspace() {
                 aiPreferences={snapshot?.aiPreferences}
                 onSaveBranding={updateBranding}
                 onSaveAi={updateAiPreferences}
+              />
+              <ClinicScheduleSettings
+                isAr={isAr}
+                canEdit={canManagePermissions}
+                schedule={snapshot?.schedule}
+                onSave={updateSchedule}
               />
               <div className="logos-card p-5">
                 <h2 className="text-base font-black text-[var(--clinic-ink)]">
@@ -1775,6 +1812,28 @@ export function DoctorReceptionWorkspace() {
                     className="logos-input w-full ps-9 text-xs"
                   />
                 </div>
+                <select
+                  value={dayFilter}
+                  onChange={(e) => setDayFilter(e.target.value as 'today' | 'upcoming' | 'all')}
+                  aria-label={isAr ? 'الفترة' : 'Period'}
+                  className="logos-input w-auto text-xs font-bold"
+                >
+                  <option value="today">{isAr ? 'مواعيد اليوم' : "Today's queue"}</option>
+                  <option value="upcoming">{isAr ? 'اليوم والقادمة' : 'Today and upcoming'}</option>
+                  <option value="all">{isAr ? 'كل المواعيد' : 'All appointments'}</option>
+                </select>
+                {staleOpenCount > 0 && dayFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setDayFilter('all')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_45%,transparent)] bg-[var(--alert-warning-soft)] px-3 py-2 text-xs font-bold text-[var(--alert-warning)]"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    {isAr
+                      ? `${staleOpenCount} موعد من أيام سابقة لم يُغلق`
+                      : `${staleOpenCount} unfinished from earlier days`}
+                  </button>
+                )}
                 {statusFilter !== 'all' && (
                   <button
                     type="button"
@@ -1900,7 +1959,7 @@ export function DoctorReceptionWorkspace() {
                               <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[var(--clinic-secondary)]">
                                 <span className="inline-flex items-center gap-1">
                                   <Clock className="h-3 w-3" />
-                                  {apt.scheduledTime}
+                                  {apt.appointmentDate !== today && <span dir="ltr">{apt.appointmentDate} </span>}{apt.scheduledTime}
                                   {apt.delayMinutes > 0 && (
                                     <span className="font-bold text-[var(--alert-warning)]">
                                       → {apt.estimatedTime} (+{apt.delayMinutes}m)
@@ -2047,7 +2106,7 @@ export function DoctorReceptionWorkspace() {
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2">
                       <select
                         value={quickForm.gender}
                         onChange={(e) =>
@@ -2061,15 +2120,19 @@ export function DoctorReceptionWorkspace() {
                         <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
                         <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
                       </select>
-                      <input
-                        type="time"
-                        value={quickForm.scheduledTime}
-                        onChange={(e) =>
-                          setQuickForm({ ...quickForm, scheduledTime: e.target.value })
-                        }
-                        className="logos-input w-full text-xs"
-                      />
                     </div>
+
+                    <BookingSlotPicker
+                      isAr={isAr}
+                      schedule={snapshot?.schedule}
+                      appointments={snapshot?.appointments ?? []}
+                      date={quickForm.appointmentDate}
+                      time={quickForm.scheduledTime}
+                      onChange={({ date, time }) => {
+                        setBookingError(null);
+                        setQuickForm({ ...quickForm, appointmentDate: date, scheduledTime: time });
+                      }}
+                    />
 
                     <input
                       type="text"
@@ -2103,6 +2166,12 @@ export function DoctorReceptionWorkspace() {
                           : 'Patient consents to WhatsApp reminders'}
                       </span>
                     </label>
+
+                    {bookingError && (
+                      <p role="alert" className="rounded-lg bg-[var(--alert-danger-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--alert-critical)]">
+                        {bookingError}
+                      </p>
+                    )}
 
                     <button
                       type="submit"

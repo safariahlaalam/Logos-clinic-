@@ -438,6 +438,14 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  const updateSchedule = useCallback(
+    async (payload: unknown) => {
+      const res = await sendMutation({ action: 'update_schedule', payload }, { queueIfOffline: false });
+      return { ...res, result: res.result as { orphanedIds: string[] } | undefined };
+    },
+    [sendMutation]
+  );
+
   const upsertClinicalTemplate = useCallback(
     (payload: unknown) => sendMutation({ action: 'upsert_clinical_template', payload }, { queueIfOffline: false }),
     [sendMutation]
@@ -501,6 +509,7 @@ export function useClinicRealtimeSync() {
     upsertCommissionRule,
     updateBranding,
     updateAiPreferences,
+    updateSchedule,
     upsertClinicalTemplate,
     deleteClinicalTemplate,
     importDocuments,

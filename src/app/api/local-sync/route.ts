@@ -30,6 +30,7 @@ import { normalizeDocumentInput, type DocumentInput } from '@/lib/import/documen
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
 import { AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
+import { BookingRejectedError, isScheduleError, normalizeSchedule } from '@/lib/scheduling/schedule';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -148,6 +149,7 @@ type SyncMutationBody =
   | { action: 'upsert_service'; expectedVersion?: number; payload: unknown }
   | { action: 'upsert_commission_rule'; expectedVersion?: number; payload: unknown }
   | { action: 'update_branding'; expectedVersion?: number; payload: unknown }
+  | { action: 'update_schedule'; expectedVersion?: number; payload: unknown }
   | { action: 'update_ai_preferences'; expectedVersion?: number; payload: unknown }
   | { action: 'upsert_clinical_template'; expectedVersion?: number; payload: unknown }
   | { action: 'delete_clinical_template'; expectedVersion?: number; payload: { id?: unknown } }
@@ -281,6 +283,26 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. RBAC-Enforced Mutations
+    if (body.action === 'update_schedule') {
+      if (!hasClinicPermission(currentSession.role, 'manage_users_permissions', currentSnapshot.accessPolicy)) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'Only doctors or admins can change the clinic schedule.' }, { status: 403 });
+      }
+      let schedule;
+      try {
+        schedule = normalizeSchedule(body.payload);
+      } catch (err) {
+        if (isScheduleError(err)) return NextResponse.json({ ok: false, code: 'INVALID_SCHEDULE', error: err.message }, { status: 400 });
+        throw err;
+      }
+      const r = await lanSyncStore.transaction(() => lanSyncStore.updateSchedule(schedule));
+      return NextResponse.json({
+        ok: true,
+        session: currentSession,
+        snapshot: sanitizeSnapshotForRole(currentSession.role, r.snapshot),
+        result: { orphanedIds: r.orphanedIds },
+      });
+    }
+
     if (body.action === 'register_and_book') {
       if (
         !hasClinicPermission(
@@ -322,9 +344,19 @@ export async function POST(req: NextRequest) {
       }
 
       const payload = body.payload;
-      const result = await lanSyncStore.transaction(() =>
-        lanSyncStore.registerPatientAndBook(payload)
-      );
+      let result: ReturnType<typeof lanSyncStore.registerPatientAndBook>;
+      try {
+        result = await lanSyncStore.transaction(() => lanSyncStore.registerPatientAndBook(payload));
+      } catch (err) {
+        if (err instanceof BookingRejectedError) {
+          // 409: the slot conflicts with the schedule or another booking. The code lets the UI explain why.
+          return NextResponse.json(
+            { ok: false, code: err.code, closureReason: err.closureReason, error: `Booking not possible: ${err.code}` },
+            { status: 409 }
+          );
+        }
+        throw err;
+      }
       return NextResponse.json({
         ok: true,
         session: currentSession,

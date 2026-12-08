@@ -30,6 +30,16 @@ import {
 } from '@/lib/clinic-profile';
 import type { SmartMedicalTemplate } from '@/lib/smart-templates';
 import { DocumentParseError, type DocumentInput, type PatientDocument } from '@/lib/import/documents';
+import {
+  BookingRejectedError,
+  checkBooking,
+  hasSchedule,
+  localNowAbs,
+  occurrenceAt,
+  orphanedBy,
+  PAST_GRACE_MINUTES,
+  type ClinicSchedule,
+} from '@/lib/scheduling/schedule';
 
 export interface ClinicalEncounterDraft {
   patientId: string;
@@ -246,6 +256,8 @@ export interface ClinicSyncSnapshot {
   clinicalTemplates?: SmartMedicalTemplate[];
   /** Index of imported PDF/DICOM files: metadata only, never the file itself (clinical data). */
   patientDocuments?: PatientDocument[];
+  /** Weekly shifts, closures and extra shifts (optional: clinics without one keep walk-in booking). */
+  schedule?: ClinicSchedule;
 }
 
 /**
@@ -464,7 +476,7 @@ class LanSyncStoreManager {
     const nextPatients = [...this.snapshot.patients];
     if (!patient) {
       patient = {
-        id: `pat-${Date.now()}`,
+        id: `pat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         patientCode: this.generateUniquePatientCode(),
         clinicId: this.snapshot.clinicId,
         fullName: input.fullName.trim(),
@@ -483,18 +495,40 @@ class LanSyncStoreManager {
       nextPatients.unshift(patient);
     }
 
-    const sameDayAppointments = this.snapshot.appointments.filter(
-      (a) => a.appointmentDate === date
-    );
-    const nextQueueNum =
-      sameDayAppointments.reduce((max, a) => Math.max(max, a.queueNumber), 0) + 1;
-
     const scheduledTime =
       input.scheduledTime ||
       new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
+    // With a schedule, a booking for a chosen time must fit it. Checked inside the
+    // store transaction so two stations cannot take the same slot. Walk-ins
+    // (no time given) are never refused; they are only tagged with the current shift.
+    let shift: { shiftId: string; shiftDate: string } | undefined;
+    let booked = false;
+    const schedule = this.snapshot.schedule;
+    if (hasSchedule(schedule)) {
+      if (input.scheduledTime) {
+        const check = checkBooking(schedule, this.snapshot.appointments, date, scheduledTime, {
+          nowAbs: localNowAbs() - PAST_GRACE_MINUTES,
+        });
+        if (!check.ok) throw new BookingRejectedError(check.code, check.closure?.reason);
+        shift = { shiftId: check.occurrence.shiftId, shiftDate: check.occurrence.date };
+        booked = true;
+      } else {
+        const occ = occurrenceAt(schedule, localNowAbs());
+        if (occ) shift = { shiftId: occ.shiftId, shiftDate: occ.date };
+      }
+    }
+
+    // Queue numbers run per business day: the after-midnight part of a shift
+    // continues the numbering of the day the shift started.
+    const businessDay = shift?.shiftDate ?? date;
+    const nextQueueNum =
+      this.snapshot.appointments
+        .filter((a) => (a.shiftDate ?? a.appointmentDate) === businessDay)
+        .reduce((max, a) => Math.max(max, a.queueNumber), 0) + 1;
+
     const appointment: UnifiedAppointment = {
-      id: `apt-${Date.now()}`,
+      id: `apt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       clinicId: this.snapshot.clinicId,
       patientId: patient.id,
       patientCode: patient.patientCode,
@@ -504,11 +538,13 @@ class LanSyncStoreManager {
       appointmentDate: date,
       scheduledTime,
       estimatedTime: scheduledTime,
-      status: 'waiting',
+      // A booked slot has not arrived yet (reception checks it in); a walk-in has.
+      status: booked ? 'scheduled' : 'waiting',
       delayMinutes: 0,
       visitKind: input.visitKind || 'consultation',
       feeIqd: Number.isFinite(input.feeIqd) ? Number(input.feeIqd) : 25000,
-      arrivedAt: now,
+      ...(booked ? {} : { arrivedAt: now }),
+      ...(shift ?? {}),
       notes: input.notes,
       updatedAt: now,
     };
@@ -1006,6 +1042,25 @@ class LanSyncStoreManager {
       ...names,
       branding: { ...branding, updatedAt: new Date().toISOString() },
     });
+  }
+
+  /**
+   * Replaces the clinic schedule (validated with normalizeSchedule). Existing
+   * appointments are never moved; the ids of future ones left outside the new
+   * schedule are returned so the clinic can postpone them deliberately.
+   */
+  public updateSchedule(schedule: ClinicSchedule): { snapshot: ClinicSyncSnapshot; orphanedIds: string[] } {
+    const orphanedIds = orphanedBy(schedule, this.snapshot.appointments, localNowAbs()).map((a) => a.id);
+    const snapshot = this.commit({
+      ...this.snapshot,
+      schedule: { ...schedule, updatedAt: new Date().toISOString() },
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'system',
+        messageAr: 'تم تحديث جدول دوام العيادة',
+        messageEn: 'Clinic schedule updated',
+      }),
+    });
+    return { snapshot, orphanedIds };
   }
 
   public updateAiPreferences(prefs: AiPreferences): ClinicSyncSnapshot {
