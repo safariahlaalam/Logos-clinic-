@@ -192,7 +192,11 @@ function ClinicLicenseGate({ children }: { children: React.ReactNode }) {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!data) {
+        setActivateError(`ردّ خادم التراخيص بشكل غير متوقع (HTTP ${res.status}). حاول مرة أخرى أو تواصل مع الدعم.`);
+        return;
+      }
       if (!res.ok || !data?.activated) {
         setActivateError(
           data?.error || 'رمز التفعيل غير صالح. تأكد من الرمز وحاول مرة أخرى.'

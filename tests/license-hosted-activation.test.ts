@@ -74,10 +74,21 @@ describe('licence activation on a read-only host', () => {
     expect((await status(cookie)).activated).toBe(false);
   });
 
-  it('on a clinic computer, a failed save is still an error and cookies are not trusted alone', async () => {
+  it('also recognises serverless hosting without the VERCEL variable', async () => {
+    vi.stubEnv('VERCEL', '');
+    vi.stubEnv('LAMBDA_TASK_ROOT', '/var/task');
+    const res = await activate();
+    expect(res.status).toBe(200);
+    expect((await status(res.cookies.get('logos_license_session')!.value)).activated).toBe(true);
+  });
+
+  it('on a clinic computer, a failed save is a JSON error and cookies are not trusted alone', async () => {
     const cookie = (await activate()).cookies.get('logos_license_session')!.value;
     vi.stubEnv('VERCEL', '');
-    await expect(activate()).rejects.toThrow();
+    vi.stubEnv('LAMBDA_TASK_ROOT', '');
+    const res = await activate();
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toMatch(/تعذر تفعيل الترخيص على الخادم/);
     expect((await status(cookie)).activated).toBe(false);
   });
 });

@@ -40,6 +40,11 @@ interface StoredLicenseRecord {
 const LICENSE_COOKIE_NAME = 'logos_license_session';
 const LICENSE_STORE_PATH = path.join(process.cwd(), 'data', 'license-state.json');
 
+/** Serverless hosting (Vercel/AWS Lambda): the app folder cannot be written. */
+function isHostedReadOnly(): boolean {
+  return Boolean(process.env.VERCEL || process.env.LAMBDA_TASK_ROOT) || process.cwd().startsWith('/var/task');
+}
+
 let devEphemeralSecret: string | null = null;
 
 function getSigningSecret(): string | null {
@@ -108,7 +113,7 @@ async function writeStoredLicense(record: StoredLicenseRecord): Promise<void> {
     await fs.writeFile(LICENSE_STORE_PATH, JSON.stringify(record, null, 2), 'utf8');
   } catch (err) {
     // Vercel cannot write files; the signed cookie keeps the activation there.
-    if (!process.env.VERCEL) throw err;
+    if (!isHostedReadOnly()) throw err;
   }
 }
 
@@ -117,7 +122,7 @@ async function writeStoredLicense(record: StoredLicenseRecord): Promise<void> {
  * A licence the owner has since suspended or revoked is not honoured.
  */
 function readCookieLicense(request: NextRequest, secret: string): StoredLicenseRecord | null {
-  if (!process.env.VERCEL) return null;
+  if (!isHostedReadOnly()) return null;
   const token = request.cookies.get(LICENSE_COOKIE_NAME)?.value;
   const payload = token ? verifyToken(token, secret) : null;
   if (!payload) return null;
@@ -483,7 +488,17 @@ export async function GET(request: NextRequest) {
   return withStores([__adminStore, __subStore], () => handleGET(request));
 }
 export async function POST(request: NextRequest) {
-  return withStores([__adminStore, __subStore], () => handlePOST(request));
+  try {
+    return await withStores([__adminStore, __subStore], () => handlePOST(request));
+  } catch (err) {
+    // Always answer in JSON so the activation screen can show the real reason.
+    console.error('[LOGOS] Licence activation failed:', err);
+    const reason = err instanceof Error ? err.message : 'Unknown error';
+    return NextResponse.json(
+      { ok: false, activated: false, error: `تعذر تفعيل الترخيص على الخادم: ${reason}` },
+      { status: 500 },
+    );
+  }
 }
 export async function DELETE() {
   return withStores([__adminStore, __subStore], () => handleDELETE());
