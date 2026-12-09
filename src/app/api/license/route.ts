@@ -4,7 +4,7 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerLanSession } from '@/lib/lan-auth';
 import { hasClinicPermission } from '@/lib/rbac';
-import { findManagedLicenseByKey } from '@/lib/super-admin-store';
+import { findManagedLicenseByKey, getAllManagedLicenses } from '@/lib/super-admin-store';
 import { SubscriptionPlanId, calculateSubscriptionPrice } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
@@ -103,8 +103,32 @@ async function readStoredLicense(): Promise<StoredLicenseRecord | null> {
 }
 
 async function writeStoredLicense(record: StoredLicenseRecord): Promise<void> {
-  await fs.mkdir(path.dirname(LICENSE_STORE_PATH), { recursive: true });
-  await fs.writeFile(LICENSE_STORE_PATH, JSON.stringify(record, null, 2), 'utf8');
+  try {
+    await fs.mkdir(path.dirname(LICENSE_STORE_PATH), { recursive: true });
+    await fs.writeFile(LICENSE_STORE_PATH, JSON.stringify(record, null, 2), 'utf8');
+  } catch (err) {
+    // Vercel cannot write files; the signed cookie keeps the activation there.
+    if (!process.env.VERCEL) throw err;
+  }
+}
+
+/**
+ * Hosted copy only: the activation held in this browser's signed cookie.
+ * A licence the owner has since suspended or revoked is not honoured.
+ */
+function readCookieLicense(request: NextRequest, secret: string): StoredLicenseRecord | null {
+  if (!process.env.VERCEL) return null;
+  const token = request.cookies.get(LICENSE_COOKIE_NAME)?.value;
+  const payload = token ? verifyToken(token, secret) : null;
+  if (!payload) return null;
+  try {
+    const record = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as StoredLicenseRecord;
+    if (!record.keyHash || !record.tier || !record.expiresAt) return null;
+    const managed = getAllManagedLicenses().licenses.find((l) => hashLicenseKey(l.licenseKey) === record.keyHash);
+    return managed && managed.status !== 'active' ? null : record;
+  } catch {
+    return null;
+  }
 }
 
 async function clearStoredLicense(): Promise<void> {
@@ -219,6 +243,9 @@ function buildCookieValue(record: StoredLicenseRecord, secret: string): string {
       tier: record.tier,
       expiresAt: record.expiresAt,
       deviceId: record.deviceId,
+      maskedKey: record.maskedKey,
+      clinicName: record.clinicName.slice(0, 120),
+      activatedAt: record.activatedAt,
     }),
     'utf8',
   ).toString('base64url');
@@ -234,7 +261,7 @@ async function handleGET(request: NextRequest) {
     );
   }
 
-  const stored = await readStoredLicense();
+  const stored = (await readStoredLicense()) ?? readCookieLicense(request, secret);
   if (!stored) {
     const trial = activeTrialResponse();
     if (trial) return trial;
