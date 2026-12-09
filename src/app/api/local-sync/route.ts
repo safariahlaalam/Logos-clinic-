@@ -1,11 +1,15 @@
 // src/app/api/local-sync/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  clearServerLanSessionCookie,
   getServerLanSession,
+  signedOutSession,
   setServerLanSessionCookie,
   verifyRolePin,
 } from '@/lib/lan-auth';
 import {
+  changeContext,
+  isVisitConflictError,
   ClinicalEncounterDraft,
   ClinicExpenseEntry,
   ClinicStaffPayrollRecord,
@@ -30,6 +34,8 @@ import {
 import { normalizeDocumentInput, type DocumentInput } from '@/lib/import/documents';
 import { DocumentConflictError, getStorageStatus } from '@/lib/persistence/document-store';
 import { storageErrorResponse } from '@/lib/persistence/with-stores';
+import { isDuplicateChangeError, validChangeId, wasApplied } from '@/lib/sync/changes';
+import { validBase } from '@/lib/sync/visit-conflict';
 import { APPOINTMENT_STATUSES, AppointmentQueueStatus, PlatformRole } from '@/types/clinic-platform';
 import { isBookingRejected, isScheduleError, normalizeSchedule } from '@/lib/scheduling/schedule';
 import { isPostponeError, normalizePostponeRequest } from '@/lib/scheduling/postpone';
@@ -133,6 +139,10 @@ type SyncMutationBody =
       action: 'save_encounter';
       expectedVersion?: number;
       payload: ClinicalEncounterDraft;
+      /** Version of the notes the editor started from; null when it started empty. */
+      baseUpdatedAt?: string | null;
+      /** The doctor chose to keep their version over a newer one. */
+      force?: boolean;
     }
   | {
       action: 'update_settings';
@@ -302,6 +312,29 @@ export async function POST(req: NextRequest) {
         session: updatedSession,
         snapshot: sanitizeSnapshotForRole(updatedSession.role, currentSnapshot),
       });
+    }
+
+    if ((body.action as string) === 'sign_out') {
+      await clearServerLanSessionCookie();
+      const after = signedOutSession();
+      return NextResponse.json({ ok: true, session: after, snapshot: sanitizeSnapshotForRole(after.role, currentSnapshot) });
+    }
+
+    // Changes saved offline are replayed only for the person who saved them.
+    const extra = body as unknown as { changeId?: unknown; queuedBy?: unknown };
+    if (typeof extra.queuedBy === 'string' && extra.queuedBy !== currentSession.userId) {
+      return NextResponse.json(
+        { ok: false, code: 'AUTHOR_CHANGED', error: 'This change was saved by another person; it waits for them to sign in.' },
+        { status: 409 }
+      );
+    }
+    // A change already applied (its first answer was lost, or it was replayed twice) is not applied again.
+    const changeId = validChangeId(extra.changeId);
+    if (changeId) {
+      if (wasApplied(currentSnapshot.appliedChanges, changeId)) {
+        return NextResponse.json({ ok: true, duplicate: true, session: currentSession, snapshot: sanitizeSnapshotForRole(currentSession.role, currentSnapshot) });
+      }
+      changeContext.enterWith({ id: changeId, action: String(body.action).slice(0, 60), by: currentSession.userId, req: globalThis.crypto.randomUUID() });
     }
 
     // 2. Optimistic Concurrency Check
@@ -497,7 +530,7 @@ export async function POST(req: NextRequest) {
 
       const payload = body.payload;
       const updated = await lanSyncStore.transaction(() =>
-        lanSyncStore.saveEncounterDraft(payload)
+        lanSyncStore.saveEncounterDraft(payload, validBase(body.baseUpdatedAt), body.force === true)
       );
       return NextResponse.json({
         ok: true,
@@ -1070,6 +1103,25 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: false, error: 'Unknown action.' }, { status: 400 });
   } catch (err) {
+    if (isDuplicateChangeError(err)) {
+      const session = await getServerLanSession();
+      const latest = await lanSyncStore.refresh().catch(() => null);
+      return NextResponse.json({ ok: true, duplicate: true, session, snapshot: latest ? sanitizeSnapshotForRole(session.role, latest) : undefined });
+    }
+    if (isVisitConflictError(err)) {
+      const session = await getServerLanSession();
+      const latest = await lanSyncStore.refresh().catch(() => null);
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'VISIT_CONFLICT',
+          error: 'These visit notes were changed on another device since you opened them.',
+          current: err.current,
+          snapshot: latest ? sanitizeSnapshotForRole(session.role, latest) : undefined,
+        },
+        { status: 409 }
+      );
+    }
     if (err instanceof DocumentConflictError) {
       const session = await getServerLanSession();
       const latest = await lanSyncStore.refresh().catch(() => null);

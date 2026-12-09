@@ -1,4 +1,7 @@
 import { EventEmitter } from 'events';
+import { AsyncLocalStorage } from 'async_hooks';
+import { DuplicateChangeError, recordChange, wasApplied, type AppliedChange } from '@/lib/sync/changes';
+import { visitSaveConflict } from '@/lib/sync/visit-conflict';
 import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
 import {
   AppointmentQueueStatus,
@@ -352,6 +355,31 @@ export interface ClinicSyncSnapshot {
   aiAudit?: AiAuditEntry[];
   /** Proactive monitoring notifications (filtered per role). */
   monitoring?: ClinicMonitoring;
+  /** Ids of changes applied in the last 7 days, so a repeated change is not applied twice. Never sent to browsers. */
+  appliedChanges?: AppliedChange[];
+}
+
+/**
+ * The change a request is applying (its id, action and sender), for the whole request.
+ * Kept on globalThis like the store itself: each route bundle has its own copy of this
+ * module, and the store instance (created by whichever copy loaded first) must read the
+ * same context the route sets.
+ */
+type ChangeCtx = { id: string; action: string; by: string; req: string };
+const globalForChange = globalThis as unknown as { __logosChangeContext?: AsyncLocalStorage<ChangeCtx> };
+export const changeContext: AsyncLocalStorage<ChangeCtx> =
+  globalForChange.__logosChangeContext ?? (globalForChange.__logosChangeContext = new AsyncLocalStorage<ChangeCtx>());
+
+/** Matches a VisitConflictError from any copy of this module (see changeContext). */
+export const isVisitConflictError = (e: unknown): e is VisitConflictError => (e as { code?: string } | null)?.code === 'VISIT_CONFLICT';
+
+/** Notes were changed on another device (or the visit was signed) since the editor loaded them. */
+export class VisitConflictError extends Error {
+  readonly code = 'VISIT_CONFLICT';
+  constructor(readonly current: ClinicalEncounterDraft | null) {
+    super('These visit notes were changed on another device.');
+    this.name = 'VisitConflictError';
+  }
 }
 
 export interface ScribeConsent {
@@ -379,6 +407,8 @@ export function sanitizeSnapshotForRole(
   // Reception bills and collects, so it sees invoices and payments; roles that
   // can neither bill nor view finances do not.
   const canBill = canViewFinances || hasClinicPermission(role, 'manage_appointments', snapshot.accessPolicy);
+  // Applied change ids are bookkeeping for the station only.
+  if (snapshot.appliedChanges) snapshot = { ...snapshot, appliedChanges: undefined };
   // Import before-images never leave the server.
   const importBatches = snapshot.importBatches?.map(({ merged: _m, ...b }) => b);
   if (canReadClinical && canViewFinances) return { ...snapshot, importBatches };
@@ -545,11 +575,18 @@ class LanSyncStoreManager {
     if (!this.working) {
       throw new Error('Clinic store changes must run inside lanSyncStore.transaction().');
     }
+    const at = new Date();
     const finalized: ClinicSyncSnapshot = {
       ...next,
       version: this.working.version + 1,
-      updatedAt: new Date().toISOString(),
+      updatedAt: at.toISOString(),
     };
+    // Record the request's change id in the same save, refusing a repeat from another request.
+    const change = changeContext.getStore();
+    if (change) {
+      if (wasApplied(this.working.appliedChanges, change.id, change.req)) throw new DuplicateChangeError(change.id);
+      finalized.appliedChanges = recordChange(this.working.appliedChanges, { ...change, at: at.toISOString() }, at.getTime());
+    }
     this.working = finalized;
     return finalized;
   }
@@ -974,7 +1011,13 @@ class LanSyncStoreManager {
     return { snapshot, result };
   }
 
-  public saveEncounterDraft(draft: ClinicalEncounterDraft): ClinicSyncSnapshot {
+  /**
+   * base: the version of the notes the editor started from (see lib/sync/visit-conflict).
+   * A save that would overwrite notes changed elsewhere is refused unless force is set.
+   */
+  public saveEncounterDraft(draft: ClinicalEncounterDraft, base?: string | null, force = false): ClinicSyncSnapshot {
+    const current = this.snapshot.encounters[draft.patientId];
+    if (visitSaveConflict(current, base, force)) throw new VisitConflictError(current ?? null);
     const now = new Date().toISOString();
     return this.commit({
       ...this.snapshot,

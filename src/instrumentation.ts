@@ -9,5 +9,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { startMonitoringSchedule } = await import('./lib/monitoring/runner');
     if (!process.env.VERCEL) startMonitoringSchedule();
+    // Daily copy of the data on the clinic computer (local storage only).
+    const { getStorageMode } = await import('./lib/persistence/document-store');
+    const { startLocalBackupSchedule } = await import('./lib/persistence/local-backup');
+    if (!process.env.VERCEL && getStorageMode() === 'local') startLocalBackupSchedule();
   }
 }

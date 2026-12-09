@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
+  HardDrive,
   Activity,
   AlertTriangle,
   ArrowLeftRight,
@@ -109,6 +110,7 @@ import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
 import { MonitoringBell } from '@/components/monitoring/MonitoringBell';
 import { ClinicOverviewPanel } from '@/components/overview/ClinicOverviewPanel';
+import { VisitConflictDialog } from '@/components/clinical/VisitConflictDialog';
 import { AiTasksPanel } from '@/components/ai/AiTasksPanel';
 import { agentEnabled } from '@/lib/clinic-profile';
 import { unbilledVisits } from '@/lib/finance/billing';
@@ -180,6 +182,9 @@ export function DoctorReceptionWorkspace() {
     pendingCount,
     offlineRejected,
     dismissOfflineRejected,
+    heldOffline,
+    discardHeldOffline,
+    signOut,
     lastError,
     storage,
     clearError,
@@ -274,6 +279,10 @@ export function DoctorReceptionWorkspace() {
   // True while the doctor has edits that are not yet saved to the clinic server.
   const [draftDirty, setDraftDirty] = useState(false);
   const hydratedPatientRef = useRef<string>('');
+  // Version of the station's notes the editor started from (null: started empty); sent with each save.
+  const draftBaseRef = useRef<string | null>(null);
+  const [visitConflict, setVisitConflict] = useState<{ mine: ClinicalEncounterDraft; theirs: ClinicalEncounterDraft | null } | null>(null);
+  const [conflictBusy, setConflictBusy] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   // Patient timeline and the sign-and-finish step.
@@ -409,6 +418,7 @@ export function DoctorReceptionWorkspace() {
     }
     if (hydratedPatientRef.current !== selectedPatientId) {
       hydratedPatientRef.current = selectedPatientId;
+      draftBaseRef.current = storedEncounter?.updatedAt ?? null;
       setDraftDirty(false);
       setPanelStage('hx');
       setDraftEncounter(
@@ -418,6 +428,7 @@ export function DoctorReceptionWorkspace() {
       );
       return;
     }
+    if (!draftDirty) draftBaseRef.current = storedEncounter?.updatedAt ?? null;
     if (!draftDirty && storedEncounter) {
       setDraftEncounter((prev) =>
         prev && prev.updatedAt === storedEncounter.updatedAt ? prev : { ...storedEncounter }
@@ -673,13 +684,50 @@ export function DoctorReceptionWorkspace() {
   const handleSaveEncounter = async () => {
     if (!draftEncounter) return;
     setSavingDraft(true);
-    const res = await saveEncounter(draftEncounter);
+    const res = await saveEncounter(draftEncounter, { base: draftBaseRef.current });
     setSavingDraft(false);
+    if (!res.ok && res.code === 'VISIT_CONFLICT') {
+      setVisitConflict({ mine: draftEncounter, theirs: (res.current as ClinicalEncounterDraft | null | undefined) ?? null });
+      return;
+    }
     if (res.ok) {
       setDraftDirty(false);
       setSaveFeedback(isAr ? 'تم حفظ السجل السريري ومزامنته' : 'Clinical record saved & synced');
       setTimeout(() => setSaveFeedback(null), 2600);
     }
+  };
+
+  // ---- Visit notes changed on another device: the doctor chooses which version stays.
+  const keepMyVisitVersion = async () => {
+    if (!visitConflict) return;
+    setConflictBusy(true);
+    const res = await saveEncounter(visitConflict.mine, { base: draftBaseRef.current, force: true });
+    setConflictBusy(false);
+    if (res.ok) {
+      setVisitConflict(null);
+      setDraftDirty(false);
+      setSaveFeedback(isAr ? 'حُفظت نسختك من ملاحظات الزيارة' : 'Your version of the visit notes was saved');
+      setTimeout(() => setSaveFeedback(null), 2600);
+    }
+  };
+  const takeSavedVisitVersion = () => {
+    if (!visitConflict) return;
+    const theirs = visitConflict.theirs;
+    draftBaseRef.current = theirs?.updatedAt ?? null;
+    setDraftEncounter(theirs ? { ...theirs } : emptyEncounter(visitConflict.mine.patientId, activeAppointment?.id));
+    setDraftDirty(false);
+    setVisitConflict(null);
+  };
+  /** Opens visit notes that were refused on replay (changed elsewhere); saving them shows both versions. */
+  const openRefusedDraft = (id: string, draft: ClinicalEncounterDraft) => {
+    setRoomMode('doctor');
+    setSection('workspace');
+    hydratedPatientRef.current = draft.patientId;
+    draftBaseRef.current = draft.updatedAt ?? null;
+    setSelectedPatientId(draft.patientId);
+    setDraftEncounter({ ...draft });
+    setDraftDirty(true);
+    dismissOfflineRejected(id);
   };
 
   // ---- Signed visits: finishing turns the draft into a permanent record.
@@ -1494,6 +1542,35 @@ export function DoctorReceptionWorkspace() {
               </div>
             ) : null}
 
+            {storage?.localBackup && !storage.readOnly && (
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                  storage.localBackup.ok
+                    ? 'border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]'
+                    : 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
+                }`}
+                title={
+                  storage.localBackup.ok
+                    ? isAr
+                      ? `نسخة يومية على هذا الجهاز (${storage.localBackup.files} ملف، آخر 14 يوماً محفوظة)`
+                      : `Daily copy on this computer (${storage.localBackup.files} files, last 14 days kept)`
+                    : storage.localBackup.error ?? ''
+                }
+                data-testid="local-backup"
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                <span>
+                  {storage.localBackup.ok
+                    ? isAr
+                      ? `نسخة يومية: ${storage.localBackup.date}`
+                      : `Daily copy: ${storage.localBackup.date}`
+                    : isAr
+                    ? 'فشلت النسخة اليومية'
+                    : 'Daily copy failed'}
+                </span>
+              </div>
+            )}
+
             <MonitoringBell isAr={isAr} role={session.role} monitoring={snapshot?.monitoring} onNavigate={(s) => setSection(s)} />
 
             <button
@@ -1551,10 +1628,21 @@ export function DoctorReceptionWorkspace() {
                       {' · '}
                       {r.action === 'register_and_book'
                         ? bookingRejectMessage(r.code, isAr)
+                        : r.code === 'VISIT_CONFLICT'
+                          ? isAr ? 'تغيّرت ملاحظات هذه الزيارة على جهاز آخر أثناء الانقطاع. نسختك محفوظة هنا.' : 'These visit notes changed on another device while you were offline. Your version is kept here.'
                         : r.code === 'FORBIDDEN'
                           ? isAr ? 'لا توجد صلاحية.' : 'No permission.'
                           : r.error || (isAr ? 'رُفض التغيير.' : 'The change was refused.')}
                     </span>
+                    {r.code === 'VISIT_CONFLICT' && r.draft && (
+                      <button
+                        type="button"
+                        onClick={() => openRefusedDraft(r.id, r.draft!)}
+                        className="shrink-0 rounded-lg border border-[var(--clinic-border)] px-2 py-1 text-[11px] font-bold text-[var(--clinic-ink)] hover:bg-[var(--clinic-subtle)]"
+                      >
+                        {isAr ? 'فتح نسختي' : 'Open my version'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => dismissOfflineRejected(r.id)}
@@ -1566,6 +1654,28 @@ export function DoctorReceptionWorkspace() {
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+          {heldOffline.length > 0 && (
+            <div role="status" className="mb-3 space-y-1.5 rounded-2xl border border-[var(--clinic-border)] bg-[var(--alert-warning-soft)] p-3 text-xs" data-testid="held-offline">
+              {heldOffline.map((g) => (
+                <div key={g.author} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--clinic-ink)]">
+                    {isAr
+                      ? `${g.count} تغيير حفظه ${g.name} على هذا الجهاز أثناء الانقطاع، ينتظر دخوله ليُرسل باسمه.`
+                      : `${g.count} change(s) saved offline on this device by ${g.name} wait for them to sign in, so they are recorded under their name.`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(isAr ? 'حذف هذه التغييرات نهائياً دون إرسالها؟' : 'Delete these changes for good without sending them?')) discardHeldOffline(g.author);
+                    }}
+                    className="rounded-lg border border-[var(--clinic-border)] px-2 py-1 text-[11px] font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]"
+                  >
+                    {isAr ? 'حذفها' : 'Discard them'}
+                  </button>
+                </div>
+              ))}
             </div>
           )}
           {section === 'overview' ? (
@@ -3038,8 +3148,30 @@ export function DoctorReceptionWorkspace() {
             >
               {isAr ? 'تأكيد وتفعيل الصلاحيات' : 'Authenticate & Switch'}
             </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await signOut();
+                if (res.ok) setRoleModalOpen(false);
+              }}
+              className="w-full rounded-xl border border-[var(--clinic-border)] py-2 text-xs font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]"
+              data-testid="sign-out"
+            >
+              {isAr ? 'تسجيل الخروج من هذا الجهاز' : 'Sign out on this device'}
+            </button>
           </form>
         </div>
+      )}
+      {visitConflict && (
+        <VisitConflictDialog
+          isAr={isAr}
+          mine={visitConflict.mine}
+          theirs={visitConflict.theirs}
+          busy={conflictBusy}
+          onKeepMine={() => void keepMyVisitVersion()}
+          onUseTheirs={takeSavedVisitVersion}
+          onCancel={() => setVisitConflict(null)}
+        />
       )}
     </div>
     </VoiceInputProvider>

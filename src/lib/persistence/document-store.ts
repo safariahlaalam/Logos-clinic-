@@ -22,6 +22,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { lastLocalBackup } from '@/lib/persistence/local-backup';
 
 export interface StoredDocument<T> {
   data: T;
@@ -514,6 +515,8 @@ export interface StorageStatus {
   readOnly: boolean;
   /** Present on a clinic PC with Supabase configured. */
   backup: BackupStatus | null;
+  /** The daily copy on the clinic PC (local mode), once one has run. */
+  localBackup?: { date: string; ok: boolean; files: number; error?: string } | null;
 }
 
 export function getStorageStatus(): StorageStatus {
@@ -522,6 +525,7 @@ export function getStorageStatus(): StorageStatus {
     mode: rt.mode,
     readOnly: rt.mode === 'cloud-readonly',
     backup: rt.backup ? rt.backup.getStatus() : null,
+    localBackup: rt.mode === 'local' ? lastLocalBackup() : null,
   };
 }
 

@@ -123,7 +123,11 @@ export async function getServerLanSession(): Promise<LanSessionPayload> {
   const token = cookieStore.get(LAN_SESSION_COOKIE)?.value;
   const verified = verifySignedSessionToken(token);
   if (verified) return verified;
+  return signedOutSession();
+}
 
+/** The session of a browser with no staff signed in. */
+export function signedOutSession(): LanSessionPayload {
   if (!isSingleStationMode()) {
     return {
       userId: ANONYMOUS_USER_ID,
@@ -143,6 +147,12 @@ export async function getServerLanSession(): Promise<LanSessionPayload> {
     issuedAt: Date.now(),
     expiresAt: Date.now() + 1000 * 60 * 60 * 12,
   };
+}
+
+/** Signs the staff member out on this browser (the next request is unauthenticated, or the local doctor in single-station mode). */
+export async function clearServerLanSessionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(LAN_SESSION_COOKIE);
 }
 
 export async function setServerLanSessionCookie(

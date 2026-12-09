@@ -1,7 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MAX_REJECTIONS, describeQueued, replayOutcome, type OfflineRejection } from '@/lib/sync/offline-replay';
+import {
+  MAX_REJECTIONS,
+  afterReplay,
+  describeQueued,
+  heldGroups,
+  replayOutcome,
+  splitByAuthor,
+  type HeldGroup,
+  type OfflineRejection,
+  type QueuedMutation,
+} from '@/lib/sync/offline-replay';
+import { newChangeId } from '@/lib/sync/changes';
 import type { ImportedPatientInput } from '@/lib/import/normalize';
 import type {
   ClinicalEncounterDraft,
@@ -20,12 +31,6 @@ export interface ActiveSessionInfo {
   clinicId: string;
   displayName: string;
   role: PlatformRole;
-}
-
-interface QueuedMutation {
-  id: string;
-  body: Record<string, unknown>;
-  createdAt: number;
 }
 
 const SNAPSHOT_CACHE_KEY = 'logos_realtime_snapshot_cache_v2';
@@ -51,6 +56,11 @@ export function useClinicRealtimeSync() {
   // Where the server keeps data: clinic PC (with cloud backup status) or the read-only cloud copy.
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const versionRef = useRef<number | undefined>(undefined);
+  // Changes saved offline by someone who is not signed in here now.
+  const [heldOffline, setHeldOffline] = useState<HeldGroup[]>([]);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const flushingRef = useRef(false);
 
   const persistSnapshotLocally = useCallback((snap: ClinicSyncSnapshot) => {
     versionRef.current = snap.version;
@@ -73,6 +83,7 @@ export function useClinicRealtimeSync() {
 
   const writeOfflineQueue = useCallback((items: QueuedMutation[]) => {
     setPendingCount(items.length);
+    setHeldOffline(heldGroups(splitByAuthor(items, sessionRef.current.userId).held));
     try {
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items));
     } catch {
@@ -130,51 +141,98 @@ export function useClinicRealtimeSync() {
   );
 
   const flushOfflineQueue = useCallback(async () => {
-    const queue = readOfflineQueue();
-    if (queue.length === 0) return;
-
-    const remaining: QueuedMutation[] = [];
-    const rejected: OfflineRejection[] = [];
-    for (const item of queue) {
-      let status: number | null = null;
-      let data: { snapshot?: ClinicSyncSnapshot; code?: unknown; error?: unknown } = {};
-      try {
-        const res = await fetch('/api/local-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(item.body),
+    // One replay at a time: this tab (flushingRef) and other tabs (Web Locks), so two tabs never send the same queue.
+    if (flushingRef.current) return;
+    const replay = async () => {
+      const me = sessionRef.current.userId;
+      if (!me) return; // the session has not loaded yet
+      const { mine } = splitByAuthor(readOfflineQueue(), me);
+      if (mine.length === 0) {
+        writeOfflineQueue(readOfflineQueue());
+        return;
+      }
+      const finished = new Set<string>();
+      const rejected: OfflineRejection[] = [];
+      for (const item of mine) {
+        let status: number | null = null;
+        let data: { snapshot?: ClinicSyncSnapshot; code?: unknown; error?: unknown } = {};
+        try {
+          const res = await fetch('/api/local-sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.author ? { ...item.body, queuedBy: item.author } : item.body),
+          });
+          status = res.status;
+          data = await res.json().catch(() => ({}));
+        } catch {
+          status = null;
+        }
+        if (data.snapshot) persistSnapshotLocally(data.snapshot);
+        const outcome = replayOutcome(status, data.code);
+        if (outcome === 'retry' && status === null) break; // still offline: try the rest later, in order
+        if (outcome === 'done') finished.add(item.id);
+        if (outcome === 'rejected') {
+          finished.add(item.id);
+          // Retrying will not help (slot taken, clinic closed, no permission, notes changed elsewhere): tell staff instead of losing it quietly.
+          rejected.push({
+            id: item.id,
+            action: String(item.body.action ?? ''),
+            what: describeQueued(item.body),
+            code: typeof data.code === 'string' ? data.code : undefined,
+            error: typeof data.error === 'string' ? data.error : undefined,
+            savedAt: item.createdAt,
+            ...(item.body.action === 'save_encounter' && data.code === 'VISIT_CONFLICT'
+              ? { draft: item.body.payload as ClinicalEncounterDraft }
+              : {}),
+          });
+        }
+      }
+      // Changes added while replaying stay in the queue.
+      writeOfflineQueue(afterReplay(readOfflineQueue(), finished));
+      if (rejected.length > 0) {
+        let current: OfflineRejection[] = [];
+        try {
+          current = JSON.parse(localStorage.getItem(OFFLINE_REJECTED_KEY) || '[]') as OfflineRejection[];
+        } catch {
+          current = [];
+        }
+        saveRejected([...rejected, ...current]);
+      }
+    };
+    flushingRef.current = true;
+    try {
+      const locks = (navigator as Navigator & { locks?: { request: (name: string, opts: { ifAvailable: boolean }, cb: (lock: unknown) => Promise<void>) => Promise<void> } }).locks;
+      if (locks?.request) {
+        await locks.request('logos-offline-replay', { ifAvailable: true }, async (lock) => {
+          if (lock) await replay();
         });
-        status = res.status;
-        data = await res.json().catch(() => ({}));
-      } catch {
-        status = null;
+      } else {
+        await replay();
       }
-      if (data.snapshot) persistSnapshotLocally(data.snapshot);
-      const outcome = replayOutcome(status);
-      if (outcome === 'retry') remaining.push(item);
-      if (outcome === 'rejected') {
-        // Retrying will not help (slot taken, clinic closed, no permission): tell staff instead of losing it quietly.
-        rejected.push({
-          id: item.id,
-          action: String(item.body.action ?? ''),
-          what: describeQueued(item.body),
-          code: typeof data.code === 'string' ? data.code : undefined,
-          error: typeof data.error === 'string' ? data.error : undefined,
-          savedAt: item.createdAt,
-        });
-      }
-    }
-    writeOfflineQueue(remaining);
-    if (rejected.length > 0) {
-      let current: OfflineRejection[] = [];
-      try {
-        current = JSON.parse(localStorage.getItem(OFFLINE_REJECTED_KEY) || '[]') as OfflineRejection[];
-      } catch {
-        current = [];
-      }
-      saveRejected([...rejected, ...current]);
+    } finally {
+      flushingRef.current = false;
     }
   }, [persistSnapshotLocally, readOfflineQueue, writeOfflineQueue, saveRejected]);
+
+  /** Drops held changes saved by someone else on this browser (all, or one person's). */
+  const discardHeldOffline = useCallback(
+    (author?: string) => {
+      const me = sessionRef.current.userId;
+      writeOfflineQueue(readOfflineQueue().filter((q) => !q.author || q.author === me || (author !== undefined && q.author !== author)));
+    },
+    [readOfflineQueue, writeOfflineQueue]
+  );
+
+  // The live stream sends data filtered for the person signed in when it connected,
+  // so it reconnects whenever that changes (role switch, sign-out).
+  const streamIdentity = `${session.userId}|${session.role}`;
+
+  // Held changes depend on who is signed in here.
+  useEffect(() => {
+    const q = readOfflineQueue();
+    setPendingCount(q.length);
+    setHeldOffline(heldGroups(splitByAuthor(q, session.userId).held));
+  }, [session.userId, readOfflineQueue]);
 
   // Initial load + SSE real-time subscription
   useEffect(() => {
@@ -246,13 +304,18 @@ export function useClinicRealtimeSync() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [fetchInitialState, flushOfflineQueue, persistSnapshotLocally, readOfflineQueue]);
+  }, [fetchInitialState, flushOfflineQueue, persistSnapshotLocally, readOfflineQueue, streamIdentity]);
 
   const sendMutation = useCallback(
     async (
-      body: Record<string, unknown>,
+      rawBody: Record<string, unknown>,
       options?: { queueIfOffline?: boolean }
-    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown }> => {
+    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown; current?: unknown; duplicate?: boolean }> => {
+      // Every change gets its id now, so resending it (after a lost answer, or from the offline queue) cannot apply it twice.
+      const body =
+        rawBody.action === 'switch_role' || rawBody.action === 'sign_out' || rawBody.changeId
+          ? rawBody
+          : { ...rawBody, changeId: newChangeId() };
       try {
         const res = await fetch('/api/local-sync', {
           method: 'POST',
@@ -264,8 +327,9 @@ export function useClinicRealtimeSync() {
         });
         const data = await res.json();
 
-        if (res.status === 409 && data.snapshot) {
-          // Conflict resolution: sync latest snapshot and retry once cleanly
+        if (res.status === 409 && data.code === 'VERSION_CONFLICT' && data.snapshot) {
+          // Another device saved first: take the latest copy and send the same change again.
+          // Record-level checks (slot taken, visit notes changed) still refuse a stale change.
           persistSnapshotLocally(data.snapshot);
           const retryRes = await fetch('/api/local-sync', {
             method: 'POST',
@@ -280,28 +344,31 @@ export function useClinicRealtimeSync() {
           if (retryData.session) setSession(retryData.session);
           if (!retryRes.ok) {
             setLastError(retryData.error || 'Sync conflict could not be resolved');
-            return { ok: false, error: retryData.error };
+            return { ok: false, error: retryData.error, code: typeof retryData.code === 'string' ? retryData.code : undefined, current: retryData.current };
           }
           setLastError(null);
-          return { ok: true, snapshot: retryData.snapshot, result: retryData.result };
+          return { ok: true, snapshot: retryData.snapshot, result: retryData.result, duplicate: retryData.duplicate === true };
         }
 
         if (!res.ok) {
-          setLastError(data.error || 'Action failed');
-          return { ok: false, error: data.error, code: typeof data.code === 'string' ? data.code : undefined };
+          if (data.snapshot) persistSnapshotLocally(data.snapshot);
+          // A visit-notes conflict is shown as a choice, not as an error banner.
+          if (data.code !== 'VISIT_CONFLICT') setLastError(data.error || 'Action failed');
+          return { ok: false, error: data.error, code: typeof data.code === 'string' ? data.code : undefined, current: data.current };
         }
 
         if (data.snapshot) persistSnapshotLocally(data.snapshot);
         if (data.session) setSession(data.session);
         setLastError(null);
-        return { ok: true, snapshot: data.snapshot, result: data.result };
+        return { ok: true, snapshot: data.snapshot, result: data.result, duplicate: data.duplicate === true };
       } catch {
         setConnectionState('offline');
         if (options?.queueIfOffline !== false) {
           const existing = readOfflineQueue();
+          const who = sessionRef.current;
           writeOfflineQueue([
             ...existing,
-            { id: `q-${Date.now()}`, body, createdAt: Date.now() },
+            { id: `q-${Date.now()}-${existing.length}`, body, createdAt: Date.now(), author: who.userId || undefined, authorName: who.displayName || undefined },
           ]);
           return { ok: true };
         }
@@ -340,9 +407,15 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  /** base: the version of the station's notes the editor started from (null: started empty). force: keep mine over a newer version. */
   const saveEncounter = useCallback(
-    (payload: ClinicalEncounterDraft) =>
-      sendMutation({ action: 'save_encounter', payload }),
+    (payload: ClinicalEncounterDraft, opts?: { base?: string | null; force?: boolean }) =>
+      sendMutation({
+        action: 'save_encounter',
+        payload,
+        ...(opts && 'base' in opts ? { baseUpdatedAt: opts.base } : {}),
+        ...(opts?.force ? { force: true } : {}),
+      }),
     [sendMutation]
   );
 
@@ -644,6 +717,33 @@ export function useClinicRealtimeSync() {
     [sendMutation]
   );
 
+  /**
+   * Signs out on this browser: the cached copy of the clinic and the refused-changes
+   * list are removed. Changes still waiting to be sent stay, tied to who saved them.
+   */
+  const signOut = useCallback(async () => {
+    const res = await sendMutation({ action: 'sign_out' }, { queueIfOffline: false });
+    if (!res.ok) return res;
+    try {
+      localStorage.removeItem(SNAPSHOT_CACHE_KEY);
+      localStorage.removeItem(OFFLINE_REJECTED_KEY);
+    } catch {
+      // Ignore
+    }
+    setOfflineRejected([]);
+    // Keep the new (signed-out) view in memory only.
+    if (res.snapshot) {
+      versionRef.current = res.snapshot.version;
+      setSnapshot(res.snapshot);
+      try {
+        localStorage.removeItem(SNAPSHOT_CACHE_KEY);
+      } catch {
+        // Ignore
+      }
+    }
+    return res;
+  }, [sendMutation]);
+
   const switchRole = useCallback(
     (role: PlatformRole, pin: string, displayName?: string) =>
       sendMutation(
@@ -660,6 +760,9 @@ export function useClinicRealtimeSync() {
     pendingCount,
     offlineRejected,
     dismissOfflineRejected,
+    heldOffline,
+    discardHeldOffline,
+    signOut,
     lastError,
     storage,
     clearError: () => setLastError(null),
