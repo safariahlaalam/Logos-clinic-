@@ -11,6 +11,7 @@ import { LicenseTier } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
 import { isAuthorizedOwner } from '@/lib/super-admin-auth';
+import { listInstallations, ownerTelemetryStore } from '@/lib/telemetry/owner-store';
 
 async function handleGET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get('mode');
@@ -28,7 +29,7 @@ async function handleGET(req: NextRequest) {
   }
 
   const data = getAllManagedLicenses();
-  return NextResponse.json({ ok: true, ...data, pricing: getPricingConfig() });
+  return NextResponse.json({ ok: true, ...data, pricing: getPricingConfig(), installations: listInstallations() });
 }
 
 async function handlePOST(req: NextRequest) {
@@ -106,7 +107,7 @@ async function handlePOST(req: NextRequest) {
 
 // Load stores before each request and save them before responding (Vercel-safe).
 export async function GET(req: NextRequest) {
-  return withStores([__adminStore], () => handleGET(req));
+  return withStores([__adminStore, ownerTelemetryStore], () => handleGET(req));
 }
 export async function POST(req: NextRequest) {
   return withStores([__adminStore], () => handlePOST(req));

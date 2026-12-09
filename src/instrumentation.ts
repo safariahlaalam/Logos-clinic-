@@ -13,5 +13,8 @@ export async function register() {
     const { getStorageMode } = await import('./lib/persistence/document-store');
     const { startLocalBackupSchedule } = await import('./lib/persistence/local-backup');
     if (!process.env.VERCEL && getStorageMode() === 'local') startLocalBackupSchedule();
+    // Daily health report to the owner's hosted server (only when its address is set).
+    const { startTelemetrySchedule } = await import('./lib/telemetry/clinic');
+    if (!process.env.VERCEL) startTelemetrySchedule();
   }
 }

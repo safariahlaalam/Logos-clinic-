@@ -81,6 +81,7 @@ import { PreRxReviewPanel } from '@/components/clinical/PreRxReviewPanel';
 import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/scheduling/QueueInsights';
 import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
+import { TelemetryPanel } from '@/components/settings/TelemetryPanel';
 import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
 import {
@@ -1703,6 +1704,7 @@ export function DoctorReceptionWorkspace() {
                 onSaveBranding={updateBranding}
                 onSaveAi={updateAiPreferences}
               />
+              {(session.role === 'doctor' || session.role === 'admin') && <TelemetryPanel isAr={isAr} />}
               {(session.role === 'doctor' || session.role === 'admin') && (
                 <ClinicAiPanel
                   isAr={isAr}

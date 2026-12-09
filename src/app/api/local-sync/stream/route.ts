@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getServerLanSession } from '@/lib/lan-auth';
 import { ClinicSyncSnapshot, lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
 import { getStorageStatus, isCloudStorage } from '@/lib/persistence/document-store';
+import { noteStation } from '@/lib/telemetry/clinic';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,8 @@ const REMOTE_POLL_MS = 2000;
 
 export async function GET(req: NextRequest) {
   const session = await getServerLanSession();
+  // Counted for the health report (number of stations only; see telemetry/clinic).
+  noteStation(req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local', req.headers.get('user-agent') || '');
   const encoder = new TextEncoder();
 
   const sanitizeForRole = (snap: ClinicSyncSnapshot): ClinicSyncSnapshot =>

@@ -69,6 +69,16 @@ export const DOCUMENTS = {
     backup: false,
     cloudWritable: true,
   },
+  // Health reports from installations (T1), received by the owner's hosted
+  // server. Vendor data like the licence list: never pushed from a clinic PC.
+  ownerTelemetry: {
+    id: 'owner-telemetry',
+    fileName: 'owner-telemetry.json',
+    keepHistory: 5,
+    scope: 'global',
+    backup: false,
+    cloudWritable: true,
+  },
 } satisfies Record<string, DocumentRef>;
 
 export type StorageMode = 'local' | 'cloud' | 'cloud-readonly' | 'unconfigured';

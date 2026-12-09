@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PricingEditor } from '@/components/super-admin/PricingEditor';
 import { WalletControlRoom } from '@/components/super-admin/WalletControlRoom';
 import type { PricingConfig } from '@/lib/subscription/catalog';
+import type { InstallationRecord } from '@/lib/telemetry/owner-store';
 import Link from 'next/link';
 import {
   ShieldCheck,
@@ -25,6 +26,12 @@ import type {
 } from '@/types/logos';
 
 const KEY_STORAGE = 'logos_owner_key';
+/** An installation that has not reported for this long is shown as silent. */
+const SILENT_MS = 2 * 86_400_000;
+/** The development sample licences seeded outside production. */
+const SAMPLE_LICENCE_IDS = ['lic-001', 'lic-002', 'lic-003'];
+const installErrors = (i: InstallationRecord) =>
+  i.report.errors.ai + i.report.errors.whatsapp + i.report.errors.sync + i.report.errors.cloudBackupFailing + i.report.errors.localCopyFailed;
 
 type Lang = 'ar' | 'en';
 
@@ -85,6 +92,7 @@ export default function OwnerRoomPage() {
   const [licenses, setLicenses] = useState<ManagedLicenseRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<SuperAdminAuditLog[]>([]);
   const [pricing, setPricing] = useState<PricingConfig | null>(null);
+  const [installations, setInstallations] = useState<Record<string, InstallationRecord>>({});
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [query, setQuery] = useState('');
@@ -154,6 +162,7 @@ export default function OwnerRoomPage() {
         }
         setLicenses(r.data.licenses || []);
         setAuditLogs(r.data.auditLogs || []);
+        setInstallations((r.data.installations as Record<string, InstallationRecord>) || {});
         if (r.data.pricing) setPricing(r.data.pricing as PricingConfig);
       } catch {
         setMessage({ kind: 'error', text: t('لا يوجد اتصال بالخادم', 'Cannot reach the server') });
@@ -488,8 +497,23 @@ export default function OwnerRoomPage() {
             </p>
           )}
 
+          {licenses.length > 0 && (() => {
+            const reports = Object.values(installations);
+            const silent = reports.filter((i) => Date.now() - Date.parse(i.lastSeenAt) > SILENT_MS).length;
+            const withErrors = reports.filter((i) => installErrors(i) > 0).length;
+            return (
+              <p className="text-xs text-slate-400" data-testid="installations-summary">
+                {t(
+                  `تقارير من ${reports.length} تثبيت · صامت أكثر من يومين: ${silent} · مع أخطاء: ${withErrors}`,
+                  `Reports from ${reports.length} installation(s) · silent over 2 days: ${silent} · with errors: ${withErrors}`
+                )}
+              </p>
+            );
+          })()}
+
           {filtered.map((l) => {
             const busy = busyKey === l.licenseKey;
+            const inst = installations[l.licenseKey];
             const left = daysLeft(l.expiresAt);
             const wiped = l.status === 'wiped';
             return (
@@ -540,10 +564,32 @@ export default function OwnerRoomPage() {
                     <dd className="text-slate-200">{l.usage.whatsappMessagesUsed} / {l.quotas.monthlyWhatsAppMessages}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">{t('آخر اتصال', 'Last seen')}</dt>
-                    <dd className="text-slate-200">{formatDate(l.lastHeartbeatAt, lang)}</dd>
+                    <dt className="text-slate-500">{t('آخر تقرير', 'Last report')}</dt>
+                    <dd className={inst && Date.now() - Date.parse(inst.lastSeenAt) > SILENT_MS ? 'font-bold text-amber-300' : 'text-slate-200'}>
+                      {inst ? formatDate(inst.lastSeenAt, lang) : t('لم يرسل تقريراً', 'Never reported')}
+                    </dd>
                   </div>
                 </dl>
+
+                {SAMPLE_LICENCE_IDS.includes(l.id) && (
+                  <p className="mt-2 text-[11px] text-slate-500">{t('ترخيص تجريبي لبيئة التطوير فقط؛ أرقامه ليست من عيادة حقيقية.', 'Development sample licence; its figures are not from a real clinic.')}</p>
+                )}
+
+                {inst && (
+                  <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950/50 p-2 text-[11px] md:grid-cols-6" data-testid="installation-health">
+                    <div><span className="text-slate-500">{t('الإصدار', 'Version')}</span> <span dir="ltr" className="text-slate-200">{inst.report.appVersion}</span></div>
+                    <div><span className="text-slate-500">{t('الباقة', 'Plan')}</span> <span className="text-slate-200">{inst.report.plan} · {inst.report.subscription}</span></div>
+                    <div><span className="text-slate-500">{t('التخزين', 'Storage')}</span> <span className="text-slate-200">{inst.report.storageMode}</span></div>
+                    <div><span className="text-slate-500">{t('أجهزة (24 س)', 'Devices (24 h)')}</span> <span className="text-slate-200">{inst.report.devices}</span></div>
+                    <div><span className="text-slate-500">{t('آخر مزامنة سحابية', 'Last cloud sync')}</span> <span className="text-slate-200">{inst.report.lastSyncAt ? formatDate(inst.report.lastSyncAt, lang) : '—'}</span></div>
+                    <div>
+                      <span className="text-slate-500">{t('الأخطاء', 'Errors')}</span>{' '}
+                      <span className={installErrors(inst) > 0 ? 'font-bold text-amber-300' : 'text-slate-200'} title={`AI ${inst.report.errors.ai} · WhatsApp ${inst.report.errors.whatsapp} · sync ${inst.report.errors.sync} · cloud backup ${inst.report.errors.cloudBackupFailing} · daily copy ${inst.report.errors.localCopyFailed}`}>
+                        {installErrors(inst)}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {l.notes && <p className="mt-2 text-xs text-slate-400">{l.notes}</p>}
 

@@ -51,6 +51,7 @@ import { isVisitError, normalizeLabInput, normalizeVisitContent } from '@/lib/cl
 import { normalizeAcks } from '@/lib/clinical/pre-rx-review';
 import { isMemoryError, normalizeMemoryInput } from '@/lib/ai/clinic-memory';
 import { isAiActionError, mayDecide, type AiAuditEntry } from '@/lib/ai/actions';
+import { noteSyncError } from '@/lib/telemetry/clinic';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -235,6 +236,7 @@ export async function GET() {
     const mapped = storageErrorResponse(err);
     if (mapped) return mapped;
     const message = err instanceof Error ? err.message : 'Storage unavailable';
+    noteSyncError();
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 
@@ -1138,6 +1140,7 @@ export async function POST(req: NextRequest) {
     const mapped = storageErrorResponse(err);
     if (mapped) return mapped;
     const message = err instanceof Error ? err.message : 'Internal sync error';
+    noteSyncError();
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
