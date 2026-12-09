@@ -172,6 +172,12 @@ export interface UnifiedAppointment {
   rescheduledFrom?: { date: string; time: string; batchId: string };
   visitKind: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
   feeIqd: number;
+  /** Length of the visit in minutes; when absent, the schedule slot (or 15). */
+  durationMinutes?: number;
+  /** Doctor the visit is with (as on invoices); absent in single-doctor clinics. */
+  practitioner?: string;
+  /** When the patient confirmed a scheduled visit (cleared when it is moved). */
+  confirmedAt?: string;
   arrivedAt?: string;
   /** When a time slot was booked (walk-ins have none); used for no-show statistics. */
   bookedAt?: string;

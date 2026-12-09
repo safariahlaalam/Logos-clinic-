@@ -4,6 +4,7 @@ export interface ClinicAccessPolicy {
   secretaryCanAccessDoctorWorkspace: boolean;
   secretaryCanPostponeAppointments: boolean;
   secretaryCanSendWhatsApp: boolean;
+  /** Kept for stored policies; finances are never shown to reception. */
   secretaryCanViewFinances: boolean;
 }
 
@@ -26,6 +27,8 @@ export type ClinicPermissionAction =
   | 'manage_whatsapp'
   | 'view_finances'
   | 'manage_finances'
+  | 'manage_recall'
+  | 'manage_personal_calendar'
   | 'manage_users_permissions';
 
 /**
@@ -61,8 +64,15 @@ export function hasClinicPermission(
       return Boolean(policy.secretaryCanPostponeAppointments);
     case 'manage_whatsapp':
       return Boolean(policy.secretaryCanSendWhatsApp);
+    // Profit, revenue, forecasts and financial reports are owner/doctor only,
+    // whatever an older stored policy says. Reception keeps invoices,
+    // payments and stock through manage_appointments.
     case 'view_finances':
-      return Boolean(policy.secretaryCanViewFinances);
+    // Patient recall (lists, campaigns, follow-up calls) is the doctor's and
+    // the owner's; reception keeps the appointment book.
+    case 'manage_recall':
+    // A doctor's own calendar is private to them.
+    case 'manage_personal_calendar':
     case 'write_clinical_records':
     case 'prescribe_medication':
     case 'manage_finances':

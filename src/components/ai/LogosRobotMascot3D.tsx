@@ -34,6 +34,10 @@ export interface LogosRobotMascot3DProps {
   /** Optional click callback (triggers waking/curiosity gesture) */
   onPoke?: () => void;
   className?: string;
+  /** 'circle': framed close for a small round launcher; it walks only inside the circle. */
+  framing?: 'stage' | 'circle';
+  /** Stand still in the middle, facing forward (e.g. while the assistant is open or working). */
+  centered?: boolean;
 }
 
 const STATE_PALETTE: Record<
@@ -67,6 +71,8 @@ export function LogosRobotMascot3D({
   darkMode = true,
   onPoke,
   className = '',
+  framing = 'stage',
+  centered = false,
 }: LogosRobotMascot3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -82,6 +88,8 @@ export function LogosRobotMascot3D({
     inViewport: true,
     tabVisible: true,
     pokeBoost: 0,
+    framing,
+    centered,
   });
 
   runtimeRef.current.state = state;
@@ -89,6 +97,7 @@ export function LogosRobotMascot3D({
   runtimeRef.current.lookAtX = lookAtX;
   runtimeRef.current.lookAtY = lookAtY;
   runtimeRef.current.paused = paused;
+  runtimeRef.current.centered = centered;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -125,8 +134,18 @@ export function LogosRobotMascot3D({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
-    camera.position.set(0, 0.85, 5.2);
-    camera.lookAt(0, 0.65, 0);
+    // In the round launcher the camera comes closer so the robot fills the circle.
+    const inCircle = runtimeRef.current.framing === 'circle';
+    if (inCircle) {
+      camera.position.set(0, 0.72, 3.5);
+      camera.lookAt(0, 0.66, 0);
+    } else {
+      camera.position.set(0, 0.85, 5.2);
+      camera.lookAt(0, 0.65, 0);
+    }
+    // How far the robot may walk sideways from the middle. In the round
+    // launcher it stays in the centre and only turns from side to side.
+    const walkRange = inCircle ? 0 : 1.4;
 
     // Clinical Studio Lighting
     const hemi = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 1.05);
@@ -354,8 +373,9 @@ export function LogosRobotMascot3D({
 
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const w = Math.max(120, entry.contentRect.width);
-        const h = Math.max(80, entry.contentRect.height);
+        // Fill the host exactly (a minimum here would overflow small hosts such as the round launcher).
+        const w = Math.max(24, entry.contentRect.width);
+        const h = Math.max(24, entry.contentRect.height);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
@@ -391,13 +411,19 @@ export function LogosRobotMascot3D({
 
       // Controlled randomness for idle horizontal walks & sitting (NEVER during critical/caution/error)
       const isAlertState = CRITICAL_STATES.has(activeState);
-      if ((activeState === 'idle' || activeState === 'walking') && !isAlertState) {
+      if (rt.centered || inCircle) {
+        // Round launcher, or called: stay in the middle (no walking or sitting).
+        isPatrolling = false;
+        isSitting = false;
+        targetX = 0;
+        nextPatrolDecisionAt = t + 1.5;
+      } else if ((activeState === 'idle' || activeState === 'walking') && !isAlertState) {
         if (t >= nextPatrolDecisionAt) {
           const roll = Math.random();
           if (activeState === 'walking' || roll < 0.55) {
             isPatrolling = true;
             isSitting = false;
-            targetX = (Math.random() - 0.5) * 2.8;
+            targetX = (Math.random() - 0.5) * 2 * walkRange;
             nextPatrolDecisionAt = t + 3.2 + Math.random() * 3.5;
           } else if (roll < 0.8) {
             isPatrolling = false;
@@ -413,7 +439,7 @@ export function LogosRobotMascot3D({
         isPatrolling = false;
         isSitting = activeState === 'sleeping';
         // Return smoothly toward center when actively assisting or alerting
-        targetX = activeState === 'searching' ? Math.sin(t * 1.4) * 1.15 : 0;
+        targetX = activeState === 'searching' ? Math.sin(t * 1.4) * Math.min(1.15, walkRange) : 0;
       }
 
       // Horizontal Walking Locomotion
@@ -432,10 +458,18 @@ export function LogosRobotMascot3D({
         if (Math.abs(dx) > 0.02 && !prefersReducedMotion) {
           posX += dx * Math.min(1, dt * 2.4);
         }
-        const desiredYaw = Math.max(-0.42, Math.min(0.42, rt.lookAtX * 0.45));
+        const desiredYaw = rt.centered
+          ? 0
+          : inCircle
+            ? prefersReducedMotion
+              ? 0
+              : Math.sin(t * 0.9) * 0.6 // slow look left and right, in place
+            : Math.max(-0.42, Math.min(0.42, rt.lookAtX * 0.45));
         facingYaw += (desiredYaw - facingYaw) * Math.min(1, dt * 5);
       }
 
+      // Never leaves its frame (the circle, in the launcher).
+      posX = Math.max(-walkRange, Math.min(walkRange, posX));
       robotRoot.position.x = posX;
       robotRoot.rotation.y = facingYaw;
 

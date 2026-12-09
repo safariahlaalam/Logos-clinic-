@@ -598,7 +598,7 @@ export function mergeFindings(prev: ClinicMonitoring | undefined, findings: Moni
 const AREA_PERMISSION: Record<MonitorArea, ClinicPermissionAction[]> = {
   finance: ['view_finances'],
   quality: ['read_clinical_records'],
-  // Reception runs the queue, recall calls and stock.
+  // Reception runs the queue and stock; recall notifications are filtered out below.
   operations: ['manage_appointments', 'view_finances'],
 };
 
@@ -609,7 +609,11 @@ export function canSeeArea(role: PlatformRole, area: MonitorArea, policy?: Clini
 /** Only the notifications this role may see. */
 export function monitoringForRole(m: ClinicMonitoring | undefined, role: PlatformRole, policy?: ClinicAccessPolicy): ClinicMonitoring | undefined {
   if (!m) return m;
-  return { ...m, notifications: m.notifications.filter((n) => canSeeArea(role, n.area, policy)) };
+  const canRecall = hasClinicPermission(role, 'manage_recall', policy);
+  return {
+    ...m,
+    notifications: m.notifications.filter((n) => canSeeArea(role, n.area, policy) && (canRecall || n.section !== 'recall')),
+  };
 }
 
 export class MonitorError extends Error {

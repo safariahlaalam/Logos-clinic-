@@ -52,6 +52,9 @@ import { normalizeAcks } from '@/lib/clinical/pre-rx-review';
 import { isMemoryError, normalizeMemoryInput } from '@/lib/ai/clinic-memory';
 import { isAiActionError, mayDecide, type AiAuditEntry } from '@/lib/ai/actions';
 import { noteSyncError } from '@/lib/telemetry/clinic';
+import { isCalendarError, type CalendarError, findConflicts } from '@/lib/calendar/calendar';
+import { clinicBusyBlocks, personalCalendarsDoc } from '@/lib/calendar/personal-store';
+import { addDays } from '@/lib/scheduling/schedule';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -122,8 +125,13 @@ type SyncMutationBody =
         scheduledTime?: string;
         appointmentDate?: string;
         notes?: string;
+        patientId?: string;
+        durationMinutes?: number;
+        practitioner?: string;
       };
     }
+  | { action: 'edit_appointment'; expectedVersion?: number; payload: unknown }
+  | { action: 'check_appointment_conflicts'; expectedVersion?: number; payload: unknown }
   | {
       action: 'update_appointment_status';
       expectedVersion?: number;
@@ -473,6 +481,72 @@ export async function POST(req: NextRequest) {
         patient: result.patient,
         appointment: result.appointment,
       });
+    }
+
+    if (body.action === 'edit_appointment' || body.action === 'check_appointment_conflicts') {
+      if (!hasClinicPermission(currentSession.role, 'manage_appointments', currentSnapshot.accessPolicy)) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You do not have permission to change appointments.' }, { status: 403 });
+      }
+      const p = (body.payload ?? {}) as Record<string, unknown>;
+      const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+      const date = str(p.date);
+      // Busy time of doctors around the date (personal events are read on the server only).
+      const all = await personalCalendarsDoc.refresh();
+      const around = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : localToday();
+      const busy = clinicBusyBlocks(all, addDays(around, -1), addDays(around, 1));
+      if (body.action === 'check_appointment_conflicts') {
+        const time = str(p.time);
+        if (!date || !time) return NextResponse.json({ ok: false, error: 'date and time are required.' }, { status: 400 });
+        const conflicts = findConflicts({
+          appointments: currentSnapshot.appointments,
+          busy,
+          date,
+          time,
+          durationMinutes: Math.min(480, Math.max(5, Math.round(Number(p.durationMinutes) || 15))),
+          practitioner: str(p.practitioner),
+          excludeId: str(p.appointmentId),
+          schedule: currentSnapshot.schedule,
+        });
+        return NextResponse.json({ ok: true, conflicts });
+      }
+      const visitKinds = ['consultation', 'follow_up', 'lab_radiology_only', 'procedure'];
+      try {
+        const result = await lanSyncStore.transaction(() =>
+          lanSyncStore.editAppointment(
+            {
+              appointmentId: String(p.appointmentId ?? ''),
+              date,
+              time: str(p.time),
+              durationMinutes: p.durationMinutes === undefined ? undefined : Number(p.durationMinutes),
+              practitioner: str(p.practitioner),
+              visitKind: visitKinds.includes(String(p.visitKind)) ? (p.visitKind as 'consultation') : undefined,
+              notes: str(p.notes),
+              confirmed: typeof p.confirmed === 'boolean' ? p.confirmed : undefined,
+              acceptConflicts: p.acceptConflicts === true,
+            },
+            busy
+          )
+        );
+        return NextResponse.json({
+          ok: true,
+          session: currentSession,
+          snapshot: sanitizeSnapshotForRole(currentSession.role, result.snapshot),
+          appointment: result.appointment,
+          conflicts: result.conflicts,
+        });
+      } catch (err) {
+        if (isBookingRejected(err)) {
+          return NextResponse.json({ ok: false, code: err.code, closureReason: err.closureReason, error: `Not possible: ${err.code}` }, { status: 409 });
+        }
+        if (isCalendarError(err)) {
+          const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'CONFLICT' ? 409 : 400;
+          return NextResponse.json(
+            { ok: false, code: err.code, error: err.message, conflicts: (err as CalendarError & { conflicts?: unknown }).conflicts },
+            { status }
+          );
+        }
+        throw err;
+      }
     }
 
     if (body.action === 'update_appointment_status') {
@@ -989,14 +1063,14 @@ export async function POST(req: NextRequest) {
     ) {
       const policy = currentSnapshot.accessPolicy;
       const role = currentSession.role;
-      // Rules are clinic settings (doctor, admin). Reception and doctors set
-      // follow-ups and make the calls.
+      // Rules are clinic settings (doctor, admin). Follow-ups and recall calls
+      // belong to roles that run recall; reception does not.
       const allowed =
         body.action === 'set_recall_rules'
           ? hasClinicPermission(role, 'manage_users_permissions', policy)
           : body.action === 'set_follow_up'
-            ? hasClinicPermission(role, 'manage_appointments', policy) || hasClinicPermission(role, 'write_clinical_records', policy)
-            : hasClinicPermission(role, 'manage_appointments', policy);
+            ? hasClinicPermission(role, 'manage_recall', policy) || hasClinicPermission(role, 'write_clinical_records', policy)
+            : hasClinicPermission(role, 'manage_recall', policy);
       if (!allowed) {
         return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You do not have permission for this recall action.' }, { status: 403 });
       }

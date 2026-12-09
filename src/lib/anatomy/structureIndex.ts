@@ -17,17 +17,24 @@ export interface StructureIndexEntry {
   side: '' | 'left' | 'right';
   layer: AnatomicalLayerId;
   system: string;
+  /** Centre and size in the model's source units (cm for Z-Anatomy): [cx, cy, cz, sx, sy, sz]. */
+  box?: [number, number, number, number, number, number];
 }
 
-/** File format: { structures: [[id, nameEn, side, layer, system], ...] }. */
+/** File format: { structures: [[id, nameEn, side, layer, system, box?], ...] }. */
 export function parseStructureIndex(raw: unknown): StructureIndexEntry[] {
   const rows = (raw as { structures?: unknown })?.structures;
   if (!Array.isArray(rows)) return [];
   const out: StructureIndexEntry[] = [];
   for (const r of rows) {
-    if (!Array.isArray(r) || r.length < 5 || r.some((x) => typeof x !== 'string')) continue;
+    if (!Array.isArray(r) || r.length < 5 || r.slice(0, 5).some((x) => typeof x !== 'string')) continue;
     const [id, nameEn, side, layer, system] = r as string[];
-    out.push({ id, nameEn, side: side === 'left' || side === 'right' ? side : '', layer: layer as AnatomicalLayerId, system });
+    const b = r[5];
+    const box =
+      Array.isArray(b) && b.length === 6 && b.every((v) => typeof v === 'number' && Number.isFinite(v))
+        ? (b as [number, number, number, number, number, number])
+        : undefined;
+    out.push({ id, nameEn, side: side === 'left' || side === 'right' ? side : '', layer: layer as AnatomicalLayerId, system, ...(box ? { box } : {}) });
   }
   return out;
 }

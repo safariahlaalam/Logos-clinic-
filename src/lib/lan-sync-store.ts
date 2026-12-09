@@ -73,6 +73,7 @@ import {
   type RecallRules,
 } from '@/lib/retention/recall';
 import { phoneKey } from '@/lib/whatsapp/outbox-rules';
+import { CalendarError, findConflicts, type BusyBlock, type Conflict } from '@/lib/calendar/calendar';
 import {
   addLabResult as addLabRecord,
   amendVisit as amendVisitRecord,
@@ -416,6 +417,16 @@ export interface BenchmarkSharing {
   lastErrorAt?: string;
 }
 
+/** A visit's length (5 minutes to 8 hours) and doctor, validated. */
+function cleanVisitLength(duration: unknown, practitioner: unknown): { durationMinutes?: number; practitioner?: string } {
+  const d = Math.round(Number(duration));
+  const p = typeof practitioner === 'string' ? practitioner.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) : '';
+  return {
+    ...(Number.isFinite(d) && d >= 5 && d <= 480 ? { durationMinutes: d } : {}),
+    ...(p ? { practitioner: p } : {}),
+  };
+}
+
 export function sanitizeSnapshotForRole(
   role: PlatformRole,
   snapshot: ClinicSyncSnapshot
@@ -429,6 +440,7 @@ export function sanitizeSnapshotForRole(
   // Reception bills and collects, so it sees invoices and payments; roles that
   // can neither bill nor view finances do not.
   const canBill = canViewFinances || hasClinicPermission(role, 'manage_appointments', snapshot.accessPolicy);
+  const canRecall = hasClinicPermission(role, 'manage_recall', snapshot.accessPolicy);
   // Applied change ids are bookkeeping for the station only.
   if (snapshot.appliedChanges) snapshot = { ...snapshot, appliedChanges: undefined };
   // What the portal holds is bookkeeping for the station only.
@@ -464,8 +476,8 @@ export function sanitizeSnapshotForRole(
     commissionRules: canViewFinances ? snapshot.commissionRules : [],
     // Staff who bill see stock; unit costs only with view_finances.
     inventory: !snapshot.inventory || !canBill ? undefined : canViewFinances ? snapshot.inventory : inventoryWithoutCosts(snapshot.inventory),
-    // Reception makes recall calls; the doctor's follow-up notes stay clinical.
-    recall: !snapshot.recall || !canBill
+    // Recall is for roles that run it; follow-up notes stay clinical.
+    recall: !snapshot.recall || !canRecall
       ? undefined
       : canReadClinical
         ? snapshot.recall
@@ -654,6 +666,8 @@ class LanSyncStoreManager {
     scheduledTime?: string;
     appointmentDate?: string;
     notes?: string;
+    durationMinutes?: number;
+    practitioner?: string;
   }): { snapshot: ClinicSyncSnapshot; patient: UnifiedPatient; appointment: UnifiedAppointment } {
     const now = new Date().toISOString();
     const date = input.appointmentDate || todayIso();
@@ -735,6 +749,7 @@ class LanSyncStoreManager {
       feeIqd: Number.isFinite(input.feeIqd) ? Number(input.feeIqd) : 25000,
       ...(booked ? { bookedAt: now } : { arrivedAt: now }),
       ...(shift ?? {}),
+      ...cleanVisitLength(input.durationMinutes, input.practitioner),
       notes: input.notes,
       updatedAt: now,
     };
@@ -753,6 +768,118 @@ class LanSyncStoreManager {
     });
 
     return { snapshot, patient, appointment };
+  }
+
+  /**
+   * Moves or edits one appointment (date, time, length, doctor, kind, notes).
+   * Clashes with other visits or with a doctor's personal time are refused
+   * unless the caller accepts them; the schedule's hard limits (closed days,
+   * outside shifts, the past) are always enforced.
+   */
+  public editAppointment(
+    input: {
+      appointmentId: string;
+      date?: string;
+      time?: string;
+      durationMinutes?: number;
+      practitioner?: string;
+      visitKind?: UnifiedAppointment['visitKind'];
+      notes?: string;
+      confirmed?: boolean;
+      acceptConflicts?: boolean;
+    },
+    busy: BusyBlock[]
+  ): { snapshot: ClinicSyncSnapshot; appointment: UnifiedAppointment; conflicts: Conflict[] } {
+    const target = this.snapshot.appointments.find((a) => a.id === input.appointmentId);
+    if (!target) throw new CalendarError('NOT_FOUND', 'Appointment not found.');
+    const date = input.date ?? target.appointmentDate;
+    const time = input.time ?? target.scheduledTime;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      throw new CalendarError('INVALID', 'A valid date and time are required.');
+    }
+    const moved = date !== target.appointmentDate || time !== target.scheduledTime;
+    if (moved && ['completed', 'cancelled', 'no_show', 'in_consultation'].includes(target.status)) {
+      throw new CalendarError('INVALID', 'This visit can no longer be moved.');
+    }
+    if (moved) {
+      const at = toAbs(date, time);
+      if (at === null) throw new BookingRejectedError('INVALID_TIME');
+      if (at < localNowAbs() - PAST_GRACE_MINUTES) throw new BookingRejectedError('IN_PAST');
+    }
+    const length = cleanVisitLength(input.durationMinutes ?? target.durationMinutes, input.practitioner ?? target.practitioner);
+    let shift: { shiftId?: string; shiftDate?: string } = { shiftId: target.shiftId, shiftDate: target.shiftDate };
+    const schedule = this.snapshot.schedule;
+    if (moved && hasSchedule(schedule)) {
+      const check = checkBooking(schedule, this.snapshot.appointments, date, time, {
+        excludeId: target.id,
+        nowAbs: localNowAbs() - PAST_GRACE_MINUTES,
+        allowOffGrid: true,
+      });
+      // Taken slots and full shifts are clashes the user may accept; the rest are hard limits.
+      if (!check.ok && !['SLOT_TAKEN', 'SHIFT_FULL'].includes(check.code)) throw new BookingRejectedError(check.code, check.closure?.reason);
+      shift = check.occurrence ? { shiftId: check.occurrence.shiftId, shiftDate: check.occurrence.date } : {};
+    } else if (moved) {
+      shift = {};
+    }
+    const conflicts = findConflicts({
+      appointments: this.snapshot.appointments,
+      busy,
+      date,
+      time,
+      durationMinutes: length.durationMinutes ?? 15,
+      practitioner: length.practitioner,
+      excludeId: target.id,
+      schedule: hasSchedule(schedule) ? schedule : undefined,
+    });
+    if (conflicts.length && !input.acceptConflicts) {
+      const err = new CalendarError('CONFLICT', 'This time clashes with another visit or the doctor’s time.');
+      (err as CalendarError & { conflicts?: Conflict[] }).conflicts = conflicts;
+      throw err;
+    }
+    const now = new Date().toISOString();
+    const businessDay = shift.shiftDate ?? date;
+    const oldDay = target.shiftDate ?? target.appointmentDate;
+    const queueNumber =
+      businessDay === oldDay
+        ? target.queueNumber
+        : this.snapshot.appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === businessDay).reduce((m, a) => Math.max(m, a.queueNumber), 0) + 1;
+    const updated: UnifiedAppointment = {
+      ...target,
+      appointmentDate: date,
+      scheduledTime: time,
+      estimatedTime: moved ? time : target.estimatedTime,
+      delayMinutes: moved ? 0 : target.delayMinutes,
+      // A moved visit is booked again; one moved to another day also leaves today's queue.
+      status:
+        moved && (target.status === 'postponed' || target.status === 'delayed' || (businessDay !== oldDay && (target.status === 'arrived' || target.status === 'waiting')))
+          ? 'scheduled'
+          : target.status,
+      queueNumber,
+      shiftId: shift.shiftId,
+      shiftDate: shift.shiftDate,
+      durationMinutes: length.durationMinutes,
+      practitioner: length.practitioner,
+      visitKind: input.visitKind ?? target.visitKind,
+      notes: input.notes !== undefined ? input.notes.slice(0, 1000) : target.notes,
+      confirmedAt: moved ? undefined : input.confirmed === true ? target.confirmedAt ?? now : input.confirmed === false ? undefined : target.confirmedAt,
+      ...(moved ? { rescheduledFrom: undefined, postponedTo: undefined } : {}),
+      updatedAt: now,
+    };
+    const nextFeed = this.pushActivity(this.snapshot.activityFeed, {
+      type: 'queue',
+      messageAr: moved
+        ? `نقل موعد ${target.patientName} (${target.patientCode}) إلى ${date} ${time}`
+        : `تعديل موعد ${target.patientName} (${target.patientCode})`,
+      messageEn: moved
+        ? `Moved ${target.patientName} (${target.patientCode}) to ${date} ${time}`
+        : `Edited the appointment of ${target.patientName} (${target.patientCode})`,
+    });
+    const snapshot = this.commit({
+      ...this.snapshot,
+      appointments: this.snapshot.appointments.map((a) => (a.id === target.id ? updated : a)),
+      activityFeed: nextFeed,
+    });
+    return { snapshot, appointment: updated, conflicts };
   }
 
   public updateAppointmentStatus(input: {

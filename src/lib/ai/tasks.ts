@@ -152,7 +152,7 @@ export interface TomorrowRow {
 }
 
 /** The booked list of a day with what staff should know before it starts. Computed, no AI. */
-export function tomorrowList(s: ClinicSyncSnapshot, day: string, today: string, opts: { canViewFinances: boolean }): TomorrowRow[] {
+export function tomorrowList(s: ClinicSyncSnapshot, day: string, today: string, opts: { canViewFinances: boolean; canSeeRecall?: boolean }): TomorrowRow[] {
   const items = s.appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === day && UPCOMING.has(a.status));
   const patients = new Map(s.patients.map((p) => [p.id, p]));
   const stats = noShowStats(s.appointments, today);
@@ -169,7 +169,7 @@ export function tomorrowList(s: ClinicSyncSnapshot, day: string, today: string, 
       if (balance > 0) flags.push('balance');
       if (!p?.phone || p.phone.replace(/\D/g, '').length < 7) flags.push('no_phone');
       else if (p.whatsappConsent === false) flags.push('no_consent');
-      if (due.has(a.patientId)) flags.push('recall_due');
+      if (opts.canSeeRecall !== false && due.has(a.patientId)) flags.push('recall_due');
       if (!seen.has(a.patientId)) flags.push('first_visit');
       return {
         appointmentId: a.id,

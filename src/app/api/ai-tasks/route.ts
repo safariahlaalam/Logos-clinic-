@@ -94,7 +94,7 @@ async function handlePOST(req: NextRequest): Promise<Response> {
     if (action === 'tomorrow_list') {
       if (!can('manage_appointments')) return forbidden('لا تملك صلاحية المواعيد.', 'You may not see the appointment list.');
       const day = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : tomorrowOf(today);
-      return json({ ok: true, date: day, rows: tomorrowList(snap, day, today, { canViewFinances: can('view_finances') }) });
+      return json({ ok: true, date: day, rows: tomorrowList(snap, day, today, { canViewFinances: can('view_finances'), canSeeRecall: can('manage_recall') }) });
     }
 
     /* ---------- patient agent: draft a WhatsApp message ---------- */
@@ -105,6 +105,10 @@ async function handlePOST(req: NextRequest): Promise<Response> {
       const plan = requireFeature('ai_patient_messages');
       if (plan) return plan;
       const purpose = MESSAGE_PURPOSES.includes(body.purpose as MessagePurpose) ? (body.purpose as MessagePurpose) : 'recall';
+      // Recall and follow-up invitations are recall work: not for reception.
+      if (purpose !== 'reminder' && !can('manage_recall')) {
+        return forbidden('لا تملك صلاحية استدعاء المرضى.', 'You may not run patient recall.');
+      }
       const ctx = messageContext(snap, String(body.patientId ?? ''), purpose, today);
       try {
         const raw = await callModel('clinical_documentation', 'ai_patient_messages', messagePrompt(ctx), true, audit, entry('patient_messages', 'model', 'draft_message'));

@@ -310,7 +310,7 @@ export function useClinicRealtimeSync() {
     async (
       rawBody: Record<string, unknown>,
       options?: { queueIfOffline?: boolean }
-    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown; current?: unknown; duplicate?: boolean }> => {
+    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown; current?: unknown; duplicate?: boolean; conflicts?: unknown }> => {
       // Every change gets its id now, so resending it (after a lost answer, or from the offline queue) cannot apply it twice.
       const body =
         rawBody.action === 'switch_role' || rawBody.action === 'sign_out' || rawBody.changeId
@@ -352,9 +352,9 @@ export function useClinicRealtimeSync() {
 
         if (!res.ok) {
           if (data.snapshot) persistSnapshotLocally(data.snapshot);
-          // A visit-notes conflict is shown as a choice, not as an error banner.
-          if (data.code !== 'VISIT_CONFLICT') setLastError(data.error || 'Action failed');
-          return { ok: false, error: data.error, code: typeof data.code === 'string' ? data.code : undefined, current: data.current };
+          // A visit-notes conflict or a calendar clash is shown as a choice, not as an error banner.
+          if (data.code !== 'VISIT_CONFLICT' && data.code !== 'CONFLICT') setLastError(data.error || 'Action failed');
+          return { ok: false, error: data.error, code: typeof data.code === 'string' ? data.code : undefined, current: data.current, conflicts: data.conflicts };
         }
 
         if (data.snapshot) persistSnapshotLocally(data.snapshot);
@@ -391,7 +391,26 @@ export function useClinicRealtimeSync() {
       scheduledTime?: string;
       appointmentDate?: string;
       notes?: string;
+      patientId?: string;
+      durationMinutes?: number;
+      practitioner?: string;
     }) => sendMutation({ action: 'register_and_book', payload }),
+    [sendMutation]
+  );
+
+  /** Moves or edits one appointment; refused with code CONFLICT (and the clashes) unless acceptConflicts. */
+  const editAppointment = useCallback(
+    (payload: {
+      appointmentId: string;
+      date?: string;
+      time?: string;
+      durationMinutes?: number;
+      practitioner?: string;
+      visitKind?: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
+      notes?: string;
+      confirmed?: boolean;
+      acceptConflicts?: boolean;
+    }) => sendMutation({ action: 'edit_appointment', payload }, { queueIfOffline: false }),
     [sendMutation]
   );
 
@@ -768,6 +787,7 @@ export function useClinicRealtimeSync() {
     clearError: () => setLastError(null),
     refresh: fetchInitialState,
     registerAndBook,
+    editAppointment,
     updateAppointmentStatus,
     saveEncounter,
     updateClinicSettings,

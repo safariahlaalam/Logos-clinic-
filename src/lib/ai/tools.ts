@@ -14,6 +14,10 @@ export interface ToolContext {
   role: PlatformRole;
   canViewFinances: boolean;
   canManageFinances: boolean;
+  /** May read clinical records (age, allergies, conditions, medicines). */
+  canReadClinical?: boolean;
+  /** The patient open on the user's screen, if any. */
+  focusPatientId?: string;
   today: string;
   newId: () => string;
 }
@@ -65,6 +69,33 @@ export const TOOLS: Record<string, ToolDef> = {
           ...(ctx.canViewFinances ? { bookedFeesIqd: day.reduce((s, a) => s + (a.feeIqd || 0), 0) } : {}),
         },
         sources: [{ id: `appointments:${date}`, ar: `مواعيد ${date}`, en: `Appointments on ${date}` }],
+      };
+    },
+  },
+  current_patient: {
+    name: 'current_patient',
+    kind: 'read',
+    description: 'The patient open on the user\'s screen: age, sex, weight, allergies, chronic conditions, current medicines, pregnancy and kidney/liver status, last visit. Never the name or phone. Only for users who may read clinical records. Args: {}.',
+    run(ctx) {
+      if (!ctx.canReadClinical) return { ok: false, error: 'This user may not read clinical records.' };
+      const p = ctx.focusPatientId ? ctx.snapshot.patients.find((x) => x.id === ctx.focusPatientId) : undefined;
+      if (!p) return { ok: false, error: 'No patient is open on the screen.' };
+      return {
+        ok: true,
+        data: {
+          age: p.age,
+          ageUnit: p.ageUnit,
+          sex: p.gender,
+          weightKg: p.weightKg,
+          allergies: p.allergies,
+          chronicConditions: p.chronicConditions,
+          currentMedications: p.currentMedications,
+          pregnancyStatus: p.pregnancyStatus,
+          renalStatus: p.renalStatus,
+          hepaticStatus: p.hepaticStatus,
+          lastVisitDate: p.lastVisitDate,
+        },
+        sources: [{ id: 'patient:current', ar: 'ملف المريض المفتوح', en: 'Open patient record' }],
       };
     },
   },

@@ -33,14 +33,15 @@ describe('recall in the store (real store, temporary data folder)', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('saves rules and a follow-up, and keeps the note from reception', async () => {
+  it('saves rules and a follow-up, and keeps recall away from reception', async () => {
     await store().transaction(() => store().setRecallRules(normalizeRules({ chronic: [{ id: 'dm', condition: 'Diabetes', intervalDays: 90 }], lapsedDays: 365 })));
     await store().transaction(() =>
       store().setPatientFollowUp(normalizeFollowUpInput({ patientId, dueDate: '2026-12-11', note: 'Check HbA1c' }, TODAY), 'Doctor')
     );
     expect(recall().rules.chronic).toHaveLength(1);
     expect(recall().followUps[0]).toMatchObject({ patientId, dueDate: '2026-12-11', setOn: TODAY, by: 'Doctor' });
-    expect(mod.sanitizeSnapshotForRole('secretary', store().getSnapshot()).recall!.followUps[0].note).toBeUndefined();
+    // Recall belongs to doctors and admins; reception gets none of it.
+    expect(mod.sanitizeSnapshotForRole('secretary', store().getSnapshot()).recall).toBeUndefined();
     expect(mod.sanitizeSnapshotForRole('doctor', store().getSnapshot()).recall!.followUps[0].note).toBe('Check HbA1c');
   });
 

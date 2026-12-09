@@ -202,6 +202,10 @@ describe('clinic store billing (real store, temporary data folder)', () => {
     expect(sanitizeSnapshotForRole('secretary', snap).expenses).toEqual([]);
     expect(sanitizeSnapshotForRole('secretary', snap).payments?.length).toBeGreaterThan(0);
     expect(sanitizeSnapshotForRole('doctor', snap).invoices).toEqual(snap.invoices);
+    // An older stored policy that let reception see finances no longer does.
+    const old = { ...snap, accessPolicy: { ...snap.accessPolicy!, secretaryCanViewFinances: true } };
+    expect(sanitizeSnapshotForRole('secretary', old).expenses).toEqual([]);
+    expect(sanitizeSnapshotForRole('secretary', old).invoices?.length).toBeGreaterThan(0);
   });
 
   it('keeps billing data across a reload from disk', async () => {

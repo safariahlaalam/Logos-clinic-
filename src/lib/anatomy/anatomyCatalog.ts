@@ -14,10 +14,13 @@ export type AnatomicalLayerId =
 
 export type AnatomicalAudience = 'adult' | 'pediatric';
 
-export type AnatomyViewMode = 'surface' | 'dissection' | 'xray' | 'mri' | 'ct';
+/** surface/dissection: the atlas; xray_sim/ct_sim: views simulated from the atlas (not a patient); imaging: the patient's own images. */
+export type AnatomyViewMode = 'surface' | 'dissection' | 'xray_sim' | 'ct_sim' | 'imaging';
 
 export interface AssetLicenseMetadata {
-  sourceName: 'Z-Anatomy' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy';
+  sourceName: 'Z-Anatomy' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine';
+  /** Who made the model, when attribution names a person or team. */
+  author?: string;
   version: string;
   licenseType: string;
   commercialUsePermitted: boolean;
@@ -107,8 +110,10 @@ export interface ClinicalAnatomyAnnotation {
   structureName: string;
   label: string;
   note: string;
-  annotationType: 'lesion' | 'stenosis' | 'arrow' | 'note' | 'landmark';
+  annotationType: 'lesion' | 'stenosis' | 'arrow' | 'note' | 'landmark' | 'drawing';
   position: [number, number, number];
+  /** A line drawn on the model (scene coordinates), for 'drawing'. */
+  path?: Array<[number, number, number]>;
   arrowTarget?: [number, number, number];
   cameraPosition: [number, number, number];
   cameraTarget: [number, number, number];
@@ -211,50 +216,6 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
       { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 1.3 },
       { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 0.9 },
     ],
-  },
-  {
-    id: 'adult-thorax-cardiovascular',
-    titleEn: 'Thorax, Heart & Great Vessels (Adult Atlas)',
-    titleAr: 'الصدر والقلب والأوعية الكبرى (أطلس بالغين)',
-    audience: 'adult',
-    region: 'thorax',
-    filePath: '/models/anatomy/adult-thorax-cardiovascular.glb',
-    estimatedSizeMb: 6.4,
-    layersIncluded: ['skin', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'lymphatic'],
-    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
-  },
-  {
-    id: 'adult-lower-limb-sciatic',
-    titleEn: 'Pelvis & Lower Limb Neurovascular Atlas (Adult)',
-    titleAr: 'الحوض والطرف السفلي والعصب الوركي (أطلس بالغين)',
-    audience: 'adult',
-    region: 'lower_limb',
-    filePath: '/models/anatomy/adult-lower-limb-sciatic.glb',
-    estimatedSizeMb: 5.8,
-    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'vascular', 'nervous'],
-    license: VERIFIED_LICENSE_REGISTRY.bodyparts3d,
-  },
-  {
-    id: 'adult-upper-limb-brachial',
-    titleEn: 'Cervical & Brachial Plexus Atlas (Adult)',
-    titleAr: 'العنق والضفيرة العضدية والطرف العلوي (أطلس بالغين)',
-    audience: 'adult',
-    region: 'upper_limb',
-    filePath: '/models/anatomy/adult-upper-limb-brachial.glb',
-    estimatedSizeMb: 5.1,
-    layersIncluded: ['muscles', 'skeleton', 'vascular', 'nervous'],
-    license: VERIFIED_LICENSE_REGISTRY.zanatomy,
-  },
-  {
-    id: 'pediatric-thorax-airway',
-    titleEn: 'Pediatric Thorax, Airway & Heart Atlas',
-    titleAr: 'أطلس الصدر والمجرى التنفسي والقلب للأطفال',
-    audience: 'pediatric',
-    region: 'thorax',
-    filePath: '/models/anatomy/pediatric-thorax-airway.glb',
-    estimatedSizeMb: 4.2,
-    layersIncluded: ['skin', 'skeleton', 'organs', 'vascular', 'nervous'],
-    license: VERIFIED_LICENSE_REGISTRY.totalsegmentator,
   },
 ];
 

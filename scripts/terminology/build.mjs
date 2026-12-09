@@ -18,6 +18,8 @@ import {
   buildReferralSpecialties, buildReferralReasons, buildReports,
 } from './orders.mjs';
 import { buildMedications } from './medications.mjs';
+import { extendLabs, extendRadiology, extendHistopathology, extendProcedures } from './orders-extended.mjs';
+import { dedupe } from './history-exam.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const outDir = join(root, 'public', 'terminology');
@@ -56,13 +58,18 @@ function buildDiagnoses(orderFile) {
   return out;
 }
 
+// Base list first (keeps its order and wording), then the extended entries, duplicates dropped.
+function withExtra(base, extend) {
+  return dedupe([...base, ...extend(base)]);
+}
+
 const libraries = {
   hx: buildHistory(),
   examination: buildExamination(),
-  lab_request: buildLabs(),
-  radiology_request: buildRadiology(),
-  histopathology_request: buildHistopathology(),
-  procedure_request: buildProcedures(),
+  lab_request: withExtra(buildLabs(), extendLabs),
+  radiology_request: withExtra(buildRadiology(), extendRadiology),
+  histopathology_request: withExtra(buildHistopathology(), extendHistopathology),
+  procedure_request: withExtra(buildProcedures(), extendProcedures),
   medication: buildMedications(),
   referral_specialty: buildReferralSpecialties(),
   referral_reason: buildReferralReasons(),

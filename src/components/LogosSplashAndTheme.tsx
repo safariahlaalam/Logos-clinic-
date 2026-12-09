@@ -5,6 +5,7 @@ import {
   MEDICAL_THEME_PALETTE,
   MedicalThemeColorId,
 } from '@/types/logos';
+import { findSurfaceTheme, SURFACE_THEME_STORAGE_KEY, THEME_VARIABLE_NAMES, themeVariables } from '@/lib/theme/surfaceThemes';
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -43,11 +44,29 @@ export function applyMedicalColorVariables(colorId?: MedicalThemeColorId | strin
   root.style.setProperty('--clinic-accent-ring', hexToRgba(hex, 0.3));
 }
 
+/**
+ * Applies one of the eye-friendly screen themes (or clears it with null):
+ * the whole surface, the text colours and light/dark mode.
+ */
+export function applySurfaceTheme(id: string | null): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  for (const name of THEME_VARIABLE_NAMES) root.style.removeProperty(name);
+  const theme = findSurfaceTheme(id);
+  if (!theme) return;
+  for (const [name, value] of Object.entries(themeVariables(theme))) root.style.setProperty(name, value);
+  root.classList.toggle('dark', theme.dark);
+  root.dataset.surfaceTheme = theme.id;
+}
+
 export function MedicalThemeSync() {
   useEffect(() => {
     const syncTheme = () => {
       try {
         const root = document.documentElement;
+        // Start clean, then layer: mode, accent, saved palette, screen theme.
+        for (const name of THEME_VARIABLE_NAMES) root.style.removeProperty(name);
+        delete root.dataset.surfaceTheme;
         const themeMode = localStorage.getItem('logos_theme_mode');
         if (themeMode === 'dark') {
           root.classList.add('dark');
@@ -79,6 +98,9 @@ export function MedicalThemeSync() {
             root.classList.toggle('dark', palette.darkMode);
           }
         }
+
+        const surface = localStorage.getItem(SURFACE_THEME_STORAGE_KEY);
+        if (surface) applySurfaceTheme(surface);
       } catch {
         // Ignore malformed local storage palette
       }

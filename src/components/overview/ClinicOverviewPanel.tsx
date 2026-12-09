@@ -33,6 +33,8 @@ interface Props {
   today: string;
   canViewFinances: boolean;
   onNavigate: (target: OverviewTarget) => void;
+  /** Reception does not run recall: the follow-ups tile is hidden. */
+  canSeeRecall?: boolean;
   onOpenAlerts?: () => void;
 }
 
@@ -56,7 +58,7 @@ function delta(c: Change, higherIsGood: boolean, isAr: boolean, unit: '%' | 'pts
   return { text, direction, good: direction === 'flat' ? true : (diff > 0) === higherIsGood } as const;
 }
 
-export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, onNavigate, onOpenAlerts }: Props) {
+export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, canSeeRecall = true, onNavigate, onOpenAlerts }: Props) {
   const T = (ar: string, en: string) => (isAr ? ar : en);
   const o = useMemo(() => clinicOverview(snapshot, today, { canViewFinances }), [snapshot, today, canViewFinances]);
   const [units, setUnits] = useState<Units | null>(null);
@@ -121,6 +123,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, on
             hint={t.cancelled ? T(`ملغاة أو مؤجلة: ${t.cancelled}`, `Cancelled or postponed: ${t.cancelled}`) : undefined}
             onClick={() => onNavigate('workspace')}
           />
+          {canSeeRecall && (
           <StatCard
             label={T('متابعات مستحقة', 'Follow-ups due')}
             icon={PhoneCall}
@@ -129,6 +132,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, on
             hint={o.followUpsDue.overdue30 ? T(`متأخرة 30 يوماً أو أكثر: ${o.followUpsDue.overdue30}`, `30+ days overdue: ${o.followUpsDue.overdue30}`) : undefined}
             onClick={() => onNavigate('recall')}
           />
+          )}
           <StatCard
             label={T('تنبيهات مفتوحة', 'Open alerts')}
             icon={Bell}

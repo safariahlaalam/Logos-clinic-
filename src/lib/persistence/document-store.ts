@@ -52,6 +52,8 @@ export const DOCUMENTS = {
   whatsappRecovery: { id: 'whatsapp-recovery', fileName: 'whatsapp-recovery.json', keepHistory: 20 },
   anatomyScenes: { id: 'anatomy-scenes', fileName: 'anatomy-scenes.json', keepHistory: 5 },
   anatomyAnnotations: { id: 'anatomy-annotations', fileName: 'anatomy-annotations.json', keepHistory: 50 },
+  // Each doctor's own calendar and Google Calendar link (tokens encrypted).
+  personalCalendars: { id: 'personal-calendars', fileName: 'personal-calendars.json', keepHistory: 30 },
   aiProviderSettings: {
     id: 'ai-provider-settings',
     fileName: path.join(process.cwd(), 'data', 'ai-providers.json'),

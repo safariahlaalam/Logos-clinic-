@@ -193,6 +193,9 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (action === 'send_individual' || action === 'notify_event') {
+      if (body.purpose === 'recall' && !hasClinicPermission(session.role, 'manage_recall', lanSnap.accessPolicy)) {
+        return NextResponse.json({ ok: false, error: 'You may not send recall messages.' }, { status: 403 });
+      }
       const trigger = (body.trigger || 'manual_individual') as WhatsAppEventTrigger;
       const result = await whatsappReminderStore.dispatchNotification({
         appointmentId: body.appointmentId ? String(body.appointmentId) : undefined,

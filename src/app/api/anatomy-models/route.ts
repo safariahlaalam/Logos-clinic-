@@ -118,7 +118,7 @@ async function handlePOST(req: NextRequest) {
     structureName: String(body.structureName || structureId),
     label,
     note: String(body.note || '').trim().slice(0, 1000),
-    annotationType: ['lesion', 'stenosis', 'arrow', 'note', 'landmark'].includes(
+    annotationType: ['lesion', 'stenosis', 'arrow', 'note', 'landmark', 'drawing'].includes(
       body.annotationType
     )
       ? body.annotationType
@@ -136,10 +136,31 @@ async function handlePOST(req: NextRequest) {
     createdAt: new Date().toISOString(),
     isAutomaticDiagnosis: false,
   };
+  if (annotation.annotationType === 'drawing') {
+    const path = parseDrawingPath(body.path);
+    if (!path) {
+      return NextResponse.json({ ok: false, error: 'A drawing needs 2 to 500 points.' }, { status: 400 });
+    }
+    annotation.path = path;
+    annotation.position = path[0];
+  }
 
   await annotationsDoc.mutate((all) => ({ next: [...all, annotation], result: null }));
 
   return NextResponse.json({ ok: true, annotation });
+}
+
+/** A drawn line: 2..500 points of three finite numbers each. */
+function parseDrawingPath(raw: unknown): Array<[number, number, number]> | null {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 500) return null;
+  const out: Array<[number, number, number]> = [];
+  for (const p of raw) {
+    if (!Array.isArray(p) || p.length !== 3) return null;
+    const t = p.map(Number);
+    if (!t.every((n) => Number.isFinite(n) && Math.abs(n) < 1000)) return null;
+    out.push([t[0], t[1], t[2]]);
+  }
+  return out;
 }
 
 // Map storage errors (read-only cloud copy, conflicts) to clear HTTP responses.

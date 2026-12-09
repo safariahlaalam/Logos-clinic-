@@ -261,3 +261,85 @@ body {
     width: 100% !important;
   }
 }
+
+/* Floating LOGOS assistant: a breathing halo in the state colour behind the
+   animated robot. Only transform and opacity animate (no layout work). */
+.logos-copilot-launcher {
+  transition: transform 200ms ease;
+}
+.logos-copilot-launcher:hover {
+  transform: translateY(-50%) scale(1.06);
+}
+.logos-copilot-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--copilot-ring) 0%, transparent 70%);
+  opacity: 0.45;
+  transition: background 600ms ease;
+  animation: logos-copilot-halo 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes logos-copilot-halo {
+  0%, 100% { transform: scale(0.92); opacity: 0.35; }
+  50% { transform: scale(1.12); opacity: 0.65; }
+}
+/* Neon glow and orbiting lights: only while the assistant is called. */
+.logos-copilot-neon,
+.logos-copilot-sparks {
+  position: absolute;
+  inset: -5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.logos-copilot-neon {
+  border: 2px solid var(--copilot-ring);
+  box-shadow:
+    0 0 6px var(--copilot-ring),
+    0 0 14px var(--copilot-ring),
+    inset 0 0 8px var(--copilot-ring);
+}
+.logos-copilot-sparks i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 4px #fff, 0 0 8px var(--copilot-ring), 0 0 12px var(--copilot-ring);
+}
+.logos-copilot-sparks i:nth-child(1) { transform: rotate(0deg) translateX(41px); }
+.logos-copilot-sparks i:nth-child(2) { transform: rotate(90deg) translateX(41px); width: 4px; height: 4px; }
+.logos-copilot-sparks i:nth-child(3) { transform: rotate(180deg) translateX(41px); }
+.logos-copilot-sparks i:nth-child(4) { transform: rotate(270deg) translateX(41px); width: 3px; height: 3px; }
+.logos-copilot-launcher.is-active .logos-copilot-neon {
+  opacity: 1;
+  animation: logos-copilot-neon 1.8s ease-in-out infinite;
+}
+.logos-copilot-launcher.is-active .logos-copilot-sparks {
+  opacity: 1;
+  animation: logos-copilot-orbit 4.5s linear infinite;
+}
+@keyframes logos-copilot-neon {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.45); }
+}
+@keyframes logos-copilot-orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes logos-copilot-pop {
+  from { transform: translateY(12px) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logos-copilot-halo,
+  .logos-copilot-launcher.is-active .logos-copilot-neon,
+  .logos-copilot-launcher.is-active .logos-copilot-sparks { animation: none; }
+}
+@media print {
+  .logos-copilot-launcher, [data-testid='floating-copilot-panel'] { display: none !important; }
+}

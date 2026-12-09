@@ -72,7 +72,62 @@ export const AGENTS: Record<string, AgentDef> = {
       'Quote figures exactly as the tools give them (same number, no rounding, no new arithmetic); if a figure you want is not in a tool result, describe it in words instead. ' +
       'If a comparison with other clinics is asked, call market_comparison and say there is not enough data. State assumptions and limits honestly, including short history.',
   },
+  workspace_assistant: {
+    id: 'workspace_assistant',
+    titleAr: 'مساعد LOGOS',
+    titleEn: 'LOGOS assistant',
+    task: 'financial_consultant',
+    feature: 'ai_chatbot',
+    roles: ['doctor', 'admin', 'secretary'],
+    tools: ['clinic_day', 'inventory_alerts', 'price_list', 'clinic_memory', 'current_patient'],
+    instructions:
+      'You are the assistant that floats over every LOGOS screen. Use the page the user is on to understand the question: the day’s appointments, stock, prices or, when a patient is open and the user may read records, that patient. ' +
+      'Answer only from tool results, briefly and plainly, and say when the data does not answer the question. ' +
+      'You see no profit, revenue or cost figures here and no recall lists: if asked, say that is not available in this assistant. ' +
+      'About a patient you may summarise what is recorded, but every clinical decision is the doctor’s.',
+  },
+  finance_chat: {
+    id: 'finance_chat',
+    titleAr: 'المساعد المالي',
+    titleEn: 'Finance assistant',
+    task: 'financial_consultant',
+    feature: 'ai_financial_consultant',
+    roles: ['doctor', 'admin'],
+    permission: 'view_finances',
+    maxSteps: 5,
+    tools: ['profit_compare', 'profit_forecast', 'break_even', 'revenue_leaks', 'inventory_alerts', 'price_list'],
+    instructions:
+      'You talk with a physician who owns a clinic, not an accountant. Answer in short, plain sentences without accounting jargon: is the clinic doing well, are costs rising, where the money goes, is income improving, and one or two practical things to do. ' +
+      'Base every statement on tool results. Say clearly which parts are recorded facts and which are estimates; call forecasts projections, never certainties. ' +
+      'If the records are too short or missing for a reliable answer, say so instead of guessing. Never invent a figure. You cannot change any record.',
+  },
 };
+
+/** Pages the floating assistant can be opened on; the route accepts only these. */
+export const ASSISTANT_PAGES = ['overview', 'workspace', 'reception', 'anatomical_models', 'pediatrics', 'billing', 'inventory', 'recall', 'whatsapp_automation', 'import_legacy', 'settings', 'calendar'] as const;
+export type AssistantPage = (typeof ASSISTANT_PAGES)[number];
+
+const PAGE_HINT: Record<AssistantPage, string> = {
+  overview: 'the clinic overview (today at a glance)',
+  workspace: 'the consultation room with a patient record',
+  reception: 'the reception room (queue, bookings, arrivals)',
+  anatomical_models: 'the 3D anatomy atlas',
+  pediatrics: 'pediatric growth and development',
+  billing: 'invoices and payments',
+  inventory: 'stock and supplies',
+  recall: 'patient recall lists',
+  whatsapp_automation: 'WhatsApp reminders',
+  import_legacy: 'importing records from an old system',
+  settings: 'clinic settings',
+  calendar: 'calendars and appointments',
+};
+
+/** One line telling the model where the user is; no patient details. */
+export function pageContextLine(page: AssistantPage | undefined, hasPatient: boolean): string {
+  if (!page) return '';
+  const patient = hasPatient ? ' A patient is open on the screen (call current_patient for what you need).' : '';
+  return `The user is on ${PAGE_HINT[page]}.${patient}`;
+}
 
 export type Confidence = 'high' | 'medium' | 'low';
 const CONFIDENCE: Confidence[] = ['low', 'medium', 'high'];
@@ -188,6 +243,10 @@ export async function runAgent(opts: {
   callModel: ModelCall;
   audit?: AuditSink;
   maxSteps?: number;
+  /** Earlier turns of the same chat, oldest first (already scrubbed). */
+  history?: Array<{ q: string; a: string }>;
+  /** One line on where the user is in the app. */
+  context?: string;
 }): Promise<AgentRun> {
   const { agent, ctx, callModel } = opts;
   const audit: AuditSink = opts.audit ?? (() => undefined);
@@ -195,7 +254,12 @@ export async function runAgent(opts: {
   const results: unknown[] = [];
   let figureRetryUsed = false;
   const system = systemPromptFor(agent, opts.language);
-  const transcript: string[] = [`Question: ${opts.question.slice(0, MAX_QUESTION_CHARS)}`];
+  const earlier = (opts.history ?? []).slice(-4).map((t) => `User: ${t.q.slice(0, 400)}\nAssistant: ${t.a.slice(0, 600)}`);
+  const transcript: string[] = [
+    ...(opts.context ? [`Context: ${opts.context}`] : []),
+    ...(earlier.length ? [`Earlier in this conversation:\n${earlier.join('\n')}`] : []),
+    `Question: ${opts.question.slice(0, MAX_QUESTION_CHARS)}`,
+  ];
   const steps: AgentStep[] = [];
   const sources = new Map<string, ToolSource>();
   const proposals: AgentProposal[] = [];

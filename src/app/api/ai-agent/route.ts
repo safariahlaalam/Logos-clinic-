@@ -8,7 +8,7 @@ import { getServerLanSession, isAnonymousSession } from '@/lib/lan-auth';
 import { lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
 import { withStores } from '@/lib/persistence/with-stores';
-import { AGENTS, MAX_QUESTION_CHARS, runAgent, scrubQuestion } from '@/lib/ai/orchestrator';
+import { AGENTS, ASSISTANT_PAGES, MAX_QUESTION_CHARS, pageContextLine, runAgent, scrubQuestion, type AssistantPage } from '@/lib/ai/orchestrator';
 import { describeProposal, PROPOSAL_TTL_MINUTES, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
 
 function localToday(): string {
@@ -42,6 +42,23 @@ async function handlePOST(req: NextRequest): Promise<Response> {
   if (agent.permission && !hasClinicPermission(role, agent.permission, full.accessPolicy)) {
     return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'هذا المساعد يحتاج صلاحية الاطلاع على المالية.', errorEn: 'This assistant needs permission to view finances.' }, { status: 403 });
   }
+  // The clinic may switch the assistant off for reception.
+  if (role === 'secretary' && full.aiPreferences?.secretaryCanUseAi === false) {
+    return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'المساعد الذكي غير مفعّل للاستقبال.', errorEn: 'The assistant is switched off for reception.' }, { status: 403 });
+  }
+  // Where the user is: a known page and, optionally, the patient open on screen.
+  const ctxBody = body!.context && typeof body!.context === 'object' ? (body!.context as Record<string, unknown>) : {};
+  const page = (ASSISTANT_PAGES as readonly string[]).includes(String(ctxBody.page)) ? (ctxBody.page as AssistantPage) : undefined;
+  const canReadClinical = hasClinicPermission(role, 'read_clinical_records', full.accessPolicy);
+  const focusPatientId =
+    canReadClinical && typeof ctxBody.patientId === 'string' && full.patients.some((p) => p.id === ctxBody.patientId) ? ctxBody.patientId : undefined;
+  const names = full.patients.map((p) => p.fullName);
+  const history = Array.isArray(body!.history)
+    ? (body!.history as unknown[])
+        .filter((t): t is { q: string; a: string } => !!t && typeof (t as { q?: unknown }).q === 'string' && typeof (t as { a?: unknown }).a === 'string')
+        .slice(-4)
+        .map((t) => ({ q: scrubQuestion(t.q.slice(0, 400), names), a: scrubQuestion(t.a.slice(0, 600), names) }))
+    : [];
   // Tools see exactly what this role may see.
   const snapshot = sanitizeSnapshotForRole(role, full);
   const by = (session.displayName || session.userId || role).slice(0, 80);
@@ -53,12 +70,16 @@ async function handlePOST(req: NextRequest): Promise<Response> {
     run = await runAgent({
       agent,
       language,
-      question: scrubQuestion(question, full.patients.map((p) => p.fullName)),
+      question: scrubQuestion(question, names),
+      history,
+      context: pageContextLine(page, Boolean(focusPatientId)),
       ctx: {
         snapshot,
         role,
         canViewFinances: hasClinicPermission(role, 'view_finances', full.accessPolicy),
         canManageFinances: hasClinicPermission(role, 'manage_finances', full.accessPolicy),
+        canReadClinical,
+        focusPatientId,
         today: localToday(),
         newId: () => newId('mem'),
       },

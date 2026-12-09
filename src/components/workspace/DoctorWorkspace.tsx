@@ -72,9 +72,13 @@ import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/component
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { RecallPanel } from '@/components/retention/RecallPanel';
+import { MyCalendar, PersonalReminders } from '@/components/calendar/MyCalendar';
+import { AppearanceSettings } from '@/components/settings/AppearanceSettings';
+import { SURFACE_THEME_STORAGE_KEY } from '@/lib/theme/surfaceThemes';
+import { PatientAppointmentsCalendar } from '@/components/calendar/PatientAppointmentsCalendar';
 import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
 import { ageYears as patientAgeYears, latestVersion, normalizeVisitContent, parseVitals, patientVisits, significantChanges, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
-import { CopilotStateCard, copilotStateStyle } from '@/components/ai/CopilotStateCard';
+import { copilotStateStyle } from '@/components/ai/CopilotStateCard';
 import type { CopilotSignals, CopilotStatus } from '@/lib/clinical/copilot-state';
 import { preRxReview, reviewPatientOf, unacknowledged } from '@/lib/clinical/pre-rx-review';
 import { PreRxReviewPanel } from '@/components/clinical/PreRxReviewPanel';
@@ -97,6 +101,11 @@ import {
   ConsultationWorkflowPanel,
 } from '@/components/consultation/ConsultationWorkflowPanel';
 import { DynamicClinicalCopilot } from '@/components/ai/DynamicClinicalCopilot';
+import { FloatingCopilot, robotStateForChat } from '@/components/ai/FloatingCopilot';
+import { AgentChat, type AgentChatState } from '@/components/ai/AgentChat';
+import type { RobotAnimationState } from '@/components/ai/LogosRobotMascot3D';
+import type { AssistantPage } from '@/lib/ai/orchestrator';
+import { FinancialPerformanceModule } from '@/components/finance/FinancialPerformanceModule';
 import type { CandidatePrescriptionItem, ClinicalInputSnapshot } from '@/lib/clinical-safety-gate';
 import {
   applyVisitToEncounter,
@@ -134,6 +143,8 @@ type WorkspaceSection =
   | 'billing'
   | 'inventory'
   | 'recall'
+  | 'my_calendar'
+  | 'appointments_calendar'
   | 'profit_insights'
   | 'whatsapp_automation'
   | 'import_legacy'
@@ -193,6 +204,7 @@ export function DoctorReceptionWorkspace() {
     clearError,
     refresh,
     registerAndBook,
+    editAppointment,
     updateAppointmentStatus,
     saveEncounter,
     updateClinicSettings,
@@ -273,6 +285,17 @@ export function DoctorReceptionWorkspace() {
     overviewShownFor.current = session.userId;
     if (session.role === 'doctor' || session.role === 'admin') setSection('overview');
   }, [session.userId, session.role]);
+  // Returning from Google's consent page: open My Calendar with the result, then drop it from the URL.
+  const [calendarResult, setCalendarResult] = useState<string | null>(null);
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get('calendar');
+    if (!r || !/^[a-z_]{1,40}$/.test(r)) return;
+    setCalendarResult(r);
+    setSection('my_calendar');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('calendar');
+    window.history.replaceState(null, '', url.toString());
+  }, []);
   const [panelStage, setPanelStage] = useState<ConsultationStageId>('hx');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
@@ -352,8 +375,17 @@ export function DoctorReceptionWorkspace() {
     setDarkMode(next);
     document.documentElement.classList.toggle('dark', next);
     localStorage.setItem('logos_theme_mode', next ? 'dark' : 'light');
+    // The quick light/dark switch returns to the standard LOGOS colours.
+    localStorage.removeItem(SURFACE_THEME_STORAGE_KEY);
     window.dispatchEvent(new Event('logos:theme-changed'));
   };
+
+  // A screen theme chosen in Settings decides light or dark; keep the switch in step.
+  useEffect(() => {
+    const sync = () => setDarkMode(localStorage.getItem('logos_theme_mode') === 'dark');
+    window.addEventListener('logos:theme-changed', sync);
+    return () => window.removeEventListener('logos:theme-changed', sync);
+  }, []);
 
   const toggleLanguage = () => {
     const next = language === 'ar' ? 'en' : 'ar';
@@ -766,28 +798,11 @@ export function DoctorReceptionWorkspace() {
     };
   }, [activePatient, draftEncounter, clinicVisits, snapshot?.labResults]);
   const [copilotStatus, setCopilotStatus] = useState<CopilotStatus>({ state: 'neutral', reasons: [] });
-  // Docked side and minimised state, kept on this computer.
-  const [copilotLayout, setCopilotLayout] = useState<{ dock: 'start' | 'end'; minimised: boolean }>({ dock: 'end', minimised: false });
-  const [copilotSheetOpen, setCopilotSheetOpen] = useState(false);
-  useEffect(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem('logos_copilot_layout') || '{}');
-      setCopilotLayout({ dock: raw.dock === 'start' ? 'start' : 'end', minimised: raw.minimised === true });
-    } catch {
-      // keep the default
-    }
-  }, []);
-  const updateCopilotLayout = (next: Partial<{ dock: 'start' | 'end'; minimised: boolean }>) => {
-    setCopilotLayout((prev) => {
-      const merged = { ...prev, ...next };
-      try {
-        localStorage.setItem('logos_copilot_layout', JSON.stringify(merged));
-      } catch {
-        // storage full or blocked: the layout still applies for this session
-      }
-      return merged;
-    });
-  };
+  // The floating assistant (every page) and its chat state.
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [financeChatSignal, setFinanceChatSignal] = useState(0);
+  const [financeChatState, setFinanceChatState] = useState<AgentChatState>('idle');
+  const [assistantChatState, setAssistantChatState] = useState<AgentChatState>('idle');
   const reviewAcks = () =>
     Object.fromEntries((finishReview?.findings ?? []).filter((f) => f.tier === 'critical').map((f) => [f.id, (finishAcks[f.id] ?? '').trim()]));
 
@@ -1009,7 +1024,9 @@ export function DoctorReceptionWorkspace() {
 
   const canViewFinance = hasClinicPermission(session.role, 'view_finances', policy);
   const canBill = canViewFinance || hasClinicPermission(session.role, 'manage_appointments', policy);
-  const canCallPatients = hasClinicPermission(session.role, 'manage_appointments', policy);
+  const canCallPatients = hasClinicPermission(session.role, 'manage_recall', policy);
+  const canPersonalCalendar = hasClinicPermission(session.role, 'manage_personal_calendar', policy);
+  const canAppointments = hasClinicPermission(session.role, 'manage_appointments', policy);
   const canManagePermissions = hasClinicPermission(
     session.role,
     'manage_users_permissions',
@@ -1121,6 +1138,48 @@ export function DoctorReceptionWorkspace() {
                 : 'Reception & Queue'}
             </span>
           </button>
+
+          {(canPersonalCalendar || canAppointments) && (
+            <div className="space-y-1 pt-1" data-testid="nav-calendar-group">
+              <p className="px-3 pt-1 text-[10px] font-black uppercase tracking-wide text-[var(--clinic-secondary)]">{isAr ? 'التقويم' : 'Calendar'}</p>
+              {canPersonalCalendar && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('my_calendar');
+                setMobileNavOpen(false);
+              }}
+              data-testid="nav-my-calendar"
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'my_calendar'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <CalendarClock className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'تقويمي' : 'My Calendar'}</span>
+            </button>
+              )}
+              {canAppointments && (
+            <button
+              type="button"
+              onClick={() => {
+                setSection('appointments_calendar');
+                setMobileNavOpen(false);
+              }}
+              data-testid="nav-appointments-calendar"
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
+                section === 'appointments_calendar'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
+              }`}
+            >
+              <Calendar className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'مواعيد المرضى' : 'Patient Appointments'}</span>
+            </button>
+              )}
+            </div>
+          )}
 
           {roomMode === 'doctor' && (
             <button
@@ -1241,35 +1300,17 @@ export function DoctorReceptionWorkspace() {
             <button
               type="button"
               onClick={() => {
-                setSection('profit_insights');
-                setMobileNavOpen(false);
-              }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'profit_insights'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
-            >
-              <Calculator className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'الأرباح والتوقعات' : 'Profit & Forecast'}</span>
-            </button>
-          )}
-
-          {canViewFinance && (
-            <button
-              type="button"
-              onClick={() => {
                 setSection('financial_overview');
                 setMobileNavOpen(false);
               }}
               className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'financial_overview'
+                section === 'financial_overview' || section === 'profit_insights'
                   ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
                   : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
               }`}
             >
               <DollarSign className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'الإدارة المالية' : 'Financial Overview'}</span>
+              <span>{isAr ? 'الأداء المالي والتوقعات' : 'Financial Performance & Forecasting'}</span>
             </button>
           )}
 
@@ -1411,12 +1452,18 @@ export function DoctorReceptionWorkspace() {
     </div>
   );
 
+  const inConsultation = roomMode === 'doctor' && section === 'workspace';
+  const isFinanceSection = section === 'profit_insights' || section === 'financial_overview';
+  const assistantPage: AssistantPage =
+    section === 'workspace' ? (roomMode === 'doctor' ? 'workspace' : 'reception') : section === 'profit_insights' || section === 'financial_overview' ? 'overview' : section === 'my_calendar' || section === 'appointments_calendar' ? 'calendar' : section;
+
   return (
     <VoiceInputProvider enabled={snapshot?.aiPreferences?.browserDictation === true} initialLang={isAr ? 'ar-IQ' : 'en-US'}>
     <div
       dir={isAr ? 'rtl' : 'ltr'}
       className="flex min-h-screen bg-[var(--clinic-bg)] text-[var(--clinic-ink)]"
     >
+      {canPersonalCalendar && <PersonalReminders isAr={isAr} />}
       {/* Desktop Left/Right Sidebar */}
       <aside className="logos-sidebar no-print hidden w-[272px] shrink-0 border-e lg:block">
         <div className="sticky top-0 h-screen">{sidebarContent}</div>
@@ -1689,6 +1736,7 @@ export function DoctorReceptionWorkspace() {
                   snapshot={snapshot}
                   today={today}
                   canViewFinances={canViewFinance}
+                  canSeeRecall={canCallPatients}
                   onNavigate={(t) => setSection(t)}
                 />
                 {canViewFinance && (session.role === 'doctor' || session.role === 'admin') && <BenchmarkPanel isAr={isAr} />}
@@ -1699,6 +1747,7 @@ export function DoctorReceptionWorkspace() {
           ) : section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
               <SubscriptionUsagePanel isAr={isAr} />
+              <AppearanceSettings isAr={isAr} />
               <ClinicProfileSettings
                 isAr={isAr}
                 canManage={canManagePermissions}
@@ -1809,11 +1858,6 @@ export function DoctorReceptionWorkspace() {
                         key: 'secretaryCanSendWhatsApp',
                         ar: 'السماح بإرسال وإدارة تذكيرات واتساب',
                         en: 'Allow managing and sending WhatsApp reminders',
-                      },
-                      {
-                        key: 'secretaryCanViewFinances',
-                        ar: 'السماح بالاطلاع على الملخص المالي',
-                        en: 'Allow viewing Financial Overview',
                       },
                     ] as const
                   ).map((item) => (
@@ -1938,6 +1982,40 @@ export function DoctorReceptionWorkspace() {
               appointments={schedulableAppointments}
               language={language}
             />
+          ) : section === 'my_calendar' ? (
+            canPersonalCalendar ? (
+              <MyCalendar
+                isAr={isAr}
+                today={today}
+                displayName={session.displayName || ''}
+                appointments={snapshot?.appointments ?? []}
+                schedule={snapshot?.schedule}
+                initialResult={calendarResult}
+                onOpenAppointment={canAppointments ? () => setSection('appointments_calendar') : undefined}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]" data-testid="calendar-denied">
+                {isAr ? 'التقويم الشخصي للأطباء فقط.' : 'The personal calendar is for doctors only.'}
+              </div>
+            )
+          ) : section === 'appointments_calendar' ? (
+            canAppointments && snapshot ? (
+              <PatientAppointmentsCalendar
+                isAr={isAr}
+                today={today}
+                appointments={snapshot.appointments}
+                patients={snapshot.patients}
+                schedule={snapshot.schedule}
+                canManage={canAppointments}
+                registerAndBook={registerAndBook}
+                editAppointment={editAppointment}
+                updateStatus={updateAppointmentStatus}
+              />
+            ) : (
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]" data-testid="calendar-denied">
+                {isAr ? 'لا تملك صلاحية إدارة المواعيد.' : 'You do not have permission to manage appointments.'}
+              </div>
+            )
           ) : section === 'billing' ? (
             canBill && snapshot ? (
               <BillingPanel
@@ -2003,31 +2081,15 @@ export function DoctorReceptionWorkspace() {
                 {isAr ? 'لا تملك صلاحية استدعاء المرضى.' : 'You do not have permission to recall patients.'}
               </div>
             )
-          ) : section === 'profit_insights' ? (
+          ) : section === 'profit_insights' || section === 'financial_overview' ? (
             canViewFinance && snapshot ? (
-              <div className="space-y-4">
-              {(session.role === 'doctor' || session.role === 'admin') && <ExecutiveConsultantPanel isAr={isAr} />}
-              <ProfitInsightsPanel
+              <FinancialPerformanceModule
                 isAr={isAr}
-                invoices={snapshot.invoices ?? []}
-                payments={snapshot.payments ?? []}
-                expenses={clinicExpenses}
-                appointments={snapshot.appointments}
-                services={snapshot.services ?? []}
-                rules={snapshot.commissionRules ?? []}
-                monthlyPayrollIqd={monthlyPayrollIqd}
-                canManage={canManageFinance}
-                upsertService={upsertService}
-                upsertCommissionRule={upsertCommissionRule}
-              />
-              </div>
-            ) : (
-              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
-                {isAr ? 'لا تملك صلاحية عرض البيانات المالية.' : 'You do not have permission to view finances.'}
-              </div>
-            )
-          ) : section === 'financial_overview' ? (
-            canViewFinance ? (
+                tab={section === 'profit_insights' ? 'profit' : 'performance'}
+                openChatSignal={financeChatSignal}
+                onChatStateChange={setFinanceChatState}
+                onTab={(t) => setSection(t === 'profit' ? 'profit_insights' : 'financial_overview')}
+                performance={
               <ClinicFinanceDashboard
                 invoices={snapshot?.invoices ?? []}
                 payments={snapshot?.payments ?? []}
@@ -2042,18 +2104,36 @@ export function DoctorReceptionWorkspace() {
                 currency="IQD"
                 language={language}
               />
+                }
+                profit={
+                  <div className="space-y-4">
+                    <ProfitInsightsPanel
+                isAr={isAr}
+                invoices={snapshot.invoices ?? []}
+                payments={snapshot.payments ?? []}
+                expenses={clinicExpenses}
+                appointments={snapshot.appointments}
+                services={snapshot.services ?? []}
+                rules={snapshot.commissionRules ?? []}
+                monthlyPayrollIqd={monthlyPayrollIqd}
+                canManage={canManageFinance}
+                upsertService={upsertService}
+                upsertCommissionRule={upsertCommissionRule}
+              />
+                    {(session.role === 'doctor' || session.role === 'admin') && <ExecutiveConsultantPanel isAr={isAr} />}
+                  </div>
+                }
+              />
             ) : (
-              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">
-                {isAr
-                  ? 'لا تملك صلاحية عرض البيانات المالية.'
-                  : 'You do not have permission to view finances.'}
+              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]" data-testid="finance-denied">
+                {isAr ? 'لا تملك صلاحية عرض البيانات المالية.' : 'You do not have permission to view finances.'}
               </div>
             )
           ) : roomMode === 'doctor' ? (
             /* ================= DOCTOR ROOM (FAITHFUL 3-ZONE LAYOUT) ================= */
             <div className="grid grid-cols-1 gap-4 pb-20 xl:grid-cols-12 xl:pb-0">
               {/* Center Clinical Workspace (8 cols on XL, all 12 while the copilot is minimised) */}
-              <div className={`space-y-4 ${copilotLayout.minimised ? 'xl:col-span-12' : 'xl:col-span-8'}`}>
+              <div className="space-y-4 xl:col-span-12">
                 {/* Active Patient Header Strip */}
                 <div className="logos-card p-4">
                   {activePatient ? (
@@ -2426,105 +2506,6 @@ export function DoctorReceptionWorkspace() {
                 )}
               </div>
 
-              {/* Right Column: LOGOS AI Copilot + 3D Robot Chat Island (4 cols on XL) */}
-              <aside
-                className={`xl:col-span-4 ${copilotLayout.dock === 'start' ? 'xl:order-first' : ''} ${copilotLayout.minimised ? 'xl:hidden' : 'xl:block'} ${
-                  copilotSheetOpen ? 'fixed inset-x-0 bottom-0 z-40 h-[85vh] bg-[var(--clinic-bg)] p-2 shadow-clinical-lg' : 'hidden'
-                } xl:static xl:z-auto xl:h-auto xl:bg-transparent xl:p-0 xl:shadow-none`}
-              >
-                {/* LOGOS AI Copilot with the animated 3D robot. It only suggests:
-                    every diagnosis, order or drug is staged by the doctor's click. */}
-                <div className="h-full xl:sticky xl:top-16 xl:h-[calc(100vh-5.5rem)]">
-                  <DynamicClinicalCopilot
-                    embedded
-                    ruleSignals={copilotRuleSignals}
-                    onStatusChange={setCopilotStatus}
-                    dockSide={copilotLayout.dock}
-                    onToggleDock={() => updateCopilotLayout({ dock: copilotLayout.dock === 'end' ? 'start' : 'end' })}
-                    onMinimize={() => {
-                      if (window.matchMedia('(min-width: 1280px)').matches) updateCopilotLayout({ minimised: true });
-                      else setCopilotSheetOpen(false);
-                    }}
-                    darkMode={darkMode}
-                    language={language}
-                    specialtyId={(snapshot?.specialty as SpecialtyId) || 'internal_medicine'}
-                    activeSection={panelStage}
-                    patientLabel={
-                      activePatient
-                        ? `${activePatient.fullName} (${activePatient.patientCode})`
-                        : isAr
-                        ? 'لا يوجد مريض نشط'
-                        : 'No active patient'
-                    }
-                    clinicalSnapshot={copilotSnapshot}
-                    currentPrescriptions={copilotPrescriptions}
-                    onStageDiagnosis={(diagnosis) => {
-                      if (!draftEncounter) return;
-                      if (!draftEncounter.diagnosisPrimary.trim()) {
-                        updateDraft({ diagnosisPrimary: diagnosis });
-                      } else {
-                        const ddx = draftEncounter.differentialDiagnosis.trim();
-                        if (!ddx.split(/\n|،|,/).map((x) => x.trim()).includes(diagnosis)) {
-                          updateDraft({ differentialDiagnosis: ddx ? `${ddx}\n${diagnosis}` : diagnosis });
-                        }
-                      }
-                    }}
-                    onStageInvestigation={(testName) => {
-                      if (!draftEncounter) return;
-                      const inv = draftEncounter.investigations;
-                      const all = [...inv.lab, ...inv.radiology, ...inv.histopathology, ...inv.procedures];
-                      if (all.includes(testName)) return;
-                      updateDraft({ investigations: { ...inv, lab: [...inv.lab, testName] } });
-                    }}
-                    onStagePrescription={(alt) => {
-                      if (!draftEncounter) return;
-                      updateDraft({
-                        prescriptionItems: [
-                          ...draftEncounter.prescriptionItems,
-                          {
-                            id: `rx-${Date.now()}`,
-                            drugName: alt.iraqiBrandNote ? `${alt.genericName} (${alt.iraqiBrandNote})` : alt.genericName,
-                            genericName: alt.genericName,
-                            dosage: [alt.strength, alt.dose, alt.route].filter(Boolean).join(' '),
-                            frequency: alt.frequency,
-                            duration: alt.duration,
-                            instructions: alt.instructions,
-                          },
-                        ],
-                      });
-                    }}
-                    className="h-full"
-                  />
-                </div>
-              </aside>
-
-              {/* Minimised on a wide screen: a small button that keeps showing the state. */}
-              {copilotLayout.minimised && (
-                <button
-                  type="button"
-                  onClick={() => updateCopilotLayout({ minimised: false })}
-                  data-copilot-state={copilotStatus.state}
-                  className={`fixed bottom-5 z-40 hidden items-center gap-2 rounded-full border-2 bg-[var(--clinic-card)] px-3.5 py-2 text-xs font-black shadow-clinical-lg xl:flex end-5`}
-                  style={{ borderColor: copilotStateStyle(copilotStatus.state).ink, color: copilotStateStyle(copilotStatus.state).ink }}
-                  title={isAr ? 'إظهار المساعد' : 'Show the copilot'}
-                >
-                  {React.createElement(copilotStateStyle(copilotStatus.state).icon, { className: 'h-4 w-4', 'aria-hidden': true })}
-                  <span>{isAr ? copilotStateStyle(copilotStatus.state).meta.ar : copilotStateStyle(copilotStatus.state).meta.en}</span>
-                  <span className="text-[var(--clinic-secondary)]">· {isAr ? 'المساعد' : 'Copilot'}</span>
-                </button>
-              )}
-
-              {/* Phones and tablets: a compact bar at the bottom that opens the copilot. */}
-              {!copilotSheetOpen && (
-                <div className="fixed bottom-3 end-3 z-30 flex w-[340px] max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-2 shadow-clinical-lg xl:hidden">
-                  <div className="min-w-0 flex-1">
-                    <CopilotStateCard status={copilotStatus} isAr={isAr} compact />
-                  </div>
-                  <button type="button" onClick={() => setCopilotSheetOpen(true)} className="logos-btn-primary shrink-0 px-3 py-2 text-xs">
-                    {isAr ? 'فتح المساعد' : 'Open copilot'}
-                  </button>
-                </div>
-              )}
             </div>
           ) : (
             /* ================= RECEPTION ROOM (FAITHFUL REFERENCE UI) ================= */
@@ -3170,6 +3151,112 @@ export function DoctorReceptionWorkspace() {
           </form>
         </div>
       )}
+      {/* The LOGOS assistant floats over every page. In the finance module it opens
+          the module's own docked finance chat; in the consultation room it holds the
+          clinical copilot; elsewhere the general assistant with the page as context. */}
+      {isFinanceSection && canViewFinance ? (
+        <FloatingCopilot
+          isAr={isAr}
+          darkMode={darkMode}
+          open={false}
+          onOpenChange={() => {}}
+          onLaunch={() => setFinanceChatSignal((n) => n + 1)}
+          state={robotStateForChat(financeChatState)}
+          title={isAr ? 'المساعد المالي' : 'Finance assistant'}
+        />
+      ) : (
+        <FloatingCopilot
+          isAr={isAr}
+          darkMode={darkMode}
+          open={assistantOpen}
+          onOpenChange={setAssistantOpen}
+          wide={inConsultation}
+          state={inConsultation ? robotStateForCopilot(copilotStatus.state) : robotStateForChat(assistantChatState)}
+          title={inConsultation ? (isAr ? 'المساعد السريري' : 'Clinical copilot') : isAr ? 'مساعد LOGOS' : 'LOGOS assistant'}
+          badge={
+            inConsultation ? (
+              <span
+                className="rounded-full border px-1.5 py-px text-[10px] font-extrabold"
+                style={{ borderColor: copilotStateStyle(copilotStatus.state).ink, color: copilotStateStyle(copilotStatus.state).ink }}
+                data-copilot-state={copilotStatus.state}
+              >
+                {isAr ? copilotStateStyle(copilotStatus.state).meta.ar : copilotStateStyle(copilotStatus.state).meta.en}
+              </span>
+            ) : undefined
+          }
+        >
+          {inConsultation ? (
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              <DynamicClinicalCopilot
+                          embedded
+                          ruleSignals={copilotRuleSignals}
+                          onStatusChange={setCopilotStatus}
+                          onMinimize={() => setAssistantOpen(false)}
+                          darkMode={darkMode}
+                          language={language}
+                          specialtyId={(snapshot?.specialty as SpecialtyId) || 'internal_medicine'}
+                          activeSection={panelStage}
+                          patientLabel={
+                            activePatient
+                              ? `${activePatient.fullName} (${activePatient.patientCode})`
+                              : isAr
+                              ? 'لا يوجد مريض نشط'
+                              : 'No active patient'
+                          }
+                          clinicalSnapshot={copilotSnapshot}
+                          currentPrescriptions={copilotPrescriptions}
+                          onStageDiagnosis={(diagnosis) => {
+                            if (!draftEncounter) return;
+                            if (!draftEncounter.diagnosisPrimary.trim()) {
+                              updateDraft({ diagnosisPrimary: diagnosis });
+                            } else {
+                              const ddx = draftEncounter.differentialDiagnosis.trim();
+                              if (!ddx.split(/\n|،|,/).map((x) => x.trim()).includes(diagnosis)) {
+                                updateDraft({ differentialDiagnosis: ddx ? `${ddx}\n${diagnosis}` : diagnosis });
+                              }
+                            }
+                          }}
+                          onStageInvestigation={(testName) => {
+                            if (!draftEncounter) return;
+                            const inv = draftEncounter.investigations;
+                            const all = [...inv.lab, ...inv.radiology, ...inv.histopathology, ...inv.procedures];
+                            if (all.includes(testName)) return;
+                            updateDraft({ investigations: { ...inv, lab: [...inv.lab, testName] } });
+                          }}
+                          onStagePrescription={(alt) => {
+                            if (!draftEncounter) return;
+                            updateDraft({
+                              prescriptionItems: [
+                                ...draftEncounter.prescriptionItems,
+                                {
+                                  id: `rx-${Date.now()}`,
+                                  drugName: alt.iraqiBrandNote ? `${alt.genericName} (${alt.iraqiBrandNote})` : alt.genericName,
+                                  genericName: alt.genericName,
+                                  dosage: [alt.strength, alt.dose, alt.route].filter(Boolean).join(' '),
+                                  frequency: alt.frequency,
+                                  duration: alt.duration,
+                                  instructions: alt.instructions,
+                                },
+                              ],
+                            });
+                          }}
+                          className="h-full"
+                        />
+            </div>
+          ) : (
+            <AgentChat
+              agent="workspace_assistant"
+              isAr={isAr}
+              context={{ page: assistantPage, patientId: activePatient?.id }}
+              suggestions={assistantSuggestions(assistantPage)}
+              storageKey="logos_workspace_assistant_v1"
+              placeholder={['اسأل عن هذه الصفحة…', 'Ask about this page…']}
+              onStateChange={setAssistantChatState}
+              className="min-h-0 flex-1"
+            />
+          )}
+        </FloatingCopilot>
+      )}
       {visitConflict && (
         <VisitConflictDialog
           isAr={isAr}
@@ -3184,6 +3271,43 @@ export function DoctorReceptionWorkspace() {
     </div>
     </VoiceInputProvider>
   );
+}
+
+/** The clinical copilot's state shown by the floating robot. */
+function robotStateForCopilot(state: CopilotStatus['state']): RobotAnimationState {
+  if (state === 'safety_alert') return 'critical';
+  if (state === 'important_warning') return 'caution';
+  if (state === 'confirmation') return 'success';
+  if (state === 'insight' || state === 'suggestion') return 'attention';
+  return 'idle';
+}
+
+/** Starter questions for the floating assistant, by page. */
+function assistantSuggestions(page: AssistantPage): Array<[string, string]> {
+  switch (page) {
+    case 'inventory':
+      return [
+        ['ما الأصناف التي ستنفد قريباً؟', 'Which items will run out soon?'],
+        ['هل هناك مواد منتهية الصلاحية؟', 'Is anything expired?'],
+      ];
+    case 'billing':
+      return [
+        ['ما أسعار الخدمات؟', 'What are the service prices?'],
+        ['كم موعداً اليوم؟', 'How many appointments today?'],
+      ];
+    case 'reception':
+    case 'calendar':
+      return [
+        ['كم موعداً اليوم وما حالتها؟', 'How many appointments today, and their status?'],
+        ['ما متوسط التأخير اليوم؟', 'What is the average delay today?'],
+        ['كم موعداً غداً؟', 'How many appointments tomorrow?'],
+      ];
+    default:
+      return [
+        ['ماذا لدي اليوم؟', 'What do I have today?'],
+        ['هل هناك نقص في المخزون؟', 'Is any stock running low?'],
+      ];
+  }
 }
 
 export default DoctorReceptionWorkspace;

@@ -12,23 +12,23 @@
     },
     "lab_request": {
       "file": "lab_request.json",
-      "count": 392,
-      "bytes": 32718
+      "count": 1427,
+      "bytes": 132943
     },
     "radiology_request": {
       "file": "radiology_request.json",
-      "count": 285,
-      "bytes": 26444
+      "count": 1156,
+      "bytes": 117537
     },
     "histopathology_request": {
       "file": "histopathology_request.json",
-      "count": 299,
-      "bytes": 26249
+      "count": 870,
+      "bytes": 82614
     },
     "procedure_request": {
       "file": "procedure_request.json",
-      "count": 250,
-      "bytes": 20230
+      "count": 488,
+      "bytes": 41566
     },
     "medication": {
       "file": "medication.json",
@@ -56,5 +56,5 @@
       "bytes": 3807017
     }
   },
-  "version": "2026-12-07"
+  "version": "2026-12-09"
 }
