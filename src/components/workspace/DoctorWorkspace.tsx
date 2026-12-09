@@ -82,6 +82,7 @@ import { QueueInsightsPanel, sourceText, useQueueInsights } from '@/components/s
 import { isFrequentNoShow } from '@/lib/scheduling/queue-insights';
 import { SubscriptionUsagePanel } from '@/components/settings/SubscriptionUsagePanel';
 import { TelemetryPanel } from '@/components/settings/TelemetryPanel';
+import { PortalPanel } from '@/components/settings/PortalPanel';
 import { UsageAlertBanner } from '@/components/settings/UsageAlertBanner';
 import { ImportCenter } from '@/components/import/ImportCenter';
 import {
@@ -1709,6 +1710,7 @@ export function DoctorReceptionWorkspace() {
                 onSaveAi={updateAiPreferences}
               />
               {(session.role === 'doctor' || session.role === 'admin') && <TelemetryPanel isAr={isAr} />}
+              {(session.role === 'doctor' || session.role === 'admin') && <PortalPanel isAr={isAr} patients={snapshot?.patients ?? []} />}
               {(session.role === 'doctor' || session.role === 'admin') && (
                 <ClinicAiPanel
                   isAr={isAr}

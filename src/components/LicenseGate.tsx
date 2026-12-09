@@ -24,6 +24,7 @@ import {
 import { DEFAULT_PRICING, freeMonthsAr, normalizePricingConfig, type PricingConfig } from '@/lib/subscription/catalog';
 import { SPECIALTIES } from '@/data/specialties';
 import { LogosVisualIdentity } from '@/components/ui/LogosVisualIdentity';
+import { usePathname } from 'next/navigation';
 
 /** Pre-server-validation builds kept the raw key here; it is now cleared on load. */
 const LEGACY_LICENSE_SESSION_KEY = 'logos_license_session_v2';
@@ -45,7 +46,14 @@ const PLANS_UI = SUBSCRIPTION_PLANS_CATALOG.map((p) => ({
   featuresAr: p.featuresAr,
 }));
 
+/** The patient portal is for patients, not the clinic: it has its own sign-in and needs no clinic licence. */
 export function LicenseGate({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === '/portal' || pathname?.startsWith('/portal/')) return <>{children}</>;
+  return <ClinicLicenseGate>{children}</ClinicLicenseGate>;
+}
+
+function ClinicLicenseGate({ children }: { children: React.ReactNode }) {
   const [unlocked, setUnlocked] = useState(false);
   const [checking, setChecking] = useState(true);
   const [tab, setTab] = useState<'activate' | 'checkout'>('activate');

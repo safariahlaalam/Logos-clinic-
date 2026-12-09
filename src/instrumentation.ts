@@ -19,5 +19,8 @@ export async function register() {
     // Monthly totals for benchmarks, only if the clinic chose to share (M1).
     const { startBenchmarkSchedule } = await import('./lib/benchmarks/clinic');
     if (!process.env.VERCEL && getStorageMode() === 'local') startBenchmarkSchedule();
+    // Patient portal: publish and collect requests while the clinic has it on (PP1).
+    const { startPortalSchedule } = await import('./lib/portal/clinic');
+    if (!process.env.VERCEL && getStorageMode() === 'local') startPortalSchedule();
   }
 }

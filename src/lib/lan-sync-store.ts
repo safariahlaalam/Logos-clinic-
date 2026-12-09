@@ -89,6 +89,7 @@ import { addMemory, removeMemory, type ClinicMemoryEntry } from '@/lib/ai/clinic
 import { addProposals, appendAudit, applyAction, dismissAction, markMessageSent, undoAction, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
 import { mergeFindings, monitoringForRole, runChecks, type ClinicMonitoring } from '@/lib/monitoring/checks';
 import type { BenchmarkResult } from '@/lib/benchmarks/benchmarks';
+import type { PortalState } from '@/lib/portal/items';
 import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export interface ClinicalEncounterDraft {
@@ -360,6 +361,8 @@ export interface ClinicSyncSnapshot {
   appliedChanges?: AppliedChange[];
   /** Market intelligence (M1): whether this clinic shares its monthly totals, and its last benchmarks. */
   benchmarkSharing?: BenchmarkSharing;
+  /** Patient portal (PP1): switch, released visit summaries, withdrawn items, publishing state. */
+  portal?: PortalState;
 }
 
 /**
@@ -428,6 +431,8 @@ export function sanitizeSnapshotForRole(
   const canBill = canViewFinances || hasClinicPermission(role, 'manage_appointments', snapshot.accessPolicy);
   // Applied change ids are bookkeeping for the station only.
   if (snapshot.appliedChanges) snapshot = { ...snapshot, appliedChanges: undefined };
+  // What the portal holds is bookkeeping for the station only.
+  if (snapshot.portal?.published) snapshot = { ...snapshot, portal: { ...snapshot.portal, published: undefined } };
   // Benchmarks include money averages: finance roles only.
   if (snapshot.benchmarkSharing?.result && !hasClinicPermission(role, 'view_finances', snapshot.accessPolicy)) {
     snapshot = { ...snapshot, benchmarkSharing: { ...snapshot.benchmarkSharing, result: undefined } };
@@ -636,6 +641,8 @@ class LanSyncStoreManager {
   }
 
   public registerPatientAndBook(input: {
+    /** Book this existing patient (several patients may share a phone, e.g. siblings). */
+    patientId?: string;
     fullName: string;
     phone: string;
     age?: number;
@@ -652,9 +659,9 @@ class LanSyncStoreManager {
     const date = input.appointmentDate || todayIso();
 
     // Check if phone already exists to avoid duplicate patients
-    let patient = this.snapshot.patients.find(
-      (p) => p.phone.replace(/\s+/g, '') === input.phone.replace(/\s+/g, '')
-    );
+    let patient = input.patientId
+      ? this.snapshot.patients.find((p) => p.id === input.patientId)
+      : this.snapshot.patients.find((p) => p.phone.replace(/\s+/g, '') === input.phone.replace(/\s+/g, ''));
 
     const nextPatients = [...this.snapshot.patients];
     if (!patient) {
@@ -1730,6 +1737,11 @@ class LanSyncStoreManager {
   /** Records the benchmark sharing choice or the result of talking to the LOGOS server. */
   public updateBenchmarkSharing(next: BenchmarkSharing): ClinicSyncSnapshot {
     return this.commit({ ...this.snapshot, benchmarkSharing: next });
+  }
+
+  /** Changes the patient portal state (switch, releases, withdrawals, publishing bookkeeping). */
+  public updatePortal(fn: (cur: PortalState | undefined) => PortalState): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, portal: fn(this.snapshot.portal) });
   }
 
   /** Adds or replaces a clinic-wide template (validated with normalizeTemplateInput). */

@@ -515,6 +515,19 @@ function getDocumentBackend(): DocumentBackend {
   return runtime().backend;
 }
 
+/**
+ * The Supabase REST client of the hosted server, for tables other than the
+ * document store (e.g. the patient portal). Null on a clinic computer
+ * (local storage) or when Supabase is not configured.
+ */
+export function hostedSupabase(): { request(pathAndQuery: string, init: RequestInit): Promise<unknown> } | null {
+  const rt = runtime();
+  if (rt.mode !== 'cloud' && rt.mode !== 'cloud-readonly') return null;
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  return url && key ? new SupabaseClient(url, key) : null;
+}
+
 export function getStorageMode(): StorageMode {
   return runtime().mode;
 }
