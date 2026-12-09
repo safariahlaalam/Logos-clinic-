@@ -81,6 +81,21 @@ export interface AnatomyAssetBundle {
   estimatedSizeMb: number;
   layersIncluded: AnatomicalLayerId[];
   license: AssetLicenseMetadata;
+  /** A model split into one file per system; each is loaded when its layer is shown. */
+  parts?: AnatomyBundlePart[];
+  /** Placement shared by all parts: source centre, largest dimension and source unit in mm. */
+  frame?: { center: [number, number, number]; maxDim: number; sourceUnitMm: number };
+  /** Names of every structure in the parts (for search and labels). */
+  structureIndexPath?: string;
+}
+
+export interface AnatomyBundlePart {
+  id: string;
+  filePath: string;
+  layer: AnatomicalLayerId;
+  /** Other layers some of its structures belong to (e.g. fascia in the muscle file). */
+  extraLayers?: AnatomicalLayerId[];
+  sizeMb: number;
 }
 
 export interface ClinicalAnatomyAnnotation {
@@ -135,14 +150,15 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
   },
   zanatomy: {
     sourceName: 'Z-Anatomy',
-    version: 'Open Atlas Dataset',
+    version: 'PC-Version FBX models',
     licenseType: 'CC BY-SA 4.0',
     commercialUsePermitted: true,
     attributionRequired: true,
     shareAlikeObligation: true,
     requiresLegalReviewBeforeCommercialProd: true,
-    sourceUrl: 'https://github.com/Z-Anatomy/Models-of-human-anatomy',
-    notes: 'Verify individual mesh provenance and CC BY-SA 4.0 ShareAlike terms before commercial distribution.',
+    sourceUrl: 'https://github.com/LluisV/Z-Anatomy',
+    notes:
+      'Z-Anatomy by Lluís Vinent Juanico and contributors, based on BodyParts3D (DBCLS, CC BY-SA 2.1 JP). Converted to GLB, simplified and with label/helper objects removed; the converted models stay CC BY-SA 4.0.',
   },
   totalsegmentator: {
     sourceName: 'TotalSegmentator',
@@ -172,6 +188,30 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
  * حزم النماذج المعيارية (Modular Bundles) — يتم تحميل الحزمة المطلوبة فقط
  */
 export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
+  {
+    id: 'adult-whole-body-zanatomy',
+    titleEn: 'Whole Body, 3,170 named structures (Z-Anatomy)',
+    titleAr: 'الجسم كاملاً، 3,170 تركيباً مسمّى (Z-Anatomy)',
+    audience: 'adult',
+    region: 'whole_body',
+    filePath: '/models/anatomy/zanatomy-index.json',
+    structureIndexPath: '/models/anatomy/zanatomy-index.json',
+    estimatedSizeMb: 23,
+    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'lymphatic', 'other'],
+    license: VERIFIED_LICENSE_REGISTRY.zanatomy,
+    // Source in centimetres, Y up; measured from the converted files.
+    frame: { center: [0, 87.1168, -1.0026], maxDim: 174.434, sourceUnitMm: 10 },
+    parts: [
+      { id: 'skeletal', filePath: '/models/anatomy/zanatomy-skeletal.glb', layer: 'skeleton', sizeMb: 2.3 },
+      { id: 'muscular', filePath: '/models/anatomy/zanatomy-muscular.glb', layer: 'muscles', extraLayers: ['deep_fascia'], sizeMb: 7.0 },
+      { id: 'cardiovascular', filePath: '/models/anatomy/zanatomy-cardiovascular.glb', layer: 'vascular', sizeMb: 4.3 },
+      { id: 'nervous', filePath: '/models/anatomy/zanatomy-nervous.glb', layer: 'nervous', sizeMb: 5.1 },
+      { id: 'visceral', filePath: '/models/anatomy/zanatomy-visceral.glb', layer: 'organs', extraLayers: ['other'], sizeMb: 1.5 },
+      { id: 'lymphoid', filePath: '/models/anatomy/zanatomy-lymphoid.glb', layer: 'lymphatic', sizeMb: 0.5 },
+      { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 1.3 },
+      { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 0.9 },
+    ],
+  },
   {
     id: 'adult-thorax-cardiovascular',
     titleEn: 'Thorax, Heart & Great Vessels (Adult Atlas)',

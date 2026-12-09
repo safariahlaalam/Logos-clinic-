@@ -7,10 +7,13 @@ import {
   ANATOMICAL_LAYERS,
   type AnatomicalStructureMeta,
   type AnatomyAssetBundle,
+  type AnatomyBundlePart,
 } from './anatomyCatalog';
 
 const CACHE_NAME = 'logos-anatomy-glb-cache-v1';
 const MAX_IN_MEMORY_MODELS = 3; // حماية ذاكرة الجوال والحواسيب المتوسطة
+/** Scene units for the largest dimension of a model. */
+const SCENE_SIZE = 3.2;
 
 export interface LoadedAnatomyScene {
   assetId: string;
@@ -18,6 +21,10 @@ export interface LoadedAnatomyScene {
   structureMeshes: Map<string, THREE.Mesh[]>;
   isStructuredProxy: boolean;
   loadTimeMs: number;
+  /** Real millimetres per scene unit, when the model's source unit is known. */
+  mmPerUnit?: number;
+  /** For models split by system: where each loaded part is added. */
+  content?: THREE.Group;
 }
 
 const memoryCache = new Map<string, ArrayBuffer>();
@@ -114,24 +121,38 @@ function storeInMemoryCache(url: string, buf: ArrayBuffer): void {
  */
 function indexLoadedSceneMeshes(
   root: THREE.Group,
-  structures: AnatomicalStructureMeta[]
+  structures: AnatomicalStructureMeta[],
+  map: Map<string, THREE.Mesh[]> = new Map()
 ): Map<string, THREE.Mesh[]> {
   const byMeshName = new Map(structures.map((s) => [s.meshName.toLowerCase(), s]));
   const byId = new Map(structures.map((s) => [s.id.toLowerCase(), s]));
-  const map = new Map<string, THREE.Mesh[]>();
+  root.updateMatrixWorld(true);
 
   root.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
     const mesh = obj as THREE.Mesh;
-    const rawName = (mesh.name || '').toLowerCase();
+    // A node with several materials becomes a group of meshes; its name and
+    // extras (structureId, layer) are on the group.
+    const owner = !mesh.userData.structureId && mesh.parent?.userData?.structureId ? mesh.parent : mesh;
+    const rawName = (owner.name || '').toLowerCase();
     const matched = byMeshName.get(rawName) || byId.get(rawName);
 
-    const structureId = matched?.id || mesh.userData.structureId || mesh.name || `mesh_${mesh.id}`;
-    const layer = matched?.layer || mesh.userData.layer || 'other';
+    const structureId = matched?.id || owner.userData.structureId || owner.name || `mesh_${mesh.id}`;
+    const layer = matched?.layer || owner.userData.layer || 'other';
 
     mesh.userData.structureId = structureId;
     mesh.userData.layer = layer;
     mesh.userData.originalPosition = mesh.position.clone();
+    // Explode outwards from the model centre (the scene origin), in the mesh's own
+    // units: models are scaled, and their meshes usually sit at the origin.
+    const dir = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0.2, 0.2);
+    const parentScale = mesh.parent ? mesh.parent.getWorldScale(new THREE.Vector3()).x || 1 : 1;
+    mesh.userData.explodeOffset = dir.normalize().multiplyScalar(0.9 / parentScale);
+    // Each structure gets its own material so highlighting one does not tint others.
+    if (owner.userData.structureId) {
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
@@ -141,6 +162,27 @@ function indexLoadedSceneMeshes(
   });
 
   return map;
+}
+
+/** Loads one system of a split model into the scene returned by loadAnatomyBundle. Returns the structures added. */
+export async function loadAnatomyPart(
+  scene: LoadedAnatomyScene,
+  part: AnatomyBundlePart,
+  signal?: AbortSignal
+): Promise<number> {
+  if (!scene.content) throw new Error('This model is not split by system.');
+  const buffer = await fetchModelBufferWithCache(part.filePath, signal);
+  if (!buffer) throw new Error(`Model file not found: ${part.filePath}`);
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const gltf = await new Promise<GLTF>((resolve, reject) => getLoader().parse(buffer, '', resolve, reject));
+  if (signal?.aborted) {
+    disposeObject3D(gltf.scene);
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  const before = scene.structureMeshes.size;
+  scene.content.add(gltf.scene);
+  indexLoadedSceneMeshes(gltf.scene, [], scene.structureMeshes);
+  return scene.structureMeshes.size - before;
 }
 
 /**
@@ -347,6 +389,28 @@ export async function loadAnatomyBundle(
 ): Promise<LoadedAnatomyScene> {
   const start = performance.now();
 
+  // Split by system: an empty, correctly placed body; loadAnatomyPart fills it.
+  if (bundle.parts?.length && bundle.frame) {
+    const { center, maxDim, sourceUnitMm } = bundle.frame;
+    const root = new THREE.Group();
+    root.name = bundle.id;
+    const content = new THREE.Group();
+    content.name = `${bundle.id}_content`;
+    content.position.set(-center[0], -center[1], -center[2]);
+    root.add(content);
+    const scale = SCENE_SIZE / maxDim;
+    root.scale.setScalar(scale);
+    return {
+      assetId: bundle.id,
+      root,
+      content,
+      structureMeshes: new Map(),
+      isStructuredProxy: false,
+      loadTimeMs: Math.round(performance.now() - start),
+      mmPerUnit: sourceUnitMm / scale,
+    };
+  }
+
   try {
     const buffer = await fetchModelBufferWithCache(bundle.filePath, signal);
     if (buffer && !signal?.aborted) {
@@ -364,7 +428,7 @@ export async function loadAnatomyBundle(
       const center = box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const scale = 3.2 / maxDim;
+      const scale = SCENE_SIZE / maxDim;
       gltf.scene.position.sub(center);
       root.scale.setScalar(scale);
 

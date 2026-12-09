@@ -1,0 +1,16 @@
+The zanatomy-*.glb models and zanatomy-index.json in this folder are adapted from
+Z-Anatomy by Lluís Vinent Juanico and contributors (https://github.com/LluisV/Z-Anatomy),
+which incorporates BodyParts3D, © The Database Center for Life Science (DBCLS),
+licensed under CC BY-SA 2.1 Japan.
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made for LOGOS Clinic: the FBX files (Resources/Models/FBX, PC-Version branch)
+were converted to glTF binary, simplified to about 75-95% of their triangles,
+compressed with Draco, split one file per body system, and label patches,
+cross-section planes and muscle attachment overlays were left out. Structure names
+were taken from the original object names.
+
+These adapted model files are shared under the same licence, CC BY-SA 4.0.
+This licence covers the model files only, not the LOGOS Clinic application code.

@@ -62,7 +62,10 @@ export function applyAnatomyVisualState(params: {
 
       // تطبيق التفجير التشريحي (Explode) بشكل تدريجي انطلاقاً من المركز
       const origPos = mesh.userData.originalPosition as THREE.Vector3 | undefined;
-      if (origPos) {
+      const explodeOffset = mesh.userData.explodeOffset as THREE.Vector3 | undefined;
+      if (origPos && explodeOffset) {
+        mesh.position.copy(origPos).addScaledVector(explodeOffset, explodeFactor);
+      } else if (origPos) {
         const dir = origPos.clone();
         if (dir.lengthSq() < 0.001) {
           dir.set(0, 0.2, 0.2);
@@ -77,6 +80,10 @@ export function applyAnatomyVisualState(params: {
         const mat = m as THREE.MeshPhysicalMaterial;
         if (!mat) return;
 
+        // Recompiling a shader is only needed when clipping or transparency changes;
+        // with thousands of structures doing it on every change stalls the view.
+        const prevPlanes = mat.clippingPlanes?.length ?? 0;
+        const prevTransparent = mat.transparent;
         mat.clippingPlanes = clippingPlanes;
         mat.clipShadows = true;
 
@@ -87,6 +94,7 @@ export function applyAnatomyVisualState(params: {
 
         mat.opacity = targetOpacity;
         mat.transparent = targetOpacity < 0.99;
+        const needsRecompile = prevPlanes !== clippingPlanes.length || prevTransparent !== mat.transparent;
 
         if (mat.emissive) {
           if (isSelected) {
@@ -103,7 +111,7 @@ export function applyAnatomyVisualState(params: {
             mat.emissiveIntensity = 0;
           }
         }
-        mat.needsUpdate = true;
+        if (needsRecompile) mat.needsUpdate = true;
       });
     });
   });

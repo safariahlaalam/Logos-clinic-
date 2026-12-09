@@ -38,8 +38,16 @@ import {
 import {
   disposeObject3D,
   loadAnatomyBundle,
+  loadAnatomyPart,
   type LoadedAnatomyScene,
 } from '@/lib/anatomy/gltfLoader';
+import {
+  parseStructureIndex,
+  partsToLoad,
+  searchStructureIndex,
+  structureMetaFromIndex,
+  type StructureIndexEntry,
+} from '@/lib/anatomy/structureIndex';
 import {
   applyAnatomyVisualState,
   computeDistanceMm,
@@ -155,15 +163,45 @@ export function HighResAnatomy3DViewer({
     [activePathwayId]
   );
 
-  const selectedStructure = useMemo(
-    () => ANATOMICAL_STRUCTURES.find((s) => s.id === selectedStructureId) || null,
-    [selectedStructureId]
-  );
+  // Models split by system (Z-Anatomy): the names of every structure, and which
+  // system files have been started; each loads when its layer is first shown.
+  const [structureIndex, setStructureIndex] = useState<StructureIndexEntry[]>([]);
+  const [partsVersion, setPartsVersion] = useState(0);
+  const [partsLoading, setPartsLoading] = useState(0);
+  const [partError, setPartError] = useState<string | null>(null);
+  const startedPartsRef = useRef<Set<string>>(new Set());
+  const pendingFocusRef = useRef<string | null>(null);
+  const isSplitBundle = Boolean(activeBundle?.parts?.length);
+
+  const structureIndexById = useMemo(() => new Map(structureIndex.map((e) => [e.id, e])), [structureIndex]);
+
+  const selectedStructure = useMemo(() => {
+    if (!selectedStructureId) return null;
+    const fromCatalog = ANATOMICAL_STRUCTURES.find((s) => s.id === selectedStructureId);
+    if (fromCatalog) return fromCatalog;
+    const fromIndex = structureIndexById.get(selectedStructureId);
+    return fromIndex && activeBundle ? structureMetaFromIndex(fromIndex, activeBundle) : null;
+  }, [selectedStructureId, structureIndexById, activeBundle]);
 
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return [];
+    if (isSplitBundle && activeBundle) {
+      return searchStructureIndex(structureIndex, searchQuery, 12).map((e) => structureMetaFromIndex(e, activeBundle));
+    }
     return searchAnatomicalStructures(searchQuery, { audience }).slice(0, 8);
-  }, [searchQuery, audience]);
+  }, [searchQuery, audience, isSplitBundle, structureIndex, activeBundle]);
+
+  useEffect(() => {
+    setStructureIndex([]);
+    const path = activeBundle?.structureIndexPath;
+    if (!path) return;
+    const controller = new AbortController();
+    fetch(path, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setStructureIndex(parseStructureIndex(data)))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [activeBundle]);
 
   // جلب الملاحظات المحفوظة من الخادم
   useEffect(() => {
@@ -289,8 +327,11 @@ export function HighResAnatomy3DViewer({
         }
         sceneRef.current.add(loaded.root);
         loadedSceneRef.current = loaded;
+        startedPartsRef.current = new Set();
+        setPartError(null);
         setIsProxyModel(loaded.isStructuredProxy);
         setLoadTimeMs(loaded.loadTimeMs);
+        setPartsVersion((v) => v + 1);
         setIsLoadingModel(false);
       })
       .catch(() => {
@@ -299,6 +340,42 @@ export function HighResAnatomy3DViewer({
 
     return () => controller.abort();
   }, [activeBundle, viewMode]);
+
+  // Split models: load each system the first time its layer is shown.
+  useEffect(() => {
+    const loaded = loadedSceneRef.current;
+    if (!loaded?.content || !activeBundle?.parts || loaded.assetId !== activeBundle.id) return;
+    const visible = new Set(
+      (Object.keys(layerStates) as AnatomicalLayerId[]).filter(
+        (id) => layerStates[id].visible || (viewMode === 'surface' && id === 'skin')
+      )
+    );
+    const pending = pendingFocusRef.current ? structureIndexById.get(pendingFocusRef.current) : undefined;
+    if (pending) visible.add(pending.layer);
+    const todo = partsToLoad(activeBundle.parts, visible, startedPartsRef.current);
+    for (const part of todo) {
+      startedPartsRef.current.add(part.id);
+      setPartsLoading((n) => n + 1);
+      loadAnatomyPart(loaded, part)
+        .then(() => {
+          if (loadedSceneRef.current !== loaded) return;
+          setPartsVersion((v) => v + 1);
+          const focusId = pendingFocusRef.current;
+          if (focusId && loaded.structureMeshes.has(focusId)) {
+            pendingFocusRef.current = null;
+            requestAnimationFrame(() => focusOnStructure(focusId));
+          }
+        })
+        .catch(() => {
+          startedPartsRef.current.delete(part.id);
+          if (loadedSceneRef.current === loaded) {
+            setPartError(isAr ? `تعذّر تحميل ملف ${part.id}` : `Could not load the ${part.id} model`);
+          }
+        })
+        .finally(() => setPartsLoading((n) => n - 1));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layerStates, viewMode, partsVersion, activeBundle, structureIndexById, selectedStructureId]);
 
   // تحديث الحالة البصرية (الطبقات، العزل، المسار، التفجير، القص)
   useEffect(() => {
@@ -335,6 +412,7 @@ export function HighResAnatomy3DViewer({
     clipSagittal,
     viewMode,
     loadTimeMs,
+    partsVersion,
   ]);
 
   // رسم دبابيس الملاحظات السريرية ونقاط القياس على المشهد
@@ -439,7 +517,7 @@ export function HighResAnatomy3DViewer({
     if (measureMode) {
       const nextPoints = measurePoints.length >= 2 ? [firstHit.point.clone()] : [...measurePoints, firstHit.point.clone()];
       setMeasurePoints(nextPoints);
-      setMeasuredMm(nextPoints.length === 2 ? computeDistanceMm(nextPoints[0], nextPoints[1]) : null);
+      setMeasuredMm(nextPoints.length === 2 ? computeDistanceMm(nextPoints[0], nextPoints[1], loaded.mmPerUnit) : null);
       return;
     }
 
@@ -674,7 +752,11 @@ export function HighResAnatomy3DViewer({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
-              isAr
+              isSplitBundle
+                ? isAr
+                  ? `ابحث في ${structureIndex.length.toLocaleString('en-US')} تركيباً بالاسم الإنجليزي (مثال: femoral nerve)...`
+                  : `Search ${structureIndex.length.toLocaleString('en-US')} structures by English name (e.g., femoral nerve)...`
+                : isAr
                 ? 'ابحث بالاسم العربي أو الإنجليزي أو اللاتيني (مثال: LAD، الوركي)...'
                 : 'Search English, Latin, Arabic, or abbreviation (e.g., LAD, Sciatic)...'
             }
@@ -689,7 +771,13 @@ export function HighResAnatomy3DViewer({
                   onClick={() => {
                     setSelectedStructureId(item.id);
                     setSearchQuery('');
-                    focusOnStructure(item.id);
+                    if (loadedSceneRef.current?.structureMeshes.has(item.id)) {
+                      focusOnStructure(item.id);
+                    } else if (isSplitBundle) {
+                      // Its system is not loaded yet: show its layer and focus once loaded.
+                      pendingFocusRef.current = item.id;
+                      setLayerStates((prev) => ({ ...prev, [item.layer]: { ...prev[item.layer], visible: true } }));
+                    }
                   }}
                   className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-start text-xs hover:bg-slate-800"
                 >
@@ -698,11 +786,19 @@ export function HighResAnatomy3DViewer({
                       {isAr ? item.nameAr : item.nameEn}
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      {item.nameEn} · <span className="italic">{item.nameLa}</span>
+                      {item.nameLa ? (
+                        <>
+                          {item.nameEn} · <span className="italic">{item.nameLa}</span>
+                        </>
+                      ) : (
+                        item.system
+                      )}
                     </div>
                   </div>
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300">
-                    {item.abbreviations[0] || item.layer}
+                    {item.abbreviations[0] ||
+                      (isAr ? ANATOMICAL_LAYERS.find((l) => l.id === item.layer)?.nameAr : ANATOMICAL_LAYERS.find((l) => l.id === item.layer)?.nameEn) ||
+                      item.layer}
                   </span>
                 </button>
               ))}
@@ -728,7 +824,11 @@ export function HighResAnatomy3DViewer({
               {/* شارات الحالة العلوية */}
               <div className="pointer-events-none absolute top-3 flex flex-wrap items-center gap-2 ltr:left-3 rtl:right-3">
                 <span className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
-                  {isProxyModel
+                  {isSplitBundle
+                    ? isAr
+                      ? `Z-Anatomy · ${(loadedSceneRef.current?.structureMeshes.size ?? 0).toLocaleString('en-US')} تركيب محمّل${partsLoading > 0 ? ' · جاري تحميل جهاز…' : ''}`
+                      : `Z-Anatomy · ${(loadedSceneRef.current?.structureMeshes.size ?? 0).toLocaleString('en-US')} structures loaded${partsLoading > 0 ? ' · loading a system…' : ''}`
+                    : isProxyModel
                     ? isAr
                       ? 'وضع التحقق الهيكلي (أضف ملف GLB المرخص في public/models/anatomy)'
                       : 'Modular Verification Proxy (place licensed GLB in public/models/anatomy)'
@@ -736,6 +836,9 @@ export function HighResAnatomy3DViewer({
                     ? `نموذج GLB عالي الدقة (${loadTimeMs ?? 0}ms)`
                     : `High-Res GLB Loaded (${loadTimeMs ?? 0}ms)`}
                 </span>
+                {partError && (
+                  <span className="rounded-lg bg-red-950/90 px-2.5 py-1 text-[11px] font-bold text-red-300">{partError}</span>
+                )}
                 {measuredMm !== null && (
                   <span className="rounded-lg bg-emerald-950/90 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
                     {isAr ? `المسافة: ${measuredMm} ملم` : `Distance: ${measuredMm} mm`}
@@ -760,7 +863,17 @@ export function HighResAnatomy3DViewer({
                         {isAr ? selectedStructure.nameAr : selectedStructure.nameEn}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {selectedStructure.nameEn} — <span className="italic">{selectedStructure.nameLa}</span>
+                        {selectedStructure.nameLa ? (
+                          <>
+                            {selectedStructure.nameEn} — <span className="italic">{selectedStructure.nameLa}</span>
+                          </>
+                        ) : (
+                          `${selectedStructure.system} · ${
+                            (isAr
+                              ? ANATOMICAL_LAYERS.find((l) => l.id === selectedStructure.layer)?.nameAr
+                              : ANATOMICAL_LAYERS.find((l) => l.id === selectedStructure.layer)?.nameEn) ?? ''
+                          }`
+                        )}
                       </div>
                     </div>
                     <button
@@ -781,9 +894,11 @@ export function HighResAnatomy3DViewer({
                         : isAr ? 'عزل' : 'Isolate'}
                     </button>
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
-                    {isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn}
-                  </p>
+                  {(isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn) && (
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                      {isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn}
+                    </p>
+                  )}
                   <div className="mt-2 flex items-center gap-1.5 text-[10px] text-slate-400">
                     <Info className="h-3 w-3 text-violet-400" />
                     <span>
@@ -793,6 +908,21 @@ export function HighResAnatomy3DViewer({
                 </div>
               )}
             </div>
+
+            {isSplitBundle && activeBundle?.license.sourceName === 'Z-Anatomy' && (
+              <p className="text-[10px] leading-relaxed text-slate-500" dir="ltr" data-testid="anatomy-attribution">
+                3D models:{' '}
+                <a href="https://github.com/LluisV/Z-Anatomy" target="_blank" rel="noopener noreferrer" className="underline">
+                  Z-Anatomy
+                </a>{' '}
+                by Lluís Vinent Juanico and contributors, based on BodyParts3D © DBCLS (CC BY-SA 2.1 JP). Adapted (converted,
+                simplified, labels removed) and shared under{' '}
+                <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" className="underline">
+                  CC BY-SA 4.0
+                </a>
+                .
+              </p>
+            )}
 
             {/* شريط الأدوات التشريحية السفلي */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 text-xs">

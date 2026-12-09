@@ -66,3 +66,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# Z-Anatomy source models (CC BY-SA 4.0), downloaded for conversion only
+/anatomy-source/
