@@ -16,5 +16,8 @@ export async function register() {
     // Daily health report to the owner's hosted server (only when its address is set).
     const { startTelemetrySchedule } = await import('./lib/telemetry/clinic');
     if (!process.env.VERCEL) startTelemetrySchedule();
+    // Monthly totals for benchmarks, only if the clinic chose to share (M1).
+    const { startBenchmarkSchedule } = await import('./lib/benchmarks/clinic');
+    if (!process.env.VERCEL && getStorageMode() === 'local') startBenchmarkSchedule();
   }
 }

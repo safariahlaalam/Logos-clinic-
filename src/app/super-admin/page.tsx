@@ -93,6 +93,7 @@ export default function OwnerRoomPage() {
   const [auditLogs, setAuditLogs] = useState<SuperAdminAuditLog[]>([]);
   const [pricing, setPricing] = useState<PricingConfig | null>(null);
   const [installations, setInstallations] = useState<Record<string, InstallationRecord>>({});
+  const [benchmarkGroups, setBenchmarkGroups] = useState<Array<{ specialty: string; governorate: string; clinics: number }>>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [query, setQuery] = useState('');
@@ -163,6 +164,7 @@ export default function OwnerRoomPage() {
         setLicenses(r.data.licenses || []);
         setAuditLogs(r.data.auditLogs || []);
         setInstallations((r.data.installations as Record<string, InstallationRecord>) || {});
+        setBenchmarkGroups(r.data.benchmarkGroups || []);
         if (r.data.pricing) setPricing(r.data.pricing as PricingConfig);
       } catch {
         setMessage({ kind: 'error', text: t('لا يوجد اتصال بالخادم', 'Cannot reach the server') });
@@ -506,6 +508,11 @@ export default function OwnerRoomPage() {
                 {t(
                   `تقارير من ${reports.length} تثبيت · صامت أكثر من يومين: ${silent} · مع أخطاء: ${withErrors}`,
                   `Reports from ${reports.length} installation(s) · silent over 2 days: ${silent} · with errors: ${withErrors}`
+                )}
+                {' · '}
+                {t(
+                  `مقارنات السوق: ${benchmarkGroups.reduce((n, g) => n + g.clinics, 0)} عيادة تشارك في ${benchmarkGroups.length} مجموعة، منها ${benchmarkGroups.filter((g) => g.clinics >= 5).length} مجموعة تكفي للمقارنة`,
+                  `Benchmarks: ${benchmarkGroups.reduce((n, g) => n + g.clinics, 0)} clinic(s) share in ${benchmarkGroups.length} group(s), ${benchmarkGroups.filter((g) => g.clinics >= 5).length} with enough clinics`
                 )}
               </p>
             );

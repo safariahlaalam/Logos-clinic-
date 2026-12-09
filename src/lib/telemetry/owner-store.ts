@@ -85,28 +85,44 @@ function findLicence(installId: string): ManagedLicenseRecord | null {
   return null;
 }
 
-/** Checks one signed report and records it. Load the licence and telemetry stores first. */
-export function receiveReport(
-  headers: { install: string | null; time: string | null; nonce: string | null; signature: string | null },
-  body: string,
-  now = Date.now()
-): IntakeResult {
-  const fail = (status: number, code: IntakeCode, problem?: string): IntakeResult => ({ ok: false, status, code, ...(problem ? { problem } : {}) });
+export type SignedHeaders = { install: string | null; time: string | null; nonce: string | null; signature: string | null };
+
+const fail = (status: number, code: IntakeCode, problem?: string): IntakeResult => ({ ok: false, status, code, ...(problem ? { problem } : {}) });
+
+/**
+ * Checks a request signed by an installation (time, signature, single-use
+ * nonce) and returns its licence. The nonce is spent only when `spend` is true
+ * or later with spendNonce. Shared by telemetry and benchmarks.
+ */
+export function verifySigned(headers: SignedHeaders, body: string, now = Date.now(), maxBody = 8192): { ok: true; licence: ManagedLicenseRecord; nonceKey: string } | IntakeResult {
   const { install, nonce, signature } = headers;
   const time = Number(headers.time);
-  if (!install || !INSTALL_ID_RE.test(install) || !nonce || !NONCE_RE.test(nonce) || !signature || !Number.isFinite(time) || body.length > 8192) {
+  if (!install || !INSTALL_ID_RE.test(install) || !nonce || !NONCE_RE.test(nonce) || !signature || !Number.isFinite(time) || body.length > maxBody) {
     return fail(400, 'BAD_REQUEST');
   }
   if (Math.abs(now - time) > MAX_CLOCK_SKEW_MS) return fail(401, 'STALE');
-
   const licence = findLicence(install);
   if (!licence) return fail(401, 'UNKNOWN_INSTALLATION');
   if (!signatureMatches(licenseKeyHash(licence.licenseKey), time, nonce, body, signature)) return fail(401, 'BAD_SIGNATURE');
-
   const s = doc.get();
   for (const [n, t] of Object.entries(s.nonces)) if (now - t > 2 * MAX_CLOCK_SKEW_MS) delete s.nonces[n];
   const nonceKey = `${install}:${nonce}`;
   if (s.nonces[nonceKey]) return fail(409, 'REPLAY');
+  return { ok: true, licence, nonceKey };
+}
+
+/** Marks a verified request's nonce as used. */
+export function spendNonce(nonceKey: string, now = Date.now()): void {
+  doc.get().nonces[nonceKey] = now;
+  doc.markDirty();
+}
+
+/** Checks one signed report and records it. Load the licence and telemetry stores first. */
+export function receiveReport(headers: SignedHeaders, body: string, now = Date.now()): IntakeResult {
+  const v = verifySigned(headers, body, now);
+  if (!('licence' in v)) return v;
+  const { licence, nonceKey } = v;
+  const s = doc.get();
 
   let report: unknown;
   try {
@@ -132,7 +148,7 @@ export function receiveReport(
 
   s.installations[licence.licenseKey] = {
     licenseKey: licence.licenseKey,
-    installId: install,
+    installId: headers.install as string,
     firstSeenAt: existing?.firstSeenAt ?? at,
     lastSeenAt: at,
     report: r,

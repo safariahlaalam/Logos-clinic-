@@ -159,28 +159,22 @@ export function telemetryStatus() {
 
 /* ------------------------------ sending ------------------------------ */
 
-async function send(reason: ReportReason): Promise<TelemetrySendResult> {
-  const at = new Date();
-  const done = (r: Omit<TelemetrySendResult, 'at'>): TelemetrySendResult => {
-    const result = { ...r, at: at.toISOString() };
-    state.lastResult = result;
-    state.lastAttemptAt = at.getTime();
-    if (r.ok) state.lastSuccessAt = at.getTime();
-    return result;
-  };
-  const url = ownerServerUrl();
-  if (!url) return done({ ok: false, code: 'NOT_CONFIGURED' });
-  const keyHash = readLicenceHash();
-  if (!keyHash) return done({ ok: false, code: 'NO_LICENCE' });
+export type SignedPostOutcome =
+  | { code: 'NOT_CONFIGURED' }
+  | { code: 'NO_LICENCE' }
+  | { code: 'UNREACHABLE'; detail?: string }
+  | { code: 'RESPONSE'; status: number; data: Record<string, unknown> | null };
 
-  await Promise.all([subscriptionStateStore.refresh(), superAdminStore.refresh()]);
-  const report = currentReport(reason, at);
-  const body = JSON.stringify(report);
+/** Sends a body to the owner server, signed with this installation's licence. Shared by telemetry and benchmarks. */
+export async function signedPost(pathname: string, body: string): Promise<SignedPostOutcome> {
+  const url = ownerServerUrl();
+  if (!url) return { code: 'NOT_CONFIGURED' };
+  const keyHash = readLicenceHash();
+  if (!keyHash) return { code: 'NO_LICENCE' };
   const time = Date.now();
   const nonce = crypto.randomBytes(16).toString('hex');
-  const syncErrorsSent = state.syncErrors;
   try {
-    const res = await fetch(new URL('/api/telemetry', url), {
+    const res = await fetch(new URL(pathname, url), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -193,15 +187,36 @@ async function send(reason: ReportReason): Promise<TelemetrySendResult> {
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       cache: 'no-store',
     });
-    const data = (await res.json().catch(() => null)) as { ok?: boolean; code?: string; licenceStatus?: string } | null;
-    state.lastReport = report;
-    if (!res.ok || !data?.ok) return done({ ok: false, code: 'REFUSED', detail: data?.code || String(res.status) });
-    state.syncErrors = Math.max(0, state.syncErrors - syncErrorsSent);
-    return done({ ok: true, code: 'SENT', licenceStatus: typeof data.licenceStatus === 'string' ? data.licenceStatus.slice(0, 20) : undefined });
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    return { code: 'RESPONSE', status: res.status, data };
   } catch (err) {
-    state.lastReport = report;
-    return done({ ok: false, code: 'UNREACHABLE', detail: err instanceof Error ? err.name : undefined });
+    return { code: 'UNREACHABLE', detail: err instanceof Error ? err.name : undefined };
   }
+}
+
+async function send(reason: ReportReason): Promise<TelemetrySendResult> {
+  const at = new Date();
+  const done = (r: Omit<TelemetrySendResult, 'at'>): TelemetrySendResult => {
+    const result = { ...r, at: at.toISOString() };
+    state.lastResult = result;
+    state.lastAttemptAt = at.getTime();
+    if (r.ok) state.lastSuccessAt = at.getTime();
+    return result;
+  };
+  if (!ownerServerUrl()) return done({ ok: false, code: 'NOT_CONFIGURED' });
+  if (!readLicenceHash()) return done({ ok: false, code: 'NO_LICENCE' });
+
+  await Promise.all([subscriptionStateStore.refresh(), superAdminStore.refresh()]);
+  const report = currentReport(reason, at);
+  const syncErrorsSent = state.syncErrors;
+  const out = await signedPost('/api/telemetry', JSON.stringify(report));
+  if (out.code === 'NOT_CONFIGURED' || out.code === 'NO_LICENCE') return done({ ok: false, code: out.code });
+  state.lastReport = report;
+  if (out.code !== 'RESPONSE') return done({ ok: false, code: 'UNREACHABLE', detail: out.detail });
+  const data = out.data;
+  if (out.status !== 200 || data?.ok !== true) return done({ ok: false, code: 'REFUSED', detail: typeof data?.code === 'string' ? data.code : String(out.status) });
+  state.syncErrors = Math.max(0, state.syncErrors - syncErrorsSent);
+  return done({ ok: true, code: 'SENT', licenceStatus: typeof data.licenceStatus === 'string' ? data.licenceStatus.slice(0, 20) : undefined });
 }
 
 /** Sends one report; concurrent calls share the same send. */

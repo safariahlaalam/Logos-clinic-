@@ -79,6 +79,16 @@ export const DOCUMENTS = {
     backup: false,
     cloudWritable: true,
   },
+  // Monthly totals shared by opted-in clinics for benchmarks (M1), on the
+  // owner's hosted server. A clinic that stops sharing is removed entirely.
+  ownerBenchmarks: {
+    id: 'owner-benchmarks',
+    fileName: 'owner-benchmarks.json',
+    keepHistory: 1, // the minimum the cloud keeps; withdrawn totals leave it at the next save
+    scope: 'global',
+    backup: false,
+    cloudWritable: true,
+  },
 } satisfies Record<string, DocumentRef>;
 
 export type StorageMode = 'local' | 'cloud' | 'cloud-readonly' | 'unconfigured';

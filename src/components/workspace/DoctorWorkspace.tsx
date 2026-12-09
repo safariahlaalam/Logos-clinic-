@@ -111,6 +111,7 @@ import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
 import { MonitoringBell } from '@/components/monitoring/MonitoringBell';
 import { ClinicOverviewPanel } from '@/components/overview/ClinicOverviewPanel';
+import { BenchmarkPanel } from '@/components/overview/BenchmarkPanel';
 import { VisitConflictDialog } from '@/components/clinical/VisitConflictDialog';
 import { AiTasksPanel } from '@/components/ai/AiTasksPanel';
 import { agentEnabled } from '@/lib/clinic-profile';
@@ -1681,13 +1682,16 @@ export function DoctorReceptionWorkspace() {
           )}
           {section === 'overview' ? (
             snapshot ? (
-              <ClinicOverviewPanel
-                isAr={isAr}
-                snapshot={snapshot}
-                today={today}
-                canViewFinances={canViewFinance}
-                onNavigate={(t) => setSection(t)}
-              />
+              <div className="space-y-4">
+                <ClinicOverviewPanel
+                  isAr={isAr}
+                  snapshot={snapshot}
+                  today={today}
+                  canViewFinances={canViewFinance}
+                  onNavigate={(t) => setSection(t)}
+                />
+                {canViewFinance && (session.role === 'doctor' || session.role === 'admin') && <BenchmarkPanel isAr={isAr} />}
+              </div>
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]">{isAr ? 'جارٍ تحميل بيانات العيادة…' : 'Loading clinic data…'}</div>
             )

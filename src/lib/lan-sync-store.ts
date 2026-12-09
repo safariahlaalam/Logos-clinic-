@@ -88,6 +88,7 @@ import { DOSE_TABLE, type DoseSignOff } from '@/lib/pediatrics/dosing';
 import { addMemory, removeMemory, type ClinicMemoryEntry } from '@/lib/ai/clinic-memory';
 import { addProposals, appendAudit, applyAction, dismissAction, markMessageSent, undoAction, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
 import { mergeFindings, monitoringForRole, runChecks, type ClinicMonitoring } from '@/lib/monitoring/checks';
+import type { BenchmarkResult } from '@/lib/benchmarks/benchmarks';
 import { preRxReview, reviewPatientOf, toStoredReview, unacknowledged, type StoredReview } from '@/lib/clinical/pre-rx-review';
 
 export interface ClinicalEncounterDraft {
@@ -357,6 +358,8 @@ export interface ClinicSyncSnapshot {
   monitoring?: ClinicMonitoring;
   /** Ids of changes applied in the last 7 days, so a repeated change is not applied twice. Never sent to browsers. */
   appliedChanges?: AppliedChange[];
+  /** Market intelligence (M1): whether this clinic shares its monthly totals, and its last benchmarks. */
+  benchmarkSharing?: BenchmarkSharing;
 }
 
 /**
@@ -394,6 +397,22 @@ export interface ScribeConsent {
  * Strips data a role is not allowed to see. Used by every endpoint that sends
  * a snapshot (REST and the SSE stream) so the rules live in one place.
  */
+/** The clinic's benchmark sharing choice and the last answer from the LOGOS server. */
+export interface BenchmarkSharing {
+  enabled: boolean;
+  changedAt: string;
+  changedBy: string;
+  /** Sharing was switched off but the LOGOS server has not yet confirmed the deletion. */
+  withdrawPending?: boolean;
+  lastSubmittedAt?: string;
+  /** Newest complete month sent. */
+  lastSubmittedMonth?: string;
+  result?: BenchmarkResult | null;
+  /** Short code of the last failure (e.g. UNREACHABLE), cleared on success. */
+  lastError?: string;
+  lastErrorAt?: string;
+}
+
 export function sanitizeSnapshotForRole(
   role: PlatformRole,
   snapshot: ClinicSyncSnapshot
@@ -409,6 +428,10 @@ export function sanitizeSnapshotForRole(
   const canBill = canViewFinances || hasClinicPermission(role, 'manage_appointments', snapshot.accessPolicy);
   // Applied change ids are bookkeeping for the station only.
   if (snapshot.appliedChanges) snapshot = { ...snapshot, appliedChanges: undefined };
+  // Benchmarks include money averages: finance roles only.
+  if (snapshot.benchmarkSharing?.result && !hasClinicPermission(role, 'view_finances', snapshot.accessPolicy)) {
+    snapshot = { ...snapshot, benchmarkSharing: { ...snapshot.benchmarkSharing, result: undefined } };
+  }
   // Import before-images never leave the server.
   const importBatches = snapshot.importBatches?.map(({ merged: _m, ...b }) => b);
   if (canReadClinical && canViewFinances) return { ...snapshot, importBatches };
@@ -1702,6 +1725,11 @@ class LanSyncStoreManager {
 
   public updateAiPreferences(prefs: AiPreferences): ClinicSyncSnapshot {
     return this.commit({ ...this.snapshot, aiPreferences: prefs });
+  }
+
+  /** Records the benchmark sharing choice or the result of talking to the LOGOS server. */
+  public updateBenchmarkSharing(next: BenchmarkSharing): ClinicSyncSnapshot {
+    return this.commit({ ...this.snapshot, benchmarkSharing: next });
   }
 
   /** Adds or replaces a clinic-wide template (validated with normalizeTemplateInput). */
