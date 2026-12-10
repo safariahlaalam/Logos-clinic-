@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, type NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,7 +17,13 @@ vi.mock('@/lib/persistence/with-stores', () => ({ withStores: (_s: unknown, fn: 
 vi.mock('@/lib/super-admin-store', () => ({
   superAdminStore: {},
   findManagedLicenseByKey: (key: string) => managed.find((l) => l.licenseKey === key) ?? null,
-  getAllManagedLicenses: () => ({ licenses: managed }),
+  isManagedLicenseUsable: (hash: string) => {
+    const rec = managed.find((l) => createHash('sha256').update(l.licenseKey).digest('hex') === hash);
+    return !rec || rec.status === 'active';
+  },
+  // The owner store is not writable in these tests: activation falls back to the cookie.
+  getHostedActivation: () => null,
+  setHostedActivation: () => {},
 }));
 vi.mock('@/lib/subscription/usage-store', () => ({ subscriptionStateStore: {} }));
 vi.mock('@/lib/subscription/entitlements', () => ({

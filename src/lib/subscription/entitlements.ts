@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
+import { isHostedReadOnly } from '@/lib/persistence/hosting';
 import type { SubscriptionPlanId } from '@/types/logos';
 import {
   FEATURES,
@@ -17,7 +18,7 @@ import {
   type PlanQuota,
   type PricingConfig,
 } from '@/lib/subscription/catalog';
-import { getPricingConfig } from '@/lib/super-admin-store';
+import { getHostedActivation, getPricingConfig } from '@/lib/super-admin-store';
 import { getMonthUsage, getSubscriptionState, markUsageAlert, monthKey } from '@/lib/subscription/usage-store';
 import { walletModeEnabled } from '@/lib/wallet/mode';
 
@@ -42,7 +43,10 @@ function readActivatedLicense(): { tier: string; expiresAt: string } | null {
     if (typeof raw.tier !== 'string' || typeof raw.expiresAt !== 'string') return null;
     return { tier: raw.tier, expiresAt: raw.expiresAt };
   } catch {
-    return null;
+    // Hosted copy: the activation is kept in the owner store (loaded with superAdminStore).
+    if (!isHostedReadOnly()) return null;
+    const hosted = getHostedActivation();
+    return hosted ? { tier: hosted.tier, expiresAt: hosted.expiresAt } : null;
   }
 }
 

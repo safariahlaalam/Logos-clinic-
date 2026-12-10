@@ -4,7 +4,13 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerLanSession } from '@/lib/lan-auth';
 import { hasClinicPermission } from '@/lib/rbac';
-import { findManagedLicenseByKey, getAllManagedLicenses } from '@/lib/super-admin-store';
+import {
+  findManagedLicenseByKey,
+  getHostedActivation,
+  isManagedLicenseUsable,
+  setHostedActivation,
+} from '@/lib/super-admin-store';
+import { isHostedReadOnly } from '@/lib/persistence/hosting';
 import { SubscriptionPlanId, calculateSubscriptionPrice } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
@@ -39,11 +45,6 @@ interface StoredLicenseRecord {
 
 const LICENSE_COOKIE_NAME = 'logos_license_session';
 const LICENSE_STORE_PATH = path.join(process.cwd(), 'data', 'license-state.json');
-
-/** Serverless hosting (Vercel/AWS Lambda): the app folder cannot be written. */
-function isHostedReadOnly(): boolean {
-  return Boolean(process.env.VERCEL || process.env.LAMBDA_TASK_ROOT) || process.cwd().startsWith('/var/task');
-}
 
 let devEphemeralSecret: string | null = null;
 
@@ -112,9 +113,11 @@ async function writeStoredLicense(record: StoredLicenseRecord): Promise<void> {
     await fs.mkdir(path.dirname(LICENSE_STORE_PATH), { recursive: true });
     await fs.writeFile(LICENSE_STORE_PATH, JSON.stringify(record, null, 2), 'utf8');
   } catch (err) {
-    // Vercel cannot write files; the signed cookie keeps the activation there.
     if (!isHostedReadOnly()) throw err;
   }
+  // Hosted copy: keep the activation in the owner store so every browser and the
+  // plan checks (AI features, quotas) see it.
+  if (isHostedReadOnly()) setHostedActivation(record);
 }
 
 /**
@@ -129,14 +132,14 @@ function readCookieLicense(request: NextRequest, secret: string): StoredLicenseR
   try {
     const record = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as StoredLicenseRecord;
     if (!record.keyHash || !record.tier || !record.expiresAt) return null;
-    const managed = getAllManagedLicenses().licenses.find((l) => hashLicenseKey(l.licenseKey) === record.keyHash);
-    return managed && managed.status !== 'active' ? null : record;
+    return isManagedLicenseUsable(record.keyHash) ? record : null;
   } catch {
     return null;
   }
 }
 
 async function clearStoredLicense(): Promise<void> {
+  if (isHostedReadOnly()) setHostedActivation(null);
   try {
     await fs.unlink(LICENSE_STORE_PATH);
   } catch {
@@ -266,7 +269,8 @@ async function handleGET(request: NextRequest) {
     );
   }
 
-  const stored = (await readStoredLicense()) ?? readCookieLicense(request, secret);
+  const hosted = isHostedReadOnly() ? (getHostedActivation() as StoredLicenseRecord | null) : null;
+  const stored = (await readStoredLicense()) ?? hosted ?? readCookieLicense(request, secret);
   if (!stored) {
     const trial = activeTrialResponse();
     if (trial) return trial;

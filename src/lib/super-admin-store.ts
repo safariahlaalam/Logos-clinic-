@@ -8,7 +8,18 @@ import {
 import crypto from 'node:crypto';
 import { normalizeIraqWhatsAppPhone } from '@/lib/recovery-store';
 import { normalizePricingConfig, type PricingConfig } from '@/lib/subscription/catalog';
-import { DOCUMENTS, PersistentDocument } from '@/lib/persistence/document-store';
+import { DOCUMENTS, PersistentDocument, clinicNamespace } from '@/lib/persistence/document-store';
+
+/** A licence activated on the hosted (Vercel) copy, which cannot write data/ files. */
+export interface HostedActivation {
+  keyHash: string;
+  maskedKey: string;
+  tier: string;
+  clinicName: string;
+  deviceId: string;
+  activatedAt: string;
+  expiresAt: string;
+}
 
 interface SuperAdminState {
   /** Keyed by licence key. */
@@ -17,6 +28,8 @@ interface SuperAdminState {
   seeded: boolean;
   /** Owner-edited prices and quotas; absent = catalog defaults. */
   pricingConfig?: PricingConfig;
+  /** Hosted activations, keyed by clinic id (LOGOS_CLINIC_ID). */
+  hostedActivations?: Record<string, HostedActivation>;
 }
 
 const globalAdmin = globalThis as unknown as {
@@ -36,6 +49,7 @@ const adminDoc: PersistentDocument<SuperAdminState> =
         auditLogs: Array.isArray(r.auditLogs) ? r.auditLogs : [],
         seeded: Boolean(r.seeded),
         pricingConfig: r.pricingConfig ? normalizePricingConfig(r.pricingConfig) : undefined,
+        hostedActivations: r.hostedActivations && typeof r.hostedActivations === 'object' ? r.hostedActivations : undefined,
       };
     },
   }));
@@ -391,6 +405,33 @@ export function verifyClinicDeviceHeartbeat(params: {
 }
 
 /** Current pricing/quota configuration (owner overrides or catalog defaults). */
+function keyHashOf(key: string): string {
+  return crypto.createHash('sha256').update(key.trim().toUpperCase()).digest('hex');
+}
+
+/** False when the owner suspended, revoked or let lapse the managed licence with this key hash. */
+export function isManagedLicenseUsable(keyHash: string): boolean {
+  const rec = Object.values(state().licenses).find((l) => keyHashOf(l.licenseKey) === keyHash);
+  if (!rec) return true; // allowlist or signed keys are not in the registry
+  return rec.status === 'active' && Date.parse(rec.expiresAt) >= Date.now();
+}
+
+/** This clinic's hosted activation, if any and still usable. */
+export function getHostedActivation(): HostedActivation | null {
+  const rec = state().hostedActivations?.[clinicNamespace()];
+  if (!rec || typeof rec.keyHash !== 'string' || typeof rec.tier !== 'string' || typeof rec.expiresAt !== 'string') return null;
+  return isManagedLicenseUsable(rec.keyHash) ? rec : null;
+}
+
+/** Saves (or with null clears) this clinic's hosted activation. */
+export function setHostedActivation(rec: HostedActivation | null): void {
+  const all = { ...(state().hostedActivations ?? {}) };
+  if (rec) all[clinicNamespace()] = rec;
+  else delete all[clinicNamespace()];
+  state().hostedActivations = all;
+  adminDoc.markDirty();
+}
+
 export function getPricingConfig(): PricingConfig {
   return normalizePricingConfig(state().pricingConfig ?? {});
 }
