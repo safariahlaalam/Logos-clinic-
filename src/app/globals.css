@@ -123,7 +123,7 @@ html,
 body {
   background-color: var(--clinic-bg);
   color: var(--clinic-ink);
-  font-family: var(--font-ibm-arabic), var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-display), var(--font-arabic), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }

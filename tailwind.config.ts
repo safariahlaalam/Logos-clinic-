@@ -12,24 +12,20 @@ const config: Config = {
     extend: {
       fontFamily: {
         sans: [
-          'var(--font-ibm-arabic)',
-          'var(--font-cairo)',
-          'var(--font-tajawal)',
-          'var(--font-inter)',
+          'var(--font-display)',
+          'var(--font-arabic)',
           'system-ui',
           '-apple-system',
           'sans-serif',
         ],
         arabic: [
-          'var(--font-ibm-arabic)',
-          'var(--font-cairo)',
-          'var(--font-tajawal)',
+          'var(--font-arabic)',
           'system-ui',
           'sans-serif',
         ],
-        cairo: ['var(--font-cairo)', 'var(--font-ibm-arabic)', 'sans-serif'],
-        tajawal: ['var(--font-tajawal)', 'var(--font-ibm-arabic)', 'sans-serif'],
-        latin: ['var(--font-inter)', 'system-ui', 'sans-serif'],
+        cairo: ['var(--font-arabic)', 'sans-serif'],
+        tajawal: ['var(--font-arabic)', 'sans-serif'],
+        latin: ['var(--font-display)', 'system-ui', 'sans-serif'],
       },
       colors: {
         brand: 'var(--clinic-accent)',
