@@ -1,0 +1,183 @@
+/*
+ * Glass UI design tokens.
+ *
+ * Every colour here is derived from the clinic theme variables (--clinic-*),
+ * which the colour, light/dark and surface-theme settings write. Nothing is
+ * hard-coded per component: change the theme and the atmosphere, glass,
+ * glow and chart highlight all follow. Timings live in src/lib/ui/motion.ts.
+ */
+
+/* Registered so a theme change interpolates instead of jumping. */
+@property --clinic-bg { syntax: '<color>'; inherits: true; initial-value: #f3f7fa; }
+@property --clinic-card { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --clinic-subtle { syntax: '<color>'; inherits: true; initial-value: #f1f5f9; }
+@property --clinic-sidebar { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --clinic-border { syntax: '<color>'; inherits: true; initial-value: #e2e8f0; }
+@property --clinic-ink { syntax: '<color>'; inherits: true; initial-value: #0f172a; }
+@property --clinic-secondary { syntax: '<color>'; inherits: true; initial-value: #475569; }
+@property --clinic-muted { syntax: '<color>'; inherits: true; initial-value: #64748b; }
+@property --clinic-accent { syntax: '<color>'; inherits: true; initial-value: #0d9488; }
+@property --clinic-accent-hover { syntax: '<color>'; inherits: true; initial-value: #0f766e; }
+
+:root {
+  transition:
+    --clinic-bg var(--dur-theme) var(--ease-in-out),
+    --clinic-card var(--dur-theme) var(--ease-in-out),
+    --clinic-subtle var(--dur-theme) var(--ease-in-out),
+    --clinic-sidebar var(--dur-theme) var(--ease-in-out),
+    --clinic-border var(--dur-theme) var(--ease-in-out),
+    --clinic-ink var(--dur-theme) var(--ease-in-out),
+    --clinic-secondary var(--dur-theme) var(--ease-in-out),
+    --clinic-muted var(--dur-theme) var(--ease-in-out),
+    --clinic-accent var(--dur-theme) var(--ease-in-out),
+    --clinic-accent-hover var(--dur-theme) var(--ease-in-out);
+
+  /* Shape */
+  --radius-island: 1.5rem;
+  --radius-inner: 1.05rem;
+  --radius-control: 0.95rem;
+  --radius-pill: 999px;
+  --gap-island: 1rem;
+
+  /* Accent, kept readable: pulled towards the ink when the chosen colour is
+     too close to the surface (very light accent on light, dark on dark). */
+  --accent: var(--clinic-accent);
+  --accent-on: color-mix(in oklab, var(--clinic-accent) 18%, white);
+  --accent-glow: color-mix(in oklab, var(--clinic-accent) 42%, transparent);
+  --accent-wash: color-mix(in oklab, var(--clinic-accent) 14%, transparent);
+  --accent-text: color-mix(in oklab, var(--clinic-accent) 82%, var(--clinic-ink));
+
+  /* Atmosphere: deep at the edges, a gentle glow behind the content. */
+  --atmo-base: color-mix(in oklab, var(--clinic-bg) 93%, var(--clinic-accent));
+  --atmo-glow: color-mix(in oklab, var(--clinic-accent) 15%, transparent);
+  --atmo-glow-2: color-mix(in oklab, var(--clinic-accent) 7%, transparent);
+  --atmo-edge: color-mix(in oklab, var(--clinic-ink) 9%, transparent);
+  --grain-opacity: 0.05;
+
+  /* Glass islands */
+  --glass-fill: color-mix(in oklab, var(--clinic-card) 66%, transparent);
+  --glass-fill-strong: color-mix(in oklab, var(--clinic-card) 80%, transparent);
+  --glass-fill-quiet: color-mix(in oklab, var(--clinic-card) 46%, transparent);
+  --glass-edge: color-mix(in oklab, var(--clinic-ink) 8%, transparent);
+  --glass-sheen: color-mix(in oklab, white 70%, transparent);
+  --glass-inner-glow: color-mix(in oklab, var(--clinic-accent) 6%, transparent);
+  --glass-shadow:
+    0 1px 2px color-mix(in oklab, var(--clinic-ink) 5%, transparent),
+    0 22px 48px -22px color-mix(in oklab, var(--clinic-ink) 22%, transparent);
+  --glass-shadow-primary:
+    0 1px 2px color-mix(in oklab, var(--clinic-ink) 5%, transparent),
+    0 26px 60px -24px color-mix(in oklab, var(--clinic-accent) 32%, transparent);
+
+  /* Text */
+  --text-strong: var(--clinic-ink);
+  --text-soft: color-mix(in oklab, var(--clinic-ink) 64%, transparent);
+  --text-faint: color-mix(in oklab, var(--clinic-ink) 46%, transparent);
+
+  /* Charts and gauges */
+  --chart-track: color-mix(in oklab, var(--clinic-ink) 8%, transparent);
+  --chart-bar-top: color-mix(in oklab, var(--clinic-ink) 26%, transparent);
+  --chart-bar-bottom: color-mix(in oklab, var(--clinic-ink) 6%, transparent);
+  --chart-hi-top: var(--clinic-accent);
+  --chart-hi-bottom: color-mix(in oklab, var(--clinic-accent) 18%, transparent);
+
+  /* Status: warm, never confused with the accent. */
+  --status-live: var(--alert-success);
+  --status-free: var(--clinic-secondary);
+  --status-alert: var(--alert-warning);
+  --status-critical: var(--alert-critical);
+}
+
+.dark {
+  --accent-on: color-mix(in oklab, var(--clinic-accent) 12%, black);
+  --accent-text: color-mix(in oklab, var(--clinic-accent) 78%, white);
+  --atmo-base: color-mix(in oklab, var(--clinic-bg) 90%, var(--clinic-accent));
+  --atmo-glow: color-mix(in oklab, var(--clinic-accent) 20%, transparent);
+  --atmo-glow-2: color-mix(in oklab, var(--clinic-accent) 9%, transparent);
+  --atmo-edge: color-mix(in oklab, black 55%, transparent);
+  --grain-opacity: 0.07;
+
+  --glass-fill: color-mix(in oklab, var(--clinic-card) 58%, transparent);
+  --glass-fill-strong: color-mix(in oklab, var(--clinic-card) 74%, transparent);
+  --glass-fill-quiet: color-mix(in oklab, var(--clinic-card) 38%, transparent);
+  --glass-edge: color-mix(in oklab, white 9%, transparent);
+  --glass-sheen: color-mix(in oklab, white 12%, transparent);
+  --glass-inner-glow: color-mix(in oklab, var(--clinic-accent) 9%, transparent);
+  --glass-shadow:
+    0 1px 1px color-mix(in oklab, black 30%, transparent),
+    0 26px 56px -24px color-mix(in oklab, black 70%, transparent);
+  --glass-shadow-primary:
+    0 1px 1px color-mix(in oklab, black 30%, transparent),
+    0 30px 70px -26px color-mix(in oklab, var(--clinic-accent) 38%, transparent);
+
+  --text-soft: color-mix(in oklab, var(--clinic-ink) 66%, transparent);
+  --text-faint: color-mix(in oklab, var(--clinic-ink) 44%, transparent);
+
+  --chart-track: color-mix(in oklab, white 8%, transparent);
+  --chart-bar-top: color-mix(in oklab, white 30%, transparent);
+  --chart-bar-bottom: color-mix(in oklab, white 4%, transparent);
+}
+
+/* ---------------------------------------------------------------- Atmosphere */
+
+body {
+  background:
+    radial-gradient(1200px 760px at 62% 18%, var(--atmo-glow), transparent 68%),
+    radial-gradient(900px 640px at 8% 96%, var(--atmo-glow-2), transparent 70%),
+    var(--atmo-base);
+  background-attachment: fixed;
+}
+
+/* Vignette and film grain, above the background and below everything else. */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+body::before {
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 58%, var(--atmo-edge) 100%);
+}
+body::after {
+  opacity: var(--grain-opacity);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ---------------------------------------------------------------- Typography */
+
+.num {
+  font-family: var(--font-inter), var(--font-ibm-arabic), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+}
+.num-hero {
+  font-family: var(--font-inter), var(--font-ibm-arabic), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.micro-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+/* Arabic has no capitals and is harmed by tracking. */
+.micro-label:dir(rtl) {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 11.5px;
+}
+
+/* ---------------------------------------------------------------- Icons */
+
+/* One icon family everywhere: thin outline strokes with round caps and joins. */
+svg.lucide {
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
