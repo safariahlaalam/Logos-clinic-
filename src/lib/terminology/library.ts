@@ -34,6 +34,10 @@ const FIELD_FILE: Partial<Record<TypeaheadField, string>> = {
   procedure_request: 'procedure_request',
   diagnosis: 'diagnosis',
   medication: 'medication',
+  dosage: 'dosage',
+  frequency: 'frequency',
+  route: 'route',
+  duration: 'duration',
   referral_specialty: 'referral_specialty',
   referral_reason: 'referral_reason',
   report: 'report',
@@ -120,9 +124,9 @@ function editDistance(a: string, b: string, max: number): number {
 }
 
 /** How well one typed word matches the best word of an entry (0 = no match). */
-function wordScore(q: string, tokens: string[]): number {
+function wordScore(q: string, tokens: string[], allowTypos = true): number {
   let best = 0;
-  const typoBudget = q.length >= 7 ? 2 : q.length >= 4 ? 1 : 0;
+  const typoBudget = !allowTypos ? 0 : q.length >= 7 ? 2 : q.length >= 4 ? 1 : 0;
   for (const t of tokens) {
     if (t === q) return 1;
     if (t.startsWith(q)) { best = Math.max(best, 0.92); continue; }
@@ -199,8 +203,11 @@ export function searchTerminologyLibrary(params: {
     for (const [i, n] of hits) if (n >= minWords) candidates.add(i);
   }
 
+  // Exact, prefix and substring matches first; the typo pass (edit distance per word) only runs
+  // when those leave the list short, which keeps large libraries fast while typing.
   const scored: Array<{ i: number; score: number }> = [];
-  for (const i of candidates) {
+  const unmatched: number[] = [];
+  const scoreEntry = (i: number, allowTypos: boolean) => {
     const e = idx.entries[i];
     let best = 0;
     for (const { phrase, words, weight } of phrases) {
@@ -208,7 +215,7 @@ export function searchTerminologyLibrary(params: {
       let total = 0;
       let matched = 0;
       for (const w of words) {
-        const s = wordScore(w, e.tokens);
+        const s = wordScore(w, e.tokens, allowTypos);
         if (s > 0) { total += s; matched++; }
       }
       if (matched < minWords) continue;
@@ -218,11 +225,14 @@ export function searchTerminologyLibrary(params: {
       score *= weight;
       if (score > best) best = score;
     }
-    if (best <= 0) continue;
+    if (best <= 0) return false;
     best -= Math.min(10, e.text.length / 20); // prefer shorter, more general entries
     best += Math.min(25, (usage[`${field}::${e.text}`] || 0) * 5);
     scored.push({ i, score: best });
-  }
+    return true;
+  };
+  for (const i of candidates) if (!scoreEntry(i, false)) unmatched.push(i);
+  if (scored.length < Math.max(40, limit * 4)) for (const i of unmatched) scoreEntry(i, true);
 
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map(({ i, score }) => {

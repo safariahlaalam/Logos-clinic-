@@ -3,7 +3,7 @@
 // Strengths are standard marketed strengths; always check the product in hand.
 import { dedupe } from './history-exam.mjs';
 
-const FORM_AR = {
+export const FORM_AR = {
   tablet: 'أقراص', 'film-coated tablet': 'أقراص مغلفة', 'extended-release tablet': 'أقراص ممتدة المفعول', 'chewable tablet': 'أقراص للمضغ',
   'dispersible tablet': 'أقراص ذوابة', capsule: 'كبسول', syrup: 'شراب', suspension: 'معلق', drops: 'قطرات', 'oral drops': 'قطرات فموية',
   injection: 'حقن', 'IV infusion': 'تسريب وريدي', suppository: 'تحاميل', cream: 'كريم', ointment: 'مرهم', gel: 'جل', lotion: 'لوشن',
@@ -13,7 +13,7 @@ const FORM_AR = {
   pen: 'قلم حقن', powder: 'بودرة', solution: 'محلول', spray: 'بخاخ', 'dry powder inhaler': 'بخاخ بودرة',
 };
 
-const DRUGS = [
+export const DRUGS = [
   // Analgesics / antipyretics / NSAIDs
   ['Paracetamol', 'مسكن وخافض حرارة', 'Analgesic', { tablet: ['500 mg', '1 g'], syrup: ['120 mg/5 mL', '250 mg/5 mL'], 'oral drops': ['100 mg/mL'], suppository: ['125 mg', '250 mg', '500 mg'], 'IV infusion': ['1 g/100 mL'] }, ['Panadol', 'Fevadol', 'Adol']],
   ['Ibuprofen', 'مضاد التهاب غير ستيرويدي', 'NSAID', { tablet: ['200 mg', '400 mg', '600 mg'], suspension: ['100 mg/5 mL'], 'oral drops': ['40 mg/mL'] }, ['Brufen', 'Advil']],

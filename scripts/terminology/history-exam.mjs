@@ -79,7 +79,7 @@ const PAIN_MODIFIERS = [
 ];
 
 // ---------- Symptoms (non-pain) ----------
-const SYMPTOMS = [
+export const SYMPTOMS = [
   // General
   ['fever', 'حمى (ارتفاع درجة الحرارة)', 'General'], ['high-grade fever', 'حمى عالية', 'General'],
   ['low-grade fever', 'حرارة خفيفة', 'General'], ['fever with chills and rigors', 'حمى مع قشعريرة ورجفة', 'General'],
@@ -258,7 +258,7 @@ const HISTORY_STATEMENTS = [
   ['Road traffic accident', 'حادث سير', 'HPI'], ['Sports injury', 'إصابة رياضية', 'HPI'],
 ];
 
-const CHRONIC_CONDITIONS = [
+export const CHRONIC_CONDITIONS = [
   ['hypertension', 'ارتفاع ضغط الدم'], ['type 2 diabetes mellitus', 'السكري من النوع الثاني'],
   ['type 1 diabetes mellitus', 'السكري من النوع الأول'], ['ischemic heart disease', 'مرض القلب الإقفاري'],
   ['heart failure', 'قصور القلب'], ['atrial fibrillation', 'الرجفان الأذيني'], ['asthma', 'الربو'],
@@ -327,7 +327,7 @@ export function buildHistory() {
     add(`Known case of ${c}`, `مريض معروف بـ${cAr}`, 'PMH');
     add(`Known case of ${c} on regular treatment`, `مريض معروف بـ${cAr} منتظم على العلاج`, 'PMH');
     add(`Known case of ${c}, poorly controlled`, `مريض معروف بـ${cAr} غير مسيطر عليه`, 'PMH');
-    add(`Family history of ${c}`, `قصة عائلية لـ${cAr}`, 'FHx');
+    add(`Family history of ${c}`, `قصة عائلية ${cAr.startsWith("ال") ? `لل${cAr.slice(2)}` : `لـ${cAr}`}`, 'FHx');
   }
   // Parent-reported pediatric history ("the mother/father reports …")
   const REPORTERS = [['mother', 'الأم'], ['father', 'الأب'], ['parents', 'الوالدان']];
