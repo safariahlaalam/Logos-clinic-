@@ -120,6 +120,8 @@ import { BillingPanel } from '@/components/finance/BillingPanel';
 import { ProfitInsightsPanel } from '@/components/finance/ProfitInsightsPanel';
 import { ExecutiveConsultantPanel } from '@/components/finance/ExecutiveConsultantPanel';
 import { MonitoringBell } from '@/components/monitoring/MonitoringBell';
+import { PillNav } from '@/components/ui/glass/PillNav';
+import { crossFade } from '@/lib/ui/transitions';
 import { ClinicOverviewPanel } from '@/components/overview/ClinicOverviewPanel';
 import { BenchmarkPanel } from '@/components/overview/BenchmarkPanel';
 import { VisitConflictDialog } from '@/components/clinical/VisitConflictDialog';
@@ -277,7 +279,9 @@ export function DoctorReceptionWorkspace() {
   const { notifyAppointmentChange, mutate: whatsappMutate } = useWhatsAppReminders(schedulableAppointments);
 
   const [roomMode, setRoomMode] = useState<RoomMode>('doctor');
-  const [section, setSection] = useState<WorkspaceSection>('workspace');
+  const [section, setSectionNow] = useState<WorkspaceSection>('workspace');
+  // Section changes cross-fade the content area; the sidebar pill glides on its own.
+  const setSection = useCallback((next: React.SetStateAction<WorkspaceSection>) => crossFade(() => setSectionNow(next)), []);
   // Doctors and admins start on the overview once per sign-in; reception starts on the queue.
   const overviewShownFor = useRef<string | null>(null);
   useEffect(() => {
@@ -1094,18 +1098,16 @@ export function DoctorReceptionWorkspace() {
         </div>
 
         {/* Navigation Links (Print Studio permanently removed; Anatomy strictly named Anatomical Models) */}
-        <nav className="space-y-1">
+        <PillNav className="space-y-1" aria-label={isAr ? 'الأقسام' : 'Sections'}>
           <button
             type="button"
             onClick={() => {
               setSection('overview');
               setMobileNavOpen(false);
             }}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-              section === 'overview'
-                ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-            }`}
+            data-nav-row
+            data-active={section === 'overview' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             data-testid="nav-overview"
           >
             <LayoutDashboard className="h-4 w-4 shrink-0" />
@@ -1117,11 +1119,9 @@ export function DoctorReceptionWorkspace() {
               setSection('workspace');
               setMobileNavOpen(false);
             }}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-              section === 'workspace'
-                ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-            }`}
+            data-nav-row
+            data-active={section === 'workspace' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
           >
             {roomMode === 'doctor' ? (
               <Stethoscope className="h-4 w-4 shrink-0" />
@@ -1141,7 +1141,7 @@ export function DoctorReceptionWorkspace() {
 
           {(canPersonalCalendar || canAppointments) && (
             <div className="space-y-1 pt-1" data-testid="nav-calendar-group">
-              <p className="px-3 pt-1 text-[10px] font-black uppercase tracking-wide text-[var(--clinic-secondary)]">{isAr ? 'التقويم' : 'Calendar'}</p>
+              <p className="micro-label px-3 pt-1">{isAr ? 'التقويم' : 'Calendar'}</p>
               {canPersonalCalendar && (
             <button
               type="button"
@@ -1150,11 +1150,9 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-testid="nav-my-calendar"
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'my_calendar'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'my_calendar' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <CalendarClock className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'تقويمي' : 'My Calendar'}</span>
@@ -1168,11 +1166,9 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-testid="nav-appointments-calendar"
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'appointments_calendar'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'appointments_calendar' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Calendar className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'مواعيد المرضى' : 'Patient Appointments'}</span>
@@ -1188,11 +1184,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('anatomical_models');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'anatomical_models'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'anatomical_models' ? 'true' : 'false'}
+            className="flex w-full items-center justify-between gap-2 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <span className="flex items-center gap-2.5">
                 <Box className="h-4 w-4 shrink-0" />
@@ -1213,11 +1207,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('pediatrics');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'pediatrics'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'pediatrics' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Baby className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'طب الأطفال: النمو والتطور' : 'Pediatrics: growth & development'}</span>
@@ -1231,11 +1223,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('whatsapp_automation');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'whatsapp_automation'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'whatsapp_automation' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <MessageSquare className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'مركز واتساب' : 'WhatsApp centre'}</span>
@@ -1249,11 +1239,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('billing');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'billing'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'billing' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Receipt className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'الفواتير والمدفوعات' : 'Billing & Payments'}</span>
@@ -1267,11 +1255,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('inventory');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'inventory'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'inventory' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Boxes className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'المخزون' : 'Inventory'}</span>
@@ -1285,11 +1271,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('recall');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'recall'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'recall' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <BellRing className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'استدعاء المرضى' : 'Patient recall'}</span>
@@ -1303,11 +1287,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('financial_overview');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'financial_overview' || section === 'profit_insights'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'financial_overview' || section === 'profit_insights' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <DollarSign className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'الأداء المالي والتوقعات' : 'Financial Performance & Forecasting'}</span>
@@ -1321,11 +1303,9 @@ export function DoctorReceptionWorkspace() {
                 setSection('import_legacy');
                 setMobileNavOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                section === 'import_legacy'
-                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-              }`}
+              data-nav-row
+            data-active={section === 'import_legacy' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <FileUp className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'استيراد من النظام القديم' : 'Import from old system'}</span>
@@ -1338,16 +1318,14 @@ export function DoctorReceptionWorkspace() {
               setSection('settings');
               setMobileNavOpen(false);
             }}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-              section === 'settings'
-                ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]'
-                : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
-            }`}
+            data-nav-row
+            data-active={section === 'settings' ? 'true' : 'false'}
+            className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
           >
             <Settings className="h-4 w-4 shrink-0" />
             <span>{isAr ? 'الإعدادات والصلاحيات' : 'Settings & Access'}</span>
           </button>
-        </nav>
+        </PillNav>
 
         {/* Doctor Sidebar Live Queue List (matches Doctor Room Reference) */}
         {roomMode === 'doctor' && (
@@ -1461,22 +1439,22 @@ export function DoctorReceptionWorkspace() {
     <VoiceInputProvider enabled={snapshot?.aiPreferences?.browserDictation === true} initialLang={isAr ? 'ar-IQ' : 'en-US'}>
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="flex min-h-screen bg-[var(--clinic-bg)] text-[var(--clinic-ink)]"
+      className="flex min-h-screen text-[var(--clinic-ink)]"
     >
       {canPersonalCalendar && <PersonalReminders isAr={isAr} />}
       {/* Desktop Left/Right Sidebar */}
-      <aside className="logos-sidebar no-print hidden w-[272px] shrink-0 border-e lg:block">
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
+      <aside className="no-print hidden w-[288px] shrink-0 lg:block">
+        <div className="logos-sidebar glass-sidebar">{sidebarContent}</div>
       </aside>
 
       {/* Mobile Drawer Sidebar */}
       {mobileNavOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
-          <div className="logos-sidebar relative z-10 h-full w-[280px] border-e shadow-2xl">
+          <div className="logos-sidebar glass-sheet relative z-10 m-3 h-[calc(100%-1.5rem)] w-[280px]">
             {sidebarContent}
           </div>
           <div
-            className="flex-1 bg-slate-950/60 backdrop-blur-xs"
+            className="glass-backdrop fixed inset-0"
             onClick={() => setMobileNavOpen(false)}
           />
         </div>
@@ -1485,7 +1463,7 @@ export function DoctorReceptionWorkspace() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Global Slim Status Bar (Mobile menu + Sync Status + Error Toast) */}
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--clinic-border)] bg-[var(--clinic-card)]/90 px-4 py-2.5 backdrop-blur-md">
+        <header className="logos-card no-print sticky top-3 z-30 mx-4 mt-3 flex items-center justify-between gap-3 px-4 py-2.5 lg:mx-5">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -1644,7 +1622,7 @@ export function DoctorReceptionWorkspace() {
         )}
 
         {/* MAIN WORKSPACE BODY */}
-        <main className="flex-1 p-4 lg:p-5">
+        <main className="glass-main flex-1 p-4 lg:p-5">
           <div className="mb-3 empty:hidden">
             <UsageAlertBanner isAr={isAr} onOpenUsage={section === 'settings' ? undefined : () => setSection('settings')} />
           </div>
