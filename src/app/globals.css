@@ -219,7 +219,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
+  /* :root keeps its theme colour cross-fade (a plain fade). */
+  *:not(:root),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
