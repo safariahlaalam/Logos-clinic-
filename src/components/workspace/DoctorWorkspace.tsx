@@ -7,6 +7,8 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeftRight,
+  Pin,
+  PinOff,
   Bell,
   BellRing,
   Boxes,
@@ -302,6 +304,24 @@ export function DoctorReceptionWorkspace() {
   }, []);
   const [panelStage, setPanelStage] = useState<ConsultationStageId>('hx');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  // Desktop sidebar: a slim icon rail that opens on hover, or pinned open.
+  const [railPinned, setRailPinned] = useState<boolean>(false);
+  useEffect(() => {
+    try {
+      setRailPinned(localStorage.getItem('logos_sidebar_pinned') === '1');
+    } catch {
+      // storage unavailable: stay a rail
+    }
+  }, []);
+  const toggleRailPinned = () =>
+    setRailPinned((p) => {
+      try {
+        localStorage.setItem('logos_sidebar_pinned', p ? '0' : '1');
+      } catch {
+        // ignore
+      }
+      return !p;
+    });
 
   // Selected patient in Doctor Room (preserved across room switches)
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
@@ -1054,6 +1074,7 @@ export function DoctorReceptionWorkspace() {
       <div className="space-y-5 overflow-y-auto">
         {/* Brand Header */}
         <div className="flex items-center justify-between gap-2">
+          <div data-rail-brand className="min-w-0">
           <LogosVisualIdentity
             size={38}
             showText
@@ -1065,6 +1086,17 @@ export function DoctorReceptionWorkspace() {
                 : 'LOGOS Clinic'
             }
           />
+          </div>
+          <button
+            type="button"
+            onClick={toggleRailPinned}
+            data-rail="hide"
+            className="hidden rounded-full p-1.5 text-[var(--text-faint)] transition hover:text-[var(--text-strong)] lg:inline-flex"
+            aria-label={railPinned ? (isAr ? 'إلغاء تثبيت القائمة' : 'Unpin sidebar') : isAr ? 'تثبيت القائمة' : 'Pin sidebar'}
+            aria-pressed={railPinned}
+          >
+            {railPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+          </button>
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
@@ -1076,7 +1108,7 @@ export function DoctorReceptionWorkspace() {
         </div>
 
         {/* Active Room & Role Pill */}
-        <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2.5">
+        <div data-rail="hide" className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2.5">
           <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--clinic-secondary)]">
             <span>{roomMode === 'doctor' ? (isAr ? 'غرفة الطبيب' : 'Doctor Room') : (isAr ? 'غرفة الاستقبال' : 'Reception Room')}</span>
             <button
@@ -1141,7 +1173,7 @@ export function DoctorReceptionWorkspace() {
 
           {(canPersonalCalendar || canAppointments) && (
             <div className="space-y-1 pt-1" data-testid="nav-calendar-group">
-              <p className="micro-label px-3 pt-1">{isAr ? 'التقويم' : 'Calendar'}</p>
+              <p data-rail="hide" className="micro-label px-3 pt-1">{isAr ? 'التقويم' : 'Calendar'}</p>
               {canPersonalCalendar && (
             <button
               type="button"
@@ -1329,7 +1361,7 @@ export function DoctorReceptionWorkspace() {
 
         {/* Doctor Sidebar Live Queue List (matches Doctor Room Reference) */}
         {roomMode === 'doctor' && (
-          <div className="pt-2">
+          <div data-rail="hide" className="pt-2">
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--clinic-muted)]">
                 {isAr ? 'الطابور الحي' : 'Live Queue'}
@@ -1396,8 +1428,8 @@ export function DoctorReceptionWorkspace() {
           }
           className="logos-btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm"
         >
-          <ArrowLeftRight className="h-4 w-4" />
-          <span>
+          <ArrowLeftRight className="h-4 w-4 shrink-0" />
+          <span data-rail="label">
             {roomMode === 'doctor'
               ? isAr
                 ? 'التبديل إلى غرفة الاستقبال'
@@ -1408,14 +1440,14 @@ export function DoctorReceptionWorkspace() {
           </span>
         </button>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div data-rail-grid className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={toggleTheme}
             className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-2.5 py-2 text-[11px] font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)]"
           >
             {darkMode ? <Sun className="h-3.5 w-3.5 text-[var(--alert-warning)]" /> : <Moon className="h-3.5 w-3.5 text-[var(--alert-info)]" />}
-            <span>{darkMode ? (isAr ? 'نهاري' : 'Light') : (isAr ? 'ليلي' : 'Dark')}</span>
+            <span data-rail="label">{darkMode ? (isAr ? 'نهاري' : 'Light') : (isAr ? 'ليلي' : 'Dark')}</span>
           </button>
           <button
             type="button"
@@ -1423,7 +1455,7 @@ export function DoctorReceptionWorkspace() {
             className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-2.5 py-2 text-[11px] font-bold text-[var(--clinic-ink)] transition hover:border-[var(--clinic-accent)]"
           >
             <Languages className="h-3.5 w-3.5 text-[var(--clinic-accent)]" />
-            <span>{isAr ? 'EN' : 'عربي'}</span>
+            <span data-rail="label">{isAr ? 'EN' : 'عربي'}</span>
           </button>
         </div>
       </div>
@@ -1443,7 +1475,7 @@ export function DoctorReceptionWorkspace() {
     >
       {canPersonalCalendar && <PersonalReminders isAr={isAr} />}
       {/* Desktop Left/Right Sidebar */}
-      <aside className="no-print hidden w-[288px] shrink-0 lg:block">
+      <aside className={`no-print relative z-40 hidden shrink-0 lg:block ${railPinned ? 'w-[288px]' : 'is-rail w-[92px]'}`}>
         <div className="logos-sidebar glass-sidebar">{sidebarContent}</div>
       </aside>
 
