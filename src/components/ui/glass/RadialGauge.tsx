@@ -34,7 +34,8 @@ export function RadialGauge({
   tone?: 'accent' | 'alert';
 }) {
   const id = useId().replace(/:/g, '');
-  const r = (size - stroke) / 2;
+  // Room around the arc for the dashed outer ring.
+  const r = (size - stroke) / 2 - 10;
   const c = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
   // Draw from empty on first display, then sweep between values.
@@ -56,6 +57,8 @@ export function RadialGauge({
               <stop offset="100%" stopColor={end} />
             </linearGradient>
           </defs>
+          <circle cx={size / 2} cy={size / 2} r={r + stroke / 2 + 7} fill="none" stroke="var(--text-faint)" strokeWidth={1} strokeDasharray="1.5 5" opacity={0.7} />
+          <circle cx={size / 2} cy={size / 2} r={r - stroke / 2 - 6} fill="none" stroke="var(--chart-track)" strokeWidth={1} />
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--chart-track)" strokeWidth={stroke} />
           <circle
             cx={size / 2}
