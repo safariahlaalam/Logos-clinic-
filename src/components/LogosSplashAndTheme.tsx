@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { LogosMark } from '@/components/brand/LogosMark';
 import {
   MEDICAL_THEME_PALETTE,
   MedicalThemeColorId,
@@ -165,57 +166,27 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
   return (
     <div
       dir={language === 'ar' ? 'rtl' : 'ltr'}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#020608] px-6 text-white transition-opacity duration-700 ${
-        phase === 'fadeout' ? 'pointer-events-none opacity-0' : 'opacity-100'
-      }`}
+      data-phase={phase}
+      className="logos-splash fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#030303] px-6 text-white"
     >
-      <div className="pointer-events-none absolute h-96 w-96 rounded-full bg-teal-400/15 blur-3xl" />
+      <div className="logos-splash__halo pointer-events-none absolute h-[28rem] w-[28rem] rounded-full" />
 
-      <div className="relative flex flex-col items-center">
-        <div
-          className={`transition-all duration-1000 ease-out ${
-            phase === 'logo' ? 'scale-110' : 'scale-100 -translate-y-2'
-          }`}
-        >
-          <img
-            src="/icon.svg"
-            alt="LOGOS Clinic"
-            width={116}
-            height={116}
-            className="h-[116px] w-[116px] rounded-[28px] shadow-[0_0_45px_rgba(45,212,191,0.32)]"
-          />
-        </div>
+      <div className="logos-splash__stage relative flex flex-col items-center">
+        <LogosMark size={148} animated className="logos-splash__mark" />
 
-        {/* Smooth title unfolding starting at 5 seconds */}
-        <div
-          className={`overflow-hidden transition-all duration-1000 ease-out ${
-            isUnfolded
-              ? 'mt-6 max-h-40 translate-y-0 opacity-100'
-              : 'mt-0 max-h-0 translate-y-4 opacity-0'
-          }`}
-        >
-          <h1
-            className={`text-center text-3xl font-bold uppercase text-teal-50 drop-shadow-[0_0_14px_rgba(94,234,212,0.4)] transition-all duration-1000 ${
-              isUnfolded ? 'tracking-[0.18em]' : 'tracking-[0.4em]'
-            }`}
-          >
-            LOGOS <span className="text-teal-300">CLINIC</span>
+        <div className={`logos-splash__title ${isUnfolded ? 'is-open' : ''}`}>
+          <h1 className="text-center text-[26px] font-medium uppercase tracking-[0.32em] text-white">
+            LOGOS <span className="text-white/60">CLINIC</span>
           </h1>
-          <div className="mt-2.5 space-y-0.5 text-center">
-            <p className="text-xs font-semibold tracking-widest text-teal-300/90">
-              From LOGOS
-            </p>
-            <p className="text-[11px] font-medium tracking-wider text-slate-400">
-              LOGOS Software Services
-            </p>
-          </div>
+          <p className="mt-2 text-center text-[11px] font-medium tracking-[0.24em] text-white/45">
+            LOGOS SOFTWARE SERVICES
+          </p>
         </div>
       </div>
 
-      {/* Progress Indicator */}
-      <div className="mt-10 h-1 w-52 overflow-hidden rounded-full bg-slate-800/90">
+      <div className="mt-12 h-px w-44 overflow-hidden rounded-full bg-white/10">
         <div
-          className="h-full bg-gradient-to-r from-teal-400 to-cyan-300 transition-all ease-linear"
+          className="h-full bg-white/80 transition-[width] ease-linear"
           style={{
             width: phase === 'logo' ? '55%' : phase === 'unfold' ? '94%' : '100%',
             transitionDuration: phase === 'logo' ? '5000ms' : '3600ms',
@@ -229,7 +200,7 @@ export function LogosSplashScreen({ language = 'ar' }: { language?: 'ar' | 'en' 
           sessionStorage.setItem('logos_splash_completed', '1');
           setPhase('done');
         }}
-        className="mt-6 rounded-full border border-teal-400/20 bg-white/5 px-4 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-teal-400/50 hover:text-white"
+        className="mt-6 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-[11px] font-medium text-white/60 transition hover:border-white/40 hover:text-white"
       >
         {language === 'ar' ? 'تخطي' : 'Skip'}
       </button>
