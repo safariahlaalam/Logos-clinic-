@@ -83,7 +83,7 @@ const STATUS_BADGE: Record<
   queued: {
     ar: 'بالانتظار',
     en: 'Queued',
-    cls: 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
+    cls: 'bg-slate-500/15 text-[var(--clinic-secondary)]',
   },
   sent: {
     ar: 'تم الإرسال',
@@ -650,7 +650,7 @@ export function WhatsAppReminderCenter({
                       className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                         rule.enabled
                           ? 'bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
-                          : 'bg-slate-500/15 text-slate-500'
+                          : 'bg-slate-500/15 text-[var(--clinic-muted)]'
                       }`}
                     >
                       {rule.enabled

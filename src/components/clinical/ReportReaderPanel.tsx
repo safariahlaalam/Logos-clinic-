@@ -187,7 +187,7 @@ export function ReportReaderPanel({ isAr, patientId, today, onAddLab, onClose }:
               {file.name}
             </div>
             {file.kind === 'pdf' ? (
-              <iframe src={file.url} title={isAr ? 'التقرير الأصلي' : 'Original report'} className="h-[460px] w-full bg-white" />
+              <iframe src={file.url} title={isAr ? 'التقرير الأصلي' : 'Original report'} className="h-[460px] w-full bg-[var(--clinic-card)]" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={file.url} alt={isAr ? 'صورة التقرير الأصلي' : 'Original report photo'} className="max-h-[460px] w-full object-contain" />

@@ -121,7 +121,7 @@ export function SpacerExplainer({ isAr }: SpacerExplainerProps) {
             <div className="text-[var(--clinic-secondary)]">{isAr ? 'يبقى في الفم والبلعوم' : 'stay in mouth/throat'}</div>
           </div>
           <div className="rounded-lg bg-slate-500/10 p-2">
-            <div className="text-lg font-black text-slate-700 dark:text-slate-300" dir="ltr">{withSpacer ? `~${spacerCount}/10` : '—'}</div>
+            <div className="text-lg font-black text-[var(--clinic-secondary)]" dir="ltr">{withSpacer ? `~${spacerCount}/10` : '—'}</div>
             <div className="text-[var(--clinic-secondary)]">{isAr ? 'يبقى على جدار الفاصل' : 'stay on spacer walls'}</div>
           </div>
         </div>

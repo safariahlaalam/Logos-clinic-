@@ -78,7 +78,7 @@ export function LogosVisualIdentity({
         <div className="mt-2.5 flex flex-col leading-tight" dir="ltr">
           <span
             className={`font-latin text-base font-extrabold tracking-wider ${
-              darkText ? 'text-slate-900 dark:text-white' : 'text-white'
+              darkText ? 'text-[var(--clinic-ink)]' : 'text-white'
             }`}
           >
             logos clinic
@@ -86,7 +86,7 @@ export function LogosVisualIdentity({
           <span
             className={`mt-0.5 font-latin text-[11px] font-medium tracking-wide ${
               darkText
-                ? 'text-slate-500 dark:text-slate-400'
+                ? 'text-[var(--clinic-muted)]'
                 : 'text-slate-300/85'
             }`}
           >

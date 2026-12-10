@@ -1027,7 +1027,7 @@ export function DoctorReceptionWorkspace() {
       case 'no_show':
         return 'bg-[var(--alert-danger-soft)] text-[var(--alert-critical)] border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)]';
       default:
-        return 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30';
+        return 'bg-slate-500/15 text-[var(--clinic-secondary)] border-slate-500/30';
     }
   };
 

@@ -93,9 +93,9 @@ export function ReferralSheetModal({
 
   return (
     <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-3">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-l from-indigo-700 to-indigo-900 px-5 py-3.5 text-white">
+        <div className="flex items-center justify-between border-b border-[var(--clinic-border)] bg-gradient-to-l from-indigo-700 to-indigo-900 px-5 py-3.5 text-white">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
               <Send className="h-5 w-5" />
@@ -121,7 +121,7 @@ export function ReferralSheetModal({
           {/* بيانات الطبيب المحوّل إليه */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 flex items-center gap-1 text-xs font-bold text-slate-700">
+              <label className="mb-1 flex items-center gap-1 text-xs font-bold text-[var(--clinic-secondary)]">
                 <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
                 <span>اسم الطبيب المحوَّل إليه</span>
               </label>
@@ -130,12 +130,12 @@ export function ReferralSheetModal({
                 value={referredToDoctorName}
                 onChange={(e) => handleDoctorNameChange(e.target.value)}
                 placeholder="مثلاً: د. أحمد الكبيسي"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs font-semibold text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">
+              <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
                 اختصاص الطبيب المحوَّل إليه
               </label>
               <input
@@ -144,7 +144,7 @@ export function ReferralSheetModal({
                 value={referredToSpecialty}
                 onChange={(e) => setReferredToSpecialty(e.target.value)}
                 placeholder="اختر أو اكتب الاختصاص..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
               />
               <datalist id="referral-specialties-list">
                 {allSpecialtyNames.map((name) => (
@@ -154,8 +154,8 @@ export function ReferralSheetModal({
             </div>
 
             <div>
-              <label className="mb-1 flex items-center gap-1 text-xs font-bold text-slate-700">
-                <Building2 className="h-3.5 w-3.5 text-slate-400" />
+              <label className="mb-1 flex items-center gap-1 text-xs font-bold text-[var(--clinic-secondary)]">
+                <Building2 className="h-3.5 w-3.5 text-[var(--clinic-muted)]" />
                 <span>المستشفى / العيادة (اختياري)</span>
               </label>
               <input
@@ -163,27 +163,27 @@ export function ReferralSheetModal({
                 value={referredToHospitalOrClinic}
                 onChange={(e) => setReferredToHospitalOrClinic(e.target.value)}
                 placeholder="مثل: مستشفى بعقوبة التعليمي / مجمع..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
               />
             </div>
           </div>
 
           {/* التحية الافتتاحية المخصصة */}
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
               التحية الافتتاحية للزميل المحوَّل إليه (قابلة للتعديل الحر)
             </label>
             <textarea
               rows={2}
               value={openingGreeting}
               onChange={(e) => setOpeningGreeting(e.target.value)}
-              className="w-full rounded-xl border border-indigo-200 bg-indigo-50/30 p-3 text-xs font-semibold leading-relaxed text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-indigo-200 bg-indigo-50/30 p-3 text-xs font-semibold leading-relaxed text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
             />
           </div>
 
           {/* تفاصيل الحالة المرضية */}
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
               تفاصيل الحالة المرضية والفحوصات (Clinical Summary)
             </label>
             <textarea
@@ -191,7 +191,7 @@ export function ReferralSheetModal({
               value={clinicalSummary}
               onChange={(e) => setClinicalSummary(e.target.value)}
               placeholder="ملخص الشكوى، الفحص السريري، التشخيص، وما تم إجراؤه..."
-              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-800 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-3 text-xs leading-relaxed text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
             />
           </div>
 
@@ -205,17 +205,17 @@ export function ReferralSheetModal({
               value={reasonForReferral}
               onChange={(e) => setReasonForReferral(e.target.value)}
               placeholder="اكتب هنا سبب التحويل بوضوح (مثل: لإجراء قسطرة قلبية تشخيصية / للتقييم الجراحي / لإجراء ناظور المعدة...)"
-              className="w-full rounded-xl border border-amber-300 bg-amber-50/30 p-3 text-xs font-semibold leading-relaxed text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-amber-300 bg-amber-50/30 p-3 text-xs font-semibold leading-relaxed text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
             />
           </div>
         </div>
 
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-4 py-2 text-xs font-semibold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]"
           >
             إلغاء
           </button>

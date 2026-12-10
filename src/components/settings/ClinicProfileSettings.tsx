@@ -211,7 +211,7 @@ export function ClinicProfileSettings(props: Props) {
       <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-[var(--clinic-secondary)]">
         <Icon className="h-3.5 w-3.5" /> {T(ar, en)}
       </div>
-      <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-[var(--clinic-border)] bg-white">
+      <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-[var(--clinic-border)] bg-[var(--clinic-card)]">
         {draft[k] ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={draft[k]} alt="" className="max-h-full max-w-full object-contain" />
@@ -221,7 +221,7 @@ export function ClinicProfileSettings(props: Props) {
       </div>
       {canManage && (
         <div className="mt-2 flex gap-2">
-          <label className="flex-1 cursor-pointer rounded-lg border border-[var(--clinic-border)] bg-white px-2 py-1 text-center text-[11px] font-bold text-[var(--clinic-ink)]">
+          <label className="flex-1 cursor-pointer rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2 py-1 text-center text-[11px] font-bold text-[var(--clinic-ink)]">
             {T('اختيار صورة', 'Choose image')}
             <input
               type="file"
@@ -234,7 +234,7 @@ export function ClinicProfileSettings(props: Props) {
             />
           </label>
           {draft[k] && (
-            <button type="button" onClick={() => setImage(k, undefined)} className="rounded-lg border border-[var(--clinic-border)] bg-white px-2 text-[var(--alert-critical)]" aria-label={T('حذف الصورة', 'Remove image')}>
+            <button type="button" onClick={() => setImage(k, undefined)} className="rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2 text-[var(--alert-critical)]" aria-label={T('حذف الصورة', 'Remove image')}>
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           )}
@@ -259,7 +259,7 @@ export function ClinicProfileSettings(props: Props) {
         </p>
 
         {/* Live preview */}
-        <div className="mt-4 rounded-xl border border-[var(--clinic-border)] bg-white p-4">
+        <div className="mt-4 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-4">
           {draft.showHeaderOnPrint ? (
             <div className="flex items-start justify-between border-b-2 pb-2" style={{ borderColor: brand }}>
               <div className="flex items-start gap-3">
@@ -269,13 +269,13 @@ export function ClinicProfileSettings(props: Props) {
                 )}
                 <div>
                   <div className="text-sm font-black" style={{ color: brand }}>{isAr ? names.ar : names.en}</div>
-                  {previewDoctor && <div className="text-xs font-bold text-slate-800">{previewDoctor}</div>}
+                  {previewDoctor && <div className="text-xs font-bold text-[var(--clinic-ink)]">{previewDoctor}</div>}
                   {(previewTitle || draft.licenseNumber) && (
-                    <div className="text-[10px] text-slate-600">
+                    <div className="text-[10px] text-[var(--clinic-secondary)]">
                       {[previewTitle, draft.licenseNumber ? `${T('رقم الإجازة', 'Licence')}: ${draft.licenseNumber}` : ''].filter(Boolean).join(' • ')}
                     </div>
                   )}
-                  {(previewAddress || draft.phone) && <div className="text-[10px] text-slate-500">{[previewAddress, draft.phone].filter(Boolean).join(' • ')}</div>}
+                  {(previewAddress || draft.phone) && <div className="text-[10px] text-[var(--clinic-muted)]">{[previewAddress, draft.phone].filter(Boolean).join(' • ')}</div>}
                 </div>
               </div>
               <div className="rounded-md px-2 py-0.5 text-[10px] font-extrabold" style={{ color: brand, backgroundColor: `${brand}14` }}>
@@ -283,11 +283,11 @@ export function ClinicProfileSettings(props: Props) {
               </div>
             </div>
           ) : (
-            <div className="flex h-14 items-center justify-center border-b-2 border-dashed border-slate-300 text-[10px] text-slate-400">
+            <div className="flex h-14 items-center justify-center border-b-2 border-dashed border-[var(--clinic-border)] text-[10px] text-[var(--clinic-muted)]">
               {T('مساحة فارغة لورق الترويسة المطبوع مسبقاً', 'Blank space for pre-printed letterhead paper')}
             </div>
           )}
-          <div className="mt-3 flex items-end justify-between text-[10px] text-slate-500">
+          <div className="mt-3 flex items-end justify-between text-[10px] text-[var(--clinic-muted)]">
             <span>{(isAr ? draft.footerNoteAr : draft.footerNoteEn || draft.footerNoteAr) || ''}</span>
             <span className="relative flex h-12 w-28 items-end justify-center border-b border-slate-400">
               {draft.stampDataUrl && (

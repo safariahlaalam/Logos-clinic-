@@ -457,30 +457,30 @@ export function PediatricVisualStudio({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#A7C4BC]/70 bg-[#FFFFFF] shadow-2xs">
+    <div className="overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--clinic-border-strong)_70%,transparent)] bg-[var(--clinic-card)] shadow-2xs">
       {/* Studio Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-[#F7F9F8] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F766E]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)]">
             <Baby className="h-5 w-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-xs font-extrabold text-[#1F2933]">
+              <h3 className="text-xs font-extrabold text-[var(--clinic-ink)]">
                 استوديو التثقيف البصري للأطفال والأهل (Pediatric Visual Education Studio)
               </h3>
-              <span className="rounded-full bg-[#E6F4F1] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]">
+              <span className="rounded-full bg-[var(--clinic-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--clinic-accent)]">
                 Interactive Parent Counseling
               </span>
             </div>
-            <p className="text-[11px] text-[#667085]">
+            <p className="text-[11px] text-[var(--clinic-secondary)]">
               تبسيط التشريح الوظيفي، التطور العصبي، وخطة الإماهة والحرارة للأهل أثناء المعاينة
             </p>
           </div>
         </div>
 
         {/* Pediatric Age Stage Switcher */}
-        <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px]">
+        <div className="flex rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-0.5 text-[11px]">
           {(
             [
               { id: 'infant', label: 'رضّع (0–12 شهر)' },
@@ -494,8 +494,8 @@ export function PediatricVisualStudio({
               onClick={() => setAgeStage(st.id)}
               className={`rounded-lg px-2.5 py-1 font-bold transition ${
                 ageStage === st.id
-                  ? 'bg-[#0F766E] text-white'
-                  : 'text-[#667085] hover:bg-slate-50 hover:text-[#1F2933]'
+                  ? 'bg-[var(--clinic-accent)] text-white'
+                  : 'text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-ink)]'
               }`}
             >
               {st.label}
@@ -505,7 +505,7 @@ export function PediatricVisualStudio({
       </div>
 
       {/* Studio Navigation Sub-Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-white px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--clinic-border)] bg-[var(--clinic-card)] px-4 py-2">
         {[
           {
             id: 'organ_explorer' as PediatricStudioTab,
@@ -537,8 +537,8 @@ export function PediatricVisualStudio({
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                 isActive
-                  ? 'bg-[#E6F4F1] text-[#0F766E] ring-1 ring-[#0F766E]/30'
-                  : 'bg-[#F7F9F8] text-[#667085] hover:text-[#1F2933]'
+                  ? 'bg-[var(--clinic-accent-soft)] text-[var(--clinic-accent)] ring-1 ring-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)]'
+                  : 'bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)] hover:text-[var(--clinic-ink)]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -583,8 +583,8 @@ export function PediatricVisualStudio({
                   onClick={() => handleSelectSystem(sys.id)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                     active
-                      ? 'border-[#0F766E] bg-[#0F766E] text-white'
-                      : 'border-slate-200 bg-[#F7F9F8] text-[#1F2933] hover:border-[#A7C4BC]'
+                      ? 'border-[var(--clinic-accent)] bg-[var(--clinic-accent)] text-white'
+                      : 'border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-ink)] hover:border-[var(--clinic-border-strong)]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -596,12 +596,12 @@ export function PediatricVisualStudio({
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Interactive Pediatric Vector Illustration Viewport */}
-            <div className="relative flex flex-col items-center justify-between rounded-2xl border border-slate-200/90 bg-[#F7F9F8] p-3 lg:col-span-5">
+            <div className="relative flex flex-col items-center justify-between rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3 lg:col-span-5">
               <div className="w-full text-right">
-                <span className="text-[11px] font-extrabold text-[#1F2933]">
+                <span className="text-[11px] font-extrabold text-[var(--clinic-ink)]">
                   {currentSystem.titleAr}
                 </span>
-                <p className="text-[10px] text-[#667085]">{currentSystem.subtitleAr}</p>
+                <p className="text-[10px] text-[var(--clinic-secondary)]">{currentSystem.subtitleAr}</p>
               </div>
 
               {/* Clean Medical Vector Silhouette with Interactive Hotspots */}
@@ -816,8 +816,8 @@ export function PediatricVisualStudio({
                     onClick={() => setSelectedHotspotId(spot.id)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                       spot.id === selectedHotspot.id
-                        ? 'bg-[#0F766E] text-white shadow-2xs'
-                        : 'bg-white text-[#1F2933] ring-1 ring-slate-200 hover:bg-[#E6F4F1]'
+                        ? 'bg-[var(--clinic-accent)] text-white shadow-2xs'
+                        : 'bg-[var(--clinic-card)] text-[var(--clinic-ink)] ring-1 ring-slate-200 hover:bg-[var(--clinic-accent-soft)]'
                     }`}
                   >
                     <span className="font-black">{index + 1}.</span>
@@ -828,40 +828,40 @@ export function PediatricVisualStudio({
             </div>
 
             {/* Parent-Friendly Explanation & Red Flags Card */}
-            <div className="flex flex-col justify-between space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 lg:col-span-7">
+            <div className="flex flex-col justify-between space-y-3 rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-4 lg:col-span-7">
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--clinic-border)] pb-2">
                   <div>
-                    <h4 className="text-sm font-extrabold text-[#1F2933]">
+                    <h4 className="text-sm font-extrabold text-[var(--clinic-ink)]">
                       {selectedHotspot.titleAr}
                     </h4>
-                    <span className="text-[11px] text-[#667085]" dir="ltr">
+                    <span className="text-[11px] text-[var(--clinic-secondary)]" dir="ltr">
                       {selectedHotspot.titleEn}
                     </span>
                   </div>
-                  <span className="rounded-lg bg-[#E6F4F1] px-2.5 py-1 text-[10px] font-bold text-[#0F766E]">
+                  <span className="rounded-lg bg-[var(--clinic-accent-soft)] px-2.5 py-1 text-[10px] font-bold text-[var(--clinic-accent)]">
                     مادة تثقيف للأهل
                   </span>
                 </div>
 
                 {/* Pediatric Anatomical Difference */}
-                <div className="rounded-xl border border-[#A7C4BC]/50 bg-[#F7F9F8] p-3">
-                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-extrabold text-[#0F766E]">
+                <div className="rounded-xl border border-[color-mix(in_srgb,var(--clinic-border-strong)_50%,transparent)] bg-[var(--clinic-subtle)] p-3">
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--clinic-accent)]">
                     <Info className="h-3.5 w-3.5" />
                     <span>لماذا يختلف هذا العضو عند الأطفال؟</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#1F2933]">
+                  <p className="text-xs leading-relaxed text-[var(--clinic-ink)]">
                     {selectedHotspot.anatomyDifferenceAr}
                   </p>
                 </div>
 
                 {/* Simplified Parent Explanation */}
                 <div>
-                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-extrabold text-[#1F2933]">
-                    <BookOpen className="h-3.5 w-3.5 text-[#0F766E]" />
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--clinic-ink)]">
+                    <BookOpen className="h-3.5 w-3.5 text-[var(--clinic-accent)]" />
                     <span>الشرح المبسط للأهل:</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#667085]">
+                  <p className="text-xs leading-relaxed text-[var(--clinic-secondary)]">
                     {selectedHotspot.parentExplanationAr}
                   </p>
                 </div>
@@ -869,11 +869,11 @@ export function PediatricVisualStudio({
                 {/* Home Care & Red Flags 2-Column */}
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-3">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-[#067647]">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--alert-success)]">
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>إرشادات العناية المنزلية:</span>
                     </div>
-                    <ul className="space-y-1 text-[11px] leading-relaxed text-[#1F2933]">
+                    <ul className="space-y-1 text-[11px] leading-relaxed text-[var(--clinic-ink)]">
                       {selectedHotspot.homeCareTipsAr.map((tip, i) => (
                         <li key={i}>• {tip}</li>
                       ))}
@@ -881,11 +881,11 @@ export function PediatricVisualStudio({
                   </div>
 
                   <div className="rounded-xl border border-rose-200/80 bg-rose-50/60 p-3">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-[#B42318]">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--alert-critical)]">
                       <ShieldAlert className="h-3.5 w-3.5" />
                       <span>علامات الخطر (مراجعة فورية):</span>
                     </div>
-                    <ul className="space-y-1 text-[11px] leading-relaxed text-[#7A271A]">
+                    <ul className="space-y-1 text-[11px] leading-relaxed text-[var(--alert-critical)]">
                       {selectedHotspot.redFlagsAr.map((flag, i) => (
                         <li key={i}>• {flag}</li>
                       ))}
@@ -895,11 +895,11 @@ export function PediatricVisualStudio({
               </div>
 
               {onAppendCounselingNote && (
-                <div className="flex justify-end border-t border-slate-100 pt-2.5">
+                <div className="flex justify-end border-t border-[var(--clinic-border)] pt-2.5">
                   <button
                     type="button"
                     onClick={handleAttachToAdvice}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#0D655E]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--clinic-accent)] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[var(--clinic-accent-hover)]"
                   >
                     {counselingAttached ? (
                       <>
@@ -934,15 +934,15 @@ export function PediatricVisualStudio({
                   onClick={() => setSelectedMilestoneId(mg.id)}
                   className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                     mg.id === currentMilestone.id
-                      ? 'bg-[#0F766E] text-white'
-                      : 'border border-slate-200 bg-[#F7F9F8] text-[#1F2933] hover:bg-[#E6F4F1]'
+                      ? 'bg-[var(--clinic-accent)] text-white'
+                      : 'border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-ink)] hover:bg-[var(--clinic-accent-soft)]'
                   }`}
                 >
                   {mg.labelAr}
                 </button>
               ))}
             </div>
-            <span className="text-[11px] text-[#667085]">
+            <span className="text-[11px] text-[var(--clinic-secondary)]">
               انقر على المهارة لتأكيد اكتسابها أثناء الفحص
             </span>
           </div>
@@ -953,34 +953,34 @@ export function PediatricVisualStudio({
                 key: 'grossMotor',
                 title: 'الحركي الكبير (Gross Motor)',
                 items: currentMilestone.grossMotor,
-                badgeColor: 'bg-[#0F766E]',
+                badgeColor: 'bg-[var(--clinic-accent)]',
               },
               {
                 key: 'fineMotor',
                 title: 'الحركي الدقيق (Fine Motor)',
                 items: currentMilestone.fineMotor,
-                badgeColor: 'bg-[#0284C7]',
+                badgeColor: 'bg-[var(--alert-info)]',
               },
               {
                 key: 'language',
                 title: 'اللغة والتواصل (Speech & Language)',
                 items: currentMilestone.language,
-                badgeColor: 'bg-[#067647]',
+                badgeColor: 'bg-[var(--alert-success)]',
               },
               {
                 key: 'social',
                 title: 'التفاعل الاجتماعي والإدراكي (Social & Cognitive)',
                 items: currentMilestone.social,
-                badgeColor: 'bg-[#B45309]',
+                badgeColor: 'bg-[var(--alert-warning)]',
               },
             ].map((domain) => (
               <div
                 key={domain.key}
-                className="rounded-2xl border border-slate-200 bg-[#F7F9F8] p-3.5"
+                className="rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3.5"
               >
                 <div className="mb-2 flex items-center gap-2">
                   <span className={`h-2.5 w-2.5 rounded-full ${domain.badgeColor}`} />
-                  <h4 className="text-xs font-extrabold text-[#1F2933]">{domain.title}</h4>
+                  <h4 className="text-xs font-extrabold text-[var(--clinic-ink)]">{domain.title}</h4>
                 </div>
                 <div className="space-y-1.5">
                   {domain.items.map((item, idx) => {
@@ -998,8 +998,8 @@ export function PediatricVisualStudio({
                         }
                         className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-right text-xs transition ${
                           isChecked
-                            ? 'border-[#067647]/40 bg-emerald-50 font-bold text-[#067647]'
-                            : 'border-slate-200/80 bg-white text-[#1F2933] hover:border-[#0F766E]'
+                            ? 'border-[color-mix(in_srgb,var(--alert-success)_40%,transparent)] bg-emerald-50 font-bold text-[var(--alert-success)]'
+                            : 'border-[var(--clinic-border)] bg-[var(--clinic-card)] text-[var(--clinic-ink)] hover:border-[var(--clinic-accent)]'
                         }`}
                       >
                         <span>{item}</span>
@@ -1015,7 +1015,7 @@ export function PediatricVisualStudio({
           </div>
 
           <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-3.5">
-            <div className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-[#B42318]">
+            <div className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-[var(--alert-critical)]">
               <AlertTriangle className="h-4 w-4" />
               <span>
                 علامات الإنذار التطوري لعمر {currentMilestone.labelAr} (تستوجب التقييم المبكر):
@@ -1025,7 +1025,7 @@ export function PediatricVisualStudio({
               {currentMilestone.redFlags.map((rf, i) => (
                 <span
                   key={i}
-                  className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#7A271A]"
+                  className="rounded-lg border border-rose-200 bg-[var(--clinic-card)] px-2.5 py-1 text-[11px] font-semibold text-[var(--alert-critical)]"
                 >
                   • {rf}
                 </span>
@@ -1046,19 +1046,19 @@ export function PediatricVisualStudio({
                 id: 'plan_a' as const,
                 title: 'الخطة (أ): لا يوجد جفاف',
                 desc: 'الطفل نشيط، يشرب جيداً، والعيون واللسان رطبان',
-                tone: 'border-emerald-300 bg-emerald-50/60 text-[#067647]',
+                tone: 'border-emerald-300 bg-emerald-50/60 text-[var(--alert-success)]',
               },
               {
                 id: 'plan_b' as const,
                 title: 'الخطة (ب): جفاف خفيف إلى متوسط',
                 desc: 'عطش واضح، قلق أو تململ، جفاف خفيف بالفم وقلة الدموع',
-                tone: 'border-amber-300 bg-amber-50/70 text-[#B45309]',
+                tone: 'border-amber-300 bg-amber-50/70 text-[var(--alert-warning)]',
               },
               {
                 id: 'plan_c' as const,
                 title: 'الخطة (ج): جفاف شديد (طوارئ)',
                 desc: 'خمول شديد، عجز عن الشرب، غور العينين، برودة الأطراف',
-                tone: 'border-rose-300 bg-rose-50/80 text-[#B42318]',
+                tone: 'border-rose-300 bg-rose-50/80 text-[var(--alert-critical)]',
               },
             ].map((plan) => (
               <button
@@ -1068,7 +1068,7 @@ export function PediatricVisualStudio({
                 className={`rounded-2xl border p-3.5 text-right transition ${
                   dehydrationLevel === plan.id
                     ? `${plan.tone} ring-2 ring-offset-1`
-                    : 'border-slate-200 bg-[#F7F9F8] text-[#1F2933] hover:bg-white'
+                    : 'border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-ink)] hover:bg-[var(--clinic-card)]'
                 }`}
               >
                 <div className="text-xs font-extrabold">{plan.title}</div>
@@ -1078,26 +1078,26 @@ export function PediatricVisualStudio({
           </div>
 
           {/* Calculated Visual Dosing Guide for Parents */}
-          <div className="rounded-2xl border border-[#A7C4BC] bg-[#E6F4F1]/50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A7C4BC]/50 pb-2.5">
+          <div className="rounded-2xl border border-[var(--clinic-border-strong)] bg-[color-mix(in_srgb,var(--clinic-accent-soft)_50%,transparent)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--clinic-border-strong)_50%,transparent)] pb-2.5">
               <div className="flex items-center gap-2">
-                <Droplets className="h-5 w-5 text-[#0F766E]" />
-                <span className="text-xs font-extrabold text-[#1F2933]">
+                <Droplets className="h-5 w-5 text-[var(--clinic-accent)]" />
+                <span className="text-xs font-extrabold text-[var(--clinic-ink)]">
                   الجرعة البصرية لمحلول الإماهة الفموية (ORS) لوزن ({safeWeight} كغم):
                 </span>
               </div>
-              <span className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F766E]">
+              <span className="rounded-lg bg-[var(--clinic-card)] px-2.5 py-1 text-[11px] font-bold text-[var(--clinic-accent)]">
                 بروتوكول منظمة الصحة العالمية WHO
               </span>
             </div>
 
             {dehydrationLevel === 'plan_a' && (
-              <div className="mt-3 space-y-2 text-xs text-[#1F2933]">
-                <p className="font-bold text-[#067647]">
+              <div className="mt-3 space-y-2 text-xs text-[var(--clinic-ink)]">
+                <p className="font-bold text-[var(--alert-success)]">
                   • التعويض الوقائي في المنزل: أعطِ الطفل ({orsCalculation.planAPerStoolMl}) من
                   محلول الإماهة الفموية بعد كل مرة إسهال أو قيء.
                 </p>
-                <p className="text-[#667085]">
+                <p className="text-[var(--clinic-secondary)]">
                   • استمر في الرضاعة الطبيعية أو الحليب المعتاد دون تخفيف، وقدّم وجبات صغيرة
                   متكررة.
                 </p>
@@ -1106,38 +1106,38 @@ export function PediatricVisualStudio({
 
             {dehydrationLevel === 'plan_b' && (
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-xl bg-white p-3 shadow-2xs">
-                  <div className="text-[10px] font-bold text-[#667085]">
+                <div className="rounded-xl bg-[var(--clinic-card)] p-3 shadow-2xs">
+                  <div className="text-[10px] font-bold text-[var(--clinic-secondary)]">
                     الكمية الإجمالية خلال أول 4 ساعات
                   </div>
-                  <div className="mt-1 text-lg font-black text-[#0F766E]">
+                  <div className="mt-1 text-lg font-black text-[var(--clinic-accent)]">
                     {orsCalculation.planBTotalMl} مل (mL)
                   </div>
-                  <div className="text-[11px] text-[#667085]">
+                  <div className="text-[11px] text-[var(--clinic-secondary)]">
                     (حوالي {(orsCalculation.planBTotalMl / 240).toFixed(1)} كوب معياري)
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-white p-3 shadow-2xs">
-                  <div className="text-[10px] font-bold text-[#667085]">
+                <div className="rounded-xl bg-[var(--clinic-card)] p-3 shadow-2xs">
+                  <div className="text-[10px] font-bold text-[var(--clinic-secondary)]">
                     الجرعة كل 10 دقائق
                   </div>
-                  <div className="mt-1 text-lg font-black text-[#0284C7]">
+                  <div className="mt-1 text-lg font-black text-[var(--alert-info)]">
                     {orsCalculation.planBPer10MinMl} مل
                   </div>
-                  <div className="text-[11px] text-[#667085]">
+                  <div className="text-[11px] text-[var(--clinic-secondary)]">
                     (≈ {orsCalculation.planBTeaspoonsPer10Min} ملاعق صغيرة / سرنجة فموية)
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-white p-3 shadow-2xs">
-                  <div className="text-[10px] font-bold text-[#667085]">
+                <div className="rounded-xl bg-[var(--clinic-card)] p-3 shadow-2xs">
+                  <div className="text-[10px] font-bold text-[var(--clinic-secondary)]">
                     في حال حدوث قيء
                   </div>
-                  <div className="mt-1 text-xs font-extrabold text-[#B45309]">
+                  <div className="mt-1 text-xs font-extrabold text-[var(--alert-warning)]">
                     توقّف 10 دقائق ثم أعد الإعطاء ببطء
                   </div>
-                  <div className="text-[11px] text-[#667085]">
+                  <div className="text-[11px] text-[var(--clinic-secondary)]">
                     ملعقة صغيرة واحدة كل دقيقتين
                   </div>
                 </div>
@@ -1145,7 +1145,7 @@ export function PediatricVisualStudio({
             )}
 
             {dehydrationLevel === 'plan_c' && (
-              <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-bold text-[#B42318]">
+              <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-bold text-[var(--alert-critical)]">
                 <Flame className="h-5 w-5 shrink-0" />
                 <span>
                   حالة جفاف شديد تستوجب التحويل الفوري إلى المستشفى لبدء الإماهة الوريدية (IV
@@ -1163,8 +1163,8 @@ export function PediatricVisualStudio({
       {activeTab === 'parent_card' && (
         <div className="space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-[#1F2933]">
-              <Sparkles className="h-4 w-4 text-[#0F766E]" />
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--clinic-ink)]">
+              <Sparkles className="h-4 w-4 text-[var(--clinic-accent)]" />
               <span>بطاقة التثقيف الجاهزة للطباعة أو الإرسال للأهل:</span>
             </div>
 
@@ -1172,11 +1172,11 @@ export function PediatricVisualStudio({
               <button
                 type="button"
                 onClick={handleCopyParentSummary}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-1.5 text-xs font-bold text-[#1F2933] hover:bg-slate-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-1.5 text-xs font-bold text-[var(--clinic-ink)] hover:bg-[var(--clinic-subtle)]"
               >
                 {copiedSummary ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-[#067647]" />
+                    <Check className="h-3.5 w-3.5 text-[var(--alert-success)]" />
                     <span>تم النسخ</span>
                   </>
                 ) : (
@@ -1191,7 +1191,7 @@ export function PediatricVisualStudio({
                 <button
                   type="button"
                   onClick={handleAttachToAdvice}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0D655E]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--clinic-accent)] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--clinic-accent-hover)]"
                 >
                   <FilePlus2 className="h-3.5 w-3.5" />
                   <span>
@@ -1202,7 +1202,7 @@ export function PediatricVisualStudio({
             </div>
           </div>
 
-          <pre className="whitespace-pre-wrap rounded-2xl border border-slate-200 bg-[#F7F9F8] p-4 font-sans text-xs leading-relaxed text-[#1F2933]">
+          <pre className="whitespace-pre-wrap rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-4 font-sans text-xs leading-relaxed text-[var(--clinic-ink)]">
             {compiledParentSummary}
           </pre>
         </div>

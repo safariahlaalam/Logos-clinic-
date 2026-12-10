@@ -314,7 +314,7 @@ export function MyCalendar(props: MyCalendarProps) {
           <span className="rounded-full px-2 py-0.5" style={{ background: GOOGLE_STYLE.bg, color: GOOGLE_STYLE.ink }}>
             Google
           </span>
-          <span className="rounded-full border border-dashed border-slate-400 px-2 py-0.5 text-slate-500">{T('لا يمنع الحجز', 'Does not block bookings')}</span>
+          <span className="rounded-full border border-dashed border-slate-400 px-2 py-0.5 text-[var(--clinic-muted)]">{T('لا يمنع الحجز', 'Does not block bookings')}</span>
         </div>
         {(message || error) && (
           <div className={`flex items-center justify-between rounded-xl px-3 py-1.5 text-xs ${error ? 'bg-red-50 text-red-700' : 'bg-[var(--clinic-subtle)] text-[var(--clinic-ink)]'}`} role="status">

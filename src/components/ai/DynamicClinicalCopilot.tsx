@@ -253,7 +253,7 @@ const ROBOT_STATUS_META: Record<
   sleeping: {
     ar: 'وضع السكون',
     en: 'Resting',
-    badgeCls: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+    badgeCls: 'bg-slate-500/15 text-[var(--clinic-secondary)] border-slate-500/30',
   },
   waking: {
     ar: 'يستيقظ...',
@@ -754,7 +754,7 @@ export function DynamicClinicalCopilot({
         <Sparkles className="h-4 w-4"/>
         <span>{isAr ? 'مساعد LOGOS الذكي' : 'LOGOS AI Copilot'}</span>
         {liveSafetyGate.overallStatus === 'BLOCK' && (
-          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-[var(--alert-critical)]">
+          <span className="rounded-full bg-[var(--clinic-card)] px-2 py-0.5 text-[10px] text-[var(--alert-critical)]">
             BLOCK
           </span>
         )}

@@ -355,7 +355,7 @@ export function PatientAppointmentsCalendar(props: PatientAppointmentsCalendarPr
               </button>
             );
           })}
-          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-slate-600" style={{ background: 'repeating-linear-gradient(135deg,#94a3b855 0,#94a3b855 4px,transparent 4px,transparent 8px)' }}>
+          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-[var(--clinic-secondary)]" style={{ background: 'repeating-linear-gradient(135deg,#94a3b855 0,#94a3b855 4px,transparent 4px,transparent 8px)' }}>
             {T('الطبيب غير متاح', 'Doctor unavailable')}
           </span>
         </div>

@@ -165,12 +165,12 @@ export function AestheticBeforeAfterPanel({
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-[var(--clinic-ink)]">
               {specialtyId === 'dentistry'
                 ? 'إجراءات الأسنان والليزر التجميلي ومعرض (قبل وبعد)'
                 : 'قسم الليزر والحقن والتجميل ومعرض (قبل وبعد)'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--clinic-muted)]">
               مخصص حصرياً لطب الأسنان، الجلدية، والجراحة التجميلية مع قوالب الأجهزة والمواد المعتمدة في العراق
             </p>
           </div>
@@ -178,9 +178,9 @@ export function AestheticBeforeAfterPanel({
       </div>
 
       {/* 1. إضافة إجراء / جلسة ليزر / حقن مع إكمال تلقائي فوري */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+      <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-3.5">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-slate-800">نوع الإجراء:</span>
+          <span className="text-xs font-bold text-[var(--clinic-ink)]">نوع الإجراء:</span>
           {[
             { id: 'laser', label: 'ليزر (Laser)', icon: Zap },
             { id: 'injection', label: 'حقن / فيلر / بوتوكس', icon: Syringe },
@@ -197,7 +197,7 @@ export function AestheticBeforeAfterPanel({
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   procCategory === cat.id
                     ? 'bg-purple-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    : 'bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -218,7 +218,7 @@ export function AestheticBeforeAfterPanel({
           />
 
           <label className="block">
-            <span className="mb-1 block text-xs font-bold text-slate-700">
+            <span className="mb-1 block text-xs font-bold text-[var(--clinic-secondary)]">
               الجهاز أو المادة المستخدمة (Device / Brand)
             </span>
             <input
@@ -226,60 +226,60 @@ export function AestheticBeforeAfterPanel({
               value={deviceOrMaterial}
               onChange={(e) => setDeviceOrMaterial(e.target.value)}
               placeholder="مثل: Candela GentleMax Pro, Juvederm Volift, Straumann..."
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs text-[var(--clinic-ink)] focus:border-indigo-600 focus:outline-none"
             />
           </label>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">المنطقة / السن</label>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--clinic-secondary)]">المنطقة / السن</label>
             <input
               type="text"
               value={targetArea}
               onChange={(e) => setTargetArea(e.target.value)}
               placeholder="Full Face / #11-#21"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">الجرعة / الباراميتر</label>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--clinic-secondary)]">الجرعة / الباراميتر</label>
             <input
               type="text"
               value={parameters}
               onChange={(e) => setParameters(e.target.value)}
               placeholder="14 J/cm² أو 1.0 ml"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">رقم الجلسة</label>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--clinic-secondary)]">رقم الجلسة</label>
             <input
               type="number"
               min={1}
               value={sessionNumber}
               onChange={(e) => setSessionNumber(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">إجمالي الجلسات</label>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--clinic-secondary)]">إجمالي الجلسات</label>
             <input
               type="number"
               min={1}
               value={totalSessions}
               onChange={(e) => setTotalSessions(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-600">أجور الإجراء (دينار)</label>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--clinic-secondary)]">أجور الإجراء (دينار)</label>
             <input
               type="number"
               value={fee}
               onChange={(e) => setFee(e.target.value)}
               placeholder="150000"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs focus:border-purple-600 focus:outline-none"
             />
           </div>
         </div>
@@ -306,15 +306,15 @@ export function AestheticBeforeAfterPanel({
 
         {/* قائمة الإجراءات المضافة */}
         {procedures.length > 0 && (
-          <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3">
+          <div className="mt-3 space-y-1.5 border-t border-[var(--clinic-border)] pt-3">
             {procedures.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                className="flex items-center justify-between rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs"
               >
                 <div>
-                  <span className="font-bold text-slate-900">{p.name}</span>
-                  <span className="mr-2 text-slate-500">
+                  <span className="font-bold text-[var(--clinic-ink)]">{p.name}</span>
+                  <span className="mr-2 text-[var(--clinic-muted)]">
                     {[p.deviceOrMaterial, p.targetArea, p.parameters].filter(Boolean).join(' • ')}
                   </span>
                   {p.sessionNumber && (
@@ -343,14 +343,14 @@ export function AestheticBeforeAfterPanel({
 
       {/* 2. متتبع الجلسات (Session Tracker) */}
       {sessionTrackers.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <h4 className="mb-2 text-xs font-bold text-slate-800">متتبع الجلسات العلاجية والتجميلية</h4>
+        <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-3.5">
+          <h4 className="mb-2 text-xs font-bold text-[var(--clinic-ink)]">متتبع الجلسات العلاجية والتجميلية</h4>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {sessionTrackers.map((st, i) => {
               const pct = Math.min(100, Math.round((st.currentSession / Math.max(1, st.totalSessions)) * 100));
               return (
                 <div key={i} className="rounded-lg border border-purple-100 bg-purple-50/40 p-2.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                  <div className="flex items-center justify-between text-xs font-bold text-[var(--clinic-ink)]">
                     <span>{st.packageName}</span>
                     <span className="text-purple-700">
                       {st.currentSession} / {st.totalSessions}
@@ -367,13 +367,13 @@ export function AestheticBeforeAfterPanel({
       )}
 
       {/* 3. معرض صور الحالات (قبل وبعد) — حصري لهذه الاختصاصات الثلاثة */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+      <div className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-3.5">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Camera className="h-4 w-4 text-purple-600" />
-            <h4 className="text-xs font-bold text-slate-900">معرض صور الحالات (قبل وبعد — Before & After)</h4>
+            <h4 className="text-xs font-bold text-[var(--clinic-ink)]">معرض صور الحالات (قبل وبعد — Before & After)</h4>
           </div>
-          <span className="text-[11px] text-slate-400">مقارنة تفاعلية بالسحب</span>
+          <span className="text-[11px] text-[var(--clinic-muted)]">مقارنة تفاعلية بالسحب</span>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -382,11 +382,11 @@ export function AestheticBeforeAfterPanel({
             value={photoTitle}
             onChange={(e) => setPhotoTitle(e.target.value)}
             placeholder="عنوان الحالة (مثل: تبييض ليزر / فيلر شفاه / فراكشنال)"
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            className="rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-xs"
           />
 
-          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-            <ImageIcon className="h-4 w-4 text-slate-500" />
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-semibold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)]">
+            <ImageIcon className="h-4 w-4 text-[var(--clinic-muted)]" />
             <span>{beforePreview ? 'تم اختيار صورة (قبل) ✓' : 'رفع صورة (قبل)'}</span>
             <input
               type="file"
@@ -415,7 +415,7 @@ export function AestheticBeforeAfterPanel({
               value={photoNotes}
               onChange={(e) => setPhotoNotes(e.target.value)}
               placeholder="ملاحظات الإضاءة أو الزاوية أو الجلسة..."
-              className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+              className="flex-1 rounded-xl border border-[var(--clinic-border)] px-3 py-1.5 text-xs"
             />
             <button
               type="button"
@@ -455,7 +455,7 @@ export function AestheticBeforeAfterPanel({
                 />
               </div>
               <div
-                className="absolute inset-y-0 w-0.5 bg-white shadow-lg"
+                className="absolute inset-y-0 w-0.5 bg-[var(--clinic-card)] shadow-lg"
                 style={{ left: `${compareSlider}%` }}
               />
               <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[10px] font-bold">
@@ -467,7 +467,7 @@ export function AestheticBeforeAfterPanel({
             </div>
 
             <div className="mx-auto flex max-w-md items-center gap-2 pt-1">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--clinic-muted)]" />
               <input
                 type="range"
                 min={0}
