@@ -4,10 +4,34 @@
 
 import { flushSync } from 'react-dom';
 
-type StartViewTransition = (cb: () => void) => { finished: Promise<void> };
+interface ViewTransitionHandle {
+  ready: Promise<void>;
+  finished: Promise<void>;
+  updateCallbackDone: Promise<void>;
+}
+type StartViewTransition = (cb: () => void) => ViewTransitionHandle;
+
+/** A skipped transition (hidden tab, a newer one) rejects its promises: that is not an error. */
+function quiet(t: ViewTransitionHandle): ViewTransitionHandle {
+  for (const p of [t.ready, t.finished, t.updateCallbackDone]) p.catch(() => undefined);
+  return t;
+}
+
+// True while a transition's update runs, so a state change it triggers (for
+// example the section change behind a dive-in) does not start a second one.
+let updating = false;
+const run = (update: () => void) => {
+  updating = true;
+  try {
+    flushSync(update);
+  } finally {
+    updating = false;
+  }
+};
 
 function starter(): StartViewTransition | null {
-  if (typeof document === 'undefined') return null;
+  if (updating) return null;
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return null;
   const start = (document as Document & { startViewTransition?: StartViewTransition }).startViewTransition;
   return typeof start === 'function' ? start.bind(document) : null;
 }
@@ -16,7 +40,7 @@ function starter(): StartViewTransition | null {
 export function crossFade(update: () => void): void {
   const start = starter();
   if (!start) return update();
-  start(() => flushSync(update));
+  quiet(start(() => run(update)));
 }
 
 /**
@@ -29,12 +53,12 @@ export function diveIn(from: HTMLElement | null, update: () => void): void {
   const root = document.documentElement;
   from.style.viewTransitionName = 'logos-dive';
   root.classList.add('is-diving');
-  const t = start(() => {
+  const t = quiet(start(() => {
     from.style.viewTransitionName = '';
-    flushSync(update);
+    run(update);
     document.querySelector<HTMLElement>('[data-dive-target]')?.style.setProperty('view-transition-name', 'logos-dive');
-  });
-  t.finished.finally(() => {
+  }));
+  void t.finished.catch(() => undefined).finally(() => {
     root.classList.remove('is-diving');
     document.querySelector<HTMLElement>('[data-dive-target]')?.style.removeProperty('view-transition-name');
   });

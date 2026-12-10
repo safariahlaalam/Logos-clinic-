@@ -35,11 +35,14 @@ export function PillNav({
     }
     const r = root.getBoundingClientRect();
     const a = active.getBoundingClientRect();
-    const x = a.left - r.left + root.scrollLeft;
-    const y = a.top - r.top + root.scrollTop;
+    // Offsets are from the padding box, so the group's own border is taken off.
+    const bx = root.clientLeft;
+    const by = root.clientTop;
+    const x = a.left - r.left - bx + root.scrollLeft;
+    const y = a.top - r.top - by + root.scrollTop;
     // The pill is anchored at inline-start; in RTL that is the right edge.
     const rtl = getComputedStyle(root).direction === 'rtl';
-    const inlineOffset = rtl ? -(r.right - a.right - root.scrollLeft) : x;
+    const inlineOffset = rtl ? -(r.right - a.right - bx - root.scrollLeft) : x;
     if (!placed.current) {
       // First placement: appear in place without gliding from the corner.
       pill.style.transition = 'none';
