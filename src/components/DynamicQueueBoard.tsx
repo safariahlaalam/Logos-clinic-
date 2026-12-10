@@ -304,7 +304,7 @@ export default function DynamicQueueBoard({
       );
     }
     return (
-      <span className="inline-flex items-center rounded-full bg-[#236B58]/15 px-2.5 py-0.5 text-xs font-medium text-[#236B58] dark:text-[var(--alert-success)]">
+      <span className="inline-flex items-center rounded-full bg-[color-mix(in_srgb,var(--clinic-accent)_15%,transparent)] px-2.5 py-0.5 text-xs font-medium text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
         كشف جديد
       </span>
     );
@@ -335,11 +335,11 @@ export default function DynamicQueueBoard({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#1E2422]">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[var(--clinic-subtle)]">
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <p className="text-xs text-slate-500 dark:text-slate-400">داخل غرفة الفحص</p>
-            <p className="text-sm font-bold text-[#236B58] dark:text-[var(--alert-success)]">
+            <p className="text-sm font-bold text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
               {inProgressPatient
                 ? `#${inProgressPatient.ticketNumber} — ${inProgressPatient.patientName}`
                 : 'الغرفة جاهزة للمراجع التالي'}
@@ -364,7 +364,7 @@ export default function DynamicQueueBoard({
             type="button"
             onClick={handleRunAutomationSweep}
             disabled={isSyncing}
-            className="rounded-xl border border-[#236B58]/30 bg-[#236B58]/10 px-3.5 py-2 text-xs font-semibold text-[#236B58] transition hover:bg-[#236B58]/20 dark:text-[var(--alert-success)]"
+            className="rounded-xl border border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_10%,transparent)] px-3.5 py-2 text-xs font-semibold text-[var(--clinic-accent)] transition hover:bg-[color-mix(in_srgb,var(--clinic-accent)_20%,transparent)] dark:text-[var(--alert-success)]"
           >
             🔄 فحص التذكيرات والاستبدال الآن
           </button>
@@ -388,7 +388,7 @@ export default function DynamicQueueBoard({
           <button
             type="button"
             onClick={() => setShowSettingsModal(true)}
-            className="rounded-xl bg-[#236B58] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1b5445]"
+            className="rounded-xl bg-[var(--clinic-accent)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[var(--clinic-accent-hover)]"
           >
             ⚙️ إعدادات واتساب والطابور
           </button>
@@ -396,7 +396,7 @@ export default function DynamicQueueBoard({
       </div>
 
       {statusBanner && (
-        <div className="flex items-center justify-between rounded-xl border border-[#236B58]/30 bg-[#236B58]/10 px-4 py-2.5 text-xs font-medium text-[#236B58] dark:text-[var(--alert-success)]">
+        <div className="flex items-center justify-between rounded-xl border border-[color-mix(in_srgb,var(--clinic-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent)_10%,transparent)] px-4 py-2.5 text-xs font-medium text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
           <span>{statusBanner}</span>
           <button type="button" onClick={() => setStatusBanner(null)} className="opacity-70 hover:opacity-100">
             ✕
@@ -406,7 +406,7 @@ export default function DynamicQueueBoard({
 
       <form
         onSubmit={handleQuickAdd}
-        className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#1E2422]"
+        className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[var(--clinic-subtle)]"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
@@ -414,9 +414,9 @@ export default function DynamicQueueBoard({
           </h3>
           <div className="flex items-center gap-2 text-xs">
             <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              الرقم الأساسي القادم: <strong className="text-[#236B58] dark:text-[var(--alert-success)]">#{nextTicketPreview}</strong>
+              الرقم الأساسي القادم: <strong className="text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">#{nextTicketPreview}</strong>
             </span>
-            <span className="rounded-lg bg-[#236B58]/10 px-2.5 py-1 font-semibold text-[#236B58] dark:text-[var(--alert-success)]">
+            <span className="rounded-lg bg-[color-mix(in_srgb,var(--clinic-accent)_10%,transparent)] px-2.5 py-1 font-semibold text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
               الدخول التقديري: {nextTimePreview}
             </span>
           </div>
@@ -433,10 +433,10 @@ export default function DynamicQueueBoard({
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
               placeholder="مثال: علي حسين محمد"
-              className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-[#236B58] focus:bg-white dark:border-slate-700 dark:bg-[#161B19] dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-[var(--clinic-accent)] focus:bg-white dark:border-slate-700 dark:bg-[var(--clinic-card)] dark:text-white"
             />
             {matchedKnown.length > 0 && (
-              <div className="absolute z-20 mt-1 w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-[#1E2422]">
+              <div className="absolute z-20 mt-1 w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-[var(--clinic-subtle)]">
                 {matchedKnown.map((p, idx) => (
                   <button
                     key={idx}
@@ -466,7 +466,7 @@ export default function DynamicQueueBoard({
               value={patientPhone}
               onChange={(e) => setPatientPhone(e.target.value)}
               placeholder="0770 000 0000"
-              className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3.5 py-2.5 text-left text-sm text-slate-900 outline-none transition focus:border-[#236B58] focus:bg-white dark:border-slate-700 dark:bg-[#161B19] dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3.5 py-2.5 text-left text-sm text-slate-900 outline-none transition focus:border-[var(--clinic-accent)] focus:bg-white dark:border-slate-700 dark:bg-[var(--clinic-card)] dark:text-white"
             />
           </div>
 
@@ -489,8 +489,8 @@ export default function DynamicQueueBoard({
                   onClick={() => setVisitType(opt.id)}
                   className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
                     visitType === opt.id
-                      ? 'bg-[#236B58] text-white shadow-sm'
-                      : 'bg-[#F4F7F5] text-slate-600 hover:bg-slate-200/70 dark:bg-[#161B19] dark:text-slate-300'
+                      ? 'bg-[var(--clinic-accent)] text-white shadow-sm'
+                      : 'bg-[var(--clinic-subtle)] text-slate-600 hover:bg-slate-200/70 dark:bg-[var(--clinic-card)] dark:text-slate-300'
                   }`}
                 >
                   {opt.label}
@@ -502,7 +502,7 @@ export default function DynamicQueueBoard({
           <div className="flex items-end md:col-span-2">
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#236B58] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#1b5445]"
+              className="w-full rounded-xl bg-[var(--clinic-accent)] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[var(--clinic-accent-hover)]"
             >
               + تثبيت الدور
             </button>
@@ -525,8 +525,8 @@ export default function DynamicQueueBoard({
                 onClick={() => setLane(tab.id as typeof lane)}
                 className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   lane === tab.id
-                    ? 'bg-[#236B58] text-white shadow-sm'
-                    : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-[#1E2422] dark:text-slate-300'
+                    ? 'bg-[var(--clinic-accent)] text-white shadow-sm'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-[var(--clinic-subtle)] dark:text-slate-300'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -546,21 +546,21 @@ export default function DynamicQueueBoard({
           <div className="space-y-2.5">
             {lane === 'active' &&
               (activeList.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#1E2422]/60">
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[color-mix(in_srgb,var(--clinic-subtle)_60%,transparent)]">
                   لا يوجد مراجعون في الطابور حالياً. يمكن الحجز من النموذج أعلاه أو عبر واتساب العيادة مباشرة.
                 </div>
               ) : (
                 activeList.map((item, idx) => (
                   <div
                     key={item.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-[#1E2422] ${
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-[var(--clinic-subtle)] ${
                       idx === 0
-                        ? 'border-[#236B58]/50 ring-1 ring-[#236B58]/20'
+                        ? 'border-[color-mix(in_srgb,var(--clinic-accent)_50%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--clinic-accent)_20%,transparent)]'
                         : 'border-slate-200/80 dark:border-slate-800'
                     }`}
                   >
                     <div className="flex items-center gap-3.5">
-                      <div className="flex h-12 w-12 flex-col items-center justify-center rounded-xl bg-[#236B58]/10 text-[#236B58] dark:text-[var(--alert-success)]">
+                      <div className="flex h-12 w-12 flex-col items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--clinic-accent)_10%,transparent)] text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
                         <span className="text-[10px] font-medium">دور</span>
                         <span className="text-base font-extrabold">#{item.ticketNumber}</span>
                       </div>
@@ -576,7 +576,7 @@ export default function DynamicQueueBoard({
                         <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                           {item.patientPhone && <span dir="ltr">{item.patientPhone}</span>}
                           <span>•</span>
-                          <span className="font-semibold text-[#236B58] dark:text-[var(--alert-success)]">
+                          <span className="font-semibold text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
                             الدخول التقديري: {item.expectedTimeFormatted}
                           </span>
                           <span>({item.estimatedWaitMinutes} دقيقة)</span>
@@ -614,7 +614,7 @@ export default function DynamicQueueBoard({
                       <button
                         type="button"
                         onClick={() => onCallPatientIntoRoom(item)}
-                        className="rounded-lg bg-[#236B58] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[#1b5445]"
+                        className="rounded-lg bg-[var(--clinic-accent)] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[var(--clinic-accent-hover)]"
                       >
                         🩺 إدخال للطبيب
                       </button>
@@ -643,14 +643,14 @@ export default function DynamicQueueBoard({
 
             {lane === 'labs' &&
               (labsList.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#1E2422]/60">
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[color-mix(in_srgb,var(--clinic-subtle)_60%,transparent)]">
                   لا يوجد مراجعون في المختبر حالياً. عند إرسال مراجع من غرفة الفحص لإجراء تحاليل سيظهر هنا ليعود بدون كشفية ثانية.
                 </div>
               ) : (
                 labsList.map((item) => (
                   <div
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-white p-4 shadow-sm dark:bg-[#1E2422]"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-white p-4 shadow-sm dark:bg-[var(--clinic-subtle)]"
                   >
                     <div>
                       <div className="flex items-center gap-2">
@@ -680,7 +680,7 @@ export default function DynamicQueueBoard({
                       <button
                         type="button"
                         onClick={() => onCallPatientIntoRoom(item)}
-                        className="rounded-xl bg-[#236B58] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#1b5445]"
+                        className="rounded-xl bg-[var(--clinic-accent)] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[var(--clinic-accent-hover)]"
                       >
                         🩺 إدخال مباشر للغرفة
                       </button>
@@ -691,14 +691,14 @@ export default function DynamicQueueBoard({
 
             {lane === 'waitlist' &&
               (waitlistItems.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#1E2422]/60">
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[color-mix(in_srgb,var(--clinic-subtle)_60%,transparent)]">
                   قائمة الانتظار السريعة فارغة. عندما يعتذر أو يتأخر أي مراجع يتلقى أول شخص هنا عرضاً آلياً على واتساب.
                 </div>
               ) : (
                 waitlistItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#1E2422]"
+                    className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[var(--clinic-subtle)]"
                   >
                     <div>
                       <span className="ml-2 rounded-md bg-purple-500/15 px-2 py-0.5 text-xs font-bold text-purple-700 dark:text-purple-300">
@@ -721,7 +721,7 @@ export default function DynamicQueueBoard({
                           )
                         )
                       }
-                      className="rounded-xl bg-[#236B58] px-3.5 py-1.5 text-xs font-bold text-white"
+                      className="rounded-xl bg-[var(--clinic-accent)] px-3.5 py-1.5 text-xs font-bold text-white"
                     >
                       تثبيت في الطابور الآن
                     </button>
@@ -731,14 +731,14 @@ export default function DynamicQueueBoard({
 
             {lane === 'latecomers' &&
               (latecomersList.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#1E2422]/60">
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[color-mix(in_srgb,var(--clinic-subtle)_60%,transparent)]">
                   لا يوجد مراجعون في قائمة المتأخرين المرنة.
                 </div>
               ) : (
                 latecomersList.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#1E2422]"
+                    className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[var(--clinic-subtle)]"
                   >
                     <div>
                       <span className="ml-2 font-bold text-slate-500">#{item.ticketNumber}</span>
@@ -757,7 +757,7 @@ export default function DynamicQueueBoard({
                           )
                         )
                       }
-                      className="rounded-xl bg-[#236B58] px-3.5 py-1.5 text-xs font-bold text-white"
+                      className="rounded-xl bg-[var(--clinic-accent)] px-3.5 py-1.5 text-xs font-bold text-white"
                     >
                       حضر الآن • إعادة إدراج
                     </button>
@@ -768,9 +768,9 @@ export default function DynamicQueueBoard({
         </div>
 
         {showBotDrawer && (
-          <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#1E2422] lg:col-span-4">
+          <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[var(--clinic-subtle)] lg:col-span-4">
             <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-              <span className="text-xs font-bold text-[#236B58] dark:text-[var(--alert-success)]">
+              <span className="text-xs font-bold text-[var(--clinic-accent)] dark:text-[var(--alert-success)]">
                 🤖 محاكي واتساب التفاعلي
               </span>
               <input
@@ -782,14 +782,14 @@ export default function DynamicQueueBoard({
               />
             </div>
 
-            <div className="mb-3 h-72 space-y-2 overflow-y-auto rounded-xl bg-[#F4F7F5] p-3 dark:bg-[#161B19]">
+            <div className="mb-3 h-72 space-y-2 overflow-y-auto rounded-xl bg-[var(--clinic-subtle)] p-3 dark:bg-[var(--clinic-card)]">
               {simChatLog.map((m, i) => (
                 <div
                   key={i}
                   className={`max-w-[88%] whitespace-pre-line rounded-xl px-3 py-2 text-xs leading-relaxed ${
                     m.sender === 'patient'
-                      ? 'mr-auto bg-[#236B58] text-white'
-                      : 'ml-auto border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-[#1E2422] dark:text-slate-100'
+                      ? 'mr-auto bg-[var(--clinic-accent)] text-white'
+                      : 'ml-auto border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-[var(--clinic-subtle)] dark:text-slate-100'
                   }`}
                 >
                   {m.text}
@@ -803,11 +803,11 @@ export default function DynamicQueueBoard({
                 value={simInput}
                 onChange={(e) => setSimInput(e.target.value)}
                 placeholder="اكتب رسالة كمراجع (مرحبا / 1 / دوري)..."
-                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[#236B58] dark:border-slate-700 dark:bg-slate-900"
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-[var(--clinic-accent)] dark:border-slate-700 dark:bg-slate-900"
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#236B58] px-3 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[var(--clinic-accent)] px-3 py-2 text-xs font-bold text-white"
               >
                 إرسال
               </button>
@@ -817,7 +817,7 @@ export default function DynamicQueueBoard({
       </div>
 
       {outboundFeed.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#1E2422]">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[var(--clinic-subtle)]">
           <div className="mb-2 flex items-center justify-between">
             <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">
               صندوق رسائل واتساب الصادرة ({outboundFeed.length}) — إرسال آلي / مباشر بضغطة واحدة
@@ -834,7 +834,7 @@ export default function DynamicQueueBoard({
             {outboundFeed.map((msg, i) => (
               <div
                 key={i}
-                className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-[#F4F7F5] p-3 dark:border-slate-800 dark:bg-[#161B19]"
+                className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-[var(--clinic-subtle)] p-3 dark:border-slate-800 dark:bg-[var(--clinic-card)]"
               >
                 <div className="text-xs">
                   <p className="font-bold text-slate-800 dark:text-slate-100">
@@ -846,7 +846,7 @@ export default function DynamicQueueBoard({
                   href={msg.waMeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="shrink-0 rounded-lg bg-[#236B58] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1b5445]"
+                  className="shrink-0 rounded-lg bg-[var(--clinic-accent)] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--clinic-accent-hover)]"
                 >
                   فتح واتساب ↗
                 </a>
@@ -858,7 +858,7 @@ export default function DynamicQueueBoard({
 
       {showSettingsModal && (
         <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#1E2422]">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[var(--clinic-subtle)]">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 إعدادات بوت واتساب والطابور الديناميكي
@@ -881,7 +881,7 @@ export default function DynamicQueueBoard({
                   type="text"
                   value={settings.clinicName}
                   onChange={(e) => onUpdateSettings({ ...settings, clinicName: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 />
               </div>
 
@@ -894,7 +894,7 @@ export default function DynamicQueueBoard({
                   dir="ltr"
                   value={settings.whatsappNumber}
                   onChange={(e) => onUpdateSettings({ ...settings, whatsappNumber: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-left text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-left text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 />
               </div>
 
@@ -908,7 +908,7 @@ export default function DynamicQueueBoard({
                   value={settings.phoneNumberId}
                   onChange={(e) => onUpdateSettings({ ...settings, phoneNumberId: e.target.value })}
                   placeholder="لتوجيه الرسائل للعيادة الصحيحة"
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-left text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-left text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 />
               </div>
 
@@ -920,7 +920,7 @@ export default function DynamicQueueBoard({
                   type="time"
                   value={settings.workStartTime}
                   onChange={(e) => onUpdateSettings({ ...settings, workStartTime: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 />
               </div>
 
@@ -936,7 +936,7 @@ export default function DynamicQueueBoard({
                       reminderLeadMinutes: Number(e.target.value) as 120 | 180 | 240,
                     })
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 >
                   <option value={120}>قبل الموعد بساعتين (2 ساعة)</option>
                   <option value={180}>قبل الموعد بـ 3 ساعات (افتراضي)</option>
@@ -959,7 +959,7 @@ export default function DynamicQueueBoard({
                       avgConsultMinutes: Math.max(5, Number(e.target.value) || 10),
                     })
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 />
               </div>
 
@@ -978,7 +978,7 @@ export default function DynamicQueueBoard({
                       confirmationGraceMinutes: Math.max(15, Number(e.target.value) || 40),
                     })
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                 />
               </div>
 
@@ -990,7 +990,7 @@ export default function DynamicQueueBoard({
                   onChange={(e) =>
                     onUpdateSettings({ ...settings, autoReplacementEnabled: e.target.checked })
                   }
-                  className="h-4 w-4 accent-[#236B58]"
+                  className="h-4 w-4 accent-[var(--clinic-accent)]"
                 />
                 <label
                   htmlFor="auto-replace-toggle"
@@ -1017,7 +1017,7 @@ export default function DynamicQueueBoard({
                   setShowSettingsModal(false);
                   setStatusBanner('تم حفظ إعدادات بوت واتساب والطابور الديناميكي ومزامنتها.');
                 }}
-                className="rounded-xl bg-[#236B58] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1b5445]"
+                className="rounded-xl bg-[var(--clinic-accent)] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[var(--clinic-accent-hover)]"
               >
                 حفظ ومزامنة الإعدادات
               </button>
@@ -1028,7 +1028,7 @@ export default function DynamicQueueBoard({
 
       {showPostponeModal && (
         <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#1E2422]">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[var(--clinic-subtle)]">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 إشعار جماعي عبر واتساب (تأخير طارئ / تأجيل اليوم)
@@ -1048,8 +1048,8 @@ export default function DynamicQueueBoard({
                 onClick={() => setPostponeMode('delay-shift')}
                 className={`rounded-xl p-3 text-xs font-bold transition ${
                   postponeMode === 'delay-shift'
-                    ? 'bg-[#236B58] text-white'
-                    : 'bg-[#F4F7F5] text-slate-700 dark:bg-[#161B19] dark:text-slate-300'
+                    ? 'bg-[var(--clinic-accent)] text-white'
+                    : 'bg-[var(--clinic-subtle)] text-slate-700 dark:bg-[var(--clinic-card)] dark:text-slate-300'
                 }`}
               >
                 ⏱️ إزاحة مواعيد اليوم (+دقائق)
@@ -1060,7 +1060,7 @@ export default function DynamicQueueBoard({
                 className={`rounded-xl p-3 text-xs font-bold transition ${
                   postponeMode === 'postpone-day'
                     ? 'bg-amber-600 text-white'
-                    : 'bg-[#F4F7F5] text-slate-700 dark:bg-[#161B19] dark:text-slate-300'
+                    : 'bg-[var(--clinic-subtle)] text-slate-700 dark:bg-[var(--clinic-card)] dark:text-slate-300'
                 }`}
               >
                 📅 تأجيل مواعيد اليوم ليوم آخر
@@ -1080,7 +1080,7 @@ export default function DynamicQueueBoard({
                       onClick={() => setShiftMinutes(mins)}
                       className={`flex-1 rounded-xl py-2 text-xs font-bold ${
                         shiftMinutes === mins
-                          ? 'bg-[#236B58] text-white'
+                          ? 'bg-[var(--clinic-accent)] text-white'
                           : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
@@ -1100,7 +1100,7 @@ export default function DynamicQueueBoard({
                     value={newDayLabel}
                     onChange={(e) => setNewDayLabel(e.target.value)}
                     placeholder="مثال: غداً الثلاثاء بنفس أوقاتكم"
-                    className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                    className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                   />
                 </div>
                 <div>
@@ -1112,7 +1112,7 @@ export default function DynamicQueueBoard({
                     value={postponeReason}
                     onChange={(e) => setPostponeReason(e.target.value)}
                     placeholder="مثال: عملية طارئة في المستشفى"
-                    className="w-full rounded-xl border border-slate-200 bg-[#F4F7F5] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#161B19]"
+                    className="w-full rounded-xl border border-slate-200 bg-[var(--clinic-subtle)] px-3 py-2 text-sm dark:border-slate-700 dark:bg-[var(--clinic-card)]"
                   />
                 </div>
               </div>
@@ -1130,7 +1130,7 @@ export default function DynamicQueueBoard({
                 type="button"
                 disabled={isSyncing}
                 onClick={handleExecuteBroadcast}
-                className="rounded-xl bg-[#236B58] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1b5445]"
+                className="rounded-xl bg-[var(--clinic-accent)] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[var(--clinic-accent-hover)]"
               >
                 إرسال الإشعار الآلي الآن ({activeList.length + waitlistItems.length} مراجع)
               </button>
