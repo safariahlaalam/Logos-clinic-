@@ -1161,13 +1161,7 @@ export function DoctorReceptionWorkspace() {
               <Users className="h-4 w-4 shrink-0" />
             )}
             <span>
-              {roomMode === 'doctor'
-                ? isAr
-                  ? 'مساحة المعاينة السريرية'
-                  : 'Clinical Consultation'
-                : isAr
-                ? 'لوحة الاستقبال والطابور'
-                : 'Reception & Queue'}
+              {roomMode === 'doctor' ? (isAr ? 'المعاينة' : 'Consultation') : isAr ? 'الاستقبال' : 'Reception'}
             </span>
           </button>
 
@@ -1203,7 +1197,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Calendar className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'مواعيد المرضى' : 'Patient Appointments'}</span>
+              <span>{isAr ? 'المواعيد' : 'Appointments'}</span>
             </button>
               )}
             </div>
@@ -1244,7 +1238,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Baby className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'طب الأطفال: النمو والتطور' : 'Pediatrics: growth & development'}</span>
+              <span>{isAr ? 'طب الأطفال' : 'Pediatrics'}</span>
             </button>
           )}
 
@@ -1260,7 +1254,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <MessageSquare className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'مركز واتساب' : 'WhatsApp centre'}</span>
+              <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
             </button>
           )}
 
@@ -1276,7 +1270,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <Receipt className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'الفواتير والمدفوعات' : 'Billing & Payments'}</span>
+              <span>{isAr ? 'الفواتير' : 'Billing'}</span>
             </button>
           )}
 
@@ -1308,7 +1302,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <BellRing className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'استدعاء المرضى' : 'Patient recall'}</span>
+              <span>{isAr ? 'الاستدعاء' : 'Recall'}</span>
             </button>
           )}
 
@@ -1324,7 +1318,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <DollarSign className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'الأداء المالي والتوقعات' : 'Financial Performance & Forecasting'}</span>
+              <span>{isAr ? 'المالية' : 'Finance'}</span>
             </button>
           )}
 
@@ -1340,7 +1334,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
               <FileUp className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'استيراد من النظام القديم' : 'Import from old system'}</span>
+              <span>{isAr ? 'الاستيراد' : 'Import'}</span>
             </button>
           )}
 
@@ -1355,7 +1349,7 @@ export function DoctorReceptionWorkspace() {
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
           >
             <Settings className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'الإعدادات والصلاحيات' : 'Settings & Access'}</span>
+            <span>{isAr ? 'الإعدادات' : 'Settings'}</span>
           </button>
         </PillNav>
 
@@ -1364,7 +1358,7 @@ export function DoctorReceptionWorkspace() {
           <div data-rail="hide" className="pt-2">
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--clinic-muted)]">
-                {isAr ? 'الطابور الحي' : 'Live Queue'}
+                {isAr ? 'الطابور' : 'Queue'}
               </span>
               <span className="rounded-full bg-[var(--clinic-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--clinic-accent)]">
                 {todayAppointments.filter(
@@ -1430,13 +1424,7 @@ export function DoctorReceptionWorkspace() {
         >
           <ArrowLeftRight className="h-4 w-4 shrink-0" />
           <span data-rail="label">
-            {roomMode === 'doctor'
-              ? isAr
-                ? 'التبديل إلى غرفة الاستقبال'
-                : 'Switch to Reception Room'
-              : isAr
-              ? 'التبديل إلى غرفة الطبيب'
-              : 'Switch to Doctor Room'}
+            {roomMode === 'doctor' ? (isAr ? 'إلى الاستقبال' : 'To reception') : isAr ? 'إلى غرفة الطبيب' : 'To doctor room'}
           </span>
         </button>
 
@@ -1496,16 +1484,16 @@ export function DoctorReceptionWorkspace() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Global Slim Status Bar (Mobile menu + Sync Status + Error Toast) */}
         <header className="logos-card no-print sticky top-3 z-30 mx-4 mt-3 flex items-center justify-between gap-3 px-4 py-2.5 lg:mx-5">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="rounded-lg border border-[var(--clinic-border)] p-1.5 text-[var(--clinic-ink)] lg:hidden"
-              aria-label="Open menu"
+              className="glass-btn inline-flex h-9 w-9 items-center justify-center !rounded-full lg:hidden"
+              aria-label={isAr ? 'فتح القائمة' : 'Open menu'}
             >
               <Menu className="h-4 w-4" />
             </button>
-            <h1 className="text-sm font-black tracking-tight text-[var(--clinic-ink)]">
+            <h1 className="text-sm font-medium text-[var(--text-strong)]">
               {roomMode === 'doctor'
                 ? isAr
                   ? 'غرفة الطبيب'
@@ -1514,7 +1502,7 @@ export function DoctorReceptionWorkspace() {
                 ? 'غرفة الاستقبال'
                 : 'Reception Room'}
             </h1>
-            <span className="hidden rounded-full bg-[var(--clinic-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--clinic-secondary)] sm:inline-block">
+            <span className="num hidden text-[11px] text-[var(--text-faint)] sm:inline-block">
               {new Date().toLocaleDateString(isAr ? 'ar-IQ' : 'en-GB', {
                 weekday: 'short',
                 day: 'numeric',
@@ -1525,69 +1513,55 @@ export function DoctorReceptionWorkspace() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Real-Time Sync Indicator */}
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+            {/* Status pills: short words, the full sentence on hover. */}
+            <span
+              className="status-pill"
+              data-tone={connectionState === 'connected' ? 'live' : connectionState === 'reconnecting' ? 'alert' : 'critical'}
+              data-pulse={connectionState === 'connected' ? 'false' : 'true'}
+              title={
                 connectionState === 'connected'
-                  ? 'border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)] bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
-                  : connectionState === 'reconnecting'
-                  ? 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
-                  : 'border-[color-mix(in_srgb,var(--alert-critical)_30%,transparent)] bg-[var(--alert-danger-soft)] text-[var(--alert-critical)]'
-              }`}
-            >
-              {connectionState === 'connected' ? (
-                <Wifi className="h-3.5 w-3.5" />
-              ) : connectionState === 'reconnecting' ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {connectionState === 'connected'
                   ? isAr
                     ? 'المزامنة الفورية: نشطة'
-                    : 'Real-Time Sync: Active'
+                    : 'Real-time sync: active'
                   : connectionState === 'reconnecting'
                   ? isAr
                     ? 'جاري إعادة الاتصال...'
                     : 'Reconnecting...'
                   : isAr
-                  ? `وضع غير متصل (${pendingCount})`
-                  : `Offline (${pendingCount} queued)`}
-              </span>
-            </div>
+                  ? `وضع غير متصل (${pendingCount} بالانتظار)`
+                  : `Offline (${pendingCount} queued)`
+              }
+            >
+              <span className="status-pill__dot" aria-hidden="true" />
+              {connectionState === 'connected'
+                ? isAr
+                  ? 'متصل'
+                  : 'Live'
+                : connectionState === 'reconnecting'
+                ? isAr
+                  ? 'إعادة الاتصال'
+                  : 'Reconnecting'
+                : isAr
+                ? `غير متصل · ${pendingCount}`
+                : `Offline · ${pendingCount}`}
+            </span>
 
             {/* Where data is kept: clinic PC + cloud backup, or the read-only cloud copy */}
             {storage?.readOnly ? (
-              <div
-                className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--alert-info)_30%,transparent)] bg-[var(--alert-info-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--alert-info)]"
-                title={isAr ? 'التعديلات ممكنة فقط من جهاز العيادة' : 'Changes can only be made at the clinic'}
+              <span
+                className="status-pill hidden sm:inline-flex"
+                data-tone="free"
+                title={isAr ? 'نسخة سحابية للقراءة فقط: التعديلات ممكنة فقط من جهاز العيادة' : 'Read-only cloud view: changes can only be made at the clinic'}
               >
-                <Lock className="h-3.5 w-3.5" />
-                <span>{isAr ? 'نسخة سحابية للقراءة فقط' : 'Read-only cloud view'}</span>
-              </div>
+                <Lock className="h-3 w-3" />
+                {isAr ? 'للقراءة فقط' : 'Read-only'}
+              </span>
             ) : storage?.backup ? (
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+              <span
+                className="status-pill hidden sm:inline-flex"
+                data-tone={storage.backup.pending === 0 && !storage.backup.failing ? 'live' : 'alert'}
+                title={[
                   storage.backup.pending === 0 && !storage.backup.failing
-                    ? 'border-[color-mix(in_srgb,var(--alert-success)_30%,transparent)] bg-[var(--alert-success-soft)] text-[var(--alert-success)]'
-                    : 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
-                }`}
-                title={
-                  storage.backup.lastSuccessAt
-                    ? `${isAr ? 'آخر نسخ احتياطي' : 'Last backup'}: ${new Date(storage.backup.lastSuccessAt).toLocaleString(isAr ? 'ar-IQ' : 'en-GB')}`
-                    : isAr
-                    ? 'لم يكتمل أي نسخ احتياطي بعد'
-                    : 'No backup completed yet'
-                }
-              >
-                {storage.backup.pending === 0 && !storage.backup.failing ? (
-                  <Cloud className="h-3.5 w-3.5" />
-                ) : (
-                  <CloudOff className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {storage.backup.pending === 0 && !storage.backup.failing
                     ? isAr
                       ? 'النسخ السحابي: محدَّث'
                       : 'Cloud backup: up to date'
@@ -1597,38 +1571,43 @@ export function DoctorReceptionWorkspace() {
                       : `Cloud backup: ${storage.backup.pending} pending, offline (will retry)`
                     : isAr
                     ? `النسخ السحابي: ${storage.backup.pending} بالانتظار`
-                    : `Cloud backup: ${storage.backup.pending} pending`}
-                </span>
-              </div>
+                    : `Cloud backup: ${storage.backup.pending} pending`,
+                  storage.backup.lastSuccessAt
+                    ? `${isAr ? 'آخر نسخ احتياطي' : 'Last backup'}: ${new Date(storage.backup.lastSuccessAt).toLocaleString(isAr ? 'ar-IQ' : 'en-GB')}`
+                    : isAr
+                    ? 'لم يكتمل أي نسخ احتياطي بعد'
+                    : 'No backup completed yet',
+                ].join(' · ')}
+              >
+                {storage.backup.pending === 0 && !storage.backup.failing ? <Cloud className="h-3 w-3" /> : <CloudOff className="h-3 w-3" />}
+                {storage.backup.pending === 0 && !storage.backup.failing
+                  ? isAr
+                    ? 'محفوظ'
+                    : 'Backed up'
+                  : isAr
+                  ? `${storage.backup.pending} بالانتظار`
+                  : `${storage.backup.pending} pending`}
+              </span>
             ) : null}
 
             {storage?.localBackup && !storage.readOnly && (
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-                  storage.localBackup.ok
-                    ? 'border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-secondary)]'
-                    : 'border-[color-mix(in_srgb,var(--alert-warning)_30%,transparent)] bg-[var(--alert-warning-soft)] text-[var(--alert-warning)]'
-                }`}
+              <span
+                className="status-pill hidden md:inline-flex"
+                data-tone={storage.localBackup.ok ? 'free' : 'alert'}
                 title={
                   storage.localBackup.ok
                     ? isAr
-                      ? `نسخة يومية على هذا الجهاز (${storage.localBackup.files} ملف، آخر 14 يوماً محفوظة)`
-                      : `Daily copy on this computer (${storage.localBackup.files} files, last 14 days kept)`
+                      ? `نسخة يومية: ${storage.localBackup.date} · على هذا الجهاز (${storage.localBackup.files} ملف، آخر 14 يوماً محفوظة)`
+                      : `Daily copy: ${storage.localBackup.date} · on this computer (${storage.localBackup.files} files, last 14 days kept)`
                     : storage.localBackup.error ?? ''
                 }
                 data-testid="local-backup"
               >
-                <HardDrive className="h-3.5 w-3.5" />
-                <span>
-                  {storage.localBackup.ok
-                    ? isAr
-                      ? `نسخة يومية: ${storage.localBackup.date}`
-                      : `Daily copy: ${storage.localBackup.date}`
-                    : isAr
-                    ? 'فشلت النسخة اليومية'
-                    : 'Daily copy failed'}
+                <HardDrive className="h-3 w-3" />
+                <span className="num">
+                  {storage.localBackup.ok ? storage.localBackup.date.slice(5) : isAr ? 'فشلت النسخة اليومية' : 'Daily copy failed'}
                 </span>
-              </div>
+              </span>
             )}
 
             <MonitoringBell isAr={isAr} role={session.role} monitoring={snapshot?.monitoring} onNavigate={(s) => setSection(s)} />
@@ -1636,8 +1615,9 @@ export function DoctorReceptionWorkspace() {
             <button
               type="button"
               onClick={() => void refresh()}
-              className="rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-1.5 text-[var(--clinic-secondary)] hover:text-[var(--clinic-accent)]"
+              className="glass-btn inline-flex h-9 w-9 items-center justify-center !rounded-full text-[var(--text-soft)]"
               title={isAr ? 'تحديث المزامنة' : 'Refresh sync'}
+              aria-label={isAr ? 'تحديث المزامنة' : 'Refresh sync'}
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>

@@ -33,7 +33,11 @@ export function PageHeader({
         )}
         <div className="min-w-0">
           <h2 className="text-lg font-semibold leading-tight tracking-tight text-[var(--text-strong)]">{title}</h2>
-          {subtitle && <p className="mt-1 text-xs leading-relaxed text-[var(--text-soft)]">{subtitle}</p>}
+          {subtitle && (
+            <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--text-faint)]" title={typeof subtitle === 'string' ? subtitle : undefined}>
+              {subtitle}
+            </p>
+          )}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
