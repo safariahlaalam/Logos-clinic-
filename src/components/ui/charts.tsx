@@ -204,7 +204,15 @@ export function ColumnChart({
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const colored = series.map((s, i) => ({ ...s, color: seriesColor(s, i) }));
+  // Bars grow from the baseline on first display.
+  const [grown, setGrown] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setGrown(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const gid = useId().replace(/:/g, '');
+  const colored = series.map((s, i) => ({ ...s, color: series.length === 1 ? 'var(--clinic-accent)' : seriesColor(s, i) }));
+  const single = colored.length === 1;
   const all = colored.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const { min, max, ticks } = useMemo(() => niceDomain(all.length ? all : [0]), [all.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -226,9 +234,20 @@ export function ColumnChart({
       <div ref={ref} className="relative mt-2" dir="ltr" onPointerLeave={() => setHover(null)}>
         {width > 0 && (
           <svg width={width} height={height} role="img" aria-label={ariaLabel}>
+            {/* One series: soft neutral bars, the highlighted period in the accent. */}
+            <defs>
+              <linearGradient id={`cb-${gid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--chart-bar-top)" />
+                <stop offset="100%" stopColor="var(--chart-bar-bottom)" />
+              </linearGradient>
+              <linearGradient id={`cbh-${gid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--chart-hi-top)" />
+                <stop offset="100%" stopColor="var(--chart-hi-bottom)" />
+              </linearGradient>
+            </defs>
             {ticks.map((t) => (
               <g key={t}>
-                <line x1={padL} x2={width - padR} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--chart-baseline)' : 'var(--chart-grid)'} strokeWidth={1} />
+                {t === 0 && <line x1={padL} x2={width - padR} y1={y(t)} y2={y(t)} stroke="var(--chart-baseline)" strokeWidth={1} />}
                 <text x={padL - 6} y={y(t)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--clinic-muted)" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {compactNumber(t)}
                 </text>
@@ -239,12 +258,30 @@ export function ColumnChart({
               return (
                 <g key={`${c}-${i}`}>
                   {hover === i && <rect x={padL + band * i} y={padT} width={band} height={plotH} fill="var(--chart-hover)" />}
-                  {colored.map((s, si) => {
-                    const v = s.values[i];
-                    if (v === null || v === undefined || v === 0) return null;
-                    return <path key={s.key} d={barPath(gx + si * (barW + 2), y(0), y(v), barW)} fill={s.color} opacity={hover === null || hover === i ? 1 : 0.55} />;
-                  })}
-                  {highlightIndex === i && <rect x={padL + band * i + 1} y={padT} width={band - 2} height={plotH} fill="none" stroke="var(--chart-baseline)" strokeWidth={1} rx={4} />}
+                  <g
+                    style={{
+                      transformBox: 'view-box',
+                      transformOrigin: `0 ${y(0)}px`,
+                      transform: `scaleY(${grown ? 1 : 0})`,
+                      transition: `transform var(--dur-draw) var(--ease-settle) ${Math.min(i, 24) * 25}ms`,
+                    }}
+                  >
+                    {colored.map((s, si) => {
+                      const v = s.values[i];
+                      if (v === null || v === undefined || v === 0) return null;
+                      const fill = single ? `url(#${highlightIndex === i ? 'cbh' : 'cb'}-${gid})` : s.color;
+                      return (
+                        <path
+                          key={s.key}
+                          d={barPath(gx + si * (barW + 2), y(0), y(v), barW)}
+                          fill={fill}
+                          opacity={hover === null || hover === i ? 1 : 0.55}
+                          style={single && highlightIndex === i ? { filter: 'drop-shadow(0 6px 12px var(--accent-glow))' } : undefined}
+                        />
+                      );
+                    })}
+                  </g>
+                  {!single && highlightIndex === i && <rect x={padL + band * i + 1} y={padT} width={band - 2} height={plotH} fill="none" stroke="var(--chart-baseline)" strokeWidth={1} rx={4} />}
                   {i % labelEvery === 0 && (
                     <text x={padL + band * i + band / 2} y={height - 8} textAnchor="middle" fontSize="10" fill="var(--clinic-muted)">
                       {c}
