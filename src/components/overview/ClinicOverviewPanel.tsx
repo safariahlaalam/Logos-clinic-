@@ -24,6 +24,8 @@ import {
 import type { ClinicSyncSnapshot } from '@/lib/lan-sync-store';
 import { clinicOverview, type Change } from '@/lib/overview/overview';
 import { PageHeader, StatCard, StatGrid } from '@/components/ui/primitives';
+import { RadialGauge } from '@/components/ui/glass/RadialGauge';
+import { GlassStatusPill } from '@/components/ui/glass/Glass';
 
 export type OverviewTarget = 'workspace' | 'billing' | 'recall' | 'inventory' | 'profit_insights' | 'financial_overview' | 'settings';
 
@@ -105,8 +107,44 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
         )}
       />
 
+      {/* Hero: today's progress at a glance, from the same figures as the tiles below. */}
+      <section aria-label={T('تقدم اليوم', "Today's progress")} className="logos-card glass-island is-primary rise-in grid items-center gap-6 p-6 md:grid-cols-[auto_1fr]">
+        <RadialGauge
+          percent={t.booked > 0 ? (t.completed / t.booked) * 100 : 0}
+          center={t.completed}
+          caption={T(`من ${num(t.booked)} حجز`, `of ${num(t.booked)} booked`)}
+          legend={[
+            { label: T('أُنجز', 'Done'), value: num(t.completed), color: 'var(--clinic-accent)' },
+            { label: T('ينتظر', 'Waiting'), value: num(t.waiting), color: 'var(--text-faint)' },
+            { label: T('في المعاينة', 'In consultation'), value: num(t.inConsultation), color: 'var(--status-live)' },
+          ]}
+        />
+        <div className="min-w-0 space-y-3">
+          <p className="micro-label">{T('اليوم', 'Today')}</p>
+          <p className="text-2xl font-light leading-snug tracking-tight text-[var(--text-strong)]">
+            {t.booked === 0
+              ? T('لا حجوزات اليوم بعد', 'No bookings yet today')
+              : T(`أُنجز ${num(t.completed)} من ${num(t.booked)} زيارة`, `${num(t.completed)} of ${num(t.booked)} visits done`)}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <GlassStatusPill tone={t.waiting > 0 ? 'live' : 'free'} pulse={t.waiting > 0}>
+              {T(`ينتظر ${num(t.waiting)}`, `${num(t.waiting)} waiting`)}
+            </GlassStatusPill>
+            {t.noShows > 0 && (
+              <GlassStatusPill tone="alert">{T(`لم يحضر ${num(t.noShows)}`, `${num(t.noShows)} no-shows`)}</GlassStatusPill>
+            )}
+            {o.alerts.critical > 0 && (
+              <GlassStatusPill tone="critical" pulse>{T(`تنبيهات حرجة ${num(o.alerts.critical)}`, `${num(o.alerts.critical)} critical alerts`)}</GlassStatusPill>
+            )}
+          </div>
+          <button type="button" onClick={() => onNavigate('workspace')} className="logos-btn-primary inline-flex min-h-[2.75rem] items-center gap-2 px-5 text-xs font-semibold">
+            {T('افتح مساحة العمل', 'Open the workspace')}
+          </button>
+        </div>
+      </section>
+
       <section aria-label={T('اليوم', 'Today')} className="space-y-2">
-        <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('اليوم', 'Today')}</h2>
+        <h2 className="micro-label px-1">{T('اليوم', 'Today')}</h2>
         <StatGrid cols={4}>
           <StatCard
             label={T('حجوزات اليوم', "Today's bookings")}
@@ -145,7 +183,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
       </section>
 
       <section aria-label={T('هذا الشهر', 'This month')} className="space-y-2">
-        <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('هذا الشهر', 'This month')}</h2>
+        <h2 className="micro-label px-1">{T('هذا الشهر', 'This month')}</h2>
         <StatGrid cols={4}>
           <StatCard
             label={T('زيارات منجزة', 'Visits done')}
@@ -191,7 +229,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
 
       {m && (
         <section aria-label={T('المال', 'Money')} className="space-y-2" data-testid="overview-money">
-          <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('المال (نقدي: ما قُبض فعلاً)', 'Money (cash basis: what was actually collected)')}</h2>
+          <h2 className="micro-label px-1">{T('المال (نقدي: ما قُبض فعلاً)', 'Money (cash basis: what was actually collected)')}</h2>
           <StatGrid cols={4}>
             <StatCard
               label={T('المقبوض هذا الشهر', 'Collected this month')}
@@ -267,7 +305,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
 
       {units && (
         <section aria-label={T('رصيد الاستخدام', 'Usage balance')} className="space-y-2">
-          <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('رصيد الاستخدام', 'Usage balance')}</h2>
+          <h2 className="micro-label px-1">{T('رصيد الاستخدام', 'Usage balance')}</h2>
           <StatGrid cols={2}>
             <StatCard
               label={T('الذكاء الاصطناعي', 'AI')}
