@@ -24,6 +24,11 @@ import {
 import type { ClinicSyncSnapshot } from '@/lib/lan-sync-store';
 import { clinicOverview, type Change } from '@/lib/overview/overview';
 import { PageHeader, StatCard, StatGrid } from '@/components/ui/primitives';
+import { RadialGauge } from '@/components/ui/glass/RadialGauge';
+import { ClinicPulse, type PulseCallout, type PulseState, type PulseVisit } from '@/components/ui/glass/ClinicPulse';
+import { GlassBarChart, type GlassBar } from '@/components/ui/glass/GlassBarChart';
+import { CountUp } from '@/components/ui/glass/CountUp';
+import { GlassStatusPill } from '@/components/ui/glass/Glass';
 
 export type OverviewTarget = 'workspace' | 'billing' | 'recall' | 'inventory' | 'profit_insights' | 'financial_overview' | 'settings';
 
@@ -94,6 +99,71 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
   const unitText = (u: Units['ai']) =>
     !u ? '—' : units?.mode === 'wallet' ? `${num(u.available ?? 0)} ${T('وحدة', 'units')}` : `${u.percentUsed ?? 0}% ${T('مستخدم', 'used')}`;
 
+  const pct = (n: number) => (t.booked ? `${Math.round((n / t.booked) * 100)}%` : '0%');
+
+  // The hero's clock ticks once a minute; its size follows the screen.
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const [pulseSize, setPulseSize] = useState(400);
+  useEffect(() => {
+    const fit = () => setPulseSize(Math.max(260, Math.min(420, window.innerWidth - 72)));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+
+  const pulse = useMemo(() => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dayOf = (a: (typeof snapshot.appointments)[number]) => a.shiftDate ?? a.appointmentDate;
+    const stateOf = (a: (typeof snapshot.appointments)[number]): PulseState =>
+      a.status === 'completed'
+        ? 'done'
+        : a.status === 'in_consultation'
+          ? 'consult'
+          : a.status === 'no_show'
+            ? 'missed'
+            : a.status === 'arrived' || a.status === 'waiting' || (a.arrivedAt && a.status !== 'scheduled')
+              ? 'waiting'
+              : 'booked';
+    const visits: PulseVisit[] = (snapshot.appointments ?? [])
+      .filter((a) => dayOf(a) === today && a.status !== 'cancelled' && a.status !== 'postponed' && a.scheduledTime)
+      .map((a) => ({ id: a.id, time: String(a.scheduledTime), state: stateOf(a), queue: a.queueNumber }));
+    const localDay = `${clock.getFullYear()}-${pad(clock.getMonth() + 1)}-${pad(clock.getDate())}`;
+    const now = localDay === today ? `${pad(clock.getHours())}:${pad(clock.getMinutes())}` : undefined;
+    const mins = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+    const next = visits.filter((v) => v.state === 'booked' && (!now || v.time >= now)).sort((a, b) => a.time.localeCompare(b.time))[0];
+    const callouts: PulseCallout[] = [];
+    // "Now" and "Next" would overlap when the next booking is close: show only "Next" then.
+    if (now && !(next && mins(next.time) - mins(now) < 45)) callouts.push({ time: now, label: T('الآن', 'Now'), value: now, tone: 'neutral' });
+    if (next) callouts.push({ time: next.time, label: next.queue ? T(`التالي #${next.queue}`, `Next #${next.queue}`) : T('التالي', 'Next'), value: next.time, tone: 'accent' });
+    if (o.alerts.critical > 0) callouts.push({ label: T('تنبيهات حرجة', 'Critical alerts'), value: num(o.alerts.critical), tone: 'critical' });
+    else if (t.waiting > 0) callouts.push({ label: T('ينتظر', 'Waiting'), value: num(t.waiting), tone: 'live' });
+    return { visits, now, callouts };
+    // T only switches with isAr.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.appointments, today, clock, isAr, o.alerts.critical, t.waiting]);
+
+  // Bookings per day: the last 6 days, today, and the next 7 (cancelled and postponed left out).
+  const bookingBars = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of snapshot.appointments ?? []) {
+      if (a.status === 'cancelled' || a.status === 'postponed') continue;
+      const d = a.shiftDate ?? a.appointmentDate;
+      counts.set(d, (counts.get(d) ?? 0) + 1);
+    }
+    const base = Date.parse(`${today}T00:00:00Z`);
+    const bars: GlassBar[] = [];
+    for (let i = -6; i <= 7; i++) {
+      const d = new Date(base + i * 86_400_000).toISOString().slice(0, 10);
+      const n = counts.get(d) ?? 0;
+      bars.push({ label: d.slice(8), value: n, valueText: `${d} · ${n}` });
+    }
+    return { bars, todayIndex: 6 };
+  }, [snapshot.appointments, today]);
+
   return (
     <div className="space-y-4" data-testid="clinic-overview">
       <PageHeader
@@ -105,8 +175,90 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
         )}
       />
 
+      {/* Hero: today's clinic as a living disc (rim = the day, dots = bookings), from the same figures as the tiles below. */}
+      <section
+        aria-label={T('العيادة اليوم', 'The clinic today')}
+        className="logos-card glass-island is-primary rise-in grid items-center gap-6 overflow-hidden p-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]"
+      >
+        <div className="min-w-0">
+          <ClinicPulse
+            visits={pulse.visits}
+            nowTime={pulse.now}
+            callouts={pulse.callouts}
+            size={pulseSize}
+            ariaLabel={T(
+              `اليوم: ${t.booked} حجز، أُنجز ${t.completed}، ينتظر ${t.waiting}، في المعاينة ${t.inConsultation}`,
+              `Today: ${t.booked} booked, ${t.completed} done, ${t.waiting} waiting, ${t.inConsultation} in consultation`
+            )}
+          />
+        </div>
+        <div className="min-w-0 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="micro-label">{T('العيادة اليوم', 'Clinic today')}</p>
+            <GlassStatusPill tone={t.inConsultation > 0 || t.waiting > 0 ? 'live' : 'free'} pulse={t.inConsultation > 0}>
+              {t.inConsultation > 0 || t.waiting > 0 ? T('نشطة', 'Live') : T('هادئة', 'Quiet')}
+            </GlassStatusPill>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            {[
+              { label: T('الحجوزات', 'Booked'), value: t.booked, chip: T('اليوم', 'today') },
+              { label: T('أُنجز', 'Done'), value: t.completed, chip: t.booked ? `${Math.round((t.completed / t.booked) * 100)}%` : '—' },
+              { label: T('ينتظر', 'Waiting'), value: t.waiting, chip: T('الآن', 'now') },
+              { label: T('في المعاينة', 'In consult'), value: t.inConsultation, chip: T('الآن', 'now') },
+            ].map((s) => (
+              <div key={s.label} className="logos-card p-3">
+                <p className="micro-label">{s.label}</p>
+                <div className="mt-2 flex items-end justify-between gap-1">
+                  <CountUp value={s.value} className="num-hero text-[1.7rem] text-[var(--text-strong)]" />
+                  <span className="num rounded-full bg-[var(--accent-wash)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]">{s.chip}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button type="button" onClick={() => onNavigate('workspace')} className="logos-btn-primary inline-flex min-h-[2.75rem] w-full items-center justify-center gap-2 px-5 text-xs font-semibold">
+            {T('افتح مساحة العمل', 'Open the workspace')}
+          </button>
+        </div>
+      </section>
+
+      <div className="grid gap-[var(--gap-island)] lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <section aria-label={T('توزيع زيارات اليوم', "Today's visit mix")} className="logos-card rise-in p-5" style={{ ['--rise-index' as string]: 1 }}>
+          <p className="text-sm font-medium text-[var(--text-strong)]">{T('توزيع الزيارات', 'Visit mix')}</p>
+          <p className="mt-0.5 text-[11px] text-[var(--text-faint)]">{T('حجوزات اليوم حسب الحالة', "Today's bookings by state")}</p>
+          <div className="mt-4">
+            <RadialGauge
+              size={176}
+              percent={t.booked > 0 ? (t.completed / t.booked) * 100 : 0}
+              center={t.booked}
+              caption={T('حجز اليوم', 'booked today')}
+              legend={[
+                { label: T('أُنجز', 'Done'), value: pct(t.completed), color: 'var(--clinic-accent)' },
+                { label: T('ينتظر', 'Waiting'), value: pct(t.waiting), color: 'var(--text-faint)' },
+                { label: T('في المعاينة', 'In consult'), value: pct(t.inConsultation), color: 'var(--status-live)' },
+                ...(t.noShows ? [{ label: T('لم يحضر', 'No-show'), value: pct(t.noShows), color: 'var(--status-alert)' }] : []),
+              ]}
+            />
+          </div>
+        </section>
+        <section aria-label={T('الحجوزات لأسبوعين', 'Bookings over two weeks')} className="logos-card rise-in p-5" style={{ ['--rise-index' as string]: 2 }}>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium text-[var(--text-strong)]">{T('خطة الحجوزات', 'Booking plan')}</p>
+              <p className="mt-0.5 text-[11px] text-[var(--text-faint)]">{T('حجوزات كل يوم، الأسبوع الماضي والقادم', 'Bookings per day, last week and next')}</p>
+            </div>
+            <span className="status-pill" data-tone="accent">
+              <span className="status-pill__dot" aria-hidden="true" />
+              {T('اليوم', 'Today')}
+            </span>
+          </div>
+          <div className="mt-5">
+            <GlassBarChart bars={bookingBars.bars} highlightIndex={bookingBars.todayIndex} height={150} ariaLabel={T('الحجوزات لكل يوم', 'Bookings per day')} />
+          </div>
+        </section>
+      </div>
+
       <section aria-label={T('اليوم', 'Today')} className="space-y-2">
-        <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('اليوم', 'Today')}</h2>
+        <h2 className="micro-label px-1">{T('اليوم', 'Today')}</h2>
         <StatGrid cols={4}>
           <StatCard
             label={T('حجوزات اليوم', "Today's bookings")}
@@ -145,7 +297,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
       </section>
 
       <section aria-label={T('هذا الشهر', 'This month')} className="space-y-2">
-        <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('هذا الشهر', 'This month')}</h2>
+        <h2 className="micro-label px-1">{T('هذا الشهر', 'This month')}</h2>
         <StatGrid cols={4}>
           <StatCard
             label={T('زيارات منجزة', 'Visits done')}
@@ -191,7 +343,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
 
       {m && (
         <section aria-label={T('المال', 'Money')} className="space-y-2" data-testid="overview-money">
-          <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('المال (نقدي: ما قُبض فعلاً)', 'Money (cash basis: what was actually collected)')}</h2>
+          <h2 className="micro-label px-1">{T('المال (نقدي: ما قُبض فعلاً)', 'Money (cash basis: what was actually collected)')}</h2>
           <StatGrid cols={4}>
             <StatCard
               label={T('المقبوض هذا الشهر', 'Collected this month')}
@@ -267,7 +419,7 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
 
       {units && (
         <section aria-label={T('رصيد الاستخدام', 'Usage balance')} className="space-y-2">
-          <h2 className="text-xs font-black text-[var(--clinic-secondary)]">{T('رصيد الاستخدام', 'Usage balance')}</h2>
+          <h2 className="micro-label px-1">{T('رصيد الاستخدام', 'Usage balance')}</h2>
           <StatGrid cols={2}>
             <StatCard
               label={T('الذكاء الاصطناعي', 'AI')}

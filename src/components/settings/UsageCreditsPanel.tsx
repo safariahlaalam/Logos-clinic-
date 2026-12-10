@@ -469,7 +469,7 @@ function ReceiptModal({ isAr, p, onClose }: { isAr: boolean; p: Purchase; onClos
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-[var(--clinic-card)] p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-black text-[var(--clinic-ink)]">{title}</h3>

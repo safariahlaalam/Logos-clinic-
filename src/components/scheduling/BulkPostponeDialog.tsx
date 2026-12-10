@@ -220,7 +220,7 @@ export function BulkPostponeDialog({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="bulk-postpone-title">
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="bulk-postpone-title">
       <div className="logos-card max-h-[92vh] w-full max-w-2xl overflow-y-auto p-5">
         <div className="flex items-center justify-between gap-3">
           <h3 id="bulk-postpone-title" className="inline-flex items-center gap-2 text-sm font-black text-[var(--clinic-ink)]">

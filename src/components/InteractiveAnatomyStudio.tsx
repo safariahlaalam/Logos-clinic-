@@ -549,7 +549,7 @@ className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font
 <span className="font-bold text-teal-300">
 {hoveredStructure.structureNameAr}
 </span>
-<span className="text-slate-400">•</span>
+<span className="text-[var(--clinic-muted)]">•</span>
 <span className="text-[11px] text-slate-300">
 {hoveredStructure.structureNameEn}
 </span>

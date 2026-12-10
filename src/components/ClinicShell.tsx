@@ -21,7 +21,7 @@ export function ClinicShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[var(--clinic-bg)] text-[var(--clinic-ink)] transition-colors duration-200">
+    <div className="min-h-screen text-[var(--clinic-ink)]">
       {children}
     </div>
   );

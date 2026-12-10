@@ -1,6 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { IBM_Plex_Sans_Arabic, Inter } from 'next/font/google';
+import { Manrope, Readex_Pro } from 'next/font/google';
 import './globals.css';
+import '@/styles/glass-tokens.css';
+import '@/styles/glass-ui.css';
+import { motionCssText } from '@/lib/ui/motion';
+import { PressFeedback } from '@/components/ui/glass/PressFeedback';
 import { LicenseGate } from '@/components/LicenseGate';
 import ClinicShell from '@/components/ClinicShell';
 import PwaRegistrar from '@/components/PwaRegistrar';
@@ -9,17 +13,16 @@ import {
   MedicalThemeSync,
 } from '@/components/LogosSplashAndTheme';
 
-const ibmArabic = IBM_Plex_Sans_Arabic({
-  subsets: ['arabic', 'latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-ibm-arabic',
+// Geometric pair: Manrope for Latin text and figures, Readex Pro for Arabic.
+const display = Manrope({
+  subsets: ['latin'],
+  variable: '--font-display',
   display: 'swap',
 });
 
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-inter',
+const arabic = Readex_Pro({
+  subsets: ['arabic', 'latin'],
+  variable: '--font-arabic',
   display: 'swap',
 });
 
@@ -50,10 +53,15 @@ export default function RootLayout({
     <html
       lang="ar"
       dir="rtl"
-      className={`${ibmArabic.variable} ${inter.variable}`}
+      className={`${display.variable} ${arabic.variable}`}
       suppressHydrationWarning
     >
-      <body className="antialiased selection:bg-teal-600 selection:text-white">
+      <head>
+        {/* Motion tokens from src/lib/ui/motion.ts (single source of timings and springs). */}
+        <style id="logos-motion" dangerouslySetInnerHTML={{ __html: motionCssText() }} />
+      </head>
+      <body className="antialiased selection:bg-[var(--clinic-accent)] selection:text-white">
+        <PressFeedback />
         <PwaRegistrar />
         <MedicalThemeSync />
         <LogosSplashScreen language="ar" />

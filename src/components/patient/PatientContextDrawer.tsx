@@ -131,7 +131,7 @@ export default function PatientContextDrawer({
       {/* ===================================================================== */}
       {/* 1. الشريط العلوي المختصر: يعرض اسم المريض وشارة عودته إن وجدت        */}
       {/* ===================================================================== */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/90 bg-white/95 px-4 py-3 shadow-xs backdrop-blur-xs dark:border-zinc-800 dark:bg-zinc-900/95">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--clinic-border)] bg-white/95 px-4 py-3 shadow-xs backdrop-blur-xs dark:bg-zinc-900/95">
         <div className="flex flex-wrap items-center gap-3">
           {/* شارة رقم الدور إن كان المريض قادماً من الاستقبال */}
           {activeQueueItem && (
@@ -148,30 +148,30 @@ export default function PatientContextDrawer({
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
-              className="group flex items-center gap-2 rounded-xl px-2 py-1 text-right transition hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="group flex items-center gap-2 rounded-xl px-2 py-1 text-right transition hover:bg-[var(--clinic-subtle)] dark:hover:bg-zinc-800"
               title="اضغط لعرض معلومات المريض وسجله المرضي الكامل"
             >
               <div
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-subtle)]"
                 style={{ color: accentHex }}
               >
                 <UserCheck className="h-4 w-4" />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-extrabold text-zinc-900 group-hover:underline dark:text-zinc-50">
+                  <span className="text-sm font-extrabold text-[var(--clinic-ink)] group-hover:underline">
                     {patient.fullName}
                   </span>
-                  <ChevronLeft className="h-3.5 w-3.5 text-zinc-400 transition-transform group-hover:-translate-x-0.5" />
+                  <ChevronLeft className="h-3.5 w-3.5 text-[var(--clinic-muted)] transition-transform group-hover:-translate-x-0.5" />
                 </div>
-                <span className="block text-[11px] text-zinc-400">
+                <span className="block text-[11px] text-[var(--clinic-muted)]">
                   اضغط على الاسم لفتح الملف والمعلومات الكاملة
                 </span>
               </div>
             </button>
           ) : (
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-400 dark:border-zinc-700 dark:bg-zinc-800">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] text-[var(--clinic-muted)]">
                 <User className="h-4 w-4" />
               </div>
               <input
@@ -187,7 +187,7 @@ export default function PatientContextDrawer({
                   }
                 }}
                 placeholder="اكتب اسم المريض أو استدعه من الاستقبال..."
-                className="w-64 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm font-bold text-zinc-900 outline-none transition focus:border-zinc-900 focus:bg-white dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:w-80"
+                className="w-64 rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-1.5 text-sm font-bold text-[var(--clinic-ink)] outline-none transition focus:border-zinc-900 focus:bg-[var(--clinic-card)] sm:w-80"
               />
             </div>
           )}
@@ -229,7 +229,7 @@ export default function PatientContextDrawer({
             <button
               type="button"
               onClick={() => setIsEditingNameInline(true)}
-              className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              className="rounded-lg border border-[var(--clinic-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--clinic-secondary)] transition hover:bg-[var(--clinic-subtle)] dark:hover:bg-zinc-800"
             >
               تعديل الاسم
             </button>
@@ -238,7 +238,7 @@ export default function PatientContextDrawer({
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-bold text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-1.5 text-xs font-bold text-[var(--clinic-ink)] transition hover:bg-[var(--clinic-subtle)] dark:hover:bg-zinc-700"
           >
             <FileText className="h-3.5 w-3.5" style={{ color: accentHex }} />
             <span>ملف المريض</span>
@@ -260,15 +260,15 @@ export default function PatientContextDrawer({
       {isDrawerOpen && (
         <div
           dir="rtl"
-          className="fixed inset-0 z-50 flex justify-end bg-zinc-950/50 backdrop-blur-xs transition-opacity"
+          className="glass-backdrop fixed inset-0 z-50 flex justify-end"
           onClick={() => setIsDrawerOpen(false)}
         >
           <aside
-            className="flex h-full w-full max-w-lg flex-col border-r border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+            className="flex h-full w-full max-w-lg flex-col border-r border-[var(--clinic-border)] bg-[var(--clinic-card)] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* ترويسة اللوحة الجانبية */}
-            <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
+            <div className="flex items-center justify-between border-b border-[var(--clinic-border)] px-6 py-4">
               <div className="flex items-center gap-2.5">
                 <div
                   className="flex h-9 w-9 items-center justify-center rounded-xl text-white"
@@ -277,10 +277,10 @@ export default function PatientContextDrawer({
                   <User className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-zinc-900 dark:text-zinc-50">
+                  <h3 className="text-sm font-extrabold text-[var(--clinic-ink)]">
                     {patient.fullName || 'بيانات المريض'}
                   </h3>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="text-[11px] text-[var(--clinic-muted)]">
                     البيانات الديموغرافية، القياسات الحيوية، والسجل المرضي
                   </p>
                 </div>
@@ -289,7 +289,7 @@ export default function PatientContextDrawer({
               <button
                 type="button"
                 onClick={() => setIsDrawerOpen(false)}
-                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-900"
+                className="rounded-lg p-1.5 text-[var(--clinic-muted)] transition hover:bg-[var(--clinic-subtle)] hover:text-[var(--clinic-secondary)] dark:hover:bg-zinc-900"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -298,13 +298,13 @@ export default function PatientContextDrawer({
             {/* محتوى اللوحة الجانبية القابل للتمرير */}
             <div className="flex-1 space-y-6 overflow-y-auto p-6">
               <section className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--clinic-muted)]">
                   المعلومات الشخصية والقياسات (اختياري)
                 </h4>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--clinic-secondary)]">
                       الاسم الثلاثي
                     </label>
                     <input
@@ -312,12 +312,12 @@ export default function PatientContextDrawer({
                       value={patient.fullName}
                       onChange={(e) => handleFieldChange('fullName', e.target.value)}
                       placeholder="الاسم الكامل للمريض"
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm font-semibold outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                      className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-sm font-semibold outline-none focus:border-zinc-900 focus:bg-[var(--clinic-card)]"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                    <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-[var(--clinic-secondary)]">
                       <Phone className="h-3 w-3" />
                       <span>رقم واتساب</span>
                     </label>
@@ -327,13 +327,13 @@ export default function PatientContextDrawer({
                       value={patient.phone}
                       onChange={(e) => handleFieldChange('phone', e.target.value)}
                       placeholder="0770 000 0000"
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-sm outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                      className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-left text-sm outline-none focus:border-zinc-900 focus:bg-[var(--clinic-card)]"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                      <label className="mb-1 block text-xs font-semibold text-[var(--clinic-secondary)]">
                         العمر
                       </label>
                       <input
@@ -341,12 +341,12 @@ export default function PatientContextDrawer({
                         value={patient.age}
                         onChange={(e) => handleFieldChange('age', e.target.value)}
                         placeholder="سنة"
-                        className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                        className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-sm outline-none focus:border-zinc-900 focus:bg-[var(--clinic-card)]"
                       />
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                      <label className="mb-1 block text-xs font-semibold text-[var(--clinic-secondary)]">
                         الجنس
                       </label>
                       <select
@@ -354,7 +354,7 @@ export default function PatientContextDrawer({
                         onChange={(e) =>
                           handleFieldChange('sex', e.target.value as 'male' | 'female')
                         }
-                        className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-2 text-sm outline-none focus:border-zinc-900 dark:border-zinc-800 dark:bg-zinc-900"
+                        className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-2.5 py-2 text-sm outline-none focus:border-zinc-900"
                       >
                         <option value="male">ذكر</option>
                         <option value="female">أنثى</option>
@@ -363,7 +363,7 @@ export default function PatientContextDrawer({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--clinic-secondary)]">
                       الوزن (kg)
                     </label>
                     <input
@@ -372,12 +372,12 @@ export default function PatientContextDrawer({
                       value={patient.weightKg}
                       onChange={(e) => handleFieldChange('weightKg', e.target.value)}
                       placeholder="—"
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-sm outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                      className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-left text-sm outline-none focus:border-zinc-900 focus:bg-[var(--clinic-card)]"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--clinic-secondary)]">
                       الطول (cm)
                     </label>
                     <input
@@ -386,26 +386,26 @@ export default function PatientContextDrawer({
                       value={patient.heightCm}
                       onChange={(e) => handleFieldChange('heightCm', e.target.value)}
                       placeholder="—"
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-sm outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                      className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-left text-sm outline-none focus:border-zinc-900 focus:bg-[var(--clinic-card)]"
                     />
                   </div>
                 </div>
 
                 {calculatedBmi && (
-                  <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
-                    <span className="flex items-center gap-1.5 font-semibold text-zinc-600 dark:text-zinc-300">
+                  <div className="flex items-center justify-between rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3.5 py-2.5 text-xs">
+                    <span className="flex items-center gap-1.5 font-semibold text-[var(--clinic-secondary)]">
                       <Activity className="h-3.5 w-3.5" style={{ color: accentHex }} />
                       <span>مؤشر كتلة الجسم (BMI)</span>
                     </span>
-                    <span className="font-extrabold text-zinc-900 dark:text-zinc-100">
+                    <span className="font-extrabold text-[var(--clinic-ink)]">
                       {calculatedBmi.value} kg/m² ({calculatedBmi.category})
                     </span>
                   </div>
                 )}
               </section>
 
-              <section className="space-y-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+              <section className="space-y-3 border-t border-[var(--clinic-border)] pt-5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--clinic-muted)]">
                   التاريخ المرضي والحساسية
                 </h4>
 
@@ -418,12 +418,12 @@ export default function PatientContextDrawer({
                     value={patient.allergies}
                     onChange={(e) => handleFieldChange('allergies', e.target.value)}
                     placeholder="لا يوجد / مثال: حساسية البنسلين..."
-                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none focus:border-[color-mix(in_srgb,var(--alert-critical)_60%,transparent)] focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                    className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-sm outline-none focus:border-[color-mix(in_srgb,var(--alert-critical)_60%,transparent)] focus:bg-[var(--clinic-card)]"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                  <label className="mb-1 block text-xs font-semibold text-[var(--clinic-secondary)]">
                     الأمراض المزمنة والعمليات السابقة
                   </label>
                   <textarea
@@ -431,21 +431,21 @@ export default function PatientContextDrawer({
                     value={patient.chronicConditions}
                     onChange={(e) => handleFieldChange('chronicConditions', e.target.value)}
                     placeholder="ضغط، سكري، ربو، عمليات سابقة..."
-                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none focus:border-zinc-900 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900"
+                    className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-sm outline-none focus:border-zinc-900 focus:bg-[var(--clinic-card)]"
                   />
                 </div>
               </section>
 
-              <section className="space-y-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+              <section className="space-y-3 border-t border-[var(--clinic-border)] pt-5">
                 <div className="flex items-center justify-between">
-                  <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                  <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--clinic-muted)]">
                     <History className="h-3.5 w-3.5" />
                     <span>سجل الزيارات السابقة ({pastVisits.length})</span>
                   </h4>
                 </div>
 
                 {pastVisits.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-zinc-200 p-5 text-center text-xs text-zinc-500 dark:border-zinc-800">
+                  <div className="rounded-xl border border-dashed border-[var(--clinic-border)] p-5 text-center text-xs text-[var(--clinic-muted)]">
                     لا توجد زيارات سابقة مسجلة لهذا المريض في السجل المحلي.
                   </div>
                 ) : (
@@ -453,28 +453,28 @@ export default function PatientContextDrawer({
                     {pastVisits.map((visit) => (
                       <div
                         key={visit.id}
-                        className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/70"
+                        className="rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3.5 text-xs"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                          <span className="font-bold text-[var(--clinic-ink)]">
                             {visit.prescription?.diagnosis || 'متابعة سريرية'}
                           </span>
-                          <span className="flex items-center gap-1 text-[11px] text-zinc-400">
+                          <span className="flex items-center gap-1 text-[11px] text-[var(--clinic-muted)]">
                             <Calendar className="h-3 w-3" />
                             <span>{new Date(visit.createdAt).toLocaleDateString('ar-IQ')}</span>
                           </span>
                         </div>
 
                         {visit.prescription?.clinicalNotes && (
-                          <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
+                          <p className="mt-1.5 text-[var(--clinic-secondary)]">
                             {visit.prescription.clinicalNotes}
                           </p>
                         )}
 
                         {visit.prescription?.medications?.length > 0 && (
-                          <div className="mt-2.5 border-t border-zinc-200/80 pt-2 dark:border-zinc-800">
+                          <div className="mt-2.5 border-t border-[var(--clinic-border)] pt-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="flex items-center gap-1 font-semibold text-zinc-700 dark:text-zinc-300">
+                              <span className="flex items-center gap-1 font-semibold text-[var(--clinic-secondary)]">
                                 <Pill className="h-3 w-3" style={{ color: accentHex }} />
                                 <span>
                                   {visit.prescription.medications.map((m) => m.drugName).join('، ')}
@@ -517,7 +517,7 @@ export default function PatientContextDrawer({
               </section>
             </div>
 
-            <div className="border-t border-zinc-200 px-6 py-3.5 dark:border-zinc-800">
+            <div className="border-t border-[var(--clinic-border)] px-6 py-3.5">
               <button
                 type="button"
                 onClick={() => setIsDrawerOpen(false)}

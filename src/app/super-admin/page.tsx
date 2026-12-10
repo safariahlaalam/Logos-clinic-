@@ -697,7 +697,7 @@ export default function OwnerRoomPage() {
 
       {/* Remote wipe confirmation */}
       {wipeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
+        <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-md space-y-3 rounded-2xl border border-rose-500/40 bg-slate-950 p-5">
             <div className="flex items-center gap-2 text-rose-300">
               <AlertTriangle className="h-5 w-5" />

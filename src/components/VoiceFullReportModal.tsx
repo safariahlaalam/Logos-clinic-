@@ -226,7 +226,7 @@ export function VoiceFullReportModal({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+      className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl">
         {/* Header */}

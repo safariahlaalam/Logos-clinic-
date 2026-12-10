@@ -827,7 +827,7 @@ function InvoiceDetail({ isAr, clinicName, invoice, payments, canFinance, record
 
 function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4" role="dialog" aria-modal="true" onClick={onClose}>
       <div className={`my-8 w-full ${wide ? 'max-w-2xl' : 'max-w-xl'} rounded-2xl bg-[var(--clinic-card)] p-5 shadow-xl`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-black text-[var(--clinic-ink)]">{title}</h3>

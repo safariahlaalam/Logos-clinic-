@@ -273,13 +273,13 @@ export function PediatricsCareTools({
     const p97 = lower.p97 + (upper.p97 - lower.p97) * ratio;
 
     let statusLabel = 'ضمن المعدل الطبيعي للنمو (Between 3rd – 97th Percentile)';
-    let statusTone = 'text-[#067647] bg-emerald-50 border-emerald-200';
+    let statusTone = 'text-[var(--alert-success)] bg-emerald-50 border-emerald-200';
     if (numericWeight < p3) {
       statusLabel = 'دون المئين الثالث (< 3rd Percentile) — يستوجب تقييم التغذية والنمو';
-      statusTone = 'text-[#B42318] bg-rose-50 border-rose-200';
+      statusTone = 'text-[var(--alert-critical)] bg-rose-50 border-rose-200';
     } else if (numericWeight > p97) {
       statusLabel = 'فوق المئين السابع والتسعين (> 97th Percentile) — متابعة المؤشر الغذائي';
-      statusTone = 'text-[#B45309] bg-amber-50 border-amber-200';
+      statusTone = 'text-[var(--alert-warning)] bg-amber-50 border-amber-200';
     }
 
     return {
@@ -295,17 +295,17 @@ export function PediatricsCareTools({
   return (
     <div className="space-y-3">
       {/* Unified Pediatrics Care Top Bar (Weight Sync + Mode Switcher) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-[#FFFFFF] px-4 py-2.5 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-4 py-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-xl bg-[#E6F4F1] px-3 py-1.5 text-xs font-extrabold text-[#0F766E]">
+          <div className="flex items-center gap-1.5 rounded-xl bg-[var(--clinic-accent-soft)] px-3 py-1.5 text-xs font-extrabold text-[var(--clinic-accent)]">
             <Baby className="h-4 w-4" />
             <span>لوحة رعاية الأطفال ({patientAgeYears} سنة)</span>
           </div>
 
           {/* Synchronized Weight Input */}
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F7F9F8] px-2.5 py-1">
-            <Scale className="h-3.5 w-3.5 text-[#0F766E]" />
-            <span className="text-[11px] font-bold text-[#667085]">الوزن المعتمد:</span>
+          <div className="flex items-center gap-1.5 rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-2.5 py-1">
+            <Scale className="h-3.5 w-3.5 text-[var(--clinic-accent)]" />
+            <span className="text-[11px] font-bold text-[var(--clinic-secondary)]">الوزن المعتمد:</span>
             <input
               type="number"
               step="0.1"
@@ -313,9 +313,9 @@ export function PediatricsCareTools({
               max="120"
               value={weightInput}
               onChange={(e) => handleWeightChange(e.target.value)}
-              className="w-16 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-center text-xs font-black text-[#1F2933] outline-none focus:border-[#0F766E]"
+              className="w-16 rounded-md border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-1.5 py-0.5 text-center text-xs font-black text-[var(--clinic-ink)] outline-none focus:border-[var(--clinic-accent)]"
             />
-            <span className="text-[11px] font-bold text-[#667085]">كغم</span>
+            <span className="text-[11px] font-bold text-[var(--clinic-secondary)]">كغم</span>
           </div>
         </div>
 
@@ -326,8 +326,8 @@ export function PediatricsCareTools({
             onClick={() => setPanelMode('visual_studio')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
               panelMode === 'visual_studio'
-                ? 'bg-[#0F766E] text-white shadow-2xs'
-                : 'bg-[#F7F9F8] text-[#1F2933] hover:bg-[#E6F4F1]'
+                ? 'bg-[var(--clinic-accent)] text-white shadow-2xs'
+                : 'bg-[var(--clinic-subtle)] text-[var(--clinic-ink)] hover:bg-[var(--clinic-accent-soft)]'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -339,8 +339,8 @@ export function PediatricsCareTools({
             onClick={() => setPanelMode('dose_calculator')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
               panelMode === 'dose_calculator'
-                ? 'bg-[#0F766E] text-white shadow-2xs'
-                : 'bg-[#F7F9F8] text-[#1F2933] hover:bg-[#E6F4F1]'
+                ? 'bg-[var(--clinic-accent)] text-white shadow-2xs'
+                : 'bg-[var(--clinic-subtle)] text-[var(--clinic-ink)] hover:bg-[var(--clinic-accent-soft)]'
             }`}
           >
             <Calculator className="h-3.5 w-3.5" />
@@ -352,8 +352,8 @@ export function PediatricsCareTools({
             onClick={() => setPanelMode('growth_chart')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
               panelMode === 'growth_chart'
-                ? 'bg-[#0F766E] text-white shadow-2xs'
-                : 'bg-[#F7F9F8] text-[#1F2933] hover:bg-[#E6F4F1]'
+                ? 'bg-[var(--clinic-accent)] text-white shadow-2xs'
+                : 'bg-[var(--clinic-subtle)] text-[var(--clinic-ink)] hover:bg-[var(--clinic-accent-soft)]'
             }`}
           >
             <LineChart className="h-3.5 w-3.5" />
@@ -385,28 +385,28 @@ export function PediatricsCareTools({
           MODE 2: SAFE WEIGHT-BASED PEDIATRIC DOSE CALCULATOR
          ==================================================================== */}
       {panelMode === 'dose_calculator' && (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+        <div className="space-y-4 rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--clinic-border)] pb-2.5">
             <div className="flex items-center gap-2">
-              <Calculator className="h-4 w-4 text-[#0F766E]" />
-              <h3 className="text-xs font-extrabold text-[#1F2933]">
+              <Calculator className="h-4 w-4 text-[var(--clinic-accent)]" />
+              <h3 className="text-xs font-extrabold text-[var(--clinic-ink)]">
                 حاسبة الجرعات الدوائية الدقيقة للأطفال (مع سقف الأمان للبالغين)
               </h3>
             </div>
-            <span className="text-[11px] font-bold text-[#667085]">
+            <span className="text-[11px] font-bold text-[var(--clinic-secondary)]">
               الوزن المحسوب: {numericWeight} كغم
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="md:col-span-5">
-              <label className="mb-1 block text-[11px] font-bold text-[#667085]">
+              <label className="mb-1 block text-[11px] font-bold text-[var(--clinic-secondary)]">
                 اختر المستحضر الدوائي للأطفال
               </label>
               <select
                 value={selectedDrugId}
                 onChange={(e) => setSelectedDrugId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold text-[#1F2933] outline-none focus:border-[#0F766E]"
+                className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-bold text-[var(--clinic-ink)] outline-none focus:border-[var(--clinic-accent)]"
               >
                 {PEDIATRIC_FORMULARY.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -416,21 +416,21 @@ export function PediatricsCareTools({
               </select>
             </div>
 
-            <div className="rounded-xl border border-[#A7C4BC]/70 bg-[#E6F4F1]/60 p-3 md:col-span-4">
-              <div className="text-[10px] font-bold text-[#0F766E]">
+            <div className="rounded-xl border border-[color-mix(in_srgb,var(--clinic-border-strong)_70%,transparent)] bg-[color-mix(in_srgb,var(--clinic-accent-soft)_60%,transparent)] p-3 md:col-span-4">
+              <div className="text-[10px] font-bold text-[var(--clinic-accent)]">
                 الجرعة الواحدة المحسوبة بدقة
               </div>
               <div className="mt-0.5 flex items-baseline gap-2">
                 {calculatedDose.volumeMl !== null && (
-                  <span className="text-lg font-black text-[#0F766E]">
+                  <span className="text-lg font-black text-[var(--clinic-accent)]">
                     {calculatedDose.volumeMl} mL
                   </span>
                 )}
-                <span className="text-xs font-extrabold text-[#1F2933]">
+                <span className="text-xs font-extrabold text-[var(--clinic-ink)]">
                   ({calculatedDose.roundedSingleMg} mg)
                 </span>
               </div>
-              <div className="text-[10px] text-[#667085]">
+              <div className="text-[10px] text-[var(--clinic-secondary)]">
                 {selectedFormula.frequencyLabelAr} • {selectedFormula.durationLabelAr}
               </div>
             </div>
@@ -440,7 +440,7 @@ export function PediatricsCareTools({
                 type="button"
                 disabled={calculatedDose.ageContraindication}
                 onClick={handleAddCalculatedToRx}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] py-2.5 text-xs font-extrabold text-white transition hover:bg-[#0D655E] disabled:opacity-40"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--clinic-accent)] py-2.5 text-xs font-extrabold text-white transition hover:bg-[var(--clinic-accent-hover)] disabled:opacity-40"
               >
                 {addedFeedback ? (
                   <>
@@ -458,7 +458,7 @@ export function PediatricsCareTools({
           </div>
 
           {calculatedDose.ageContraindication && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#B42318]/40 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-[#B42318]">
+            <div className="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--alert-critical)_40%,transparent)] bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-[var(--alert-critical)]">
               <ShieldAlert className="h-4 w-4 shrink-0" />
               <span>
                 تنبيه سلامة عمري: لا يُنصح بإعطاء {selectedFormula.genericName} للأطفال دون عمر{' '}
@@ -468,7 +468,7 @@ export function PediatricsCareTools({
           )}
 
           {calculatedDose.isCapped && !calculatedDose.ageContraindication && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#B45309]/40 bg-amber-50 px-3.5 py-2 text-xs font-bold text-[#B45309]">
+            <div className="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--alert-warning)_40%,transparent)] bg-amber-50 px-3.5 py-2 text-xs font-bold text-[var(--alert-warning)]">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
                 تم تطبيق سقف الأمان للجرعة القصوى ({selectedFormula.maxSingleDoseMg} mg) بدلاً من
@@ -483,11 +483,11 @@ export function PediatricsCareTools({
           MODE 3: WHO GROWTH PERCENTILES VISUALIZER
          ==================================================================== */}
       {panelMode === 'growth_chart' && (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-[#FFFFFF] p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+        <div className="space-y-4 rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-card)] p-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--clinic-border)] pb-2.5">
             <div className="flex items-center gap-2">
-              <LineChart className="h-4 w-4 text-[#0F766E]" />
-              <h3 className="text-xs font-extrabold text-[#1F2933]">
+              <LineChart className="h-4 w-4 text-[var(--clinic-accent)]" />
+              <h3 className="text-xs font-extrabold text-[var(--clinic-ink)]">
                 تقييم النمو ومنحنيات منظمة الصحة العالمية (WHO Growth Standards)
               </h3>
             </div>
@@ -495,7 +495,7 @@ export function PediatricsCareTools({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-[11px] font-bold text-[#667085]">
+              <label className="mb-1 block text-[11px] font-bold text-[var(--clinic-secondary)]">
                 الوزن الحالي (kg)
               </label>
               <input
@@ -503,11 +503,11 @@ export function PediatricsCareTools({
                 step="0.1"
                 value={weightInput}
                 onChange={(e) => handleWeightChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-bold"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold text-[#667085]">
+              <label className="mb-1 block text-[11px] font-bold text-[var(--clinic-secondary)]">
                 الطول / القامة (cm)
               </label>
               <input
@@ -524,11 +524,11 @@ export function PediatricsCareTools({
                   });
                 }}
                 placeholder="مثال: 86"
-                className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-bold"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold text-[#667085]">
+              <label className="mb-1 block text-[11px] font-bold text-[var(--clinic-secondary)]">
                 محيط الرأس (cm)
               </label>
               <input
@@ -545,13 +545,13 @@ export function PediatricsCareTools({
                   });
                 }}
                 placeholder="مثال: 46.5"
-                className="w-full rounded-xl border border-slate-200 bg-[#F7F9F8] px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-xs font-bold"
               />
             </div>
           </div>
 
           {/* Interactive WHO Percentile Curve SVG (0 - 60 Months) */}
-          <div className="rounded-2xl border border-slate-200/80 bg-[#F7F9F8] p-3">
+          <div className="rounded-2xl border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] p-3">
             <svg viewBox="0 0 520 180" className="h-[165px] w-full">
               {/* Grid lines */}
               {[30, 70, 110, 150].map((y) => (
@@ -561,7 +561,7 @@ export function PediatricsCareTools({
                   y1={y}
                   x2="495"
                   y2={y}
-                  stroke="#E2E8F0"
+                  stroke="var(--chart-grid)"
                   strokeWidth="1"
                 />
               ))}
@@ -569,7 +569,7 @@ export function PediatricsCareTools({
               {/* P97 Curve */}
               <polyline
                 fill="none"
-                stroke="#B45309"
+                stroke="var(--alert-warning)"
                 strokeWidth="1.8"
                 strokeDasharray="4 3"
                 points={WHO_WEIGHT_CURVES_0_60M.map((pt) => {
@@ -582,7 +582,7 @@ export function PediatricsCareTools({
               {/* P50 Curve */}
               <polyline
                 fill="none"
-                stroke="#0F766E"
+                stroke="var(--clinic-accent)"
                 strokeWidth="2.5"
                 points={WHO_WEIGHT_CURVES_0_60M.map((pt) => {
                   const x = 45 + (pt.month / 60) * 450;
@@ -594,7 +594,7 @@ export function PediatricsCareTools({
               {/* P3 Curve */}
               <polyline
                 fill="none"
-                stroke="#B42318"
+                stroke="var(--alert-critical)"
                 strokeWidth="1.8"
                 strokeDasharray="4 3"
                 points={WHO_WEIGHT_CURVES_0_60M.map((pt) => {
@@ -611,13 +611,13 @@ export function PediatricsCareTools({
                 const py = 155 - (clampedW / 26) * 130;
                 return (
                   <g>
-                    <circle cx={px} cy={py} r="10" fill="#0F766E" opacity="0.22" />
+                    <circle cx={px} cy={py} r="10" fill="var(--clinic-accent)" opacity="0.22" />
                     <circle
                       cx={px}
                       cy={py}
                       r="5.5"
-                      fill="#0F766E"
-                      stroke="#FFFFFF"
+                      fill="var(--clinic-accent)"
+                      stroke="var(--clinic-card)"
                       strokeWidth="2"
                     />
                     <text
@@ -626,7 +626,7 @@ export function PediatricsCareTools({
                       textAnchor="middle"
                       fontSize="10"
                       fontWeight="bold"
-                      fill="#1F2933"
+                      fill="var(--clinic-ink)"
                     >
                       {numericWeight} kg
                     </text>
@@ -635,21 +635,21 @@ export function PediatricsCareTools({
               })()}
 
               {/* Axis Labels */}
-              <text x="45" y="172" fontSize="10" fill="#667085">
+              <text x="45" y="172" fontSize="10" fill="var(--clinic-muted)">
                 الولادة (0m)
               </text>
-              <text x="270" y="172" textAnchor="middle" fontSize="10" fill="#667085">
+              <text x="270" y="172" textAnchor="middle" fontSize="10" fill="var(--clinic-muted)">
                 30 شهراً
               </text>
-              <text x="495" y="172" textAnchor="end" fontSize="10" fill="#667085">
+              <text x="495" y="172" textAnchor="end" fontSize="10" fill="var(--clinic-muted)">
                 5 سنوات (60m)
               </text>
             </svg>
 
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-3 text-[#667085]">
+              <div className="flex items-center gap-3 text-[var(--clinic-secondary)]">
                 <span>• P3: {growthAssessment.p3} kg</span>
-                <span className="font-bold text-[#0F766E]">• P50: {growthAssessment.p50} kg</span>
+                <span className="font-bold text-[var(--clinic-accent)]">• P50: {growthAssessment.p50} kg</span>
                 <span>• P97: {growthAssessment.p97} kg</span>
               </div>
               <span

@@ -123,41 +123,13 @@ html,
 body {
   background-color: var(--clinic-bg);
   color: var(--clinic-ink);
-  font-family: var(--font-ibm-arabic), var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-display), var(--font-arabic), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
 /* Reusable LOGOS Clinical Surfaces & Controls */
-.logos-card {
-  background-color: var(--clinic-card);
-  border: 1px solid var(--clinic-border);
-  border-radius: 1rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
-}
-
-.dark .logos-card {
-  box-shadow: 0 4px 20px -6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.03);
-}
-
-.logos-sidebar {
-  background-color: var(--clinic-sidebar);
-  border-color: var(--clinic-border);
-}
-
-.logos-btn-primary {
-  background-color: var(--clinic-accent);
-  color: #ffffff;
-  transition: background-color 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
-}
-
-.logos-btn-primary:hover:not(:disabled) {
-  background-color: var(--clinic-accent-hover);
-}
-
-.logos-btn-primary:active:not(:disabled) {
-  transform: scale(0.99);
-}
+/* .logos-card, .logos-sidebar and .logos-btn-primary: see src/styles/glass-ui.css */
 
 .logos-badge-soft {
   background-color: var(--clinic-accent-soft);
@@ -168,21 +140,7 @@ body {
   color: var(--clinic-accent);
 }
 
-.logos-input {
-  border-radius: 0.75rem;
-  border: 1px solid var(--clinic-border);
-  background-color: var(--clinic-subtle);
-  color: var(--clinic-ink);
-  padding: 0.55rem 0.8rem;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
-}
-
-.logos-input:focus {
-  border-color: var(--clinic-accent);
-  background-color: var(--clinic-card);
-  box-shadow: 0 0 0 3px var(--clinic-accent-soft);
-}
+/* .logos-input: see src/styles/glass-ui.css */
 
 .logos-copilot-island {
   background: radial-gradient(
@@ -219,7 +177,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
+  /* :root keeps its theme colour cross-fade (a plain fade). */
+  *:not(:root),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
