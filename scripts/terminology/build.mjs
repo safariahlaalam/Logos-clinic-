@@ -20,6 +20,10 @@ import {
 import { buildMedications } from './medications.mjs';
 import { extendLabs, extendRadiology, extendHistopathology, extendProcedures } from './orders-extended.mjs';
 import { dedupe } from './history-exam.mjs';
+import {
+  extendHistory, extendExamination, extendMedications, moreLabs, moreProcedures,
+  extendReferralReasons, extendReports, buildDosage, buildFrequency, buildRoute, buildDuration,
+} from './expansion.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const outDir = join(root, 'public', 'terminology');
@@ -64,16 +68,20 @@ function withExtra(base, extend) {
 }
 
 const libraries = {
-  hx: buildHistory(),
-  examination: buildExamination(),
-  lab_request: withExtra(buildLabs(), extendLabs),
+  hx: withExtra(buildHistory(), extendHistory),
+  examination: withExtra(buildExamination(), extendExamination),
+  lab_request: withExtra(withExtra(buildLabs(), extendLabs), moreLabs),
   radiology_request: withExtra(buildRadiology(), extendRadiology),
   histopathology_request: withExtra(buildHistopathology(), extendHistopathology),
-  procedure_request: withExtra(buildProcedures(), extendProcedures),
-  medication: buildMedications(),
+  procedure_request: withExtra(withExtra(buildProcedures(), extendProcedures), moreProcedures),
+  medication: withExtra(buildMedications(), extendMedications),
   referral_specialty: buildReferralSpecialties(),
-  referral_reason: buildReferralReasons(),
-  report: buildReports(),
+  referral_reason: withExtra(buildReferralReasons(), extendReferralReasons),
+  report: withExtra(buildReports(), extendReports),
+  dosage: buildDosage(),
+  frequency: buildFrequency(),
+  route: buildRoute(),
+  duration: buildDuration(),
 };
 
 const icdPath = process.argv[2];

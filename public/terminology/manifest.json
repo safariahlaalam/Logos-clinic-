@@ -2,18 +2,18 @@
   "files": {
     "hx": {
       "file": "hx.json",
-      "count": 6603,
-      "bytes": 620131
+      "count": 25198,
+      "bytes": 2317696
     },
     "examination": {
       "file": "examination.json",
-      "count": 1053,
-      "bytes": 85936
+      "count": 2807,
+      "bytes": 237478
     },
     "lab_request": {
       "file": "lab_request.json",
-      "count": 1427,
-      "bytes": 132943
+      "count": 1693,
+      "bytes": 159854
     },
     "radiology_request": {
       "file": "radiology_request.json",
@@ -27,13 +27,13 @@
     },
     "procedure_request": {
       "file": "procedure_request.json",
-      "count": 488,
-      "bytes": 41566
+      "count": 821,
+      "bytes": 75864
     },
     "medication": {
       "file": "medication.json",
-      "count": 1249,
-      "bytes": 123378
+      "count": 2527,
+      "bytes": 268759
     },
     "referral_specialty": {
       "file": "referral_specialty.json",
@@ -42,19 +42,39 @@
     },
     "referral_reason": {
       "file": "referral_reason.json",
-      "count": 15,
-      "bytes": 1324
+      "count": 385,
+      "bytes": 42086
     },
     "report": {
       "file": "report.json",
-      "count": 31,
-      "bytes": 3019
+      "count": 169,
+      "bytes": 20841
     },
     "diagnosis": {
       "file": "diagnosis.json",
       "count": 39465,
       "bytes": 3807017
+    },
+    "dosage": {
+      "file": "dosage.json",
+      "count": 152,
+      "bytes": 6654
+    },
+    "frequency": {
+      "file": "frequency.json",
+      "count": 120,
+      "bytes": 10190
+    },
+    "route": {
+      "file": "route.json",
+      "count": 26,
+      "bytes": 1331
+    },
+    "duration": {
+      "file": "duration.json",
+      "count": 62,
+      "bytes": 2480
     }
   },
-  "version": "2026-12-09"
+  "version": "2026-12-10"
 }
