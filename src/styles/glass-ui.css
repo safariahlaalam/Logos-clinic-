@@ -321,6 +321,55 @@
   box-shadow: inset 0 1px 0 var(--glass-sheen), 0 0 0 4px var(--accent-wash);
 }
 
+/* Every form field on the app's screens and dialogs is glass, whatever
+   colour classes it was written with; fields drawn borderless or transparent
+   on purpose (inline editors, search inside a pill) keep their look. */
+:is(main, aside, header, .glass-backdrop, [role='dialog'])
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'], [type='submit'], [type='button']),
+    textarea,
+    select
+  ):not(.bg-transparent, [class*='border-0'], [class*='border-none'], [data-plain-field]) {
+  background-color: var(--glass-fill-quiet);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-control);
+  color: var(--clinic-ink);
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+  transition:
+    border-color var(--dur-fade) var(--ease-out),
+    box-shadow var(--dur-fade) var(--ease-out),
+    background-color var(--dur-fade) var(--ease-out);
+}
+:is(main, aside, header, .glass-backdrop, [role='dialog'])
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'], [type='submit'], [type='button']),
+    textarea,
+    select
+  ):not(.bg-transparent, [class*='border-0'], [class*='border-none'], [data-plain-field]):focus {
+  outline: none;
+  border-color: color-mix(in oklab, var(--clinic-accent) 60%, transparent);
+  background-color: var(--glass-fill-strong);
+  box-shadow: inset 0 1px 0 var(--glass-sheen), 0 0 0 4px var(--accent-wash);
+}
+:is(main, aside, header, .glass-backdrop, [role='dialog']) :is(input, textarea)::placeholder {
+  color: var(--text-faint);
+}
+/* Native pickers and dropdown lists follow light/dark. */
+.dark {
+  color-scheme: dark;
+}
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--clinic-accent);
+}
+@media print {
+  :is(input, textarea, select) {
+    background: none !important;
+    box-shadow: none !important;
+  }
+}
+
 /* ---------------------------------------------------------------- Status pills */
 
 .status-pill {
