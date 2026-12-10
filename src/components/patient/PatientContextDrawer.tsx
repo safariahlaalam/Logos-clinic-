@@ -260,7 +260,7 @@ export default function PatientContextDrawer({
       {isDrawerOpen && (
         <div
           dir="rtl"
-          className="fixed inset-0 z-50 flex justify-end bg-zinc-950/50 backdrop-blur-xs transition-opacity"
+          className="glass-backdrop fixed inset-0 z-50 flex justify-end"
           onClick={() => setIsDrawerOpen(false)}
         >
           <aside

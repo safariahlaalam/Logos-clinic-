@@ -274,7 +274,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
 
 function Dialog({ title, onClose, children, isAr }: { title: string; onClose: () => void; children: React.ReactNode; isAr: boolean }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="logos-card max-h-[92vh] w-full max-w-md overflow-y-auto p-5">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-sm font-black text-[var(--clinic-ink)]">{title}</h3>

@@ -427,7 +427,7 @@ function EventEditor(props: { isAr: boolean; draft: EventDraft; working: boolean
   const input = 'w-full rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2.5 py-1.5 text-xs font-normal';
   const lbl = 'text-[11px] font-bold text-[var(--clinic-secondary)]';
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" data-testid="event-editor">
+    <div className="glass-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" data-testid="event-editor">
       <form
         className="logos-card max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto p-4"
         onSubmit={(e) => {

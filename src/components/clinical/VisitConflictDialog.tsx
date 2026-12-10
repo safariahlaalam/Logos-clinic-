@@ -31,7 +31,7 @@ export function VisitConflictDialog({ isAr, mine, theirs, busy, onKeepMine, onUs
   const diffs = visitDifferences(mine, theirs);
   const empty = T('(فارغ)', '(empty)');
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="visit-conflict-title" data-testid="visit-conflict">
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="visit-conflict-title" data-testid="visit-conflict">
       <div className="logos-card max-h-[85vh] w-full max-w-2xl space-y-3 overflow-y-auto p-5">
         <div className="flex items-start gap-2">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--alert-warning)]" />

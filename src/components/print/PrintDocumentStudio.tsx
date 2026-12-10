@@ -59,7 +59,7 @@ export function PrintDocumentStudio({
   const safeLabs = Array.isArray(documentData.labsList) ? documentData.labsList : [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 backdrop-blur-sm print:static print:bg-white print:p-0">
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 print:static print:bg-white print:p-0">
       <style>{`
         @media print {
           body * { visibility: hidden; }

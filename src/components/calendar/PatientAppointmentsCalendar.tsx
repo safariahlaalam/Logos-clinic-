@@ -457,7 +457,7 @@ export function PatientAppointmentsCalendar(props: PatientAppointmentsCalendarPr
       )}
 
       {pending && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" data-testid="calendar-conflicts">
+        <div className="glass-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" data-testid="calendar-conflicts">
           <div className="logos-card w-full max-w-md space-y-3 p-4">
             <h3 className="flex items-center gap-2 text-sm font-black text-amber-600">
               <AlertTriangle className="h-4 w-4" />
@@ -505,7 +505,7 @@ function AppointmentEditor(props: {
   }, [d.query, props.patients]);
   const input = 'w-full rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2.5 py-1.5 text-xs';
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" data-testid="appointment-editor">
+    <div className="glass-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" data-testid="appointment-editor">
       <form
         className="logos-card max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto p-4"
         onSubmit={(e) => {

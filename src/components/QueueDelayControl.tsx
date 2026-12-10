@@ -218,7 +218,7 @@ export function QueueDelayControl<T extends QueueAppointmentItem>({
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             dir={isArabic ? 'rtl' : 'ltr'}
             className="w-full max-w-xl overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl"

@@ -503,7 +503,7 @@ export function UniversalPrintSelectorModal({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm print:static print:bg-white print:p-0"
+      className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 print:static print:bg-white print:p-0"
     >
       <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-clinic-border bg-clinic-card shadow-2xl print:max-h-none print:max-w-none print:rounded-none print:border-0 print:shadow-none">
         {/* Top Bar (hidden on print) */}

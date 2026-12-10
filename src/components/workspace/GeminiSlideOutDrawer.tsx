@@ -159,7 +159,7 @@ export function GeminiSlideOutDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-xs">
+    <div className="glass-backdrop fixed inset-0 z-50 flex justify-end">
       <div
         dir={isAr ? 'rtl' : 'ltr'}
         className="flex h-full w-full max-w-xl flex-col border-s border-slate-200 bg-[#FFFFFF] shadow-2xl dark:border-slate-800 dark:bg-[#111827]"

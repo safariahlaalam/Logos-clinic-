@@ -3006,7 +3006,7 @@ export function DoctorReceptionWorkspace() {
 
       {/* Postpone Appointment Modal */}
       {postponeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="logos-card w-full max-w-md p-5">
             <h3 className="text-sm font-black text-[var(--clinic-ink)]">
               {isAr ? 'تأجيل موعد المريض' : 'Postpone Appointment'} — {postponeTarget.patientName}
@@ -3058,7 +3058,7 @@ export function DoctorReceptionWorkspace() {
 
       {/* Role Switch (PIN) Modal */}
       {roleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleRoleSwitchSubmit} className="logos-card w-full max-w-sm space-y-4 p-5">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black text-[var(--clinic-ink)]">

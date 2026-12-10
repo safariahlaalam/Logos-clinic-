@@ -92,7 +92,7 @@ export default function ClinicalCalculatorsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-clinic-border bg-clinic-card shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-clinic-border bg-clinic-subtle px-5 py-4">

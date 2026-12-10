@@ -398,3 +398,24 @@ html.is-diving ::view-transition-old(main-content) {
     animation: none;
   }
 }
+
+/* Dialog and drawer panels rise into place over the blurred backdrop. */
+.glass-backdrop > :not(.glass-backdrop) {
+  animation: glass-sheet-rise var(--dur-settle) var(--ease-settle) both;
+}
+@media print {
+  .glass-backdrop {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+  .glass-backdrop > * {
+    animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-backdrop > :not(.glass-backdrop) {
+    animation-name: glass-fade;
+  }
+}

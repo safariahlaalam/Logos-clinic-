@@ -92,7 +92,7 @@ export function ReferralSheetModal({
   const allSpecialtyNames = Object.values(SPECIALTIES_CONFIG).map((s) => s.nameAr);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm">
+    <div className="glass-backdrop fixed inset-0 z-50 flex items-center justify-center p-3">
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-l from-indigo-700 to-indigo-900 px-5 py-3.5 text-white">
