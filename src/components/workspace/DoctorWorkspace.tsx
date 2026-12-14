@@ -74,10 +74,11 @@ import { BookingSlotPicker, bookingRejectMessage, localToday } from '@/component
 import { BulkPostponeDialog } from '@/components/scheduling/BulkPostponeDialog';
 import { InventoryPanel } from '@/components/inventory/InventoryPanel';
 import { RecallPanel } from '@/components/retention/RecallPanel';
-import { MyCalendar, PersonalReminders } from '@/components/calendar/MyCalendar';
+import { ClinicCalendar, type CalendarScope } from '@/components/calendar/ClinicCalendar';
+import { bySeeOrder } from '@/lib/calendar/board';
+import { PersonalReminders } from '@/components/calendar/PersonalForms';
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings';
 import { SURFACE_THEME_STORAGE_KEY } from '@/lib/theme/surfaceThemes';
-import { PatientAppointmentsCalendar } from '@/components/calendar/PatientAppointmentsCalendar';
 import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
 import { ageYears as patientAgeYears, latestVersion, normalizeVisitContent, parseVitals, patientVisits, significantChanges, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
 import { copilotStateStyle } from '@/components/ai/CopilotStateCard';
@@ -209,6 +210,8 @@ export function DoctorReceptionWorkspace() {
     refresh,
     registerAndBook,
     editAppointment,
+    reorderQueue,
+    repeatAppointment,
     updateAppointmentStatus,
     saveEncounter,
     updateClinicSettings,
@@ -302,6 +305,8 @@ export function DoctorReceptionWorkspace() {
     url.searchParams.delete('calendar');
     window.history.replaceState(null, '', url.toString());
   }, []);
+  // The two calendar entries open one board; "both" belongs to either.
+  const [calendarBoth, setCalendarBoth] = useState(false);
   const [panelStage, setPanelStage] = useState<ConsultationStageId>('hx');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   // Desktop sidebar: a slim icon rail that opens on hover, or pinned open.
@@ -720,7 +725,7 @@ export function DoctorReceptionWorkspace() {
           a.patientPhone.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => (a.shiftDate ?? a.appointmentDate).localeCompare(b.shiftDate ?? b.appointmentDate) || a.queueNumber - b.queueNumber);
+      .sort((a, b) => (a.shiftDate ?? a.appointmentDate).localeCompare(b.shiftDate ?? b.appointmentDate) || bySeeOrder(a, b));
   }, [snapshot?.appointments, todayAppointments, today, dayFilter, searchQuery, statusFilter]);
 
   const handleRoomSwitch = (target: RoomMode) => {
@@ -1172,6 +1177,7 @@ export function DoctorReceptionWorkspace() {
             <button
               type="button"
               onClick={() => {
+                setCalendarBoth(false);
                 setSection('my_calendar');
                 setMobileNavOpen(false);
               }}
@@ -1188,6 +1194,7 @@ export function DoctorReceptionWorkspace() {
             <button
               type="button"
               onClick={() => {
+                setCalendarBoth(false);
                 setSection('appointments_calendar');
                 setMobileNavOpen(false);
               }}
@@ -1972,38 +1979,53 @@ export function DoctorReceptionWorkspace() {
               appointments={schedulableAppointments}
               language={language}
             />
-          ) : section === 'my_calendar' ? (
-            canPersonalCalendar ? (
-              <MyCalendar
+          ) : section === 'my_calendar' || section === 'appointments_calendar' ? (
+            snapshot && (section === 'my_calendar' ? canPersonalCalendar : canAppointments) ? (
+              <ClinicCalendar
                 isAr={isAr}
                 today={today}
                 displayName={session.displayName || ''}
-                appointments={snapshot?.appointments ?? []}
-                schedule={snapshot?.schedule}
-                initialResult={calendarResult}
-                onOpenAppointment={canAppointments ? () => setSection('appointments_calendar') : undefined}
-              />
-            ) : (
-              <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]" data-testid="calendar-denied">
-                {isAr ? 'التقويم الشخصي للأطباء فقط.' : 'The personal calendar is for doctors only.'}
-              </div>
-            )
-          ) : section === 'appointments_calendar' ? (
-            canAppointments && snapshot ? (
-              <PatientAppointmentsCalendar
-                isAr={isAr}
-                today={today}
+                scope={calendarBoth && canPersonalCalendar && canAppointments ? 'both' : section === 'my_calendar' ? 'mine' : 'clinic'}
+                onScope={(s: CalendarScope) => {
+                  setCalendarBoth(s === 'both');
+                  if (s !== 'both') setSection(s === 'mine' ? 'my_calendar' : 'appointments_calendar');
+                }}
+                canPersonal={canPersonalCalendar}
+                canManage={canAppointments}
+                canNotify={hasClinicPermission(session.role, 'manage_whatsapp', policy)}
                 appointments={snapshot.appointments}
                 patients={snapshot.patients}
+                visits={snapshot.visits ?? []}
+                encounters={snapshot.encounters ?? {}}
                 schedule={snapshot.schedule}
-                canManage={canAppointments}
+                initialResult={calendarResult}
                 registerAndBook={registerAndBook}
                 editAppointment={editAppointment}
                 updateStatus={updateAppointmentStatus}
+                reorderQueue={reorderQueue}
+                repeatAppointment={repeatAppointment}
+                notifyMoved={async (a, to) => {
+                  try {
+                    const r = await notifyAppointmentChange({
+                      appointmentId: a.id,
+                      patientId: a.patientId,
+                      patientName: a.patientName,
+                      patientPhone: a.patientPhone,
+                      appointmentDate: to.date,
+                      appointmentTime: to.time,
+                      trigger: 'appointment_rescheduled',
+                    });
+                    return { ok: r?.ok !== false, error: r?.error };
+                  } catch (err) {
+                    return { ok: false, error: err instanceof Error ? err.message : undefined };
+                  }
+                }}
               />
             ) : (
               <div className="logos-card p-6 text-sm text-[var(--clinic-secondary)]" data-testid="calendar-denied">
-                {isAr ? 'لا تملك صلاحية إدارة المواعيد.' : 'You do not have permission to manage appointments.'}
+                {section === 'my_calendar'
+                  ? isAr ? 'التقويم الشخصي للأطباء فقط.' : 'The personal calendar is for doctors only.'
+                  : isAr ? 'لا تملك صلاحية إدارة المواعيد.' : 'You do not have permission to manage appointments.'}
               </div>
             )
           ) : section === 'billing' ? (

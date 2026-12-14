@@ -3,6 +3,7 @@ import { Manrope, Readex_Pro } from 'next/font/google';
 import './globals.css';
 import '@/styles/glass-tokens.css';
 import '@/styles/glass-ui.css';
+import '@/styles/calendar.css';
 import { motionCssText } from '@/lib/ui/motion';
 import { PressFeedback } from '@/components/ui/glass/PressFeedback';
 import { LicenseGate } from '@/components/LicenseGate';

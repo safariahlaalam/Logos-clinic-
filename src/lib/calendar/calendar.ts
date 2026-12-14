@@ -260,25 +260,18 @@ export function shiftAnchor(view: CalendarView, anchor: string, dir: 1 | -1): st
 
 export const absToTime = (abs: number) => fromAbs(abs).time;
 
-/** Status colours, shared by the calendar and its legend. */
-export const STATUS_STYLE: Record<AppointmentQueueStatus, { ar: string; en: string; bg: string; ink: string }> = {
-  scheduled: { ar: 'مجدول', en: 'Scheduled', bg: '#dbeafe', ink: '#1d4ed8' },
-  arrived: { ar: 'سُجّل الحضور', en: 'Checked in', bg: '#cffafe', ink: '#0e7490' },
-  waiting: { ar: 'في الانتظار', en: 'Waiting', bg: '#e0e7ff', ink: '#4338ca' },
-  in_consultation: { ar: 'في المعاينة', en: 'In consultation', bg: '#ede9fe', ink: '#6d28d9' },
-  delayed: { ar: 'متأخر', en: 'Delayed', bg: '#fef3c7', ink: '#b45309' },
-  postponed: { ar: 'مؤجل', en: 'Postponed', bg: '#f1f5f9', ink: '#475569' },
-  completed: { ar: 'مكتمل', en: 'Completed', bg: '#dcfce7', ink: '#15803d' },
-  cancelled: { ar: 'ملغى', en: 'Cancelled', bg: '#fee2e2', ink: '#b91c1c' },
-  no_show: { ar: 'لم يحضر', en: 'No-show', bg: '#ffe4e6', ink: '#be123c' },
+/** Status names and the tone (theme token) each is shown in. */
+export const STATUS_STYLE: Record<AppointmentQueueStatus, { ar: string; en: string; tone: 'live' | 'free' | 'alert' | 'critical' | 'accent' }> = {
+  scheduled: { ar: 'مجدول', en: 'Scheduled', tone: 'free' },
+  arrived: { ar: 'سُجّل الحضور', en: 'Checked in', tone: 'live' },
+  waiting: { ar: 'في الانتظار', en: 'Waiting', tone: 'live' },
+  in_consultation: { ar: 'في المعاينة', en: 'In consultation', tone: 'accent' },
+  delayed: { ar: 'متأخر', en: 'Delayed', tone: 'alert' },
+  postponed: { ar: 'مؤجل', en: 'Postponed', tone: 'free' },
+  completed: { ar: 'مكتمل', en: 'Completed', tone: 'free' },
+  cancelled: { ar: 'ملغى', en: 'Cancelled', tone: 'critical' },
+  no_show: { ar: 'لم يحضر', en: 'No-show', tone: 'critical' },
 };
-
-/** A scheduled visit the patient confirmed has its own colour. */
-export const CONFIRMED_STYLE = { ar: 'مؤكد', en: 'Confirmed', bg: '#ccfbf1', ink: '#0f766e' };
-
-export function appointmentStyle(a: Pick<UnifiedAppointment, 'status' | 'confirmedAt'>) {
-  return a.status === 'scheduled' && a.confirmedAt ? CONFIRMED_STYLE : STATUS_STYLE[a.status];
-}
 
 /* ------------------------------ Google Calendar ------------------------------ */
 
