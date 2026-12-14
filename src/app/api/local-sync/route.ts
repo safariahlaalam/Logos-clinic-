@@ -55,6 +55,7 @@ import { noteSyncError } from '@/lib/telemetry/clinic';
 import { isCalendarError, type CalendarError, findConflicts } from '@/lib/calendar/calendar';
 import { clinicBusyBlocks, personalCalendarsDoc } from '@/lib/calendar/personal-store';
 import { addDays } from '@/lib/scheduling/schedule';
+import { MAX_REPEATS, repeatDates, type RepeatFreq, type SeriesScope } from '@/lib/calendar/board';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -131,6 +132,8 @@ type SyncMutationBody =
       };
     }
   | { action: 'edit_appointment'; expectedVersion?: number; payload: unknown }
+  | { action: 'reorder_queue'; expectedVersion?: number; payload: unknown }
+  | { action: 'repeat_appointment'; expectedVersion?: number; payload: unknown }
   | { action: 'check_appointment_conflicts'; expectedVersion?: number; payload: unknown }
   | {
       action: 'update_appointment_status';
@@ -483,6 +486,41 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (body.action === 'reorder_queue' || body.action === 'repeat_appointment') {
+      if (!hasClinicPermission(currentSession.role, 'manage_appointments', currentSnapshot.accessPolicy)) {
+        return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You do not have permission to change appointments.' }, { status: 403 });
+      }
+      const p = (body.payload ?? {}) as Record<string, unknown>;
+      try {
+        if (body.action === 'reorder_queue') {
+          const ids = Array.isArray(p.orderedIds) ? p.orderedIds.filter((x): x is string => typeof x === 'string').slice(0, 500) : [];
+          const day = String(p.date ?? '');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NextResponse.json({ ok: false, code: 'INVALID', error: 'A valid date is required.' }, { status: 400 });
+          const snapshot = await lanSyncStore.transaction(() => lanSyncStore.reorderQueue(day, ids));
+          return NextResponse.json({ ok: true, session: currentSession, snapshot: sanitizeSnapshotForRole(currentSession.role, snapshot) });
+        }
+        const freq = ['weekly', 'monthly', 'days'].includes(String(p.freq)) ? (p.freq as RepeatFreq) : 'weekly';
+        const interval = Math.min(365, Math.max(1, Math.round(Number(p.interval) || 1)));
+        const count = Math.min(MAX_REPEATS, Math.max(1, Math.round(Number(p.count) || 1)));
+        const target = currentSnapshot.appointments.find((a) => a.id === p.appointmentId);
+        const dates = target ? repeatDates(target.appointmentDate, freq, interval, count) : [];
+        const all = await personalCalendarsDoc.refresh();
+        const busy = dates.length ? clinicBusyBlocks(all, addDays(dates[0], -1), addDays(dates[dates.length - 1], 1)) : [];
+        const result = await lanSyncStore.transaction(() =>
+          lanSyncStore.repeatAppointment({ appointmentId: String(p.appointmentId ?? ''), freq, interval, count }, busy)
+        );
+        return NextResponse.json({
+          ok: true,
+          session: currentSession,
+          snapshot: sanitizeSnapshotForRole(currentSession.role, result.snapshot),
+          result: { booked: result.booked, skipped: result.skipped },
+        });
+      } catch (err) {
+        if (isCalendarError(err)) return NextResponse.json({ ok: false, code: err.code, error: err.message }, { status: err.code === 'NOT_FOUND' ? 404 : 400 });
+        throw err;
+      }
+    }
+
     if (body.action === 'edit_appointment' || body.action === 'check_appointment_conflicts') {
       if (!hasClinicPermission(currentSession.role, 'manage_appointments', currentSnapshot.accessPolicy)) {
         return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'You do not have permission to change appointments.' }, { status: 403 });
@@ -493,7 +531,13 @@ export async function POST(req: NextRequest) {
       // Busy time of doctors around the date (personal events are read on the server only).
       const all = await personalCalendarsDoc.refresh();
       const around = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : localToday();
-      const busy = clinicBusyBlocks(all, addDays(around, -1), addDays(around, 1));
+      const scope: SeriesScope = p.scope === 'following' || p.scope === 'all' ? p.scope : 'one';
+      const series = currentSnapshot.appointments.find((a) => a.id === p.appointmentId)?.seriesId;
+      const seriesDates = scope !== 'one' && series ? currentSnapshot.appointments.filter((a) => a.seriesId === series).map((a) => a.appointmentDate) : [];
+      const shiftDays = 31; // a series may move by days; doctors' time is read a month past both ends
+      const first = [around, ...seriesDates].sort()[0];
+      const last = [around, ...seriesDates].sort().at(-1)!;
+      const busy = clinicBusyBlocks(all, addDays(first, seriesDates.length ? -shiftDays : -1), addDays(last, seriesDates.length ? shiftDays : 1));
       if (body.action === 'check_appointment_conflicts') {
         const time = str(p.time);
         if (!date || !time) return NextResponse.json({ ok: false, error: 'date and time are required.' }, { status: 400 });
@@ -511,8 +555,9 @@ export async function POST(req: NextRequest) {
       }
       const visitKinds = ['consultation', 'follow_up', 'lab_radiology_only', 'procedure'];
       try {
+        const pr = p.priority as { channel?: unknown; note?: unknown } | null | undefined;
         const result = await lanSyncStore.transaction(() =>
-          lanSyncStore.editAppointment(
+          lanSyncStore.editSeries(
             {
               appointmentId: String(p.appointmentId ?? ''),
               date,
@@ -522,8 +567,15 @@ export async function POST(req: NextRequest) {
               visitKind: visitKinds.includes(String(p.visitKind)) ? (p.visitKind as 'consultation') : undefined,
               notes: str(p.notes),
               confirmed: typeof p.confirmed === 'boolean' ? p.confirmed : undefined,
+              priority:
+                pr === null
+                  ? null
+                  : pr && ['whatsapp', 'phone', 'desk'].includes(String(pr.channel))
+                    ? { channel: pr.channel as 'whatsapp' | 'phone' | 'desk', note: str(pr.note) }
+                    : undefined,
               acceptConflicts: p.acceptConflicts === true,
             },
+            scope,
             busy
           )
         );

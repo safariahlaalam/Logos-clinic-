@@ -186,6 +186,12 @@ export interface UnifiedAppointment {
   consultEndedAt?: string;
   doctorNotifiedAt?: string;
   notes?: string;
+  /** Reception asks the doctor to see this patient first, after a call or message. */
+  priority?: { channel: 'whatsapp' | 'phone' | 'desk'; note?: string; at: string };
+  /** Place in the day's calling order when the doctor changed it; the patient's queueNumber stays as given. */
+  seeOrder?: number;
+  /** Visits booked together as a repeating series. */
+  seriesId?: string;
   updatedAt: string;
 }
 

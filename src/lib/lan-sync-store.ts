@@ -35,8 +35,10 @@ import {
 import type { SmartMedicalTemplate } from '@/lib/smart-templates';
 import { DocumentParseError, type DocumentInput, type PatientDocument } from '@/lib/import/documents';
 import {
+  addDays,
   BookingRejectedError,
   checkBooking,
+  dayNumber,
   hasSchedule,
   localNowAbs,
   occurrenceAt,
@@ -74,6 +76,7 @@ import {
 } from '@/lib/retention/recall';
 import { phoneKey } from '@/lib/whatsapp/outbox-rules';
 import { CalendarError, findConflicts, type BusyBlock, type Conflict } from '@/lib/calendar/calendar';
+import { dayQueue, repeatDates, seriesMembers, type RepeatFreq, type SeriesScope } from '@/lib/calendar/board';
 import {
   addLabResult as addLabRecord,
   amendVisit as amendVisitRecord,
@@ -723,6 +726,12 @@ class LanSyncStoreManager {
       }
     }
 
+    // Without working hours, a time still ahead is a booking, not someone in the waiting room.
+    if (!hasSchedule(schedule) && input.scheduledTime) {
+      const at = toAbs(date, scheduledTime);
+      booked = at !== null && at > localNowAbs() + PAST_GRACE_MINUTES;
+    }
+
     // Queue numbers run per business day: the after-midnight part of a shift
     // continues the numbering of the day the shift started.
     const businessDay = shift?.shiftDate ?? date;
@@ -786,6 +795,8 @@ class LanSyncStoreManager {
       visitKind?: UnifiedAppointment['visitKind'];
       notes?: string;
       confirmed?: boolean;
+      /** "See first": set with its reason, or null to take it off. */
+      priority?: { channel: 'whatsapp' | 'phone' | 'desk'; note?: string } | null;
       acceptConflicts?: boolean;
     },
     busy: BusyBlock[]
@@ -843,8 +854,21 @@ class LanSyncStoreManager {
       businessDay === oldDay
         ? target.queueNumber
         : this.snapshot.appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === businessDay).reduce((m, a) => Math.max(m, a.queueNumber), 0) + 1;
+    const changesDay = businessDay !== oldDay;
+    // "See first" puts the patient at the head of their day; taking it off, or another day, returns them to their number.
+    const priority =
+      input.priority === undefined
+        ? target.priority
+        : input.priority === null
+          ? undefined
+          : { channel: input.priority.channel, note: input.priority.note?.trim().slice(0, 200) || undefined, at: target.priority?.at ?? now };
+    const headOfDay = () =>
+      Math.min(1, ...this.snapshot.appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === businessDay && a.id !== target.id).map((a) => a.seeOrder ?? a.queueNumber)) - 1;
+    const seeOrder = priority && (!target.priority || changesDay) ? headOfDay() : (!priority && target.priority) || changesDay ? undefined : target.seeOrder;
     const updated: UnifiedAppointment = {
       ...target,
+      priority,
+      seeOrder,
       appointmentDate: date,
       scheduledTime: time,
       estimatedTime: moved ? time : target.estimatedTime,
@@ -880,6 +904,132 @@ class LanSyncStoreManager {
       activityFeed: nextFeed,
     });
     return { snapshot, appointment: updated, conflicts };
+  }
+
+  /**
+   * Moves a repeating visit together with the rest of its series (or those after
+   * it): the same shift in days and the same new time. All move, or none does.
+   */
+  public editSeries(
+    input: Parameters<LanSyncStoreManager['editAppointment']>[0],
+    scope: SeriesScope,
+    busy: BusyBlock[]
+  ): { snapshot: ClinicSyncSnapshot; appointment: UnifiedAppointment; conflicts: Conflict[]; changed: number } {
+    const target = this.snapshot.appointments.find((a) => a.id === input.appointmentId);
+    if (!target) throw new CalendarError('NOT_FOUND', 'Appointment not found.');
+    const shift = input.date ? (dayNumber(input.date) ?? 0) - dayNumber(target.appointmentDate)! : 0;
+    const members = seriesMembers(this.snapshot.appointments, target, scope);
+    // Moving forward starts from the last visit, so the series does not clash with itself.
+    if (shift > 0) members.reverse();
+    const clashes: Conflict[] = [];
+    for (const m of members) {
+      const { conflicts } = this.editAppointment(
+        { ...input, appointmentId: m.id, date: input.date ? addDays(m.appointmentDate, shift) : undefined, acceptConflicts: true },
+        busy
+      );
+      clashes.push(...conflicts);
+    }
+    if (clashes.length && !input.acceptConflicts) {
+      const err = new CalendarError('CONFLICT', 'The series clashes with other visits or the doctor’s time.');
+      (err as CalendarError & { conflicts?: Conflict[] }).conflicts = clashes;
+      throw err;
+    }
+    return { snapshot: this.snapshot, appointment: this.snapshot.appointments.find((a) => a.id === target.id)!, conflicts: clashes, changed: members.length };
+  }
+
+  /** Books the same visit again on later dates. Dates that are closed, full or taken are left out and returned. */
+  public repeatAppointment(
+    input: { appointmentId: string; freq: RepeatFreq; interval: number; count: number },
+    busy: BusyBlock[]
+  ): { snapshot: ClinicSyncSnapshot; booked: string[]; skipped: Array<{ date: string; code: string }> } {
+    const target = this.snapshot.appointments.find((a) => a.id === input.appointmentId);
+    if (!target) throw new CalendarError('NOT_FOUND', 'Appointment not found.');
+    const now = new Date().toISOString();
+    const seriesId = target.seriesId ?? `ser-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const schedule = this.snapshot.schedule;
+    const booked: string[] = [];
+    const skipped: Array<{ date: string; code: string }> = [];
+    let appointments = this.snapshot.appointments.map((a) => (a.id === target.id ? { ...a, seriesId, updatedAt: now } : a));
+    for (const date of repeatDates(target.appointmentDate, input.freq, input.interval, input.count)) {
+      const at = toAbs(date, target.scheduledTime);
+      let shift: { shiftId?: string; shiftDate?: string } = {};
+      let code: string | null = at === null || at < localNowAbs() ? 'IN_PAST' : null;
+      if (!code && hasSchedule(schedule)) {
+        const check = checkBooking(schedule, appointments, date, target.scheduledTime, { nowAbs: localNowAbs(), allowOffGrid: true });
+        if (!check.ok) code = check.code;
+        else shift = { shiftId: check.occurrence.shiftId, shiftDate: check.occurrence.date };
+      }
+      if (
+        !code &&
+        findConflicts({
+          appointments,
+          busy,
+          date,
+          time: target.scheduledTime,
+          durationMinutes: target.durationMinutes ?? 15,
+          practitioner: target.practitioner,
+          schedule: hasSchedule(schedule) ? schedule : undefined,
+        }).length
+      ) {
+        code = 'SLOT_TAKEN';
+      }
+      if (code) {
+        skipped.push({ date, code });
+        continue;
+      }
+      const day = shift.shiftDate ?? date;
+      const { priority: _p, seeOrder: _s, arrivedAt: _a, confirmedAt: _c, consultStartedAt: _cs, consultEndedAt: _ce, doctorNotifiedAt: _d, rescheduledFrom: _r, postponedTo: _pt, postponeReason: _pr, ...base } = target;
+      appointments = [
+        ...appointments,
+        {
+          ...base,
+          ...shift,
+          id: `apt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          shiftId: shift.shiftId,
+          shiftDate: shift.shiftDate,
+          appointmentDate: date,
+          estimatedTime: target.scheduledTime,
+          delayMinutes: 0,
+          status: 'scheduled',
+          // The visits after the first are returns of the same patient.
+          visitKind: target.visitKind === 'consultation' ? 'follow_up' : target.visitKind,
+          queueNumber: appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === day).reduce((m, a) => Math.max(m, a.queueNumber), 0) + 1,
+          seriesId,
+          bookedAt: now,
+          updatedAt: now,
+        },
+      ];
+      booked.push(date);
+    }
+    if (!booked.length) return { snapshot: this.snapshot, booked, skipped };
+    const activityFeed = this.pushActivity(this.snapshot.activityFeed, {
+      type: 'queue',
+      messageAr: `حجز ${booked.length} مواعيد متكررة: ${target.patientName} (${target.patientCode})`,
+      messageEn: `Booked ${booked.length} repeat visits: ${target.patientName} (${target.patientCode})`,
+    });
+    return { snapshot: this.commit({ ...this.snapshot, appointments, activityFeed }), booked, skipped };
+  }
+
+  /** Sets the order a day's patients are seen in. Numbers already given to patients do not change. */
+  public reorderQueue(day: string, orderedIds: string[]): ClinicSyncSnapshot {
+    const queue = dayQueue(this.snapshot.appointments, day);
+    const known = new Set(queue.map((a) => a.id));
+    const wanted = [...new Set(orderedIds)].filter((id) => known.has(id));
+    if (!wanted.length) throw new CalendarError('INVALID', 'No patients of that day to reorder.');
+    // Someone booked meanwhile keeps their place at the end.
+    const order = [...wanted, ...queue.map((a) => a.id).filter((id) => !wanted.includes(id))];
+    const place = new Map(order.map((id, i) => [id, i + 1]));
+    const now = new Date().toISOString();
+    const first = queue.find((a) => a.id === order[0])!;
+    return this.commit({
+      ...this.snapshot,
+      appointments: this.snapshot.appointments.map((a) => (place.has(a.id) ? { ...a, seeOrder: place.get(a.id), updatedAt: now } : a)),
+      activityFeed: this.pushActivity(this.snapshot.activityFeed, {
+        type: 'queue',
+        messageAr: `تغيير ترتيب المرضى ليوم ${day}؛ الأول: ${first.patientName}`,
+        messageEn: `Changed the patient order for ${day}; first: ${first.patientName}`,
+      }),
+    });
   }
 
   public updateAppointmentStatus(input: {

@@ -409,8 +409,22 @@ export function useClinicRealtimeSync() {
       visitKind?: 'consultation' | 'follow_up' | 'lab_radiology_only' | 'procedure';
       notes?: string;
       confirmed?: boolean;
+      priority?: { channel: 'whatsapp' | 'phone' | 'desk'; note?: string } | null;
+      /** For a repeating visit: only this one, this and the following, or all. */
+      scope?: 'one' | 'following' | 'all';
       acceptConflicts?: boolean;
     }) => sendMutation({ action: 'edit_appointment', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const reorderQueue = useCallback(
+    (payload: { date: string; orderedIds: string[] }) => sendMutation({ action: 'reorder_queue', payload }, { queueIfOffline: false }),
+    [sendMutation]
+  );
+
+  const repeatAppointment = useCallback(
+    (payload: { appointmentId: string; freq: 'weekly' | 'monthly' | 'days'; interval: number; count: number }) =>
+      sendMutation({ action: 'repeat_appointment', payload }, { queueIfOffline: false }),
     [sendMutation]
   );
 
@@ -788,6 +802,8 @@ export function useClinicRealtimeSync() {
     refresh: fetchInitialState,
     registerAndBook,
     editAppointment,
+    reorderQueue,
+    repeatAppointment,
     updateAppointmentStatus,
     saveEncounter,
     updateClinicSettings,
