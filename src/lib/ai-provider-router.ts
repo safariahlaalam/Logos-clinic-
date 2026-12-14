@@ -9,6 +9,7 @@ import type { FeatureId } from '@/lib/subscription/catalog';
 import { recordAiUsage } from '@/lib/subscription/usage-store';
 import { beginAiCharge } from '@/lib/wallet/usage-gate';
 import { estimatePromptTokens } from '@/lib/wallet/unit-rates';
+import { clinicHome } from '@/lib/persistence/home';
 
 export type AiTaskType =
   | 'medical_copilot'
@@ -74,7 +75,7 @@ export interface AiCompletionResult {
 }
 
 // Local file location kept from earlier versions (clinic PC mode).
-const CONFIG_FILE = path.join(process.cwd(), 'data', 'ai-providers.json');
+const CONFIG_FILE = path.join(clinicHome(), 'data', 'ai-providers.json');
 
 /** Environment variables that supply keys for the built-in providers. */
 const ENV_PROVIDER_KEYS: Record<string, () => string> = {

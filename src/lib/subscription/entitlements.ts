@@ -21,8 +21,9 @@ import {
 import { getHostedActivation, getPricingConfig } from '@/lib/super-admin-store';
 import { getMonthUsage, getSubscriptionState, markUsageAlert, monthKey } from '@/lib/subscription/usage-store';
 import { walletModeEnabled } from '@/lib/wallet/mode';
+import { clinicHome } from '@/lib/persistence/home';
 
-const LICENSE_STORE_PATH = path.join(process.cwd(), 'data', 'license-state.json');
+const LICENSE_STORE_PATH = path.join(clinicHome(), 'data', 'license-state.json');
 
 export type SubscriptionStatus = 'active' | 'trial' | 'trial_expired' | 'expired' | 'none';
 

@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { clinicHome } from '@/lib/persistence/home';
 
 export const LOCAL_BACKUP_KEEP_DAYS = 14;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -120,7 +121,7 @@ export function lastLocalBackup(): { date: string; ok: boolean; files: number; e
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Checks once at start and then every hour; copies once a day. Clinic computer only. */
-export function startLocalBackupSchedule(dataDir = path.join(process.cwd(), '.logos-data')): void {
+export function startLocalBackupSchedule(dataDir = path.join(clinicHome(), '.logos-data')): void {
   if (g.__logosBackupTimer) return;
   const tick = () => {
     const now = new Date();

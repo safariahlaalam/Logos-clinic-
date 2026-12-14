@@ -23,6 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lastLocalBackup } from '@/lib/persistence/local-backup';
+import { clinicHome } from '@/lib/persistence/home';
 
 export interface StoredDocument<T> {
   data: T;
@@ -56,7 +57,7 @@ export const DOCUMENTS = {
   personalCalendars: { id: 'personal-calendars', fileName: 'personal-calendars.json', keepHistory: 30 },
   aiProviderSettings: {
     id: 'ai-provider-settings',
-    fileName: path.join(process.cwd(), 'data', 'ai-providers.json'),
+    fileName: path.join(clinicHome(), 'data', 'ai-providers.json'),
     keepHistory: 20,
   },
   // Trial start and monthly AI/WhatsApp consumption of this clinic.
@@ -130,7 +131,7 @@ interface DocumentBackend {
   appendAudit(stream: string, fileName: string, entry: Record<string, unknown>): Promise<void>;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.logos-data');
+const DATA_DIR = path.join(clinicHome(), '.logos-data');
 
 function filePathFor(fileName: string) {
   return path.isAbsolute(fileName) ? fileName : path.join(DATA_DIR, fileName);

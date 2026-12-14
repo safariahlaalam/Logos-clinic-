@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getStorageMode, hostedSupabase } from '@/lib/persistence/document-store';
 import type { PortalItem } from '@/lib/portal/items';
+import { clinicHome } from '@/lib/persistence/home';
 
 export interface StoredItem extends PortalItem {
   clinic: string;
@@ -323,7 +324,7 @@ export class SupabasePortalRepo implements PortalRepo {
 export function portalRepo(): PortalRepo | null {
   // A clinic computer in production never acts as the portal; the file is for development and tests.
   if (getStorageMode() === 'local') {
-    return process.env.NODE_ENV === 'production' ? null : new FilePortalRepo(path.join(process.cwd(), '.logos-data', 'portal-hosted.json'));
+    return process.env.NODE_ENV === 'production' ? null : new FilePortalRepo(path.join(clinicHome(), '.logos-data', 'portal-hosted.json'));
   }
   const rest = hostedSupabase();
   return rest ? new SupabasePortalRepo(rest) : null;

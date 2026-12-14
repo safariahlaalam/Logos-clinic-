@@ -23,8 +23,9 @@ import {
   type ReportReason,
   type ReportSubscription,
 } from '@/lib/telemetry/report';
+import { clinicHome } from '@/lib/persistence/home';
 
-const LICENSE_STORE_PATH = path.join(process.cwd(), 'data', 'license-state.json');
+const LICENSE_STORE_PATH = path.join(clinicHome(), 'data', 'license-state.json');
 const STATION_WINDOW_MS = 24 * 3600_000;
 const SEND_TIMEOUT_MS = 15_000;
 

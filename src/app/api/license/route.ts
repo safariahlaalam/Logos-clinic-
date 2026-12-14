@@ -11,6 +11,7 @@ import {
   setHostedActivation,
 } from '@/lib/super-admin-store';
 import { isHostedReadOnly } from '@/lib/persistence/hosting';
+import { clinicHome } from '@/lib/persistence/home';
 import { SubscriptionPlanId, calculateSubscriptionPrice } from '@/types/logos';
 import { withStores } from '@/lib/persistence/with-stores';
 import { superAdminStore as __adminStore } from '@/lib/super-admin-store';
@@ -44,7 +45,7 @@ interface StoredLicenseRecord {
 }
 
 const LICENSE_COOKIE_NAME = 'logos_license_session';
-const LICENSE_STORE_PATH = path.join(process.cwd(), 'data', 'license-state.json');
+const LICENSE_STORE_PATH = path.join(clinicHome(), 'data', 'license-state.json');
 
 let devEphemeralSecret: string | null = null;
 
