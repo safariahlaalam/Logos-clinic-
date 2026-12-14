@@ -151,7 +151,7 @@ button.cal-mini__title:hover { color: var(--accent-text); }
   top: 0;
   z-index: 12;
   padding: 0 4px 6px;
-  background: color-mix(in oklab, var(--clinic-card) 94%, transparent);
+  background: var(--clinic-card);
 }
 .cal-corner { display: flex; align-items: flex-end; justify-content: center; }
 .cal-zone { border-radius: 6px; background: var(--chart-track); padding: 2px 5px; font-size: 0.62rem; font-weight: 700; color: var(--text-faint); white-space: nowrap; }
