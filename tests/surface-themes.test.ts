@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, luminance, SURFACE_THEMES, THEME_VARIABLE_NAMES, themeVariables } from '@/lib/theme/surfaceThemes';
+import { contrast, DEFAULT_SURFACE_THEME_ID, luminance, seedDefaultTheme, SURFACE_THEME_STORAGE_KEY, SURFACE_THEMES, THEME_VARIABLE_NAMES, themeVariables } from '@/lib/theme/surfaceThemes';
 
 describe('eye-friendly screen themes', () => {
   it('there are 20, with unique ids and names in both languages', () => {
@@ -32,5 +32,25 @@ describe('eye-friendly screen themes', () => {
 
   it('every theme sets the same variables, so switching themes leaves nothing behind', () => {
     for (const t of SURFACE_THEMES) expect(Object.keys(themeVariables(t))).toEqual(THEME_VARIABLE_NAMES);
+  });
+});
+
+describe('default theme', () => {
+  const store = (init: Record<string, string>) => {
+    const m = new Map(Object.entries(init));
+    return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  };
+
+  it('is a real dark theme and is stored on a device with no choice', () => {
+    expect(SURFACE_THEMES.find((t) => t.id === DEFAULT_SURFACE_THEME_ID)?.dark).toBe(true);
+    const s = store({});
+    expect(seedDefaultTheme(s)).toBe(true);
+    expect(s.m.get(SURFACE_THEME_STORAGE_KEY)).toBe(DEFAULT_SURFACE_THEME_ID);
+  });
+
+  it.each(['logos_surface_theme', 'logos_theme_mode', 'logos_theme_color', 'logos_theme_palette_v1'])('leaves an earlier %s choice alone', (key) => {
+    const s = store({ [key]: 'light' });
+    expect(seedDefaultTheme(s)).toBe(false);
+    expect([...s.m.keys()]).toEqual([key]);
   });
 });

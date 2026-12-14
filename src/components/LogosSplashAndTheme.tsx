@@ -6,7 +6,7 @@ import {
   MEDICAL_THEME_PALETTE,
   MedicalThemeColorId,
 } from '@/types/logos';
-import { findSurfaceTheme, SURFACE_THEME_STORAGE_KEY, THEME_VARIABLE_NAMES, themeVariables } from '@/lib/theme/surfaceThemes';
+import { findSurfaceTheme, seedDefaultTheme, SURFACE_THEME_STORAGE_KEY, THEME_VARIABLE_NAMES, themeVariables } from '@/lib/theme/surfaceThemes';
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -107,6 +107,11 @@ export function MedicalThemeSync() {
       }
     };
 
+    try {
+      seedDefaultTheme(localStorage);
+    } catch {
+      // Storage unavailable: the standard colours are used.
+    }
     syncTheme();
     window.addEventListener('logos:theme-changed', syncTheme);
     window.addEventListener('storage', syncTheme);

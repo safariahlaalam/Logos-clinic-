@@ -31,7 +31,7 @@ export const SURFACE_THEMES: SurfaceTheme[] = [
   { id: 'midnight', nameAr: 'منتصف الليل', nameEn: 'Soft midnight', dark: true, bg: '#1b1f27', card: '#232833', ink: '#e4e7ec', accent: '#2f7299' },
   { id: 'graphite', nameAr: 'غرافيت', nameEn: 'Graphite', dark: true, bg: '#1d1e21', card: '#26282c', ink: '#e4e4e2', accent: '#4f7a99' },
   { id: 'forest', nameAr: 'غابة ليلية', nameEn: 'Night forest', dark: true, bg: '#161f1b', card: '#1e2a25', ink: '#dfe9e3', accent: '#3a7d5e' },
-  { id: 'ocean', nameAr: 'محيط ليلي', nameEn: 'Night ocean', dark: true, bg: '#131e28', card: '#1a2834', ink: '#dfe8ef', accent: '#2f7899' },
+  { id: 'ocean', nameAr: 'محيط ليلي', nameEn: 'Night ocean', dark: true, bg: '#0b1f30', card: '#10293d', ink: '#eef5fb', accent: '#1b78a3' },
   { id: 'amber_night', nameAr: 'كهرماني ليلي (ضوء أزرق أقل)', nameEn: 'Amber night (less blue light)', dark: true, bg: '#211b16', card: '#2a231d', ink: '#ece2d4', accent: '#9a5b1c' },
   { id: 'plum', nameAr: 'برقوقي داكن', nameEn: 'Plum dusk', dark: true, bg: '#1f1a25', card: '#28222f', ink: '#e9e3ee', accent: '#7a5294' },
   { id: 'slate_dusk', nameAr: 'أردوازي مسائي', nameEn: 'Slate dusk', dark: true, bg: '#1b2029', card: '#222934', ink: '#e3e8ef', accent: '#3f6694' },
@@ -41,6 +41,18 @@ export const SURFACE_THEMES: SurfaceTheme[] = [
 ];
 
 export const SURFACE_THEME_STORAGE_KEY = 'logos_surface_theme';
+
+/** The look the app opens with on a device where nobody has chosen one yet. */
+export const DEFAULT_SURFACE_THEME_ID = 'ocean';
+const THEME_CHOICE_KEYS = [SURFACE_THEME_STORAGE_KEY, 'logos_theme_mode', 'logos_theme_color', 'logos_theme_palette_v1'];
+
+/** Stores the default look once; any earlier choice (theme, mode or colour) is left alone. */
+export function seedDefaultTheme(storage: Pick<Storage, 'getItem' | 'setItem'>): boolean {
+  if (THEME_CHOICE_KEYS.some((k) => storage.getItem(k) !== null)) return false;
+  storage.setItem(SURFACE_THEME_STORAGE_KEY, DEFAULT_SURFACE_THEME_ID);
+  storage.setItem('logos_theme_mode', 'dark');
+  return true;
+}
 
 /* ------------------------------ colour math ------------------------------ */
 
@@ -106,8 +118,8 @@ export function themeVariables(t: SurfaceTheme): Record<string, string> {
     '--clinic-border': mix(t.card, t.ink, t.dark ? 0.14 : 0.11),
     '--clinic-border-strong': mix(t.card, t.ink, t.dark ? 0.24 : 0.2),
     '--clinic-ink': t.ink,
-    '--clinic-secondary': mix(t.ink, t.card, t.dark ? 0.24 : 0.2),
-    '--clinic-muted': mix(t.ink, t.card, t.dark ? 0.34 : 0.26),
+    '--clinic-secondary': mix(t.ink, t.card, t.dark ? 0.12 : 0.12),
+    '--clinic-muted': mix(t.ink, t.card, t.dark ? 0.22 : 0.2),
     '--clinic-accent': accent,
     '--clinic-accent-hover': hover,
     '--clinic-accent-soft': rgba(accent, t.dark ? 0.2 : 0.13),

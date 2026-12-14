@@ -129,22 +129,19 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
               ? 'waiting'
               : 'booked';
     const visits: PulseVisit[] = (snapshot.appointments ?? [])
-      .filter((a) => dayOf(a) === today && a.status !== 'cancelled' && a.status !== 'postponed' && a.scheduledTime)
-      .map((a) => ({ id: a.id, time: String(a.scheduledTime), state: stateOf(a), queue: a.queueNumber }));
+      .filter((a) => dayOf(a) === today && a.status !== 'cancelled' && a.status !== 'postponed')
+      .map((a) => ({ id: a.id, time: String(a.scheduledTime ?? ''), state: stateOf(a), queue: a.queueNumber }));
     const localDay = `${clock.getFullYear()}-${pad(clock.getMonth() + 1)}-${pad(clock.getDate())}`;
     const now = localDay === today ? `${pad(clock.getHours())}:${pad(clock.getMinutes())}` : undefined;
-    const mins = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
-    const next = visits.filter((v) => v.state === 'booked' && (!now || v.time >= now)).sort((a, b) => a.time.localeCompare(b.time))[0];
+    const next = visits.filter((v) => v.state === 'booked' && v.time && (!now || v.time >= now)).sort((a, b) => a.time.localeCompare(b.time))[0];
     const callouts: PulseCallout[] = [];
-    // "Now" and "Next" would overlap when the next booking is close: show only "Next" then.
-    if (now && !(next && mins(next.time) - mins(now) < 45)) callouts.push({ time: now, label: T('الآن', 'Now'), value: now, tone: 'neutral' });
+    // The clock face shows the time itself, so only the next booking and critical alerts are pinned.
     if (next) callouts.push({ time: next.time, label: next.queue ? T(`التالي #${next.queue}`, `Next #${next.queue}`) : T('التالي', 'Next'), value: next.time, tone: 'accent' });
     if (o.alerts.critical > 0) callouts.push({ label: T('تنبيهات حرجة', 'Critical alerts'), value: num(o.alerts.critical), tone: 'critical' });
-    else if (t.waiting > 0) callouts.push({ label: T('ينتظر', 'Waiting'), value: num(t.waiting), tone: 'live' });
-    return { visits, now, callouts };
+    return { visits, callouts };
     // T only switches with isAr.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot.appointments, today, clock, isAr, o.alerts.critical, t.waiting]);
+  }, [snapshot.appointments, today, clock, isAr, o.alerts.critical]);
 
   // Bookings per day: the last 6 days, today, and the next 7 (cancelled and postponed left out).
   const bookingBars = useMemo(() => {
@@ -183,9 +180,20 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
         <div className="min-w-0">
           <ClinicPulse
             visits={pulse.visits}
-            nowTime={pulse.now}
             callouts={pulse.callouts}
             size={pulseSize}
+            labels={{
+              locale: isAr ? 'ar' : 'en-GB',
+              switcherLabel: T('عرض المواعيد على الساعة', 'Show bookings on the clock'),
+              filters: [
+                { id: 'all', label: T('الكل', 'All') },
+                { id: 'waiting', label: T('ينتظر', 'Waiting') },
+                { id: 'consult', label: T('في المعاينة', 'In room') },
+                { id: 'done', label: T('أُنجز', 'Done') },
+                { id: 'booked', label: T('قادم', 'Upcoming') },
+                { id: 'missed', label: T('لم يحضر', 'Missed') },
+              ],
+            }}
             ariaLabel={T(
               `اليوم: ${t.booked} حجز، أُنجز ${t.completed}، ينتظر ${t.waiting}، في المعاينة ${t.inConsultation}`,
               `Today: ${t.booked} booked, ${t.completed} done, ${t.waiting} waiting, ${t.inConsultation} in consultation`
@@ -201,18 +209,66 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             {[
-              { label: T('الحجوزات', 'Booked'), value: t.booked, chip: T('اليوم', 'today') },
-              { label: T('أُنجز', 'Done'), value: t.completed, chip: t.booked ? `${Math.round((t.completed / t.booked) * 100)}%` : '—' },
-              { label: T('ينتظر', 'Waiting'), value: t.waiting, chip: T('الآن', 'now') },
-              { label: T('في المعاينة', 'In consult'), value: t.inConsultation, chip: T('الآن', 'now') },
+              {
+                label: T('الإنجاز', 'Completion'),
+                icon: CalendarCheck,
+                value: t.booked ? Math.round((t.completed / t.booked) * 100) : 0,
+                unit: '%',
+                chip: `${t.completed}/${t.booked}`,
+                warn: false,
+                onClick: () => onNavigate('workspace'),
+              },
+              ...(canSeeRecall
+                ? [{
+                    label: T('متابعات مستحقة', 'Follow-ups due'),
+                    icon: PhoneCall,
+                    value: o.followUpsDue.due,
+                    unit: '',
+                    chip: o.followUpsDue.overdue30 ? T(`+30 يوماً: ${o.followUpsDue.overdue30}`, `30+ days: ${o.followUpsDue.overdue30}`) : '',
+                    warn: o.followUpsDue.overdue30 > 0,
+                    onClick: () => onNavigate('recall'),
+                  }]
+                : []),
+              {
+                label: T('تنبيهات مفتوحة', 'Open alerts'),
+                icon: Bell,
+                value: o.alerts.open,
+                unit: '',
+                chip: o.alerts.critical ? T(`حرجة: ${o.alerts.critical}`, `Critical: ${o.alerts.critical}`) : '',
+                warn: o.alerts.critical > 0,
+                onClick: onOpenAlerts,
+              },
+              {
+                label: T('ملغاة أو مؤجلة', 'Cancelled or moved'),
+                icon: CalendarX,
+                value: t.cancelled,
+                unit: '',
+                chip: '',
+                warn: false,
+                onClick: () => onNavigate('workspace'),
+              },
             ].map((s) => (
-              <div key={s.label} className="logos-card p-3">
-                <p className="micro-label">{s.label}</p>
-                <div className="mt-2 flex items-end justify-between gap-1">
-                  <CountUp value={s.value} className="num-hero text-[1.7rem] text-[var(--text-strong)]" />
-                  <span className="num rounded-full bg-[var(--accent-wash)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]">{s.chip}</span>
-                </div>
-              </div>
+              <button key={s.label} type="button" onClick={s.onClick} className="logos-card p-3.5 text-start">
+                <span className="flex items-start justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-[var(--text-soft)]">{s.label}</span>
+                  <s.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-faint)]" />
+                </span>
+                <span className="mt-3 flex flex-wrap items-end justify-between gap-1">
+                  <span className="num-hero text-[2rem]">
+                    <CountUp value={s.value} />
+                    {s.unit && <span className="ms-0.5 text-base font-semibold text-[var(--text-soft)]">{s.unit}</span>}
+                  </span>
+                  {s.chip && (
+                    <span
+                      className={`num rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        s.warn ? 'bg-[color-mix(in_oklab,var(--status-alert)_18%,transparent)] text-[var(--status-alert)]' : 'bg-[var(--accent-wash)] text-[var(--accent-text)]'
+                      }`}
+                    >
+                      {s.chip}
+                    </span>
+                  )}
+                </span>
+              </button>
             ))}
           </div>
           <button type="button" onClick={() => onNavigate('workspace')} className="logos-btn-primary inline-flex min-h-[2.75rem] w-full items-center justify-center gap-2 px-5 text-xs font-semibold">
@@ -233,9 +289,9 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
               caption={T('حجز اليوم', 'booked today')}
               legend={[
                 { label: T('أُنجز', 'Done'), value: pct(t.completed), color: 'var(--clinic-accent)' },
-                { label: T('ينتظر', 'Waiting'), value: pct(t.waiting), color: 'var(--text-faint)' },
+                { label: T('ينتظر', 'Waiting'), value: pct(t.waiting), color: 'var(--status-alert)' },
                 { label: T('في المعاينة', 'In consult'), value: pct(t.inConsultation), color: 'var(--status-live)' },
-                ...(t.noShows ? [{ label: T('لم يحضر', 'No-show'), value: pct(t.noShows), color: 'var(--status-alert)' }] : []),
+                ...(t.noShows ? [{ label: T('لم يحضر', 'No-show'), value: pct(t.noShows), color: 'var(--status-critical)' }] : []),
               ]}
             />
           </div>
@@ -256,45 +312,6 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
           </div>
         </section>
       </div>
-
-      <section aria-label={T('اليوم', 'Today')} className="space-y-2">
-        <h2 className="micro-label px-1">{T('اليوم', 'Today')}</h2>
-        <StatGrid cols={4}>
-          <StatCard
-            label={T('حجوزات اليوم', "Today's bookings")}
-            icon={CalendarCheck}
-            value={num(t.booked)}
-            hint={T(`أُنجز ${t.completed} · ينتظر ${t.waiting} · في المعاينة ${t.inConsultation}`, `${t.completed} done · ${t.waiting} waiting · ${t.inConsultation} in consultation`)}
-            onClick={() => onNavigate('workspace')}
-          />
-          <StatCard
-            label={T('لم يحضروا اليوم', 'No-shows today')}
-            icon={CalendarX}
-            value={num(t.noShows)}
-            tone={t.noShows > 0 ? 'warning' : 'neutral'}
-            hint={t.cancelled ? T(`ملغاة أو مؤجلة: ${t.cancelled}`, `Cancelled or postponed: ${t.cancelled}`) : undefined}
-            onClick={() => onNavigate('workspace')}
-          />
-          {canSeeRecall && (
-          <StatCard
-            label={T('متابعات مستحقة', 'Follow-ups due')}
-            icon={PhoneCall}
-            value={num(o.followUpsDue.due)}
-            tone={o.followUpsDue.overdue30 > 0 ? 'warning' : 'neutral'}
-            hint={o.followUpsDue.overdue30 ? T(`متأخرة 30 يوماً أو أكثر: ${o.followUpsDue.overdue30}`, `30+ days overdue: ${o.followUpsDue.overdue30}`) : undefined}
-            onClick={() => onNavigate('recall')}
-          />
-          )}
-          <StatCard
-            label={T('تنبيهات مفتوحة', 'Open alerts')}
-            icon={Bell}
-            value={num(o.alerts.open)}
-            tone={o.alerts.critical > 0 ? 'bad' : o.alerts.open > 0 ? 'warning' : 'good'}
-            hint={o.alerts.critical ? T(`حرجة: ${o.alerts.critical}`, `Critical: ${o.alerts.critical}`) : undefined}
-            onClick={onOpenAlerts}
-          />
-        </StatGrid>
-      </section>
 
       <section aria-label={T('هذا الشهر', 'This month')} className="space-y-2">
         <h2 className="micro-label px-1">{T('هذا الشهر', 'This month')}</h2>

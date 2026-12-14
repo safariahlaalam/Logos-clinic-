@@ -1,13 +1,15 @@
 'use client';
 
-// The overview's circular hero: today's clinic as a living disc.
-// The rim is the clinic day (an hour ring with ticks); every booking sits on
-// it at its scheduled time, coloured by its state; a hand points at "now".
+// The overview's circular hero: today's clinic as a living clock.
+// A 12-hour face with numerals, minute ticks and hour/minute/second hands.
+// Every booking sits at its time: morning on the outer rim, afternoon and
+// evening on an inner ring, coloured by its state; a pill switcher on the
+// side filters them.
 // Inside, a slow field of light strokes drifts around the centre. Colours are
 // read from the theme tokens, so it recolours with the theme. With reduced
 // motion it draws one still frame; it pauses when hidden or off screen.
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { prefersReducedMotion } from '@/lib/ui/motion';
 
 export type PulseState = 'done' | 'waiting' | 'consult' | 'booked' | 'missed';
@@ -21,11 +23,21 @@ export interface PulseVisit {
 }
 
 export interface PulseCallout {
-  /** Where on the rim it points, "HH:MM"; omitted = the centre. */
+  /** Where on the rim it points, "HH:MM"; omitted = listed under the clock. */
   time?: string;
   label: string;
   value?: string;
   tone?: 'accent' | 'live' | 'alert' | 'critical' | 'neutral';
+}
+
+export type PulseFocus = 'all' | PulseState;
+
+export interface PulseLabels {
+  /** Labels for the side switcher, in display order. */
+  filters: Array<{ id: PulseFocus; label: string }>;
+  /** BCP-47 locale for the digital time and date. */
+  locale: string;
+  switcherLabel: string;
 }
 
 const toMin = (t: string) => {
@@ -33,20 +45,13 @@ const toMin = (t: string) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
-/** The day shown on the rim: from the first to the last booking, at least 08:00–20:00. */
-export function pulseDay(visits: PulseVisit[]): [number, number] {
-  const mins = visits.map((v) => toMin(v.time)).filter((m): m is number => m !== null);
-  const start = Math.min(8 * 60, ...mins.map((m) => Math.floor(m / 60) * 60));
-  const end = Math.max(20 * 60, ...mins.map((m) => Math.ceil((m + 1) / 60) * 60));
-  return [start, end];
-}
-
 type RGB = [number, number, number];
 interface Palette {
   accent: RGB;
   ink: RGB;
   live: RGB;
   alert: RGB;
+  critical: RGB;
 }
 
 /** Resolves CSS variables (including color-mix) to concrete rgb() strings. */
@@ -63,6 +68,7 @@ function readPalette(el: HTMLElement): Palette {
     ink: rgbOf(get('--clinic-ink')),
     live: rgbOf(get('--status-live')),
     alert: rgbOf(get('--status-alert')),
+    critical: rgbOf(get('--status-critical')),
   };
   probe.remove();
   return p;
@@ -80,30 +86,46 @@ function rgbOf(c: string): RGB {
   const d = pixel.getImageData(0, 0, 1, 1).data;
   return [d[0], d[1], d[2]];
 }
+/** Rim radius as a share of the canvas; leaves room for the ticks, particles and the day arc. */
+const RIM = 0.395;
+/** Legend colours; the canvas paints the same tokens. */
+const STATE_COLOUR: Record<PulseState, string> = {
+  done: 'var(--clinic-accent)',
+  consult: 'var(--status-live)',
+  waiting: 'var(--status-alert)',
+  booked: 'color-mix(in oklab, var(--clinic-ink) 50%, transparent)',
+  missed: 'var(--status-critical)',
+};
+const ARC_ORDER: PulseState[] = ['done', 'consult', 'waiting', 'booked', 'missed'];
+
 const rgba = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
 export function ClinicPulse({
   visits,
-  nowTime,
   callouts = [],
   size = 360,
   ariaLabel,
+  labels,
 }: {
   visits: PulseVisit[];
-  /** "HH:MM" for the hand; omitted when the day shown is not today. */
-  nowTime?: string;
   callouts?: PulseCallout[];
   size?: number;
   ariaLabel: string;
+  labels?: PulseLabels;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [dayStart, dayEnd] = useMemo(() => pulseDay(visits), [visits]);
+  const [focus, setFocus] = useState<PulseFocus>('all');
+  const shown = useMemo(() => (focus === 'all' ? visits : visits.filter((v) => v.state === focus)), [visits, focus]);
   const angleOf = (t: string | undefined) => {
     const m = t ? toMin(t) : null;
     if (m === null) return null;
-    const f = Math.max(0, Math.min(1, (m - dayStart) / (dayEnd - dayStart)));
-    return -Math.PI / 2 + f * Math.PI * 2;
+    return -Math.PI / 2 + ((m % 720) / 720) * Math.PI * 2;
+  };
+  /** Morning on the outer rim, from noon on the inner ring. */
+  const ringOf = (t: string | undefined, rimR: number) => {
+    const m = t ? toMin(t) : null;
+    return m !== null && m >= 720 ? rimR - size * 0.06 : rimR;
   };
 
   // The drawing loop. Re-created when the data changes; colours are re-read on theme change.
@@ -119,15 +141,12 @@ export function ClinicPulse({
     ctx.scale(dpr, dpr);
 
     let pal = readPalette(wrap);
-    const themeObserver = new MutationObserver(() => {
-      // The theme cross-fades its colours; sample again once it has settled.
-      window.setTimeout(() => (pal = readPalette(wrap)), 800);
-    });
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-surface-theme'] });
+    // Theme colours cross-fade, so they are sampled again every second rather than once on change.
+    let palAt = performance.now();
 
     const cx = size / 2;
     const cy = size / 2;
-    const rimR = size * 0.43;
+    const rimR = size * RIM;
     const discR = rimR - size * 0.035;
 
     // A seeded field of strokes so the picture is the same on every visit.
@@ -138,11 +157,11 @@ export function ClinicPulse({
       return { r, a: rnd() * Math.PI * 2, len: 2 + rnd() * 5, speed: (0.04 + rnd() * 0.08) * (rnd() < 0.5 ? 1 : 0.6), light: rnd() };
     });
 
-    const visitMarks = visits
-      .map((v) => ({ v, a: angleOf(v.time) }))
-      .filter((m): m is { v: PulseVisit; a: number } => m.a !== null);
-    const nowA = angleOf(nowTime);
-    const hours = Math.round((dayEnd - dayStart) / 60);
+    const visitMarks = shown
+      .map((v) => ({ v, a: angleOf(v.time), r: ringOf(v.time, rimR) }))
+      .filter((m): m is { v: PulseVisit; a: number; r: number } => m.a !== null);
+    const fontPx = Math.max(11, Math.round(size * 0.042));
+    const fontFamily = getComputedStyle(wrap).fontFamily || 'sans-serif';
 
     let raf = 0;
     let visible = true;
@@ -150,9 +169,14 @@ export function ClinicPulse({
     const start = performance.now();
 
     const draw = (now: number) => {
+      if (performance.now() - palAt > 1000) {
+        palAt = performance.now();
+        pal = readPalette(wrap);
+      }
       const t = (now - start) / 1000;
       const A = pal.accent;
       const I = pal.ink;
+      const colourOf: Record<PulseState, RGB> = { done: A, consult: pal.live, waiting: pal.alert, booked: I, missed: pal.critical };
       ctx.clearRect(0, 0, size, size);
 
       // Aura behind the disc.
@@ -185,8 +209,8 @@ export function ClinicPulse({
         const y = cy + Math.sin(a) * s.r;
         const dx = -Math.sin(a) * s.len;
         const dy = Math.cos(a) * s.len;
-        ctx.strokeStyle = s.light > 0.82 ? rgba(I, 0.55) : rgba(A, 0.35 + s.light * 0.45);
-        ctx.lineWidth = s.light > 0.82 ? 0.9 : 0.7;
+        ctx.strokeStyle = s.light > 0.8 ? rgba(I, 0.62) : rgba(A, 0.42 + s.light * 0.5);
+        ctx.lineWidth = s.light > 0.8 ? 1 : 0.8;
         ctx.beginPath();
         ctx.moveTo(x - dx / 2, y - dy / 2);
         ctx.lineTo(x + dx / 2, y + dy / 2);
@@ -209,48 +233,111 @@ export function ClinicPulse({
       ctx.beginPath();
       ctx.arc(cx, cy, rimR + size * 0.03, 0, Math.PI * 2);
       ctx.stroke();
-      for (let h = 0; h <= hours * 4; h++) {
-        const a = -Math.PI / 2 + (h / (hours * 4)) * Math.PI * 2;
-        const major = h % 4 === 0;
+      // Minute ticks outside the rim; every fifth is an hour mark.
+      for (let m = 0; m < 60; m++) {
+        const a = -Math.PI / 2 + (m / 60) * Math.PI * 2;
+        const major = m % 5 === 0;
         const r0 = rimR + 4;
-        const r1 = rimR + (major ? 11 : 7);
-        ctx.strokeStyle = rgba(I, major ? 0.5 : 0.2);
-        ctx.lineWidth = major ? 1.2 : 0.8;
+        const r1 = rimR + (major ? 12 : 7);
+        ctx.strokeStyle = rgba(I, major ? 0.85 : 0.3);
+        ctx.lineWidth = major ? 2 : 1;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
         ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
         ctx.stroke();
       }
-
-      // Hand to "now".
-      if (nowA !== null) {
-        ctx.strokeStyle = rgba(I, 0.55);
-        ctx.lineWidth = 1;
-        ctx.setLineDash([2, 4]);
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(nowA) * rimR, cy + Math.sin(nowA) * rimR);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = rgba(I, 0.9);
-        ctx.beginPath();
-        ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
-        ctx.fill();
+      // A slow ring of particles beyond the ticks, as in the reference.
+      for (let k = 0; k < 120; k++) {
+        const a = (k / 120) * Math.PI * 2 + t * 0.02;
+        const rr = rimR + size * 0.055 + Math.sin(k * 12.9898) * 2.5;
+        ctx.fillStyle = rgba(I, 0.12 + 0.18 * ((Math.sin(k * 7.13 + t) + 1) / 2));
+        ctx.fillRect(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, 1.3, 1.3);
       }
 
-      // Bookings on the rim, coloured by state; live ones breathe.
-      const colourOf: Record<PulseState, RGB> = {
-        done: A,
-        consult: pal.live,
-        waiting: I,
-        booked: I,
-        missed: pal.alert,
+      // The day at a glance: one arc split by visit state (all of today's visits, whatever the filter).
+      const total = visits.length;
+      const arcR = rimR + size * 0.082;
+      ctx.lineWidth = Math.max(3, size * 0.011);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = rgba(I, 0.08);
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, 0, Math.PI * 2);
+      ctx.stroke();
+      if (total > 0) {
+        const gap = 0.025;
+        let a0 = -Math.PI / 2;
+        for (const st of ARC_ORDER) {
+          const n = visits.filter((v) => v.state === st).length;
+          if (!n) continue;
+          const sweep = (n / total) * Math.PI * 2;
+          const dim = focus !== 'all' && focus !== st;
+          ctx.save();
+          ctx.strokeStyle = rgba(colourOf[st], dim ? 0.25 : st === 'booked' ? 0.5 : 0.95);
+          if (!dim) { ctx.shadowColor = rgba(colourOf[st], 0.8); ctx.shadowBlur = 8; }
+          ctx.beginPath();
+          ctx.arc(cx, cy, arcR, a0 + gap / 2, a0 + Math.max(gap, sweep) - gap / 2);
+          ctx.stroke();
+          ctx.restore();
+          a0 += sweep;
+        }
+      }
+
+      // Numerals 1–12 just inside the rim, on a soft dark well so they read over the texture.
+      ctx.font = `700 ${fontPx}px ${fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let h = 1; h <= 12; h++) {
+        const a = -Math.PI / 2 + (h / 12) * Math.PI * 2;
+        const rn = rimR - size * 0.12;
+        const x = cx + Math.cos(a) * rn;
+        const y = cy + Math.sin(a) * rn;
+        ctx.save();
+        if (I[0] + I[1] + I[2] > 382) {
+          // Light numerals on a dark theme need a soft well to read over the texture.
+          ctx.shadowColor = 'rgba(0,0,0,0.65)';
+          ctx.shadowBlur = 6;
+        }
+        ctx.fillStyle = rgba(I, h % 3 === 0 ? 1 : 0.82);
+        ctx.fillText(String(h), x, y + 0.5);
+        ctx.restore();
+      }
+
+      // Hands from the real time; the second hand sweeps unless motion is reduced.
+      const d = new Date();
+      const sec = d.getSeconds() + (reduced ? 0 : d.getMilliseconds() / 1000);
+      const min = d.getMinutes() + sec / 60;
+      const hr = (d.getHours() % 12) + min / 60;
+      const hand = (frac: number, len: number, width: number, colour: string, tail = 0, glow = 0) => {
+        const a = -Math.PI / 2 + frac * Math.PI * 2;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = width;
+        if (glow) { ctx.shadowColor = colour; ctx.shadowBlur = glow; }
+        ctx.beginPath();
+        ctx.moveTo(cx - Math.cos(a) * tail, cy - Math.sin(a) * tail);
+        ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+        ctx.stroke();
+        ctx.restore();
       };
-      for (const { v, a } of visitMarks) {
+      hand(hr / 12, rimR * 0.5, Math.max(4, size * 0.016), rgba(I, 0.96), 8, 8);
+      hand(min / 60, rimR * 0.74, Math.max(3, size * 0.011), rgba(I, 0.96), 10, 8);
+      hand(sec / 60, rimR * 0.86, 1.4, rgba(A, 1), 18, 10);
+      ctx.fillStyle = rgba(A, 1);
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(4, size * 0.014), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(I, 1);
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(1.8, size * 0.006), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bookings on the rim, coloured by state; live ones breathe.
+      for (const { v, a, r } of visitMarks) {
         const c = colourOf[v.state];
         const breathe = v.state === 'consult' || v.state === 'waiting' ? 1 + 0.25 * Math.sin(t * 2.4) : 1;
-        const x = cx + Math.cos(a) * rimR;
-        const y = cy + Math.sin(a) * rimR;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
         ctx.save();
         ctx.shadowColor = rgba(c, 0.9);
         ctx.shadowBlur = v.state === 'booked' ? 0 : 10;
@@ -269,57 +356,111 @@ export function ClinicPulse({
       if (visible && !document.hidden) draw(now);
       raf = requestAnimationFrame(loop);
     };
-    if (reduced) draw(start + 4000);
-    else raf = requestAnimationFrame(loop);
+    // Reduced motion: still texture, hands step once a second.
+    let tick = 0;
+    if (reduced) {
+      draw(start + 4000);
+      tick = window.setInterval(() => visible && !document.hidden && draw(start + 4000), 1000);
+    } else raf = requestAnimationFrame(loop);
 
     const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
     io.observe(canvas);
     return () => {
       cancelAnimationFrame(raf);
+      window.clearInterval(tick);
       io.disconnect();
-      themeObserver.disconnect();
     };
     // angleOf depends only on dayStart/dayEnd, which are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visits, nowTime, size, dayStart, dayEnd]);
+  }, [shown, visits, focus, size]);
+
+  // The digital readout under the hands: crisp HTML text, refreshed every second.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const locale = labels?.locale ?? 'en';
+  const timeText = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const dateText = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'short' });
 
   // Callouts: HTML labels pinned to the rim with a leader line, so text stays crisp and translatable.
-  const rimR = size * 0.43;
-  const pins = callouts.map((c) => {
+  const rimR = size * RIM;
+  const pins = callouts.flatMap((c) => {
     const a = angleOf(c.time);
-    const x = a === null ? size / 2 : size / 2 + Math.cos(a) * rimR;
-    const y = a === null ? size / 2 : size / 2 + Math.sin(a) * rimR;
-    const right = x >= size / 2;
-    return { c, x, y, right };
+    if (a === null) return [];
+    const r = ringOf(c.time, rimR);
+    const x = size / 2 + Math.cos(a) * r;
+    return [{ c, x, y: size / 2 + Math.sin(a) * r, right: x >= size / 2 }];
   });
+  // Callouts without a time go in the line below, so nothing covers the hands.
+  const notes = callouts.filter((c) => angleOf(c.time) === null);
+  const pill = (c: PulseCallout) => (
+    <span
+      className="status-pill whitespace-nowrap !py-0.5 text-[12px]"
+      data-tone={c.tone === 'neutral' || !c.tone ? 'free' : c.tone}
+      data-pulse={c.tone === 'alert' || c.tone === 'critical' || c.tone === 'live' ? 'true' : 'false'}
+    >
+      <span className="status-pill__dot" aria-hidden="true" />
+      <span className="font-semibold">{c.label}</span>
+      {c.value && <span className="num text-[var(--text-soft)]">· {c.value}</span>}
+    </span>
+  );
 
   return (
-    <div ref={wrapRef} className="relative mx-auto" style={{ width: size, height: size }} role="img" aria-label={ariaLabel} dir="ltr">
-      <canvas ref={canvasRef} style={{ width: size, height: size }} className="block" aria-hidden="true" />
-      {pins.map(({ c, x, y, right }, i) => (
-        <div
-          key={i}
-          className="pointer-events-none absolute flex items-center"
-          style={{
-            left: x,
-            top: y,
-            transform: `translate(${right ? '0' : '-100%'}, -50%)`,
-            flexDirection: right ? 'row' : 'row-reverse',
-          }}
-        >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-strong)] shadow-[0_0_8px_var(--accent-glow)]" />
-          <span className="h-px w-5 shrink-0 bg-[var(--text-faint)]" />
-          <span
-            className="status-pill whitespace-nowrap !py-0.5 text-[10.5px]"
-            data-tone={c.tone === 'neutral' || !c.tone ? 'free' : c.tone}
-            data-pulse={c.tone === 'alert' || c.tone === 'critical' || c.tone === 'live' ? 'true' : 'false'}
+    <div className="mx-auto flex flex-col items-center" style={{ maxWidth: size }}>
+      <div ref={wrapRef} className="relative" style={{ width: size, height: size }} dir="ltr">
+        <canvas ref={canvasRef} style={{ width: size, height: size }} className="block" role="img" aria-label={ariaLabel} />
+        {pins.map(({ c, x, y, right }, i) => (
+          <div
+            key={i}
+            className="pointer-events-none absolute flex items-center"
+            style={{
+              left: x,
+              top: y,
+              transform: `translate(${right ? '0' : '-100%'}, -50%)`,
+              flexDirection: right ? 'row' : 'row-reverse',
+            }}
           >
-            <span className="status-pill__dot" aria-hidden="true" />
-            <span className="font-semibold">{c.label}</span>
-            {c.value && <span className="num text-[var(--text-soft)]">· {c.value}</span>}
-          </span>
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-strong)] shadow-[0_0_8px_var(--accent-glow)]" />
+            <span className="h-px w-5 shrink-0 bg-[var(--text-faint)]" />
+            {pill(c)}
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+        <span className="num text-2xl font-bold leading-none text-[var(--text-strong)]">{timeText}</span>
+        <span className="text-sm font-semibold text-[var(--text-soft)]">{dateText}</span>
+        {notes.map((c) => (
+          <React.Fragment key={c.label}>{pill(c)}</React.Fragment>
+        ))}
+      </div>
+      {labels && labels.filters.length > 0 && (
+        <div role="group" aria-label={labels.switcherLabel} className="mt-3 flex flex-wrap justify-center gap-1.5">
+          {labels.filters.map((f) => {
+            const on = focus === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setFocus(f.id)}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-semibold transition ${
+                  on
+                    ? 'border-transparent bg-[var(--clinic-accent)] text-white shadow-[0_0_18px_var(--accent-glow)]'
+                    : 'border-[var(--glass-edge)] bg-[color-mix(in_oklab,var(--clinic-bg)_70%,transparent)] text-[var(--text-soft)] hover:text-[var(--text-strong)]'
+                }`}
+              >
+                {f.id !== 'all' && (
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: on ? '#fff' : STATE_COLOUR[f.id] }} />
+                )}
+                {f.label}
+                <span className="num font-bold">{f.id === 'all' ? visits.length : visits.filter((v) => v.state === f.id).length}</span>
+              </button>
+            );
+          })}
         </div>
-      ))}
+      )}
     </div>
   );
 }
