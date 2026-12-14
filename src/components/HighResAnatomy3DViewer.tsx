@@ -27,6 +27,7 @@ import {
   Minimize2,
   Plus,
   Minus,
+  SlidersHorizontal,
   ScanSearch,
   PanelRight,
   Sparkles,
@@ -230,6 +231,8 @@ export function HighResAnatomy3DViewer({
   const qualityRef = useRef(quality);
   const [full, setFull] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
+  /** Small screens in full screen: the tools open over the model only when asked for. */
+  const [toolsOpen, setToolsOpen] = useState(false);
   // Raised to rebuild the view after the graphics card dropped it.
   const [epoch, setEpoch] = useState(0);
   const shellRef = useRef<HTMLElement | null>(null);
@@ -958,6 +961,9 @@ export function HighResAnatomy3DViewer({
       }
       return;
     }
+    // On a small screen the layers would cover the model; they stay one press away.
+    setPanelOpen(window.matchMedia('(min-width: 1024px)').matches);
+    setToolsOpen(false);
     // Some browsers refuse full screen for part of a page (iPhone) or never answer: cover the page instead.
     await Promise.race([
       Promise.resolve(el.requestFullscreen?.()).catch(() => {}),
@@ -986,7 +992,7 @@ export function HighResAnatomy3DViewer({
     const wide = full && window.innerWidth >= 1024;
     const side = wide && panelOpen ? 368 : 0;
     rigRef.current.covered = full
-      ? { top: wide ? 84 : 170, bottom: wide ? 176 : 150, left: isAr ? side : 0, right: isAr ? 0 : side }
+      ? { top: wide ? 130 : 290, bottom: wide ? 262 : 112, left: isAr ? side : 0, right: isAr ? 0 : side }
       : { top: 0, bottom: 0, left: 0, right: 0 };
     const id = requestAnimationFrame(() => layoutRef.current());
     return () => cancelAnimationFrame(id);
@@ -1256,6 +1262,8 @@ export function HighResAnatomy3DViewer({
       dir={isAr ? 'rtl' : 'ltr'}
       data-full={full || undefined}
       data-testid="anatomy-viewer"
+      // The viewer is dark in every theme, so its fields keep a dark fill and light text.
+      style={{ '--glass-fill-quiet': 'rgb(15 23 42)', '--clinic-ink': 'rgb(241 245 249)', '--text-faint': 'rgb(148 163 184)' } as React.CSSProperties}
       className={
         full
           ? '!fixed !inset-0 !m-0 !block !translate-y-0 !transform-none !animate-none h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-[#0B1120] p-0 text-slate-100'
@@ -1287,7 +1295,7 @@ export function HighResAnatomy3DViewer({
           full ? 'absolute inset-x-3 top-3 z-40 rounded-2xl border border-slate-700/60 bg-slate-950/75 p-2.5 backdrop-blur-xl' : ''
         }`}
       >
-        <div className="flex flex-wrap items-center gap-1.5 lg:col-span-5">
+        <div className={`flex items-center gap-1.5 lg:col-span-5 lg:flex-wrap ${full ? 'max-lg:overflow-x-auto [&>*]:shrink-0' : 'flex-wrap'}`}>
           {(
             [
               { id: 'surface', ar: 'سطحي', en: 'Surface' },
@@ -1415,6 +1423,10 @@ export function HighResAnatomy3DViewer({
               full
                 ? `pointer-events-none absolute inset-0 flex flex-col justify-end gap-2 p-3 [&>*]:pointer-events-auto [&>*]:z-10 ${
                     panelOpen ? 'lg:ltr:pr-[23.5rem] lg:rtl:pl-[23.5rem]' : ''
+                  } ${
+                    toolsOpen
+                      ? 'max-lg:[&>[data-testid=anatomy-attribution]]:hidden'
+                      : 'max-lg:[&>*:not(:first-child):not([data-testid=anatomy-attribution])]:hidden'
                   }`
                 : 'flex flex-col gap-3 xl:col-span-8'
             }
@@ -1473,7 +1485,7 @@ export function HighResAnatomy3DViewer({
               {/* Zoom, framing and full screen */}
               <div
                 className={`absolute z-20 flex flex-col gap-1 rounded-xl border border-slate-700/60 bg-slate-950/75 p-1 backdrop-blur ${
-                  full ? 'top-1/3 ltr:left-3 rtl:right-3' : 'top-3 ltr:right-3 rtl:left-3'
+                  full ? 'max-lg:top-[14.5rem] max-lg:flex-row lg:top-1/3 ltr:left-3 rtl:right-3' : 'top-3 ltr:right-3 rtl:left-3'
                 }`}
               >
                 {(
@@ -1504,7 +1516,10 @@ export function HighResAnatomy3DViewer({
                 {full && (
                   <button
                     type="button"
-                    onClick={() => setPanelOpen((v) => !v)}
+                    onClick={() => {
+                      setPanelOpen((v) => !v);
+                      setToolsOpen(false);
+                    }}
                     aria-pressed={panelOpen}
                     aria-label={isAr ? 'لوحة الطبقات' : 'Layers panel'}
                     title={isAr ? 'لوحة الطبقات' : 'Layers panel'}
@@ -1513,10 +1528,26 @@ export function HighResAnatomy3DViewer({
                     <PanelRight className="h-4 w-4 rtl:-scale-x-100" />
                   </button>
                 )}
+                {full && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen((v) => !v);
+                      setPanelOpen(false);
+                    }}
+                    aria-pressed={toolsOpen}
+                    aria-label={isAr ? 'الأدوات' : 'Tools'}
+                    title={isAr ? 'الأدوات' : 'Tools'}
+                    data-testid="anatomy-tools"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800 aria-pressed:bg-slate-700 lg:hidden"
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
+                  </button>
+                )}
               </div>
 
               {/* شارات الحالة العلوية */}
-              <div className="pointer-events-none absolute flex max-w-[70%] flex-wrap items-center gap-2 ltr:left-3 rtl:right-3 data-[full=true]:top-40 lg:data-[full=true]:top-24 top-3" data-full={full}>
+              <div className="pointer-events-none absolute flex max-w-[70%] flex-wrap items-center gap-2 ltr:left-3 rtl:right-3 data-[full=true]:top-40 lg:data-[full=true]:top-28 top-3" data-full={full}>
                 <span className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
                   {`${isAr ? region.nameAr : region.nameEn} · ${activeBundle?.license.sourceName ?? ''} · ${(loadedSceneRef.current?.structureMeshes.size ?? 0).toLocaleString('en-US')} ${isAr ? 'تركيب محمّل' : 'structures loaded'}${
                     partsLoading > 0 || isLoadingModel ? (isAr ? ' · جاري التحميل…' : ' · loading…') : ''
@@ -1951,7 +1982,7 @@ export function HighResAnatomy3DViewer({
           <div
             className={
               full
-                ? `absolute bottom-3 top-44 z-30 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-y-auto rounded-2xl border border-slate-700/60 bg-slate-950/80 p-3 backdrop-blur-xl lg:top-24 ltr:right-3 rtl:left-3 ${panelOpen ? '' : 'hidden'}`
+                ? `absolute bottom-3 top-44 z-30 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-y-auto rounded-2xl border border-slate-700/60 bg-slate-950/80 p-3 backdrop-blur-xl max-lg:top-[18rem] lg:top-28 ltr:right-3 rtl:left-3 ${panelOpen ? '' : 'hidden'}`
                 : 'flex flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-3 xl:col-span-4'
             }
           >

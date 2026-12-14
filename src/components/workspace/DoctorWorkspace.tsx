@@ -416,6 +416,12 @@ export function DoctorReceptionWorkspace() {
     return () => window.removeEventListener('logos:theme-changed', sync);
   }, []);
 
+  // The page itself follows the language too: left/right styles look at every direction above them.
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+  }, [language]);
+
   const toggleLanguage = () => {
     const next = language === 'ar' ? 'en' : 'ar';
     setLanguage(next);
