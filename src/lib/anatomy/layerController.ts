@@ -126,32 +126,6 @@ export function applyAnatomyVisualState(params: {
 }
 
 /**
- * حساب موضع الكاميرا المثالي للتركيز على تركيب تشريحي محدد عند البحث أو الاختيار
- */
-export function computeFocusCameraTarget(
-  meshes: THREE.Mesh[],
-  currentCameraPos: THREE.Vector3
-): { position: THREE.Vector3; target: THREE.Vector3 } | null {
-  if (!meshes.length) return null;
-  const box = new THREE.Box3();
-  meshes.forEach((m) => box.expandByObject(m));
-  if (box.isEmpty()) return null;
-
-  const target = box.getCenter(new THREE.Vector3());
-  const size = box.getSize(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 0.45) * 1.9;
-
-  const direction = currentCameraPos.clone().sub(target);
-  if (direction.lengthSq() < 0.01) direction.set(0, 0.25, 1);
-  direction.normalize();
-
-  return {
-    target,
-    position: target.clone().addScaledVector(direction, radius),
-  };
-}
-
-/**
  * حساب المسافة ثلاثية الأبعاد بالمليمتر (افتراض 1 وحدة مشهد = 100 ملم في الأطلس المعياري)
  */
 export function computeDistanceMm(

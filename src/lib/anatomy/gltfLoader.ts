@@ -9,11 +9,20 @@ import {
   type AnatomyAssetBundle,
   type AnatomyBundlePart,
 } from './anatomyCatalog';
+import { longAxis, repairWinding } from './geometryRepair';
+import { createTissueMaterial, tissueOf, TISSUES } from './tissueMaterials';
+import type { QualityTier } from './renderQuality';
 
 const CACHE_NAME = 'logos-anatomy-glb-cache-v1';
 const MAX_IN_MEMORY_MODELS = 3; // حماية ذاكرة الجوال والحواسيب المتوسطة
 /** Scene units for the largest dimension of a model. */
 const SCENE_SIZE = 3.2;
+
+/** How surfaces are drawn, and the size of the model's own units. */
+export interface SurfaceLook {
+  tier: QualityTier;
+  light: boolean;
+}
 
 export interface LoadedAnatomyScene {
   assetId: string;
@@ -123,8 +132,8 @@ export function withSectionShading(material: THREE.Material): void {
   material.side = THREE.DoubleSide;
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      '#include <dithering_fragment>\n  if (!gl_FrontFacing) gl_FragColor.rgb = diffuseColor.rgb * 0.62;'
+      '#include <opaque_fragment>',
+      '#include <opaque_fragment>\n#if NUM_CLIPPING_PLANES > 0\n  if (!gl_FrontFacing) gl_FragColor.rgb = diffuseColor.rgb * 0.55;\n#endif'
     );
   };
   material.customProgramCacheKey = () => 'logos-section-shading';
@@ -136,7 +145,8 @@ export function withSectionShading(material: THREE.Material): void {
 function indexLoadedSceneMeshes(
   root: THREE.Group,
   structures: AnatomicalStructureMeta[],
-  map: Map<string, THREE.Mesh[]> = new Map()
+  map: Map<string, THREE.Mesh[]> = new Map(),
+  look?: SurfaceLook & { cmPerUnit: number }
 ): Map<string, THREE.Mesh[]> {
   const byMeshName = new Map(structures.map((s) => [s.meshName.toLowerCase(), s]));
   const byId = new Map(structures.map((s) => [s.id.toLowerCase(), s]));
@@ -165,10 +175,21 @@ function indexLoadedSceneMeshes(
     const parentScale = mesh.parent ? mesh.parent.getWorldScale(new THREE.Vector3()).x || 1 : 1;
     mesh.userData.explodeOffset = dir.normalize().multiplyScalar(0.9 / parentScale);
     // Each structure gets its own material so highlighting one does not tint others.
-    if (owner.userData.structureId) {
+    repairWinding(mesh.geometry);
+    const atlas = Array.isArray(mesh.material) ? null : mesh.material;
+    const tissue = look && atlas ? tissueOf(atlas.name, String(mesh.userData.nameEn), String(layer)) : null;
+    if (look && tissue) {
+      mesh.material = createTissueMaterial({
+        tissue,
+        cmPerUnit: look.cmPerUnit,
+        fibre: TISSUES[tissue].pattern === 1 ? longAxis(mesh.geometry) : [0, 1, 0],
+        tier: look.tier,
+        light: look.light,
+      });
+    } else if (owner.userData.structureId) {
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
     }
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) withSectionShading(m);
+    if (!tissue) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) withSectionShading(m);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
@@ -184,6 +205,7 @@ function indexLoadedSceneMeshes(
 export async function loadAnatomyPart(
   scene: LoadedAnatomyScene,
   part: AnatomyBundlePart,
+  look?: SurfaceLook,
   signal?: AbortSignal
 ): Promise<number> {
   if (!scene.content) throw new Error('This model is not split by system.');
@@ -197,7 +219,8 @@ export async function loadAnatomyPart(
   }
   const before = scene.structureMeshes.size;
   scene.content.add(gltf.scene);
-  indexLoadedSceneMeshes(gltf.scene, [], scene.structureMeshes);
+  const cmPerUnit = ((scene.mmPerUnit ?? 10) * scene.root.scale.x) / 10;
+  indexLoadedSceneMeshes(gltf.scene, [], scene.structureMeshes, look && { ...look, cmPerUnit });
   return scene.structureMeshes.size - before;
 }
 
@@ -206,7 +229,8 @@ export async function loadAnatomyPart(
  */
 export async function loadAnatomyBundle(
   bundle: AnatomyAssetBundle,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  look?: SurfaceLook
 ): Promise<LoadedAnatomyScene> {
   const start = performance.now();
 
@@ -246,6 +270,10 @@ export async function loadAnatomyBundle(
   const scale = SCENE_SIZE / (Math.max(size.x, size.y, size.z) || 1);
   gltf.scene.position.sub(center);
   root.scale.setScalar(scale);
-  const structureMeshes = indexLoadedSceneMeshes(root, ANATOMICAL_STRUCTURES.filter((s) => s.audience === bundle.audience));
+  const structureMeshes = indexLoadedSceneMeshes(root, ANATOMICAL_STRUCTURES.filter((s) => s.audience === bundle.audience), undefined, look && {
+    ...look,
+    // Its source unit is not recorded, so the grain (only the grain) is sized as if it were 20 cm across.
+    cmPerUnit: (20 * scale) / SCENE_SIZE,
+  });
   return { assetId: bundle.id, root, structureMeshes, isStructuredProxy: false, loadTimeMs: Math.round(performance.now() - start) };
 }

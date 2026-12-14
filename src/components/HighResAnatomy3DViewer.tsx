@@ -23,6 +23,13 @@ import {
   Columns2,
   Trash2,
   CheckCircle2,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Minus,
+  ScanSearch,
+  PanelRight,
+  Sparkles,
 } from 'lucide-react';
 import {
   ANATOMICAL_LAYERS,
@@ -53,9 +60,25 @@ import {
   restoreAtlasMaterials,
   type CtWindow,
   computeDistanceMm,
-  computeFocusCameraTarget,
   type LayerStateMap,
 } from '@/lib/anatomy/layerController';
+import {
+  clampPan,
+  depthRange,
+  fitDistance,
+  homeFromBox,
+  lerpPose,
+  presetPose,
+  zoomAbout,
+  zoomLimits,
+  type CameraPose,
+  type ViewHome,
+  type ViewPreset,
+} from '@/lib/anatomy/cameraRig';
+import { AnatomyRenderer } from '@/lib/anatomy/anatomyRenderer';
+import { defaultQuality, QUALITY_TIERS, qualityTier, readQuality, saveQuality, type QualityChoice, type QualityId } from '@/lib/anatomy/renderQuality';
+import { applyTissueQuality } from '@/lib/anatomy/tissueMaterials';
+import { prefersReducedMotion } from '@/lib/ui/motion';
 import { ClinicalImagingMprViewer } from '@/components/anatomy/ClinicalImagingMprViewer';
 import {
   ANATOMY_REGIONS,
@@ -66,6 +89,53 @@ import {
 } from '@/lib/anatomy/regions';
 
 type CtPlane = 'axial' | 'coronal' | 'sagittal';
+
+const CAMERA_FOV = 42;
+
+/** Live camera state, kept outside React: it changes every frame. */
+interface ViewRig {
+  home: ViewHome | null;
+  /** Zoom still to be applied (log scale), and the point it works on. */
+  zoom: number;
+  pivot: THREE.Vector3 | null;
+  wheelAt: number;
+  wheelXY: [number, number];
+  glide: { from: CameraPose; to: CameraPose; start: number; ms: number } | null;
+  /** The whole view is framed, so a new canvas size should frame it again. */
+  framed: boolean;
+  moved: boolean;
+  /** Something needs drawing. */
+  stale: boolean;
+  movedAt: number;
+  contact: boolean;
+  /** Pixels of the canvas covered by panels in full screen. */
+  covered: { top: number; bottom: number; left: number; right: number };
+}
+
+/** Distance at which everything shown fits the part of the canvas that no panel covers. */
+function fitIn(home: ViewHome, camera: THREE.PerspectiveCamera, canvas: HTMLElement | null, covered: ViewRig['covered']): number {
+  const w = canvas?.clientWidth || 720;
+  const h = canvas?.clientHeight || 520;
+  const freeW = Math.max(w * 0.3, w - covered.left - covered.right);
+  const freeH = Math.max(h * 0.3, h - covered.top - covered.bottom);
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (freeH / h);
+  return fitDistance(home.size, THREE.MathUtils.radToDeg(Math.atan(half)) * 2, freeW / freeH);
+}
+
+function startingQuality(): QualityChoice {
+  if (typeof window === 'undefined') return { id: 'balanced', light: true };
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  return (
+    readQuality(window.localStorage) ?? {
+      id: defaultQuality({
+        cores: nav.hardwareConcurrency,
+        memoryGb: nav.deviceMemory,
+        touchOnly: window.matchMedia('(hover: none) and (pointer: coarse)').matches,
+      }),
+      light: true,
+    }
+  );
+}
 
 export interface HighResAnatomy3DViewerProps {
   language?: 'ar' | 'en';
@@ -156,6 +226,21 @@ export function HighResAnatomy3DViewer({
   const [isLoadingModel, setIsLoadingModel] = useState(false);
   const [loadTimeMs, setLoadTimeMs] = useState<number | null>(null);
 
+  const [quality, setQuality] = useState<QualityChoice>(startingQuality);
+  const qualityRef = useRef(quality);
+  const [full, setFull] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
+  // Raised to rebuild the view after the graphics card dropped it.
+  const [epoch, setEpoch] = useState(0);
+  const shellRef = useRef<HTMLElement | null>(null);
+  const layoutRef = useRef<() => void>(() => {});
+  const engineRef = useRef<AnatomyRenderer | null>(null);
+  const rigRef = useRef<ViewRig>({
+    home: null, zoom: 0, pivot: null, wheelAt: 0, wheelXY: [0, 0], glide: null,
+    framed: true, moved: false, stale: true, movedAt: 0, contact: true,
+    covered: { top: 0, bottom: 0, left: 0, right: 0 },
+  });
+
   // مراجع Three.js
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -244,36 +329,20 @@ export function HighResAnatomy3DViewer({
     const width = container.clientWidth || 720;
     const height = container.clientHeight || 520;
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 100);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.05, 100);
     camera.position.set(0, 0.4, 4.4);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      preserveDrawingBuffer: true, // مطلوب لتصدير صورة PNG للملف السريري
-      powerPreference: 'high-performance',
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.localClippingEnabled = true;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    const engine = new AnatomyRenderer(scene, camera, qualityTier(qualityRef.current.id));
+    const renderer = engine.renderer;
+    engine.setSize(width, height);
+    engine.setTier(qualityTier(qualityRef.current.id), qualityRef.current.light);
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
-    controls.minDistance = 0.9;
-    controls.maxDistance = 12;
-
-    // إضاءة طبية احترافية متعددة الاتجاهات
-    const hemiLight = new THREE.HemisphereLight('#e0f2fe', '#0f172a', 1.15);
-    const keyLight = new THREE.DirectionalLight('#ffffff', 1.4);
-    keyLight.position.set(4, 6, 5);
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.65);
-    rimLight.position.set(-5, 2, -4);
-    scene.add(hemiLight, keyLight, rimLight);
+    controls.dampingFactor = 0.09;
 
     const markersGroup = new THREE.Group();
     markersGroup.name = 'clinical_markers_group';
@@ -282,62 +351,165 @@ export function HighResAnatomy3DViewer({
     sceneRef.current = scene;
     cameraRef.current = camera;
     rendererRef.current = renderer;
+    engineRef.current = engine;
     controlsRef.current = controls;
     markersGroupRef.current = markersGroup;
 
-    let frameId = 0;
-    const animate = () => {
-      frameId = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-      // Labels follow their structures on screen.
+    const rig = rigRef.current;
+    Object.assign(rig, { home: null, zoom: 0, pivot: null, glide: null, framed: true, stale: true });
+    controls.addEventListener('change', () => {
+      rig.moved = true;
+    });
+    controls.addEventListener('start', () => {
+      rig.glide = null;
+      rig.zoom = 0;
+      rig.framed = false;
+    });
+
+    // The wheel zooms on whatever is under the pointer (OrbitControls would always zoom on one fixed point).
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = performance.now();
+      const far = Math.hypot(e.clientX - rig.wheelXY[0], e.clientY - rig.wheelXY[1]) > 24;
+      if (!rig.pivot || far || now - rig.wheelAt > 260) {
+        rig.pivot = pickPivot(e.clientX, e.clientY);
+        rig.wheelXY = [e.clientX, e.clientY];
+      }
+      rig.wheelAt = now;
+      const step = THREE.MathUtils.clamp(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, -140, 140);
+      rig.zoom = THREE.MathUtils.clamp(rig.zoom + step * 0.0017 * (e.ctrlKey ? 4 : 1), -1.4, 1.4);
+      rig.glide = null;
+      rig.framed = false;
+    };
+    container.addEventListener('wheel', onWheel, { capture: true, passive: false });
+
+    // A graphics card under pressure can drop the view, leaving it blank. Rebuild it on the light setting.
+    let rebuild = 0;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      window.clearTimeout(rebuild);
+      rebuild = window.setTimeout(() => {
+        setQuality((q) => ({ ...q, id: 'performance' }));
+        setEpoch((n) => n + 1);
+      }, 400);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onLost);
+
+    const placeLabels = () => {
       const labels = labelWorldRef.current;
-      if (labels.length) {
-        const w = container.clientWidth;
-        const h = container.clientHeight;
-        const v = new THREE.Vector3();
-        // Earlier labels win: a label that would overlap one already placed is hidden.
-        const placed: Array<[number, number, number, number]> = [];
-        for (const item of labels) {
-          const el = labelElsRef.current.get(item.id);
-          if (!el) continue;
-          v.copy(item.world).project(camera);
-          const x = ((v.x + 1) / 2) * w;
-          const y = ((1 - v.y) / 2) * h;
-          const bw = el.offsetWidth || 80;
-          const bh = el.offsetHeight || 16;
-          const box: [number, number, number, number] = [x - bw / 2, y - bh * 1.2, x + bw / 2, y - bh * 0.2];
-          const off =
-            v.z > 1 ||
-            Math.abs(v.x) > 1.05 ||
-            Math.abs(v.y) > 1.05 ||
-            placed.some((p) => box[0] < p[2] + 4 && box[2] > p[0] - 4 && box[1] < p[3] + 2 && box[3] > p[1] - 2);
-          if (off) {
-            el.style.visibility = 'hidden';
-          } else {
-            placed.push(box);
-            el.style.visibility = 'visible';
-            el.style.display = 'block';
-            el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -120%)`;
-          }
+      if (!labels.length) return;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      const v = new THREE.Vector3();
+      // Earlier labels win: a label that would overlap one already placed is hidden.
+      const placed: Array<[number, number, number, number]> = [];
+      for (const item of labels) {
+        const el = labelElsRef.current.get(item.id);
+        if (!el) continue;
+        v.copy(item.world).project(camera);
+        const x = ((v.x + 1) / 2) * w;
+        const y = ((1 - v.y) / 2) * h;
+        const bw = el.offsetWidth || 80;
+        const bh = el.offsetHeight || 16;
+        const box: [number, number, number, number] = [x - bw / 2, y - bh * 1.2, x + bw / 2, y - bh * 0.2];
+        const off =
+          v.z > 1 ||
+          Math.abs(v.x) > 1.05 ||
+          Math.abs(v.y) > 1.05 ||
+          placed.some((p) => box[0] < p[2] + 4 && box[2] > p[0] - 4 && box[1] < p[3] + 2 && box[3] > p[1] - 2);
+        if (off) {
+          el.style.visibility = 'hidden';
+        } else {
+          placed.push(box);
+          el.style.visibility = 'visible';
+          el.style.display = 'block';
+          el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -120%)`;
         }
       }
     };
-    animate();
 
-    const resizeObserver = new ResizeObserver(() => {
+    const setPose = (p: CameraPose) => {
+      camera.position.copy(p.position);
+      controls.target.copy(p.target);
+      rig.moved = true;
+    };
+
+    let frameId = 0;
+    let last = performance.now();
+    const animate = (now: number) => {
+      frameId = requestAnimationFrame(animate);
+      const dt = Math.min(120, Math.max(1, now - last));
+      last = now;
+      const { home } = rig;
+      const pose = (): CameraPose => ({ position: camera.position, target: controls.target });
+      const fit = home ? fitIn(home, camera, container, rig.covered) : 4;
+
+      if (rig.glide) {
+        const t = Math.min(1, (now - rig.glide.start) / rig.glide.ms);
+        setPose(t >= 1 ? rig.glide.to : lerpPose(rig.glide.from, rig.glide.to, 1 - Math.pow(1 - t, 3)));
+        if (t >= 1) rig.glide = null;
+      } else if (home && rig.pivot && Math.abs(rig.zoom) > 0.0008) {
+        const part = rig.zoom * (1 - Math.exp(-dt / 65));
+        rig.zoom -= part;
+        setPose(zoomAbout(pose(), rig.pivot, Math.exp(part), home, fit));
+      }
+      controls.update();
+      if (rig.moved && home) {
+        const back = clampPan(pose(), home);
+        if (back) setPose(back);
+        const limits = zoomLimits(home, fit);
+        controls.minDistance = Math.min(limits.min, camera.position.distanceTo(controls.target));
+        controls.maxDistance = limits.max;
+        const { near, far } = depthRange(pose(), home);
+        camera.near = near;
+        camera.far = far;
+        camera.updateProjectionMatrix();
+      }
+
+      if (rig.moved) {
+        rig.moved = false;
+        rig.stale = true;
+        rig.movedAt = now;
+        engine.drawMoving(dt);
+        placeLabels();
+      } else if (rig.stale && now - rig.movedAt > 140) {
+        rig.stale = engine.drawStill(rig.contact, camera.position.distanceTo(controls.target));
+        placeLabels();
+      }
+    };
+    frameId = requestAnimationFrame(animate);
+
+    const onResize = () => {
       if (!container || !rendererRef.current || !cameraRef.current) return;
       const w = container.clientWidth || 720;
       const h = container.clientHeight || 520;
-      cameraRef.current.aspect = w / h;
-      cameraRef.current.updateProjectionMatrix();
-      rendererRef.current.setSize(w, h);
-    });
+      camera.aspect = w / h;
+      // Full screen: centre the view in the space the panels leave free.
+      const c = rig.covered;
+      if (c.top || c.bottom || c.left || c.right) camera.setViewOffset(w, h, (c.right - c.left) / 2, (c.bottom - c.top) / 2, w, h);
+      else camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+      engine.setSize(w, h);
+      if (rig.framed && rig.home && !rig.glide) {
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        setPose({
+          target: rig.home.center.clone(),
+          position: dir.multiplyScalar(fitIn(rig.home, camera, container, rig.covered)).add(rig.home.center),
+        });
+      }
+      rig.moved = true;
+    };
+    layoutRef.current = onResize;
+    const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(container);
 
     return () => {
       cancelAnimationFrame(frameId);
+      window.clearTimeout(rebuild);
       resizeObserver.disconnect();
+      container.removeEventListener('wheel', onWheel, { capture: true });
+      renderer.domElement.removeEventListener('webglcontextlost', onLost);
       controls.dispose();
       if (loadedSceneRef.current) {
         scene.remove(loadedSceneRef.current.root);
@@ -345,11 +517,31 @@ export function HighResAnatomy3DViewer({
         loadedSceneRef.current = null;
       }
       disposeObject3D(markersGroup);
-      renderer.dispose();
+      engine.dispose();
+      engineRef.current = null;
       rendererRef.current = null;
       sceneRef.current = null;
     };
-  }, [isImaging]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isImaging, epoch]);
+
+  // Anything React changed may change the picture: draw it once.
+  useEffect(() => {
+    rigRef.current.stale = true;
+  });
+
+  useEffect(() => {
+    qualityRef.current = quality;
+    saveQuality(window.localStorage, quality);
+    const tier = qualityTier(quality.id);
+    loadedSceneRef.current?.structureMeshes.forEach((list) =>
+      list.forEach((m) => {
+        const own = (m.userData.atlasMaterial ?? m.material) as THREE.Material | THREE.Material[];
+        for (const mat of Array.isArray(own) ? own : [own]) applyTissueQuality(mat, tier, quality.light);
+      })
+    );
+    engineRef.current?.setTier(tier, quality.light);
+  }, [quality]);
 
   // تحميل الحزمة التشريحية المختارة بشكل كسول مع إلغاء الطلبات السابقة
   useEffect(() => {
@@ -368,7 +560,7 @@ export function HighResAnatomy3DViewer({
     const controller = new AbortController();
     setIsLoadingModel(true);
 
-    loadAnatomyBundle(activeBundle, controller.signal)
+    loadAnatomyBundle(activeBundle, controller.signal, { tier: qualityTier(qualityRef.current.id), light: qualityRef.current.light })
       .then((loaded) => {
         if (controller.signal.aborted || !sceneRef.current) {
           disposeObject3D(loaded.root);
@@ -394,7 +586,7 @@ export function HighResAnatomy3DViewer({
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBundle, isImaging]);
+  }, [activeBundle, isImaging, epoch]);
 
   // Choosing a region shows the layers it needs (their files load on demand) and frames it.
   useEffect(() => {
@@ -428,7 +620,7 @@ export function HighResAnatomy3DViewer({
     for (const part of todo) {
       startedPartsRef.current.add(part.id);
       setPartsLoading((n) => n + 1);
-      loadAnatomyPart(loaded, part)
+      loadAnatomyPart(loaded, part, { tier: qualityTier(qualityRef.current.id), light: qualityRef.current.light })
         .then(() => {
           if (loadedSceneRef.current !== loaded) return;
           setPartsVersion((v) => v + 1);
@@ -514,6 +706,16 @@ export function HighResAnatomy3DViewer({
         sliceDepth,
       });
     }
+
+    const rig = rigRef.current;
+    const box = visibleBounds(loaded.structureMeshes);
+    rig.home = box ? homeFromBox(box) : null;
+    if (rig.home) engineRef.current?.frameLight(rig.home.center, rig.home.radius);
+    // Contact shading reads solid surfaces only: not cuts, simulated scans or see-through layers.
+    rig.contact =
+      !isSimulated && !activePlanes.length && !activePathway && !(focus && members.context?.size && !compareOnly) &&
+      !Object.values(effectiveLayerStates).some((l) => l.visible && l.opacity < 0.99);
+    rig.stale = true;
   }, [
     layerStates,
     selectedStructureId,
@@ -540,19 +742,10 @@ export function HighResAnatomy3DViewer({
   // Frame a newly chosen region once its structures are on screen.
   useEffect(() => {
     if (!pendingRegionFitRef.current || partsLoading > 0 || isImaging) return;
-    const loaded = loadedSceneRef.current;
-    const camera = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!loaded || !camera || !controls || !loaded.structureMeshes.size) return;
-    const box = visibleBounds(loaded.structureMeshes);
-    if (!box) return;
+    if (!loadedSceneRef.current?.structureMeshes.size || !rigRef.current.home) return;
     pendingRegionFitRef.current = false;
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const dist = Math.max(size.y, size.x * 1.3, 0.5) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) + size.z;
-    camera.position.set(center.x, center.y + size.y * 0.05, center.z + dist);
-    controls.target.copy(center);
-    controls.update();
+    viewFrom('anterior');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partsVersion, partsLoading, regionId, isImaging, layerStates]);
 
   // Simulated CT: look straight at the slice, without rotating; restore the camera after.
@@ -566,7 +759,7 @@ export function HighResAnatomy3DViewer({
       if (!controls.enableRotate) {
         controls.enableRotate = true;
         camera.up.set(0, 1, 0);
-        camera.fov = 42;
+        camera.fov = CAMERA_FOV;
         camera.updateProjectionMatrix();
         pendingRegionFitRef.current = true;
         setPartsVersion((v) => v + 1);
@@ -592,8 +785,8 @@ export function HighResAnatomy3DViewer({
       camera.up.set(0, 1, 0);
       camera.position.set(box.min.x - dist, center.y, center.z);
     }
-    camera.far = Math.max(100, dist * 3);
     camera.updateProjectionMatrix();
+    Object.assign(rigRef.current, { glide: null, zoom: 0, pivot: null, framed: false, moved: true });
     controls.enableRotate = false;
     controls.target.copy(center);
     controls.update();
@@ -695,16 +888,119 @@ export function HighResAnatomy3DViewer({
     const controls = controlsRef.current;
     if (!loaded || !camera || !controls) return;
 
-    const meshes = loaded.structureMeshes.get(structureId);
-    if (!meshes || meshes.length === 0) return;
-
-    const focus = computeFocusCameraTarget(meshes, camera.position);
-    if (focus) {
-      camera.position.copy(focus.position);
-      controls.target.copy(focus.target);
-      controls.update();
-    }
+    const box = new THREE.Box3();
+    loaded.structureMeshes.get(structureId)?.forEach((m) => box.expandByObject(m));
+    if (box.isEmpty()) return;
+    const at = homeFromBox(box);
+    // Leave some of the surroundings in view, so it is clear where the structure sits.
+    const dist = fitDistance(at.size.clone().max(new THREE.Vector3(0.1, 0.1, 0.1)), camera.fov, camera.aspect, 1.8);
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    glideTo({ target: at.center, position: dir.multiplyScalar(dist).add(at.center) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Moves the camera smoothly (at once when motion is reduced). */
+  const glideTo = (to: CameraPose, framed = false) => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    Object.assign(rigRef.current, {
+      zoom: 0,
+      pivot: null,
+      framed,
+      glide: {
+        from: { position: camera.position.clone(), target: controls.target.clone() },
+        to,
+        start: performance.now(),
+        ms: prefersReducedMotion() ? 1 : 620,
+      },
+    });
+  };
+
+  /** Frames everything that is shown, seen from one side. */
+  const viewFrom = (preset: ViewPreset) => {
+    const camera = cameraRef.current;
+    const { home } = rigRef.current;
+    if (camera && home) glideTo(presetPose(preset, home, fitIn(home, camera, mountRef.current, rigRef.current.covered)), true);
+  };
+
+  /** Frames everything that is shown without turning it. */
+  const fitView = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    const { home } = rigRef.current;
+    if (!camera || !controls || !home) return;
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    glideTo({ target: home.center.clone(), position: dir.multiplyScalar(fitIn(home, camera, mountRef.current, rigRef.current.covered)).add(home.center) }, true);
+  };
+
+  /** Zoom buttons work on the middle of the view. */
+  const zoomBy = (amount: number) => {
+    const rect = mountRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    Object.assign(rigRef.current, {
+      glide: null,
+      framed: false,
+      pivot: pickPivot(rect.left + rect.width / 2, rect.top + rect.height / 2),
+    });
+    rigRef.current.zoom += amount;
+  };
+
+  const toggleFull = async () => {
+    const el = shellRef.current;
+    if (!el) return;
+    if (full) {
+      if (document.fullscreenElement === el) await document.exitFullscreen().catch(() => {});
+      else {
+        el.hidePopover?.();
+        el.removeAttribute('popover');
+        setFull(false);
+      }
+      return;
+    }
+    // Some browsers refuse full screen for part of a page (iPhone) or never answer: cover the page instead.
+    await Promise.race([
+      Promise.resolve(el.requestFullscreen?.()).catch(() => {}),
+      new Promise((done) => setTimeout(done, 500)),
+    ]);
+    if (document.fullscreenElement === el) return;
+    el.setAttribute('popover', 'manual');
+    el.showPopover?.();
+    setFull(true);
+  };
+
+  useEffect(() => {
+    const onChange = () => {
+      const el = shellRef.current;
+      if (!el) return;
+      const native = document.fullscreenElement === el;
+      if (native && el.hasAttribute('popover')) el.removeAttribute('popover');
+      setFull(native);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  // Panels float over the canvas in full screen; tell the camera how much they cover.
+  useEffect(() => {
+    const wide = full && window.innerWidth >= 1024;
+    const side = wide && panelOpen ? 368 : 0;
+    rigRef.current.covered = full
+      ? { top: wide ? 84 : 170, bottom: wide ? 176 : 150, left: isAr ? side : 0, right: isAr ? 0 : side }
+      : { top: 0, bottom: 0, left: 0, right: 0 };
+    const id = requestAnimationFrame(() => layoutRef.current());
+    return () => cancelAnimationFrame(id);
+  }, [full, panelOpen, isAr, epoch]);
+
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) void toggleFull();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full]);
 
   /** Selects a structure and frames it, loading its system first if needed. */
   const goToStructure = (id: string) => {
@@ -720,6 +1016,8 @@ export function HighResAnatomy3DViewer({
     }
   };
 
+  const pressRef = useRef<[number, number] | null>(null);
+
   const visibleMeshList = (): THREE.Mesh[] => {
     const out: THREE.Mesh[] = [];
     loadedSceneRef.current?.structureMeshes.forEach((list) => list.forEach((m) => m.visible && out.push(m)));
@@ -734,11 +1032,35 @@ export function HighResAnatomy3DViewer({
     const pointer = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObjects(visibleMeshList(), false)[0] ?? null;
+    const hits = raycaster.intersectObjects(visibleMeshList(), false);
+    // Surfaces removed by a cut cannot be touched.
+    return hits.find((h) => !(materialPlanes(h.object) ?? []).some((p) => p.distanceToPoint(h.point) < 0)) ?? null;
+  };
+
+  /** The point a zoom works on: what is under the pointer, else in the middle of the view, else the anatomy's centre. */
+  const pickPivot = (clientX: number, clientY: number): THREE.Vector3 | null => {
+    const rect = mountRef.current?.getBoundingClientRect();
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!rect || !camera || !controls) return null;
+    if (!controls.enableRotate) {
+      // Simulated CT: the slice itself.
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
+      const facing = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), controls.target);
+      return ray.ray.intersectPlane(facing, new THREE.Vector3()) ?? controls.target.clone();
+    }
+    return (
+      raycastAt(clientX, clientY)?.point.clone() ??
+      raycastAt(rect.left + rect.width / 2, rect.top + rect.height / 2)?.point.clone() ??
+      rigRef.current.home?.center.clone() ??
+      controls.target.clone()
+    );
   };
 
   // Drawing on the model: press, drag along the surface, release.
   const handleDrawDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    pressRef.current = [event.clientX, event.clientY];
     if (!drawMode) return;
     const hit = raycastAt(event.clientX, event.clientY);
     if (!hit) return;
@@ -758,6 +1080,7 @@ export function HighResAnatomy3DViewer({
     if (!hit || hit.point.distanceTo(pts[pts.length - 1]) < 0.01) return;
     pts.push(hit.point.clone());
     liveStrokeRef.current?.geometry.setFromPoints(pts);
+    rigRef.current.moved = true;
   };
   const handleDrawUp = () => {
     const pts = drawingRef.current;
@@ -781,31 +1104,13 @@ export function HighResAnatomy3DViewer({
   // التقاط النقرات على التراكيب ثلاثية الأبعاد (Raycasting)
   const handleCanvasClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (drawMode) return;
-    const container = mountRef.current;
-    const camera = cameraRef.current;
     const loaded = loadedSceneRef.current;
-    if (!container || !camera || !loaded) return;
-
-    const rect = container.getBoundingClientRect();
-    const pointer = new THREE.Vector2(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
-
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(pointer, camera);
-
-    const visibleMeshes: THREE.Mesh[] = [];
-    loaded.structureMeshes.forEach((list) => {
-      list.forEach((m) => {
-        if (m.visible) visibleMeshes.push(m);
-      });
-    });
-
-    const hits = raycaster.intersectObjects(visibleMeshes, false);
-    if (hits.length === 0) return;
-
-    const firstHit = hits[0];
+    if (!loaded) return;
+    // Letting go after turning the model is not a click on a structure.
+    const down = pressRef.current;
+    if (down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 6) return;
+    const firstHit = raycastAt(event.clientX, event.clientY);
+    if (!firstHit) return;
     const hitStructureId = String(firstHit.object.userData.structureId || '');
     setSelectedStructureId(hitStructureId);
 
@@ -830,23 +1135,6 @@ export function HighResAnatomy3DViewer({
     }
   };
 
-  // وضعيات الكاميرا السريعة
-  const setCameraPreset = (preset: 'anterior' | 'posterior' | 'left' | 'right' | 'superior') => {
-    const camera = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!camera || !controls) return;
-    const positions: Record<typeof preset, [number, number, number]> = {
-      anterior: [0, 0.3, 4.4],
-      posterior: [0, 0.3, -4.4],
-      left: [4.4, 0.3, 0],
-      right: [-4.4, 0.3, 0],
-      superior: [0, 4.6, 0.1],
-    };
-    camera.position.set(...positions[preset]);
-    controls.target.set(0, 0, 0);
-    controls.update();
-  };
-
   const handleResetView = () => {
     setIsolatedStructureId(null);
     setActivePathwayId(null);
@@ -867,7 +1155,8 @@ export function HighResAnatomy3DViewer({
       setPartsVersion((v) => v + 1);
     } else {
       setLayerStates(createInitialLayerState());
-      setCameraPreset('anterior');
+      pendingRegionFitRef.current = true;
+      setPartsVersion((v) => v + 1);
     }
   };
 
@@ -963,11 +1252,18 @@ export function HighResAnatomy3DViewer({
 
   return (
     <section
+      ref={shellRef}
       dir={isAr ? 'rtl' : 'ltr'}
-      className="flex flex-col gap-4 rounded-2xl border border-slate-700/70 bg-[#0B1120] p-4 text-slate-100 shadow-clinical-lg"
+      data-full={full || undefined}
+      data-testid="anatomy-viewer"
+      className={
+        full
+          ? '!fixed !inset-0 !m-0 !block !translate-y-0 !transform-none !animate-none h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-[#0B1120] p-0 text-slate-100'
+          : 'flex flex-col gap-4 rounded-2xl border border-slate-700/70 bg-[#0B1120] p-4 text-slate-100 shadow-clinical-lg'
+      }
     >
       {/* الترويسة الرئيسية: الاسم الرسمي للقسم + التمييز بين البالغين والأطفال + أوضاع العرض */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+      <div className={full ? 'hidden' : 'flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3'}>
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-bold text-slate-100">
@@ -986,7 +1282,11 @@ export function HighResAnatomy3DViewer({
       </div>
 
       {/* شريط أوضاع العرض + اختيار الحزمة التشريحية + البحث */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+      <div
+        className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${
+          full ? 'absolute inset-x-3 top-3 z-40 rounded-2xl border border-slate-700/60 bg-slate-950/75 p-2.5 backdrop-blur-xl' : ''
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-1.5 lg:col-span-5">
           {(
             [
@@ -1098,12 +1398,34 @@ export function HighResAnatomy3DViewer({
 
       {/* الجسم الرئيسي: العارض + اللوحة الجانبية */}
       {isImaging ? (
-        <ClinicalImagingMprViewer language={language} />
+        <div className={full ? 'absolute inset-0 overflow-auto p-3 pt-28' : undefined}>
+          {full && (
+            <button type="button" onClick={toggleFull} className="mb-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold">
+              <Minimize2 className="h-4 w-4" />
+              {isAr ? 'إنهاء ملء الشاشة' : 'Exit full screen'}
+            </button>
+          )}
+          <ClinicalImagingMprViewer language={language} />
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className={full ? 'absolute inset-0' : 'grid grid-cols-1 gap-4 xl:grid-cols-12'}>
           {/* مساحة العرض ثلاثية الأبعاد */}
-          <div className="flex flex-col gap-3 xl:col-span-8">
-            <div className="relative h-[500px] overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1120]">
+          <div
+            className={
+              full
+                ? `pointer-events-none absolute inset-0 flex flex-col justify-end gap-2 p-3 [&>*]:pointer-events-auto [&>*]:z-10 ${
+                    panelOpen ? 'lg:ltr:pr-[23.5rem] lg:rtl:pl-[23.5rem]' : ''
+                  }`
+                : 'flex flex-col gap-3 xl:col-span-8'
+            }
+          >
+            <div
+              className={
+                full
+                  ? 'absolute inset-0 !z-0 overflow-hidden bg-[#0B1120]'
+                  : 'relative h-[min(70vh,720px)] min-h-[500px] overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1120]'
+              }
+            >
               <div
                 ref={mountRef}
                 onClick={handleCanvasClick}
@@ -1148,8 +1470,53 @@ export function HighResAnatomy3DViewer({
                 </div>
               )}
 
+              {/* Zoom, framing and full screen */}
+              <div
+                className={`absolute z-20 flex flex-col gap-1 rounded-xl border border-slate-700/60 bg-slate-950/75 p-1 backdrop-blur ${
+                  full ? 'top-1/3 ltr:left-3 rtl:right-3' : 'top-3 ltr:right-3 rtl:left-3'
+                }`}
+              >
+                {(
+                  [
+                    { id: 'in', Icon: Plus, label: isAr ? 'تكبير' : 'Zoom in', act: () => zoomBy(-0.45) },
+                    { id: 'out', Icon: Minus, label: isAr ? 'تصغير' : 'Zoom out', act: () => zoomBy(0.45) },
+                    { id: 'fit', Icon: ScanSearch, label: isAr ? 'أظهر النموذج كاملاً' : 'Show everything', act: fitView },
+                    {
+                      id: 'full',
+                      Icon: full ? Minimize2 : Maximize2,
+                      label: full ? (isAr ? 'إنهاء ملء الشاشة' : 'Exit full screen') : isAr ? 'ملء الشاشة' : 'Full screen',
+                      act: toggleFull,
+                    },
+                  ] as const
+                ).map(({ id, Icon, label, act }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={act}
+                    aria-label={label}
+                    title={label}
+                    data-testid={`anatomy-view-${id}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800"
+                  >
+                    <Icon className="h-4 w-4" />
+                  </button>
+                ))}
+                {full && (
+                  <button
+                    type="button"
+                    onClick={() => setPanelOpen((v) => !v)}
+                    aria-pressed={panelOpen}
+                    aria-label={isAr ? 'لوحة الطبقات' : 'Layers panel'}
+                    title={isAr ? 'لوحة الطبقات' : 'Layers panel'}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800 aria-pressed:bg-slate-700"
+                  >
+                    <PanelRight className="h-4 w-4 rtl:-scale-x-100" />
+                  </button>
+                )}
+              </div>
+
               {/* شارات الحالة العلوية */}
-              <div className="pointer-events-none absolute top-3 flex flex-wrap items-center gap-2 ltr:left-3 rtl:right-3">
+              <div className="pointer-events-none absolute flex max-w-[70%] flex-wrap items-center gap-2 ltr:left-3 rtl:right-3 data-[full=true]:top-40 lg:data-[full=true]:top-24 top-3" data-full={full}>
                 <span className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
                   {`${isAr ? region.nameAr : region.nameEn} · ${activeBundle?.license.sourceName ?? ''} · ${(loadedSceneRef.current?.structureMeshes.size ?? 0).toLocaleString('en-US')} ${isAr ? 'تركيب محمّل' : 'structures loaded'}${
                     partsLoading > 0 || isLoadingModel ? (isAr ? ' · جاري التحميل…' : ' · loading…') : ''
@@ -1185,7 +1552,11 @@ export function HighResAnatomy3DViewer({
 
               {/* بطاقة التركيب المحدد */}
               {selectedStructure && (
-                <div className="absolute bottom-3 max-w-sm rounded-xl border border-slate-700 bg-slate-950/90 p-3 text-xs backdrop-blur ltr:left-3 rtl:right-3">
+                <div
+                  className={`absolute max-w-sm rounded-xl border border-slate-700 bg-slate-950/90 p-3 text-xs backdrop-blur ${
+                    full ? 'bottom-44 ltr:left-3 rtl:right-3' : 'bottom-3 ltr:left-3 rtl:right-3'
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <button
                       type="button"
@@ -1273,7 +1644,7 @@ export function HighResAnatomy3DViewer({
                 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" className="underline">
                   CC BY-SA 4.0
                 </a>
-                .
+                . Surface colour and fine texture are illustrative; shapes are the atlas’s own.
               </p>
             )}
 
@@ -1370,6 +1741,35 @@ export function HighResAnatomy3DViewer({
                   <RotateCcw className="h-3.5 w-3.5" />
                   {isAr ? 'إعادة ضبط' : 'Reset'}
                 </button>
+
+                <label className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1 font-semibold text-slate-200">
+                  <span>{isAr ? 'جودة الرسم' : 'Quality'}</span>
+                  <select
+                    value={quality.id}
+                    onChange={(e) => setQuality((q) => ({ ...q, id: e.target.value as QualityId }))}
+                    data-testid="anatomy-quality"
+                    className="rounded-md bg-slate-900 px-1.5 py-0.5 text-xs text-slate-100 outline-none"
+                  >
+                    {QUALITY_TIERS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {isAr ? t.nameAr : t.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setQuality((q) => ({ ...q, light: !q.light }))}
+                  aria-pressed={quality.light}
+                  disabled={quality.id === 'performance'}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold disabled:opacity-40 ${
+                    quality.light ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {isAr ? 'ظلال وانعكاسات' : 'Shadows & reflections'}
+                </button>
               </div>
 
               {/* زوايا الكاميرا السريعة */}
@@ -1378,7 +1778,7 @@ export function HighResAnatomy3DViewer({
                   <button
                     key={p}
                     type="button"
-                    onClick={() => setCameraPreset(p)}
+                    onClick={() => viewFrom(p)}
                     className="rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
                   >
                     {p.slice(0, 3).toUpperCase()}
@@ -1548,7 +1948,13 @@ export function HighResAnatomy3DViewer({
           </div>
 
           {/* اللوحة الجانبية: الطبقات الـ 10 | المسارات | الملاحظات السريرية */}
-          <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-3 xl:col-span-4">
+          <div
+            className={
+              full
+                ? `absolute bottom-3 top-44 z-30 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-y-auto rounded-2xl border border-slate-700/60 bg-slate-950/80 p-3 backdrop-blur-xl lg:top-24 ltr:right-3 rtl:left-3 ${panelOpen ? '' : 'hidden'}`
+                : 'flex flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-3 xl:col-span-4'
+            }
+          >
             <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-950 p-1 text-xs">
               <button
                 type="button"
@@ -1847,6 +2253,12 @@ function visibleBounds(structureMeshes: Map<string, THREE.Mesh[]>): THREE.Box3 |
   const box = new THREE.Box3();
   structureMeshes.forEach((meshes) => meshes.forEach((m) => m.visible && box.expandByObject(m)));
   return box.isEmpty() ? null : box;
+}
+
+/** Cutting planes applied to an object's surface. */
+function materialPlanes(o: THREE.Object3D): THREE.Plane[] | null {
+  const m = (o as THREE.Mesh).material;
+  return (Array.isArray(m) ? m[0] : m)?.clippingPlanes ?? null;
 }
 
 /** Side as the model names it; structures without a side are unpaired. */
