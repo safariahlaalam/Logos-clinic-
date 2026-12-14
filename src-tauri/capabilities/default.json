@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup-screen",
+  "description": "Only the start screen shipped inside the program may talk to the shell. The clinic app and websites get nothing.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}

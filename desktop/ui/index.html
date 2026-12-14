@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LOGOS Clinic</title>
+    <link rel="stylesheet" href="start.css" />
+  </head>
+  <body>
+    <button id="lang" type="button">English</button>
+    <main>
+      <svg class="mark" viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="78" />
+        <path d="M97 66 L104 66 L125 128 L137 128 L137 133 L108 133 L108 128 L114 128 L97.1 78.1 L77 128 L84 128 L84 133 L63 133 L63 128 L72 128 Z" />
+      </svg>
+
+      <section data-step="starting">
+        <h1 data-ar="تُفتح عيادتك" data-en="Opening your clinic"></h1>
+      </section>
+
+      <section data-step="choose" hidden>
+        <h1 data-ar="ما دور هذا الجهاز؟" data-en="What is this computer for?"></h1>
+        <div class="cards">
+          <button type="button" data-go="main">
+            <b data-ar="الجهاز الرئيسي، عيادة جديدة" data-en="Main computer, new clinic"></b>
+            <span data-ar="السجلات تُحفظ هنا ويعمل البرنامج دون إنترنت." data-en="Records are kept here and the app works without internet."></span>
+          </button>
+          <button type="button" data-go="bring">
+            <b data-ar="الجهاز الرئيسي، ولديّ سجلات سابقة" data-en="Main computer, I already have records"></b>
+            <span data-ar="اختر المجلد الذي كان LOGOS يعمل منه. يُنسخ ولا يتغيّر. بعدها لا تشغّل النسخة القديمة." data-en="Choose the folder LOGOS ran from. It is copied, not changed. Stop using the old copy afterwards."></span>
+          </button>
+          <button type="button" data-go="connect">
+            <b data-ar="جهاز آخر" data-en="Another computer"></b>
+            <span data-ar="يعرض العيادة من عنوانها على الإنترنت ولا يحفظ سجلات هنا." data-en="Shows the clinic from its internet address and keeps no records here."></span>
+          </button>
+        </div>
+        <p class="note" data-ar="اجعل جهازاً واحداً فقط هو الرئيسي: نسخته هي التي تُرفع إلى السحابة." data-en="Make only one computer the main one: its copy is the one sent to the cloud."></p>
+      </section>
+
+      <section data-step="connect" hidden>
+        <h1 data-ar="عنوان العيادة" data-en="Clinic address"></h1>
+        <form id="connect">
+          <input id="address" dir="ltr" autocomplete="off" spellcheck="false" value="logosclinic.vercel.app" required data-ar-label="عنوان العيادة" data-en-label="Clinic address" />
+          <div class="row">
+            <button class="primary" data-ar="اتصال" data-en="Connect"></button>
+            <button type="button" data-go="choose" data-ar="رجوع" data-en="Back"></button>
+          </div>
+        </form>
+      </section>
+
+      <section data-step="codes" hidden>
+        <h1 data-ar="رموز الدخول" data-en="Sign-in codes"></h1>
+        <p data-ar="رمز مختلف لكل دور، من 4 إلى 12 رقماً. احفظها: ستُطلب عند الدخول." data-en="A different code for each role, 4 to 12 digits. Keep them: they are asked for at sign-in."></p>
+        <form id="codes">
+          <label><span data-ar="الطبيب" data-en="Doctor"></span><input name="doctor" type="password" inputmode="numeric" pattern="[0-9]{4,12}" autocomplete="new-password" required /></label>
+          <label><span data-ar="الاستقبال" data-en="Reception"></span><input name="reception" type="password" inputmode="numeric" pattern="[0-9]{4,12}" autocomplete="new-password" required /></label>
+          <label><span data-ar="الإدارة" data-en="Manager"></span><input name="manager" type="password" inputmode="numeric" pattern="[0-9]{4,12}" autocomplete="new-password" required /></label>
+          <div class="row"><button class="primary" data-ar="حفظ وفتح LOGOS" data-en="Save and open LOGOS"></button></div>
+        </form>
+      </section>
+
+      <section data-step="failed" hidden>
+        <h1 data-ar="لم يُفتح البرنامج" data-en="LOGOS did not open"></h1>
+        <p data-ar="سجلاتك باقية على هذا الجهاز." data-en="Your records are still on this computer."></p>
+        <div class="row">
+          <button class="primary" type="button" data-go="again" data-ar="حاول مجدداً" data-en="Try again"></button>
+          <button type="button" data-go="log" data-ar="تفاصيل الخطأ" data-en="Error details"></button>
+        </div>
+      </section>
+
+      <p id="problem" role="alert"></p>
+    </main>
+    <script src="start.js"></script>
+  </body>
+</html>

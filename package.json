@@ -9,7 +9,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "desktop:server": "node scripts/desktop/build-server.mjs",
+    "desktop:build": "npm run desktop:server && npx --yes @tauri-apps/cli@2.13.1 build"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",
