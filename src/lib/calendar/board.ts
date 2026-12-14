@@ -33,11 +33,11 @@ export interface PatientHistory {
   visits: Map<string, PastVisit[]>;
   /** Completed or current-day appointments per patient, oldest first. */
   attended: Map<string, UnifiedAppointment[]>;
-  /** Today's draft complaint per patient (empty for roles that may not read it). */
-  draftComplaint: Map<string, string>;
+  /** What the doctor has written but not signed yet, per patient (empty for roles that may not read it). */
+  draft: Map<string, { diagnosis: string; complaint: string }>;
 }
 
-export function buildHistory(appointments: UnifiedAppointment[], visits: PastVisit[], drafts: Array<{ patientId: string; chiefComplaint?: string }>): PatientHistory {
+export function buildHistory(appointments: UnifiedAppointment[], visits: PastVisit[], drafts: Array<{ patientId: string; chiefComplaint?: string; diagnosisPrimary?: string }>): PatientHistory {
   const byPatient = new Map<string, PastVisit[]>();
   for (const v of visits) byPatient.set(v.patientId, [...(byPatient.get(v.patientId) ?? []), v]);
   byPatient.forEach((list) => list.sort((a, b) => b.date.localeCompare(a.date)));
@@ -47,7 +47,7 @@ export function buildHistory(appointments: UnifiedAppointment[], visits: PastVis
   return {
     visits: byPatient,
     attended,
-    draftComplaint: new Map(drafts.filter((d) => d.chiefComplaint?.trim()).map((d) => [d.patientId, d.chiefComplaint!.trim()])),
+    draft: new Map(drafts.map((d) => [d.patientId, { diagnosis: d.diagnosisPrimary?.trim() ?? '', complaint: d.chiefComplaint?.trim() ?? '' }])),
   };
 }
 
@@ -78,9 +78,9 @@ export function clinicalLine(a: UnifiedAppointment, h: PatientHistory): { label:
   if (isNewcomer(a, h)) return null;
   const visits = h.visits.get(a.patientId) ?? [];
   const own = visits.find((v) => v.appointmentId === a.id);
-  const dx = own?.diagnosis?.trim() || visits.find((v) => v.date <= a.appointmentDate && v.diagnosis?.trim())?.diagnosis?.trim();
+  const dx = own?.diagnosis?.trim() || visits.find((v) => v.date <= a.appointmentDate && v.diagnosis?.trim())?.diagnosis?.trim() || h.draft.get(a.patientId)?.diagnosis;
   if (dx) return { label: 'Dx', text: dx };
-  const cc = own?.chiefComplaint?.trim() || h.draftComplaint.get(a.patientId) || visits.find((v) => v.chiefComplaint?.trim())?.chiefComplaint?.trim();
+  const cc = own?.chiefComplaint?.trim() || h.draft.get(a.patientId)?.complaint || visits.find((v) => v.chiefComplaint?.trim())?.chiefComplaint?.trim();
   return cc ? { label: 'CC', text: cc } : null;
 }
 
@@ -99,7 +99,8 @@ const OUT: AppointmentQueueStatus[] = ['cancelled', 'no_show', 'postponed'];
 const dayOf = (a: Pick<UnifiedAppointment, 'shiftDate' | 'appointmentDate'>) => a.shiftDate ?? a.appointmentDate;
 
 /** Calling order. The number handed to the patient (queueNumber) never changes; seeOrder moves them within the day. */
-export const bySeeOrder = (a: UnifiedAppointment, b: UnifiedAppointment): number =>
+type Placed = Pick<UnifiedAppointment, 'queueNumber' | 'seeOrder'>;
+export const bySeeOrder = (a: Placed, b: Placed): number =>
   (a.seeOrder ?? a.queueNumber) - (b.seeOrder ?? b.queueNumber) || a.queueNumber - b.queueNumber;
 
 /** The day's patients in the order they will be seen. */
@@ -200,8 +201,8 @@ export function closedSpans(schedule: ClinicSchedule | undefined, date: string):
 
 /** Hours worth showing: the shifts of these days and everything booked on them. */
 export function shownHours(schedule: ClinicSchedule | undefined, days: string[], spans: Span[]): { from: number; to: number } {
-  let from = 8 * 60;
-  let to = 20 * 60;
+  let from = 7 * 60;
+  let to = 22 * 60;
   if (hasSchedule(schedule)) {
     const opens = days.flatMap((d) => {
       const base = toAbs(d, '00:00')!;

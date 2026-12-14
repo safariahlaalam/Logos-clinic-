@@ -75,7 +75,7 @@ export function categoryColours(theme: { accent: string; card: string; dark: boo
   for (const key of Object.keys(hues) as BoardCategory[]) {
     const h = hues[key];
     const strong = key === 'priority' ? 1.35 : 1;
-    const bg = theme.dark ? oklch(0.36, 0.062 * strong, h) : oklch(0.93, 0.045 * strong, h);
+    const bg = theme.dark ? oklch(0.42, 0.08 * strong, h) : oklch(0.93, 0.045 * strong, h);
     let l = theme.dark ? 0.88 : 0.42;
     let ink = oklch(l, theme.dark ? 0.07 : 0.1, h);
     while (contrast(ink, bg) < 5.2 && l > 0.05 && l < 0.99) {

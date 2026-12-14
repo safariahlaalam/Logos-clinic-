@@ -22,7 +22,7 @@ import type {
 } from '@/lib/lan-sync-store';
 import type { StorageStatus } from '@/lib/persistence/document-store';
 import { ClinicAccessPolicy } from '@/lib/rbac';
-import { AppointmentQueueStatus, PediatricProfile, PlatformRole } from '@/types/clinic-platform';
+import { AppointmentQueueStatus, PediatricProfile, PlatformRole, UnifiedAppointment } from '@/types/clinic-platform';
 
 export type SyncConnectionState = 'connected' | 'reconnecting' | 'offline';
 
@@ -310,7 +310,7 @@ export function useClinicRealtimeSync() {
     async (
       rawBody: Record<string, unknown>,
       options?: { queueIfOffline?: boolean }
-    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown; current?: unknown; duplicate?: boolean; conflicts?: unknown }> => {
+    ): Promise<{ ok: boolean; error?: string; code?: string; snapshot?: ClinicSyncSnapshot; result?: unknown; current?: unknown; duplicate?: boolean; conflicts?: unknown; appointment?: UnifiedAppointment }> => {
       // Every change gets its id now, so resending it (after a lost answer, or from the offline queue) cannot apply it twice.
       const body =
         rawBody.action === 'switch_role' || rawBody.action === 'sign_out' || rawBody.changeId
@@ -344,10 +344,10 @@ export function useClinicRealtimeSync() {
           if (retryData.session) setSession(retryData.session);
           if (!retryRes.ok) {
             setLastError(retryData.error || 'Sync conflict could not be resolved');
-            return { ok: false, error: retryData.error, code: typeof retryData.code === 'string' ? retryData.code : undefined, current: retryData.current };
+            return { ok: false, error: retryData.error, code: typeof retryData.code === 'string' ? retryData.code : undefined, current: retryData.current, conflicts: retryData.conflicts };
           }
           setLastError(null);
-          return { ok: true, snapshot: retryData.snapshot, result: retryData.result, duplicate: retryData.duplicate === true };
+          return { ok: true, snapshot: retryData.snapshot, result: retryData.result, duplicate: retryData.duplicate === true, appointment: retryData.appointment };
         }
 
         if (!res.ok) {
@@ -360,7 +360,7 @@ export function useClinicRealtimeSync() {
         if (data.snapshot) persistSnapshotLocally(data.snapshot);
         if (data.session) setSession(data.session);
         setLastError(null);
-        return { ok: true, snapshot: data.snapshot, result: data.result, duplicate: data.duplicate === true };
+        return { ok: true, snapshot: data.snapshot, result: data.result, duplicate: data.duplicate === true, appointment: data.appointment };
       } catch {
         setConnectionState('offline');
         if (options?.queueIfOffline !== false) {

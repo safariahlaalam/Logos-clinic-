@@ -190,6 +190,8 @@ export interface UnifiedAppointment {
   priority?: { channel: 'whatsapp' | 'phone' | 'desk'; note?: string; at: string };
   /** Place in the day's calling order when the doctor changed it; the patient's queueNumber stays as given. */
   seeOrder?: number;
+  /** The number held before a move to another day, given back if the visit returns and nobody took it. */
+  heldNumber?: { day: string; number: number };
   /** Visits booked together as a repeating series. */
   seriesId?: string;
   updatedAt: string;

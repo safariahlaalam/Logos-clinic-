@@ -853,7 +853,9 @@ class LanSyncStoreManager {
     const queueNumber =
       businessDay === oldDay
         ? target.queueNumber
-        : this.snapshot.appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === businessDay).reduce((m, a) => Math.max(m, a.queueNumber), 0) + 1;
+        : target.heldNumber?.day === businessDay && !this.snapshot.appointments.some((a) => (a.shiftDate ?? a.appointmentDate) === businessDay && a.queueNumber === target.heldNumber!.number)
+          ? target.heldNumber.number
+          : this.snapshot.appointments.filter((a) => (a.shiftDate ?? a.appointmentDate) === businessDay).reduce((m, a) => Math.max(m, a.queueNumber), 0) + 1;
     const changesDay = businessDay !== oldDay;
     // "See first" puts the patient at the head of their day; taking it off, or another day, returns them to their number.
     const priority =
@@ -869,6 +871,7 @@ class LanSyncStoreManager {
       ...target,
       priority,
       seeOrder,
+      heldNumber: changesDay ? { day: oldDay, number: target.queueNumber } : target.heldNumber,
       appointmentDate: date,
       scheduledTime: time,
       estimatedTime: moved ? time : target.estimatedTime,
@@ -978,7 +981,7 @@ class LanSyncStoreManager {
         continue;
       }
       const day = shift.shiftDate ?? date;
-      const { priority: _p, seeOrder: _s, arrivedAt: _a, confirmedAt: _c, consultStartedAt: _cs, consultEndedAt: _ce, doctorNotifiedAt: _d, rescheduledFrom: _r, postponedTo: _pt, postponeReason: _pr, ...base } = target;
+      const { priority: _p, seeOrder: _s, heldNumber: _h, arrivedAt: _a, confirmedAt: _c, consultStartedAt: _cs, consultEndedAt: _ce, doctorNotifiedAt: _d, rescheduledFrom: _r, postponedTo: _pt, postponeReason: _pr, ...base } = target;
       appointments = [
         ...appointments,
         {

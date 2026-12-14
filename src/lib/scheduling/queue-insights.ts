@@ -14,6 +14,7 @@ import {
   toAbs,
   type ClinicSchedule,
 } from '@/lib/scheduling/schedule';
+import { bySeeOrder } from '@/lib/calendar/board';
 
 export interface InsightItem {
   id: string;
@@ -22,6 +23,9 @@ export interface InsightItem {
   scheduledTime: string;
   status: string;
   queueNumber: number;
+  /** Set when the doctor changed the day's calling order. */
+  seeOrder?: number;
+  priority?: object;
   visitKind: string;
   shiftId?: string;
   shiftDate?: string;
@@ -162,13 +166,17 @@ export function waitEstimates(
   }
 
   // Checked in and not yet seen ("delayed" is used for both arrived and late patients).
-  const line = dayItems
-    .filter((a) => IN_LINE.has(a.status) && a.arrivedAt)
-    .sort((a, b) => (absOf(a) ?? 0) - (absOf(b) ?? 0) || a.queueNumber - b.queueNumber);
+  const inLine = dayItems.filter((a) => IN_LINE.has(a.status) && a.arrivedAt);
+  // Once the doctor has set the day's order it decides; otherwise "see first" patients lead, then booking time.
+  const ordered = inLine.some((a) => (a.seeOrder ?? 0) >= 1);
+  const lead = (a: InsightItem) => (a.seeOrder !== undefined ? a.seeOrder : 1);
+  const line = inLine.sort((a, b) =>
+    ordered ? bySeeOrder(a, b) : lead(a) - lead(b) || (absOf(a) ?? 0) - (absOf(b) ?? 0) || a.queueNumber - b.queueNumber
+  );
 
   line.forEach((a, i) => {
     const t = typicalMinutes(stats, a.visitKind, slotMinutes);
-    const slot = a.bookedAt ? absOf(a) : null;
+    const slot = a.bookedAt && !a.priority && !ordered ? absOf(a) : null;
     const start = slot !== null ? Math.max(cursor, slot) : cursor;
     out.set(a.id, { position: i + 1, waitMinutes: Math.max(0, start - nowAbs), expectedTime: minutesToTime(start), source: t.source });
     cursor = start + t.minutes;

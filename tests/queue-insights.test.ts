@@ -65,6 +65,15 @@ describe('live wait estimate', () => {
   const walkInC = day({ scheduledTime: '15:58', queueNumber: 4 });
   const notArrived = day({ scheduledTime: '16:15', status: 'scheduled', arrivedAt: undefined, bookedAt: iso('2026-12-08', '10:00'), queueNumber: 5 });
 
+  it('follows "see first" and the order the doctor set', () => {
+    const first = { ...walkInC, seeOrder: 0, priority: { channel: 'phone' } };
+    expect(waitEstimates([walkInA, bookedEarly, first], now, stats).get(first.id)).toMatchObject({ position: 1, waitMinutes: 0 });
+    const ordered = [walkInA, walkInC, bookedEarly].map((a, i) => ({ ...a, seeOrder: [3, 2, 1][i] }));
+    const w = waitEstimates(ordered, now, stats);
+    expect([bookedEarly, walkInC, walkInA].map((a) => w.get(a.id)!.position)).toEqual([1, 2, 3]);
+    expect(w.get(bookedEarly.id)!.waitMinutes).toBe(0);
+  });
+
   it('counts the time left in the room, then each patient in turn, never before a booked slot', () => {
     const w = waitEstimates([inRoom, walkInA, bookedEarly, walkInC, notArrived], now, stats);
     expect(w.get(walkInA.id)).toMatchObject({ position: 1, waitMinutes: 5, expectedTime: '16:05', source: 'visit_type' });

@@ -41,6 +41,8 @@ describe('what a card shows', () => {
     const undiagnosed = buildHistory([], [{ ...past, diagnosis: '' }], [{ patientId: 'p', chiefComplaint: 'Cough' }]);
     expect(clinicalLine(visit({}), undiagnosed)).toEqual({ label: 'CC', text: 'Cough' });
     expect(categoryOf(visit({}), undiagnosed)).toBe('follow_up');
+    const unsigned = buildHistory([], [{ ...past, diagnosis: '' }], [{ patientId: 'p', chiefComplaint: 'Cough', diagnosisPrimary: 'Bronchitis' }]);
+    expect(clinicalLine(visit({}), unsigned)).toEqual({ label: 'Dx', text: 'Bronchitis' });
   });
 
   it('without access to the records (reception) there is no clinical line, and an attended visit still counts as history', () => {
@@ -166,6 +168,15 @@ describe('queue order, "see first" and series in the store', () => {
     await store().transaction(() => store().editAppointment({ appointmentId: find('B').id, priority: null }, []));
     expect(find('B').priority).toBeUndefined();
     expect(find('B').seeOrder).toBeUndefined();
+  });
+
+  it('a visit moved to another day and back (undo) gets its own number again', async () => {
+    const id = find('B').id;
+    const edit = (date: string) => store().transaction(() => store().editAppointment({ appointmentId: id, date }, []));
+    await edit('2026-12-12');
+    expect(find('B').queueNumber).toBe(1);
+    await edit(DAY);
+    expect(find('B').queueNumber).toBe(2);
   });
 
   it('books a series, leaves out taken dates and moves it as asked', async () => {
