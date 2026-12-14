@@ -52,12 +52,12 @@ After that every push to `main` publishes a version under Releases. Desktops loo
 
 ## Build on your own computer
 
-Needs Node.js, Rust and the Visual Studio C++ build tools.
+Needs Node.js, Rust and the Visual Studio C++ build tools. Run it inside the project folder (the one that contains `src-tauri`); anywhere else npm answers `Missing script: "desktop:build"`.
 
 ```powershell
 npm run desktop:build
 ```
 
-The installer appears in `src-tauri\target\release\bundle\nsis`. A copy built this way is not signed and does not update itself. If the linker reports `LNK1104`, the folder path is too long: set `CARGO_TARGET_DIR` to a short folder first.
+The installer appears in `src-tauri\target\release\bundle\nsis`. A copy built this way is not signed and does not update itself. Keep the project in a short path such as `C:\logos-clinic`: in a deep folder Windows stops the build with `LNK1104` or `failed opening file`.
 
 To try it without touching the real clinic folder, set `LOGOS_DESKTOP_HOME` to an empty folder before starting it.
