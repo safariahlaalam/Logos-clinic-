@@ -21,9 +21,12 @@ import {
 
 interface ClinicalImagingMprViewerProps {
   language?: 'ar' | 'en';
+  /** When given, the opened scan is kept by the caller (it outlives this view). */
+  scan?: LoadedScan | null;
+  onScanChange?: (scan: LoadedScan | null) => void;
 }
 
-interface Loaded {
+export interface LoadedScan {
   volume: Volume;
   /** DICOM with known geometry: reformats are true to scale. */
   kind: 'dicom' | 'pictures';
@@ -31,7 +34,9 @@ interface Loaded {
   refused: string[];
 }
 
-const PLANE_NAMES: Record<Volume['acquired'], Record<Plane, [string, string]>> = {
+type Loaded = LoadedScan;
+
+export const PLANE_NAMES: Record<Volume['acquired'], Record<Plane, [string, string]>> = {
   axial: { acquired: ['محوري', 'Axial'], reformat_rows: ['إكليلي', 'Coronal'], reformat_cols: ['سهمي', 'Sagittal'] },
   coronal: { acquired: ['إكليلي', 'Coronal'], reformat_rows: ['محوري', 'Axial'], reformat_cols: ['سهمي', 'Sagittal'] },
   sagittal: { acquired: ['سهمي', 'Sagittal'], reformat_rows: ['محوري', 'Axial'], reformat_cols: ['إكليلي', 'Coronal'] },
@@ -86,11 +91,13 @@ async function readPictures(files: File[]): Promise<{ volume: Volume; refused: s
   return { volume: buildVolume(slices), refused };
 }
 
-export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMprViewerProps) {
+export function ClinicalImagingMprViewer({ language = 'ar', scan, onScanChange }: ClinicalImagingMprViewerProps) {
   const isAr = language === 'ar';
   const T = (ar: string, en: string) => (isAr ? ar : en);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [ownScan, setOwnScan] = useState<Loaded | null>(null);
+  const loaded = scan !== undefined ? scan : ownScan;
+  const setLoaded = (next: Loaded | null) => (onScanChange ? onScanChange(next) : setOwnScan(next));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [plane, setPlane] = useState<Plane>('acquired');
@@ -119,6 +126,15 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
   };
 
   const image = useMemo(() => (vol ? extractPlane(vol, plane, index) : null), [vol, plane, index]);
+
+  // Reopened on a scan kept by the caller: start mid-volume with the file's window.
+  useEffect(() => {
+    if (!loaded) return;
+    const v = loaded.volume;
+    setIndexByPlane({ acquired: Math.floor(v.depth / 2), reformat_rows: Math.floor(v.rows / 2), reformat_cols: Math.floor(v.cols / 2) });
+    resetWindow(v);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -222,10 +238,10 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
   const range = vol ? Math.max(1, vol.max - vol.min) : 1;
 
   return (
-    <div className="flex h-full min-h-[520px] flex-col rounded-2xl border border-slate-700/70 bg-[#0B1120] p-4 text-slate-100" data-testid="patient-imaging">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/30 bg-cyan-950/30 px-3 py-2 text-xs">
-        <div className="flex items-center gap-2 font-semibold text-cyan-200">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-cyan-400" />
+    <div className="flex h-full min-h-[520px] flex-col rounded-2xl border border-studio-line/70 bg-studio-bg p-4 text-studio-ink" data-testid="patient-imaging">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-accent/30 bg-studio-accent/15 px-3 py-2 text-xs">
+        <div className="flex items-center gap-2 font-semibold text-studio-accent">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-studio-accent" />
           <span>
             {T(
               'صور المريض الحقيقية — تُفتح على هذا الجهاز فقط ولا تُرفع. للعرض والمراجعة، وليست بديلاً عن محطة القراءة المعتمدة.',
@@ -233,7 +249,7 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
             )}
           </span>
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-500">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-studio-accent px-3 py-1.5 text-xs font-bold text-studio-bg transition hover:bg-studio-accent/85">
           <Upload className="h-3.5 w-3.5" />
           <span>{busy ? T('جاري القراءة…', 'Reading…') : T('فتح سلسلة DICOM أو صور', 'Open a DICOM series or images')}</span>
           <input type="file" multiple accept=".dcm,application/dicom,image/png,image/jpeg,image/webp,*/*" onChange={handleFiles} className="hidden" disabled={busy} />
@@ -243,9 +259,9 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
       {error && <div className="mb-3 rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-200" role="alert">{error}</div>}
 
       {!vol ? (
-        <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-800 bg-black p-6 text-center">
-          <div className="max-w-md space-y-2 text-xs text-slate-400">
-            <p className="text-sm font-bold text-slate-200">{T('لم تُفتح صور بعد', 'No images open yet')}</p>
+        <div className="flex flex-1 items-center justify-center rounded-xl border border-studio-line bg-black p-6 text-center">
+          <div className="max-w-md space-y-2 text-xs text-studio-mute">
+            <p className="text-sm font-bold text-studio-ink">{T('لم تُفتح صور بعد', 'No images open yet')}</p>
             <p>
               {T(
                 'اختر كل ملفات السلسلة (CT أو MRI) دفعة واحدة لعرضها بالمستوى الأصلي وإعادة بنائها بالمستويين الآخرين. يُدعم DICOM غير المضغوط؛ صور PNG/JPEG تُعرض كشرائح فقط.',
@@ -256,7 +272,7 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
         </div>
       ) : (
         <div className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="flex min-h-[420px] items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-black lg:col-span-8">
+          <div className="flex min-h-[420px] items-center justify-center overflow-hidden rounded-xl border border-studio-line bg-black lg:col-span-8">
             <canvas
               ref={canvasRef}
               tabIndex={0}
@@ -272,8 +288,8 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
           </div>
 
           <div className="space-y-3 text-xs lg:col-span-4">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-              <div className="mb-2 font-bold text-slate-200">{T('المستوى', 'Plane')}</div>
+            <div className="rounded-xl border border-studio-line bg-studio-panel/80 p-3">
+              <div className="mb-2 font-bold text-studio-ink">{T('المستوى', 'Plane')}</div>
               <div className="flex gap-1">
                 {(['acquired', 'reformat_rows', 'reformat_cols'] as Plane[]).map((p) => {
                   const disabled = p !== 'acquired' && !canReformat;
@@ -284,7 +300,7 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
                       disabled={disabled}
                       aria-pressed={plane === p}
                       onClick={() => setPlane(p)}
-                      className={`flex-1 rounded-lg px-2 py-1.5 font-semibold disabled:opacity-40 ${plane === p ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+                      className={`flex-1 rounded-lg px-2 py-1.5 font-semibold disabled:opacity-40 ${plane === p ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink/80'}`}
                     >
                       {isAr ? names[p][0] : names[p][1]}
                     </button>
@@ -292,7 +308,7 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
                 })}
               </div>
               {!canReformat && (
-                <p className="mt-2 text-[11px] text-slate-400">
+                <p className="mt-2 text-[11px] text-studio-mute">
                   {loaded?.kind === 'pictures'
                     ? T('إعادة البناء تحتاج ملفات DICOM: الصور العادية لا تحمل المسافات بين الشرائح.', 'Reformats need DICOM files: ordinary pictures carry no slice spacing.')
                     : T('إعادة البناء تحتاج أكثر من شريحة.', 'Reformats need more than one slice.')}
@@ -301,7 +317,7 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
               {canReformat && !vol.spacing && (
                 <p className="mt-2 text-[11px] text-amber-300">{T('المسافات غير مذكورة في الملفات: النِّسب تقريبية.', 'Spacing is missing from the files: proportions are approximate.')}</p>
               )}
-              <div className="mt-3 flex justify-between text-[11px] text-slate-300">
+              <div className="mt-3 flex justify-between text-[11px] text-studio-ink/80">
                 <span>{T('الشريحة', 'Slice')}</span>
                 <span className="font-mono">
                   {index + 1} / {length}
@@ -313,16 +329,16 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
                 max={Math.max(0, length - 1)}
                 value={index}
                 onChange={(e) => setIndexByPlane((prev) => ({ ...prev, [plane]: Number(e.target.value) }))}
-                className="w-full accent-cyan-500"
+                className="w-full accent-studio-accent"
                 aria-label={T('الشريحة', 'Slice')}
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3">
-              <div className="mb-2 flex items-center gap-1.5 font-bold text-slate-200">
+            <div className="rounded-xl border border-studio-line bg-studio-panel/80 p-3">
+              <div className="mb-2 flex items-center gap-1.5 font-bold text-studio-ink">
                 <Contrast className="h-3.5 w-3.5" />
                 {T('النافذة', 'Window')}
-                {isCt && <span className="font-normal text-slate-400">(HU)</span>}
+                {isCt && <span className="font-normal text-studio-mute">(HU)</span>}
               </div>
               {isCt && (
                 <div className="mb-2 grid grid-cols-2 gap-1">
@@ -334,35 +350,35 @@ export function ClinicalImagingMprViewer({ language = 'ar' }: ClinicalImagingMpr
                         setCenter(w.center);
                         setWidth(w.width);
                       }}
-                      className={`rounded-lg px-2 py-1 font-semibold ${center === w.center && width === w.width ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+                      className={`rounded-lg px-2 py-1 font-semibold ${center === w.center && width === w.width ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink/80'}`}
                     >
                       {isAr ? w.ar : w.en}
                     </button>
                   ))}
                 </div>
               )}
-              <div className="flex justify-between text-[11px] text-slate-300">
+              <div className="flex justify-between text-[11px] text-studio-ink/80">
                 <span>{T('المركز', 'Centre')}</span>
                 <span className="font-mono">{Math.round(center)}</span>
               </div>
-              <input type="range" min={vol.min} max={vol.max} step={range / 500} value={center} onChange={(e) => setCenter(Number(e.target.value))} className="w-full accent-cyan-500" aria-label={T('مركز النافذة', 'Window centre')} />
-              <div className="flex justify-between text-[11px] text-slate-300">
+              <input type="range" min={vol.min} max={vol.max} step={range / 500} value={center} onChange={(e) => setCenter(Number(e.target.value))} className="w-full accent-studio-accent" aria-label={T('مركز النافذة', 'Window centre')} />
+              <div className="flex justify-between text-[11px] text-studio-ink/80">
                 <span>{T('العرض', 'Width')}</span>
                 <span className="font-mono">{Math.round(width)}</span>
               </div>
-              <input type="range" min={1} max={range * 1.5} step={range / 500} value={width} onChange={(e) => setWidth(Number(e.target.value))} className="w-full accent-cyan-500" aria-label={T('عرض النافذة', 'Window width')} />
+              <input type="range" min={1} max={range * 1.5} step={range / 500} value={width} onChange={(e) => setWidth(Number(e.target.value))} className="w-full accent-studio-accent" aria-label={T('عرض النافذة', 'Window width')} />
               <div className="mt-2 flex gap-1">
-                <button type="button" onClick={() => setInvert((v) => !v)} aria-pressed={invert} className={`flex-1 rounded-lg px-2 py-1 font-semibold ${invert ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                <button type="button" onClick={() => setInvert((v) => !v)} aria-pressed={invert} className={`flex-1 rounded-lg px-2 py-1 font-semibold ${invert ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink/80'}`}>
                   {T('عكس', 'Invert')}
                 </button>
-                <button type="button" onClick={() => resetWindow(vol)} className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-800 px-2 py-1 font-semibold text-slate-300">
+                <button type="button" onClick={() => resetWindow(vol)} className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-studio-raised px-2 py-1 font-semibold text-studio-ink/80">
                   <RotateCcw className="h-3 w-3" />
                   {T('من الملف', 'From file')}
                 </button>
               </div>
             </div>
 
-            <div className="space-y-1 rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-[11px] text-slate-400" dir="ltr">
+            <div className="space-y-1 rounded-xl border border-studio-line bg-studio-panel/80 p-3 text-[11px] text-studio-mute" dir="ltr">
               <div>
                 {vol.modality || '—'} · {vol.cols}×{vol.rows} · {vol.depth} {T('شريحة', 'slices')}
               </div>

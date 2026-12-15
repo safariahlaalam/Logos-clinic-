@@ -30,6 +30,10 @@ import {
   SlidersHorizontal,
   ScanSearch,
   PanelRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ScanLine,
+  Grid2x2,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -81,7 +85,8 @@ import { intersectMeshes, warmPicking } from '@/lib/anatomy/fastPicking';
 import { defaultQuality, QUALITY_TIERS, qualityTier, readQuality, saveQuality, type QualityChoice, type QualityId } from '@/lib/anatomy/renderQuality';
 import { applyTissueQuality } from '@/lib/anatomy/tissueMaterials';
 import { prefersReducedMotion } from '@/lib/ui/motion';
-import { ClinicalImagingMprViewer } from '@/components/anatomy/ClinicalImagingMprViewer';
+import { ClinicalImagingMprViewer, type LoadedScan } from '@/components/anatomy/ClinicalImagingMprViewer';
+import { ScanPlanesPanel } from '@/components/anatomy/ScanPlanesPanel';
 import {
   ANATOMY_REGIONS,
   largestStructures,
@@ -172,6 +177,9 @@ export function HighResAnatomy3DViewer({
   const audience: AnatomicalAudience = 'adult';
   void specialtyId;
   const [viewMode, setViewMode] = useState<AnatomyViewMode>('dissection');
+  // The 3D view to return to when the patient's images are closed.
+  const modelModeRef = useRef<AnatomyViewMode>('dissection');
+  if (viewMode !== 'imaging') modelModeRef.current = viewMode;
   const [activeTab, setActiveTab] = useState<'layers' | 'pathways' | 'annotations'>('layers');
   const [regionId, setRegionId] = useState<AnatomyRegionId>('whole_body');
   const region = ANATOMY_REGIONS.find((r) => r.id === regionId) ?? ANATOMY_REGIONS[0];
@@ -234,6 +242,19 @@ export function HighResAnatomy3DViewer({
   const [panelOpen, setPanelOpen] = useState(true);
   /** Small screens in full screen: the tools open over the model only when asked for. */
   const [toolsOpen, setToolsOpen] = useState(false);
+  // The patient's opened scan: kept here so it outlives switching between views.
+  const [scan, setScan] = useState<LoadedScan | null>(null);
+  const [scanOpen, setScanOpen] = useState(true);
+  const showScanPlanes = Boolean(scan && scanOpen && !isImaging);
+  const showPanel = panelOpen && !isImaging;
+  // Rail | context panel | 3D view | scan planes (hidden items take no column).
+  const workstationCols = showPanel
+    ? showScanPlanes
+      ? 'xl:grid-cols-[3.25rem_19rem_minmax(0,1fr)_19rem]'
+      : 'xl:grid-cols-[3.25rem_19rem_minmax(0,1fr)]'
+    : showScanPlanes
+    ? 'xl:grid-cols-[3.25rem_minmax(0,1fr)_19rem]'
+    : 'xl:grid-cols-[3.25rem_minmax(0,1fr)]';
   // Raised to rebuild the view after the graphics card dropped it.
   const [epoch, setEpoch] = useState(0);
   const shellRef = useRef<HTMLElement | null>(null);
@@ -329,7 +350,7 @@ export function HighResAnatomy3DViewer({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0B1120');
+    scene.background = new THREE.Color('#050607');
 
     const width = container.clientWidth || 720;
     const height = container.clientHeight || 520;
@@ -675,7 +696,7 @@ export function HighResAnatomy3DViewer({
     if (compareOnly && compareIds.length) focus = new Set(compareIds);
     else if (focus && activePathway) focus = new Set([...focus, ...activePathway.orderedNodeIds]);
 
-    if (sceneRef.current) sceneRef.current.background = new THREE.Color(isSimulated ? '#000000' : '#0B1120');
+    if (sceneRef.current) sceneRef.current.background = new THREE.Color(isSimulated ? '#000000' : '#050607');
     restoreAtlasMaterials(loaded.structureMeshes);
     applyAnatomyVisualState({
       structureMeshes: loaded.structureMeshes,
@@ -848,7 +869,7 @@ export function HighResAnatomy3DViewer({
           new THREE.MeshBasicMaterial({
             color: ann.annotationType === 'stenosis' || ann.annotationType === 'lesion'
               ? '#ef4444'
-              : '#06b6d4',
+              : '#37D6C0',
           })
         );
         pin.position.set(...ann.position);
@@ -880,7 +901,7 @@ export function HighResAnatomy3DViewer({
         group.add(new THREE.Line(lineGeom, lineMat));
       }
     }
-    // Lines drawn on the model: saved ones in violet, the one waiting to be saved in amber.
+    // Lines drawn on the model: saved ones in blue, the one waiting to be saved in amber.
     const addPath = (pts: Array<[number, number, number]>, color: string) => {
       if (pts.length < 2) return;
       const geom = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...p)));
@@ -890,7 +911,7 @@ export function HighResAnatomy3DViewer({
     };
     savedAnnotations
       .filter((a) => a.path && (!a.assetId || a.assetId === activeBundle?.id))
-      .forEach((a) => addPath(a.path!, '#a78bfa'));
+      .forEach((a) => addPath(a.path!, '#5B9DFF'));
     if (pendingPath) addPath(pendingPath, '#f59e0b');
   }, [savedAnnotations, pendingPinPos, pendingPath, measurePoints, activeBundle]);
 
@@ -1277,25 +1298,25 @@ export function HighResAnatomy3DViewer({
       data-full={full || undefined}
       data-testid="anatomy-viewer"
       // The viewer is dark in every theme, so its fields keep a dark fill and light text.
-      style={{ '--glass-fill-quiet': 'rgb(15 23 42)', '--clinic-ink': 'rgb(241 245 249)', '--text-faint': 'rgb(148 163 184)' } as React.CSSProperties}
+      style={{ '--glass-fill-quiet': '#10161B', '--clinic-ink': '#E8EDF2', '--text-faint': '#8B98A5' } as React.CSSProperties}
       className={
         full
-          ? '!fixed !inset-0 !m-0 !block !translate-y-0 !transform-none !animate-none h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-[#0B1120] p-0 text-slate-100'
-          : 'flex flex-col gap-4 rounded-2xl border border-slate-700/70 bg-[#0B1120] p-4 text-slate-100 shadow-clinical-lg'
+          ? '!fixed !inset-0 !m-0 !block !translate-y-0 !transform-none !animate-none h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-studio-bg p-0 text-studio-ink'
+          : 'flex flex-col gap-4 rounded-2xl border border-studio-line/70 bg-studio-bg p-4 text-studio-ink shadow-clinical-lg'
       }
     >
       {/* الترويسة الرئيسية: الاسم الرسمي للقسم + التمييز بين البالغين والأطفال + أوضاع العرض */}
-      <div className={full ? 'hidden' : 'flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3'}>
+      <div className={full ? 'hidden' : 'flex flex-wrap items-center justify-between gap-3 border-b border-studio-line pb-3'}>
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-100">
+            <h2 className="text-lg font-bold text-studio-ink">
               {isAr ? 'التشريح والنماذج التشريحية' : 'Anatomy & Anatomical Models'}
             </h2>
-            <span className="rounded-full border border-violet-500/40 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-300">
+            <span className="rounded-full border border-studio-accent/40 bg-studio-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-studio-accent">
               {isAr ? 'أطلس البالغين التعليمي' : 'Adult Educational Atlas'}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-studio-mute">
             {isAr
               ? 'أطلس تعليمي تفاعلي منفصل التراكيب — لا يمثل تشريح مريض محدد إلا عند تحميل صور المريض.'
               : 'Interactive educational atlas — never patient-specific anatomy unless the patient’s own images are loaded.'}
@@ -1306,7 +1327,7 @@ export function HighResAnatomy3DViewer({
       {/* شريط أوضاع العرض + اختيار الحزمة التشريحية + البحث */}
       <div
         className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${
-          full ? 'absolute inset-x-3 top-3 z-40 rounded-2xl border border-slate-700/60 bg-slate-950/75 p-2.5 backdrop-blur-xl' : ''
+          full ? 'absolute inset-x-3 top-3 z-40 rounded-2xl border border-studio-line/60 bg-studio-bg2/75 p-2.5 backdrop-blur-xl' : ''
         }`}
       >
         <div className={`flex items-center gap-1.5 lg:col-span-5 lg:flex-wrap ${full ? 'max-lg:overflow-x-auto [&>*]:shrink-0' : 'flex-wrap'}`}>
@@ -1318,7 +1339,9 @@ export function HighResAnatomy3DViewer({
               { id: 'ct_sim', ar: 'مقاطع CT (محاكاة)', en: 'CT slices (simulation)' },
               { id: 'imaging', ar: 'صور المريض (DICOM)', en: 'Patient images (DICOM)' },
             ] as const
-          ).map((mode) => (
+          )
+            .filter((mode) => full || mode.id !== 'imaging')
+            .map((mode) => (
             <button
               key={mode.id}
               type="button"
@@ -1329,8 +1352,8 @@ export function HighResAnatomy3DViewer({
               aria-pressed={viewMode === mode.id}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                 viewMode === mode.id
-                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow'
-                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                  ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40'
+                  : 'border border-studio-line bg-studio-panel text-studio-ink/80 hover:border-studio-mute'
               }`}
             >
               {isAr ? mode.ar : mode.en}
@@ -1352,7 +1375,7 @@ export function HighResAnatomy3DViewer({
               setCompareIds([]);
             }}
             disabled={isImaging}
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-violet-500 disabled:opacity-50"
+            className="w-full rounded-xl border border-studio-line bg-studio-panel px-3 py-2 text-xs text-studio-ink outline-none focus:border-studio-accent disabled:opacity-50"
           >
             {ANATOMY_REGIONS.filter((r) => !r.group).map((r) => (
               <option key={r.id} value={r.id}>
@@ -1371,7 +1394,7 @@ export function HighResAnatomy3DViewer({
 
         {/* البحث التشريحي بالعربية والإنجليزية واللاتينية والاختصارات */}
         <div className="relative lg:col-span-4">
-          <Search className="pointer-events-none absolute top-2.5 h-4 w-4 text-slate-400 ltr:left-3 rtl:right-3" />
+          <Search className="pointer-events-none absolute top-2.5 h-4 w-4 text-studio-mute ltr:left-3 rtl:right-3" />
           <input
             type="text"
             value={searchQuery}
@@ -1385,10 +1408,10 @@ export function HighResAnatomy3DViewer({
                 ? 'ابحث بالاسم العربي أو الإنجليزي أو اللاتيني (مثال: LAD، الوركي)...'
                 : 'Search English, Latin, Arabic, or abbreviation (e.g., LAD, Sciatic)...'
             }
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs text-slate-100 outline-none focus:border-cyan-500 ltr:pl-9 ltr:pr-3 rtl:pl-3 rtl:pr-9"
+            className="w-full rounded-xl border border-studio-line bg-studio-panel py-2 text-xs text-studio-ink outline-none focus:border-studio-accent ltr:pl-9 ltr:pr-3 rtl:pl-3 rtl:pr-9"
           />
           {searchResults.length > 0 && (
-            <div className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-xl">
+            <div className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-studio-line bg-studio-panel p-1 shadow-xl">
               {searchResults.map((item) => (
                 <button
                   key={item.id}
@@ -1397,13 +1420,13 @@ export function HighResAnatomy3DViewer({
                     setSearchQuery('');
                     goToStructure(item.id);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-start text-xs hover:bg-slate-800"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-start text-xs hover:bg-studio-raised"
                 >
                   <div>
-                    <div className="font-semibold text-slate-100">
+                    <div className="font-semibold text-studio-ink">
                       {isAr ? item.nameAr : item.nameEn}
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-studio-mute">
                       {item.nameLa ? (
                         <>
                           {item.nameEn} · <span className="italic">{item.nameLa}</span>
@@ -1413,7 +1436,7 @@ export function HighResAnatomy3DViewer({
                       )}
                     </div>
                   </div>
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300">
+                  <span className="rounded bg-studio-raised px-1.5 py-0.5 text-[10px] text-studio-accent">
                     {item.abbreviations[0] ||
                       (isAr ? ANATOMICAL_LAYERS.find((l) => l.id === item.layer)?.nameAr : ANATOMICAL_LAYERS.find((l) => l.id === item.layer)?.nameEn) ||
                       item.layer}
@@ -1426,19 +1449,113 @@ export function HighResAnatomy3DViewer({
       </div>
 
       {/* الجسم الرئيسي: العارض + اللوحة الجانبية */}
-      {isImaging ? (
-        <div className={full ? 'absolute inset-0 overflow-auto p-3 pt-28' : undefined}>
+      {isImaging && full ? (
+        <div className="absolute inset-0 overflow-auto p-3 pt-28">
           {full && (
-            <button type="button" onClick={toggleFull} className="mb-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold">
+            <button type="button" onClick={toggleFull} className="mb-3 inline-flex items-center gap-1.5 rounded-lg bg-studio-raised px-3 py-1.5 text-xs font-semibold">
               <Minimize2 className="h-4 w-4" />
               {isAr ? 'إنهاء ملء الشاشة' : 'Exit full screen'}
             </button>
           )}
-          <ClinicalImagingMprViewer language={language} />
+          <ClinicalImagingMprViewer language={language} scan={scan} onScanChange={(s) => { setScan(s); setScanOpen(true); }} />
         </div>
       ) : (
-        <div className={full ? 'absolute inset-0' : 'grid grid-cols-1 gap-4 xl:grid-cols-12'}>
+        <div className={full ? 'absolute inset-0' : `grid grid-cols-1 gap-3 ${workstationCols}`} data-testid="anatomy-workstation">
+          {/* Module rail: what the context panel shows, and the patient's own images */}
+          {!full && (
+            <nav
+              aria-label={isAr ? 'وحدات الاستوديو' : 'Studio modules'}
+              className="flex gap-1 self-start rounded-lg border border-studio-line bg-studio-bg2 p-1 max-xl:w-full xl:order-1 xl:flex-col"
+            >
+              {(
+                [
+                  { id: 'layers', Icon: Layers, ar: 'الطبقات', en: 'Layers' },
+                  { id: 'pathways', Icon: GitBranch, ar: 'المسارات', en: 'Pathways' },
+                  { id: 'annotations', Icon: MapPin, ar: 'الملاحظات', en: 'Notes' },
+                ] as const
+              ).map(({ id, Icon, ar, en }) => {
+                const on = !isImaging && panelOpen && activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-tip={isAr ? ar : en}
+                    aria-label={isAr ? ar : en}
+                    aria-pressed={on}
+                    data-testid={`studio-rail-${id}`}
+                    onClick={() => {
+                      if (isImaging) setViewMode(modelModeRef.current);
+                      setActiveTab(id);
+                      setPanelOpen(isImaging || !on);
+                    }}
+                    className={`flex h-10 w-10 items-center justify-center rounded-md transition ${on ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute hover:bg-studio-raised hover:text-studio-ink'}`}
+                  >
+                    <Icon className="h-[18px] w-[18px]" />
+                  </button>
+                );
+              })}
+              <span className="mx-1 w-px self-stretch bg-studio-line xl:mx-0 xl:my-1 xl:h-px xl:w-auto" aria-hidden />
+              <button
+                type="button"
+                data-tip={isAr ? 'صور المريض (DICOM)' : 'Patient images (DICOM)'}
+                aria-label={isAr ? 'صور المريض (DICOM)' : 'Patient images (DICOM)'}
+                aria-pressed={isImaging}
+                data-testid="studio-rail-imaging"
+                onClick={() => {
+                  setViewMode(isImaging ? modelModeRef.current : 'imaging');
+                  setDrawMode(false);
+                }}
+                className={`relative flex h-10 w-10 items-center justify-center rounded-md transition ${isImaging ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute hover:bg-studio-raised hover:text-studio-ink'}`}
+              >
+                <ScanLine className="h-[18px] w-[18px]" />
+                {scan && <span className="absolute end-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-studio-accent" aria-hidden />}
+              </button>
+              {scan && !isImaging && (
+                <button
+                  type="button"
+                  data-tip={isAr ? 'المستويات الثلاثة بجانب النموذج' : 'Three planes beside the model'}
+                  aria-label={isAr ? 'المستويات الثلاثة بجانب النموذج' : 'Three planes beside the model'}
+                  aria-pressed={scanOpen}
+                  data-testid="studio-rail-planes"
+                  onClick={() => setScanOpen((v) => !v)}
+                  className={`flex h-10 w-10 items-center justify-center rounded-md transition ${scanOpen ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute hover:bg-studio-raised hover:text-studio-ink'}`}
+                >
+                  <Grid2x2 className="h-[18px] w-[18px]" />
+                </button>
+              )}
+              {!isImaging && (
+                <button
+                  type="button"
+                  data-tip={panelOpen ? (isAr ? 'إخفاء اللوحة' : 'Hide panel') : isAr ? 'إظهار اللوحة' : 'Show panel'}
+                  aria-label={panelOpen ? (isAr ? 'إخفاء اللوحة' : 'Hide panel') : isAr ? 'إظهار اللوحة' : 'Show panel'}
+                  onClick={() => setPanelOpen((v) => !v)}
+                  className="flex h-10 w-10 items-center justify-center rounded-md text-studio-mute transition hover:bg-studio-raised hover:text-studio-ink ms-auto xl:ms-0"
+                >
+                  {panelOpen ? <PanelLeftClose className="h-[18px] w-[18px] rtl:-scale-x-100" /> : <PanelLeftOpen className="h-[18px] w-[18px] rtl:-scale-x-100" />}
+                </button>
+              )}
+            </nav>
+          )}
+
+          {!full && isImaging && (
+            <div className="min-w-0 xl:order-3">
+              <ClinicalImagingMprViewer language={language} scan={scan} onScanChange={(s) => { setScan(s); setScanOpen(true); }} />
+            </div>
+          )}
+
+          {!full && showScanPlanes && scan && (
+            <div className="min-w-0 xl:order-4 xl:max-h-[calc(100dvh-13rem)]">
+              <ScanPlanesPanel
+                scan={scan}
+                isAr={isAr}
+                onOpenFull={() => setViewMode('imaging')}
+                onClose={() => setScanOpen(false)}
+              />
+            </div>
+          )}
+
           {/* مساحة العرض ثلاثية الأبعاد */}
+          {!isImaging && (
           <div
             className={
               full
@@ -1449,14 +1566,14 @@ export function HighResAnatomy3DViewer({
                       ? 'max-lg:[&>[data-testid=anatomy-attribution]]:hidden'
                       : 'max-lg:[&>*:not(:first-child):not([data-testid=anatomy-attribution])]:hidden'
                   }`
-                : 'flex flex-col gap-3 xl:col-span-8'
+                : 'flex min-w-0 flex-col gap-3 xl:order-3'
             }
           >
             <div
               className={
                 full
-                  ? 'absolute inset-0 !z-0 overflow-hidden bg-[#0B1120]'
-                  : 'relative h-[min(70vh,720px)] min-h-[500px] overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1120]'
+                  ? 'absolute inset-0 !z-0 overflow-hidden bg-studio-bg'
+                  : 'relative h-[calc(100dvh-17rem)] min-h-[520px] overflow-hidden rounded-lg border border-studio-line bg-studio-bg'
               }
             >
               <div
@@ -1481,7 +1598,7 @@ export function HighResAnatomy3DViewer({
                         else labelElsRef.current.delete(l.id);
                       }}
                       className={`absolute left-0 top-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold shadow ${
-                        l.id === selectedStructureId ? 'bg-cyan-500 text-slate-950' : 'bg-slate-950/80 text-slate-100'
+                        l.id === selectedStructureId ? 'bg-studio-accent text-studio-bg' : 'bg-studio-bg2/80 text-studio-ink'
                       }`}
                       style={{ display: 'none' }}
                       dir="ltr"
@@ -1505,7 +1622,7 @@ export function HighResAnatomy3DViewer({
 
               {/* Zoom, framing and full screen */}
               <div
-                className={`absolute z-20 flex flex-col gap-1 rounded-xl border border-slate-700/60 bg-slate-950/75 p-1 backdrop-blur ${
+                className={`absolute z-20 flex flex-col gap-1 rounded-xl border border-studio-line/60 bg-studio-bg2/75 p-1 backdrop-blur ${
                   full ? 'max-lg:top-[14.5rem] max-lg:flex-row lg:top-1/3 ltr:left-3 rtl:right-3' : 'top-3 ltr:right-3 rtl:left-3'
                 }`}
               >
@@ -1529,7 +1646,7 @@ export function HighResAnatomy3DViewer({
                     aria-label={label}
                     title={label}
                     data-testid={`anatomy-view-${id}`}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-studio-ink transition hover:bg-studio-raised"
                   >
                     <Icon className="h-4 w-4" />
                   </button>
@@ -1544,7 +1661,7 @@ export function HighResAnatomy3DViewer({
                     aria-pressed={panelOpen}
                     aria-label={isAr ? 'لوحة الطبقات' : 'Layers panel'}
                     title={isAr ? 'لوحة الطبقات' : 'Layers panel'}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800 aria-pressed:bg-slate-700"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-studio-ink transition hover:bg-studio-raised aria-pressed:bg-studio-line"
                   >
                     <PanelRight className="h-4 w-4 rtl:-scale-x-100" />
                   </button>
@@ -1560,7 +1677,7 @@ export function HighResAnatomy3DViewer({
                     aria-label={isAr ? 'الأدوات' : 'Tools'}
                     title={isAr ? 'الأدوات' : 'Tools'}
                     data-testid="anatomy-tools"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-slate-800 aria-pressed:bg-slate-700 lg:hidden"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-studio-ink transition hover:bg-studio-raised aria-pressed:bg-studio-line lg:hidden"
                   >
                     <SlidersHorizontal className="h-4 w-4" />
                   </button>
@@ -1569,7 +1686,7 @@ export function HighResAnatomy3DViewer({
 
               {/* شارات الحالة العلوية */}
               <div className="pointer-events-none absolute flex max-w-[70%] flex-wrap items-center gap-2 ltr:left-3 rtl:right-3 data-[full=true]:top-40 lg:data-[full=true]:top-28 top-3" data-full={full}>
-                <span className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
+                <span className="rounded-lg bg-studio-bg2/80 px-2.5 py-1 text-[11px] font-medium text-studio-accent backdrop-blur">
                   {`${isAr ? region.nameAr : region.nameEn} · ${activeBundle?.license.sourceName ?? ''} · ${(loadedSceneRef.current?.structureMeshes.size ?? 0).toLocaleString('en-US')} ${isAr ? 'تركيب محمّل' : 'structures loaded'}${
                     partsLoading > 0 || isLoadingModel ? (isAr ? ' · جاري التحميل…' : ' · loading…') : ''
                   }`}
@@ -1586,7 +1703,7 @@ export function HighResAnatomy3DViewer({
 
               {!activeBundle && (
                 <div className="absolute inset-0 flex items-center justify-center p-6" data-testid="anatomy-model-missing">
-                  <div className="max-w-sm rounded-xl border border-amber-500/40 bg-slate-950/90 p-4 text-center text-xs text-amber-200">
+                  <div className="max-w-sm rounded-xl border border-amber-500/40 bg-studio-bg2/90 p-4 text-center text-xs text-amber-200">
                     {isAr
                       ? 'نموذج هذه المنطقة غير مثبّت بعد على هذا الخادم.'
                       : 'The model for this region is not installed on this server yet.'}
@@ -1595,8 +1712,8 @@ export function HighResAnatomy3DViewer({
               )}
 
               {isLoadingModel && (
-                <div className="absolute inset-0 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm">
-                  <div className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-cyan-300">
+                <div className="absolute inset-0 flex items-center justify-center bg-studio-bg2/70 backdrop-blur-sm">
+                  <div className="rounded-xl border border-studio-line bg-studio-panel px-4 py-2 text-xs font-semibold text-studio-accent">
                     {isAr ? 'جاري تحميل النظام التشريحي وفك ضغط Draco...' : 'Loading anatomical bundle & Draco mesh...'}
                   </div>
                 </div>
@@ -1605,7 +1722,7 @@ export function HighResAnatomy3DViewer({
               {/* بطاقة التركيب المحدد */}
               {selectedStructure && (
                 <div
-                  className={`absolute max-w-sm rounded-xl border border-slate-700 bg-slate-950/90 p-3 text-xs backdrop-blur ${
+                  className={`absolute max-w-sm rounded-xl border border-studio-line bg-studio-bg2/90 p-3 text-xs backdrop-blur ${
                     full ? 'bottom-44 ltr:left-3 rtl:right-3' : 'bottom-3 ltr:left-3 rtl:right-3'
                   }`}
                 >
@@ -1614,16 +1731,16 @@ export function HighResAnatomy3DViewer({
                       type="button"
                       onClick={() => toggleCompare(selectedStructure.id)}
                       className={`order-last rounded-lg px-2 py-1 text-[11px] font-semibold ${
-                        compareIds.includes(selectedStructure.id) ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                        compareIds.includes(selectedStructure.id) ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                       }`}
                     >
                       {compareIds.includes(selectedStructure.id) ? (isAr ? 'في المقارنة' : 'Comparing') : isAr ? 'قارن' : 'Compare'}
                     </button>
                     <div>
-                      <div className="font-bold text-cyan-300">
+                      <div className="font-bold text-studio-accent">
                         {isAr ? selectedStructure.nameAr : selectedStructure.nameEn}
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-studio-mute">
                         {selectedStructure.nameLa ? (
                           <>
                             {selectedStructure.nameEn} — <span className="italic">{selectedStructure.nameLa}</span>
@@ -1646,8 +1763,8 @@ export function HighResAnatomy3DViewer({
                       }
                       className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
                         isolatedStructureId === selectedStructure.id
-                          ? 'bg-violet-600 text-white'
-                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40'
+                          : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                       }`}
                     >
                       {isolatedStructureId === selectedStructure.id
@@ -1656,12 +1773,12 @@ export function HighResAnatomy3DViewer({
                     </button>
                   </div>
                   {(isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn) && (
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-studio-ink/80">
                       {isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn}
                     </p>
                   )}
-                  <div className="mt-2 flex items-center gap-1.5 text-[10px] text-slate-400">
-                    <Info className="h-3 w-3 text-violet-400" />
+                  <div className="mt-2 flex items-center gap-1.5 text-[10px] text-studio-mute">
+                    <Info className="h-3 w-3 text-studio-accent" />
                     <span>
                       {selectedStructure.license.sourceName} ({selectedStructure.license.licenseType})
                     </span>
@@ -1671,7 +1788,7 @@ export function HighResAnatomy3DViewer({
             </div>
 
             {activeBundle && activeBundle.license.sourceName !== 'Z-Anatomy' && (
-              <p className="text-[10px] leading-relaxed text-slate-500" dir="ltr" data-testid="anatomy-attribution">
+              <p className="text-[10px] leading-relaxed text-studio-mute" dir="ltr" data-testid="anatomy-attribution">
                 3D model: {activeBundle.titleEn} by {activeBundle.license.author ?? activeBundle.license.sourceName} (
                 {activeBundle.license.licenseUrl ? (
                   <a href={activeBundle.license.licenseUrl} target="_blank" rel="noopener noreferrer" className="underline">
@@ -1693,7 +1810,7 @@ export function HighResAnatomy3DViewer({
             )}
 
             {isSplitBundle && activeBundle?.license.sourceName === 'Z-Anatomy' && (
-              <p className="text-[10px] leading-relaxed text-slate-500" dir="ltr" data-testid="anatomy-attribution">
+              <p className="text-[10px] leading-relaxed text-studio-mute" dir="ltr" data-testid="anatomy-attribution">
                 3D models:{' '}
                 <a href="https://github.com/LluisV/Z-Anatomy" target="_blank" rel="noopener noreferrer" className="underline">
                   Z-Anatomy
@@ -1708,7 +1825,7 @@ export function HighResAnatomy3DViewer({
             )}
 
             {/* شريط الأدوات التشريحية السفلي */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-line bg-studio-panel/90 p-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -1720,7 +1837,7 @@ export function HighResAnatomy3DViewer({
                     setMeasuredMm(null);
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
-                    measureMode ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    measureMode ? 'bg-emerald-600 text-white' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                   }`}
                 >
                   <Ruler className="h-3.5 w-3.5" />
@@ -1732,7 +1849,7 @@ export function HighResAnatomy3DViewer({
                   disabled={isSimulated}
                   onClick={() => setClipEnabled((v) => !v)}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
-                    clipEnabled ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    clipEnabled ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                   } disabled:opacity-40`}
                 >
                   <Scissors className="h-3.5 w-3.5" />
@@ -1747,7 +1864,7 @@ export function HighResAnatomy3DViewer({
                     setDrawMode(false);
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
-                    annotationMode ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    annotationMode ? 'bg-amber-600 text-white' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                   }`}
                 >
                   <MapPin className="h-3.5 w-3.5" />
@@ -1764,7 +1881,7 @@ export function HighResAnatomy3DViewer({
                   }}
                   aria-pressed={drawMode}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold disabled:opacity-40 ${
-                    drawMode ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    drawMode ? 'bg-amber-600 text-white' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                   }`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -1776,7 +1893,7 @@ export function HighResAnatomy3DViewer({
                   onClick={() => setLabelsOn((v) => !v)}
                   aria-pressed={labelsOn}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
-                    labelsOn ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    labelsOn ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                   }`}
                 >
                   <Tags className="h-3.5 w-3.5" />
@@ -1786,7 +1903,7 @@ export function HighResAnatomy3DViewer({
                 <button
                   type="button"
                   onClick={handleExportSnapshot}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-studio-raised px-2.5 py-1.5 font-semibold text-studio-ink hover:bg-studio-line"
                 >
                   <Download className="h-3.5 w-3.5" />
                   {isAr ? 'تصدير صورة' : 'Export PNG'}
@@ -1795,19 +1912,19 @@ export function HighResAnatomy3DViewer({
                 <button
                   type="button"
                   onClick={handleResetView}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-studio-raised px-2.5 py-1.5 font-semibold text-studio-ink hover:bg-studio-line"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   {isAr ? 'إعادة ضبط' : 'Reset'}
                 </button>
 
-                <label className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1 font-semibold text-slate-200">
+                <label className="inline-flex items-center gap-1.5 rounded-lg bg-studio-raised px-2.5 py-1 font-semibold text-studio-ink">
                   <span>{isAr ? 'جودة الرسم' : 'Quality'}</span>
                   <select
                     value={quality.id}
                     onChange={(e) => setQuality((q) => ({ ...q, id: e.target.value as QualityId }))}
                     data-testid="anatomy-quality"
-                    className="rounded-md bg-slate-900 px-1.5 py-0.5 text-xs text-slate-100 outline-none"
+                    className="rounded-md bg-studio-panel px-1.5 py-0.5 text-xs text-studio-ink outline-none"
                   >
                     {QUALITY_TIERS.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -1823,7 +1940,7 @@ export function HighResAnatomy3DViewer({
                   aria-pressed={quality.light}
                   disabled={quality.id === 'performance'}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold disabled:opacity-40 ${
-                    quality.light ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    quality.light ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
                   }`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
@@ -1838,7 +1955,7 @@ export function HighResAnatomy3DViewer({
                     key={p}
                     type="button"
                     onClick={() => viewFrom(p)}
-                    className="rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                    className="rounded-md bg-studio-raised px-2 py-1 text-[11px] text-studio-ink/80 hover:bg-studio-line"
                   >
                     {p.slice(0, 3).toUpperCase()}
                   </button>
@@ -1855,9 +1972,9 @@ export function HighResAnatomy3DViewer({
             )}
 
             {viewMode === 'ct_sim' ? (
-              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs md:grid-cols-3" data-testid="ct-sim-controls">
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-studio-line bg-studio-panel/70 p-3 text-xs md:grid-cols-3" data-testid="ct-sim-controls">
                 <div>
-                  <div className="mb-1 text-[11px] text-slate-300">{isAr ? 'مستوى المقطع' : 'Slice plane'}</div>
+                  <div className="mb-1 text-[11px] text-studio-ink/80">{isAr ? 'مستوى المقطع' : 'Slice plane'}</div>
                   <div className="flex gap-1">
                     {(
                       [
@@ -1871,7 +1988,7 @@ export function HighResAnatomy3DViewer({
                         type="button"
                         aria-pressed={ctPlane === id}
                         onClick={() => setCtPlane(id)}
-                        className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${ctPlane === id ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+                        className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${ctPlane === id ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink/80'}`}
                       >
                         {isAr ? ar : en}
                       </button>
@@ -1879,7 +1996,7 @@ export function HighResAnatomy3DViewer({
                   </div>
                 </div>
                 <div>
-                  <div className="mb-1 flex justify-between text-[11px] text-slate-300">
+                  <div className="mb-1 flex justify-between text-[11px] text-studio-ink/80">
                     <span>{isAr ? 'موضع المقطع' : 'Slice position'}</span>
                     <span>{Math.round(ctPos * 100)}%</span>
                   </div>
@@ -1890,12 +2007,12 @@ export function HighResAnatomy3DViewer({
                     step={0.005}
                     value={ctPos}
                     onChange={(e) => setCtPos(Number(e.target.value))}
-                    className="w-full accent-cyan-500"
+                    className="w-full accent-studio-accent"
                     aria-label={isAr ? 'موضع المقطع' : 'Slice position'}
                   />
                 </div>
                 <div>
-                  <div className="mb-1 text-[11px] text-slate-300">{isAr ? 'نافذة العرض' : 'Window'}</div>
+                  <div className="mb-1 text-[11px] text-studio-ink/80">{isAr ? 'نافذة العرض' : 'Window'}</div>
                   <div className="flex gap-1">
                     {(
                       [
@@ -1909,21 +2026,21 @@ export function HighResAnatomy3DViewer({
                         type="button"
                         aria-pressed={ctWindow === id}
                         onClick={() => setCtWindow(id)}
-                        className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${ctWindow === id ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+                        className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${ctWindow === id ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink/80'}`}
                       >
                         {isAr ? ar : en}
                       </button>
                     ))}
                   </div>
                 </div>
-                <p className="text-[10px] text-slate-400 md:col-span-3">
+                <p className="text-[10px] text-studio-mute md:col-span-3">
                   {isAr
                     ? 'المقاطع مأخوذة من النموذج ثلاثي الأبعاد بدرجات رمادية تقريبية لكل نسيج؛ ليست قيم هاونسفيلد حقيقية. لصور المريض الحقيقية استخدم «صور المريض (DICOM)».'
                     : 'Slices are cut from the 3D model with approximate grey levels per tissue, not real Hounsfield values. For a patient’s real scan use “Patient images (DICOM)”.'}
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs md:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-studio-line bg-studio-panel/70 p-3 text-xs md:grid-cols-4">
                 {(
                   [
                     ['explode', 'تفجير الطبقات', 'Explode view', explodeFactor, setExplodeFactor, 0, 1, 0.05, false],
@@ -1933,7 +2050,7 @@ export function HighResAnatomy3DViewer({
                   ] as const
                 ).map(([id, ar, en, value, set, min, max, step, isClip]) => (
                   <div key={id}>
-                    <div className="mb-1 flex justify-between text-[11px] text-slate-300">
+                    <div className="mb-1 flex justify-between text-[11px] text-studio-ink/80">
                       <span>{isAr ? ar : en}</span>
                       <span>{id === 'explode' ? `${Math.round(value * 100)}%` : value.toFixed(2)}</span>
                     </div>
@@ -1946,7 +2063,7 @@ export function HighResAnatomy3DViewer({
                       value={value}
                       onChange={(e) => set(Number(e.target.value))}
                       aria-label={isAr ? ar : en}
-                      className="w-full accent-cyan-500 disabled:opacity-40"
+                      className="w-full accent-studio-accent disabled:opacity-40"
                     />
                   </div>
                 ))}
@@ -1954,15 +2071,15 @@ export function HighResAnatomy3DViewer({
             )}
 
             {compareEntries.length > 0 && (
-              <div className="rounded-xl border border-cyan-800/60 bg-slate-900/80 p-3 text-xs" data-testid="anatomy-compare">
+              <div className="rounded-xl border border-studio-accent/60 bg-studio-panel/80 p-3 text-xs" data-testid="anatomy-compare">
                 <div className="mb-2 flex items-center gap-2">
-                  <Columns2 className="h-4 w-4 text-cyan-400" />
-                  <span className="font-bold text-slate-100">{isAr ? 'مقارنة التراكيب' : 'Compare structures'}</span>
+                  <Columns2 className="h-4 w-4 text-studio-accent" />
+                  <span className="font-bold text-studio-ink">{isAr ? 'مقارنة التراكيب' : 'Compare structures'}</span>
                   <button
                     type="button"
                     onClick={() => setCompareOnly((v) => !v)}
                     aria-pressed={compareOnly}
-                    className={`ms-auto rounded-lg px-2 py-1 text-[11px] font-semibold ${compareOnly ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200'}`}
+                    className={`ms-auto rounded-lg px-2 py-1 text-[11px] font-semibold ${compareOnly ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'bg-studio-raised text-studio-ink'}`}
                   >
                     {isAr ? 'إظهارها فقط' : 'Show only these'}
                   </button>
@@ -1972,7 +2089,7 @@ export function HighResAnatomy3DViewer({
                       setCompareIds([]);
                       setCompareOnly(false);
                     }}
-                    className="rounded-lg bg-slate-800 px-2 py-1 text-[11px] text-slate-300"
+                    className="rounded-lg bg-studio-raised px-2 py-1 text-[11px] text-studio-ink/80"
                   >
                     {isAr ? 'مسح' : 'Clear'}
                   </button>
@@ -1983,16 +2100,16 @@ export function HighResAnatomy3DViewer({
                       key={e.id}
                       type="button"
                       onClick={() => goToStructure(e.id)}
-                      className="rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-start hover:border-cyan-700"
+                      className="rounded-lg border border-studio-line bg-studio-bg2/70 p-2 text-start hover:border-studio-accent/60"
                     >
-                      <div className="font-semibold text-cyan-300" dir="ltr">{e.nameEn}</div>
-                      <div className="mt-1 text-[11px] text-slate-400">
+                      <div className="font-semibold text-studio-accent" dir="ltr">{e.nameEn}</div>
+                      <div className="mt-1 text-[11px] text-studio-mute">
                         {(isAr ? ANATOMICAL_LAYERS.find((l) => l.id === e.layer)?.nameAr : ANATOMICAL_LAYERS.find((l) => l.id === e.layer)?.nameEn) ?? e.layer}
                         {' · '}
                         {sideOf(e, isAr)}
                       </div>
                       {e.box && activeBundle?.license.sourceName === 'Z-Anatomy' && (
-                        <div className="mt-1 font-mono text-[11px] text-slate-300" dir="ltr">
+                        <div className="mt-1 font-mono text-[11px] text-studio-ink/80" dir="ltr">
                           {Math.round(e.box[3] * 10)} × {Math.round(e.box[4] * 10)} × {Math.round(e.box[5] * 10)} mm
                         </div>
                       )}
@@ -2000,26 +2117,27 @@ export function HighResAnatomy3DViewer({
                   ))}
                 </div>
                 {compareEntries.length === 1 && (
-                  <p className="mt-2 text-[11px] text-slate-400">{isAr ? 'اختر تركيباً ثانياً واضغط «قارن».' : 'Select a second structure and press Compare.'}</p>
+                  <p className="mt-2 text-[11px] text-studio-mute">{isAr ? 'اختر تركيباً ثانياً واضغط «قارن».' : 'Select a second structure and press Compare.'}</p>
                 )}
               </div>
             )}
           </div>
+          )}
 
           {/* اللوحة الجانبية: الطبقات الـ 10 | المسارات | الملاحظات السريرية */}
           <div
             className={
               full
-                ? `absolute bottom-3 top-44 z-30 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-y-auto rounded-2xl border border-slate-700/60 bg-slate-950/80 p-3 backdrop-blur-xl max-lg:top-[18rem] lg:top-28 ltr:right-3 rtl:left-3 ${panelOpen ? '' : 'hidden'}`
-                : 'flex flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-3 xl:col-span-4'
+                ? `absolute bottom-3 top-44 z-30 flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-y-auto rounded-2xl border border-studio-line/60 bg-studio-bg2/80 p-3 backdrop-blur-xl max-lg:top-[18rem] lg:top-28 ltr:right-3 rtl:left-3 ${panelOpen ? '' : 'hidden'}`
+                : `min-w-0 flex-col rounded-lg border border-studio-line bg-studio-panel p-3 xl:order-2 xl:max-h-[calc(100dvh-13rem)] xl:overflow-y-auto ${showPanel ? 'flex' : 'hidden'}`
             }
           >
-            <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-950 p-1 text-xs">
+            <div className={`mb-3 grid-cols-3 gap-1 rounded-xl bg-studio-bg2 p-1 text-xs ${full ? 'grid' : 'hidden'}`}>
               <button
                 type="button"
                 onClick={() => setActiveTab('layers')}
                 className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
-                  activeTab === 'layers' ? 'bg-violet-600 text-white' : 'text-slate-400'
+                  activeTab === 'layers' ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute'
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
@@ -2029,7 +2147,7 @@ export function HighResAnatomy3DViewer({
                 type="button"
                 onClick={() => setActiveTab('pathways')}
                 className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
-                  activeTab === 'pathways' ? 'bg-violet-600 text-white' : 'text-slate-400'
+                  activeTab === 'pathways' ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute'
                 }`}
               >
                 <GitBranch className="h-3.5 w-3.5" />
@@ -2039,7 +2157,7 @@ export function HighResAnatomy3DViewer({
                 type="button"
                 onClick={() => setActiveTab('annotations')}
                 className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
-                  activeTab === 'annotations' ? 'bg-violet-600 text-white' : 'text-slate-400'
+                  activeTab === 'annotations' ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute'
                 }`}
               >
                 <MapPin className="h-3.5 w-3.5" />
@@ -2055,7 +2173,7 @@ export function HighResAnatomy3DViewer({
                   return (
                     <div
                       key={layer.id}
-                      className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                      className="rounded-xl border border-studio-line bg-studio-bg2/70 p-2.5 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <button
@@ -2066,18 +2184,18 @@ export function HighResAnatomy3DViewer({
                               [layer.id]: { ...prev[layer.id], visible: !prev[layer.id].visible },
                             }))
                           }
-                          className="flex items-center gap-2 text-start font-semibold text-slate-200"
+                          className="flex items-center gap-2 text-start font-semibold text-studio-ink"
                         >
                           {st.visible ? (
-                            <Eye className="h-4 w-4 text-cyan-400" />
+                            <Eye className="h-4 w-4 text-studio-accent" />
                           ) : (
-                            <EyeOff className="h-4 w-4 text-slate-500" />
+                            <EyeOff className="h-4 w-4 text-studio-mute" />
                           )}
                           <span>
                             {layer.order}. {isAr ? layer.nameAr : layer.nameEn}
                           </span>
                         </button>
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="font-mono text-[10px] text-studio-mute">
                           {Math.round(st.opacity * 100)}%
                         </span>
                       </div>
@@ -2094,7 +2212,7 @@ export function HighResAnatomy3DViewer({
                               [layer.id]: { ...prev[layer.id], opacity: Number(e.target.value) },
                             }))
                           }
-                          className="mt-2 w-full accent-cyan-500"
+                          className="mt-2 w-full accent-studio-accent"
                         />
                       )}
                     </div>
@@ -2107,7 +2225,7 @@ export function HighResAnatomy3DViewer({
             {activeTab === 'pathways' && (
               <div className="flex-1 space-y-2.5 overflow-y-auto pr-1 text-xs">
                 {pathways.length === 0 && (
-                  <p className="text-[11px] text-slate-400">{isAr ? 'لا توجد مسارات لهذا النموذج.' : 'No pathways for this model.'}</p>
+                  <p className="text-[11px] text-studio-mute">{isAr ? 'لا توجد مسارات لهذا النموذج.' : 'No pathways for this model.'}</p>
                 )}
                 {pathways.map((pw) => {
                   const isActive = activePathwayId === pw.id;
@@ -2116,16 +2234,16 @@ export function HighResAnatomy3DViewer({
                       key={pw.id}
                       className={`rounded-xl border p-3 transition ${
                         isActive
-                          ? 'border-violet-500 bg-violet-950/30'
-                          : 'border-slate-800 bg-slate-950/60'
+                          ? 'border-studio-accent/40 bg-studio-accent/15'
+                          : 'border-studio-line bg-studio-bg2/60'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="font-bold text-slate-100">
+                          <div className="font-bold text-studio-ink">
                             {isAr ? pw.nameAr : pw.nameEn}
                           </div>
-                          <div className="text-[11px] italic text-slate-400">{pw.nameLa}</div>
+                          <div className="text-[11px] italic text-studio-mute">{pw.nameLa}</div>
                         </div>
                         <button
                           type="button"
@@ -2144,14 +2262,14 @@ export function HighResAnatomy3DViewer({
                           }}
                           className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
                             isActive
-                              ? 'bg-violet-600 text-white'
-                              : 'bg-slate-800 text-cyan-300 hover:bg-slate-700'
+                              ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40'
+                              : 'bg-studio-raised text-studio-accent hover:bg-studio-line'
                           }`}
                         >
                           {isActive ? (isAr ? 'إيقاف' : 'Clear') : isAr ? 'تتبع' : 'Trace'}
                         </button>
                       </div>
-                      <p className="mt-2 text-[11px] leading-relaxed text-slate-300">
+                      <p className="mt-2 text-[11px] leading-relaxed text-studio-ink/80">
                         {isAr ? pw.descriptionAr : pw.descriptionEn}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1">
@@ -2162,7 +2280,7 @@ export function HighResAnatomy3DViewer({
                               key={nodeId}
                               type="button"
                               onClick={() => goToStructure(nodeId)}
-                              className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-cyan-700"
+                              className="rounded-md bg-studio-raised px-2 py-0.5 text-[10px] text-studio-ink hover:bg-studio-accent/25"
                               dir="ltr"
                             >
                               {node ? node.nameEn : nodeId}
@@ -2189,15 +2307,15 @@ export function HighResAnatomy3DViewer({
                     </span>
                   </div>
                   {activePatientName && (
-                    <div className="mt-1 text-slate-300">
+                    <div className="mt-1 text-studio-ink/80">
                       {isAr ? `الملف المرتبط: ${activePatientName}` : `Linked Patient: ${activePatientName}`}
                     </div>
                   )}
                 </div>
 
                 {/* نموذج إضافة ملاحظة */}
-                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <div className="space-y-2 rounded-xl border border-studio-line bg-studio-bg2/70 p-3">
+                  <div className="flex items-center justify-between text-[11px] text-studio-mute">
                     <span>
                       {pendingPath
                         ? isAr
@@ -2221,7 +2339,7 @@ export function HighResAnatomy3DViewer({
                         e.target.value as ClinicalAnatomyAnnotation['annotationType']
                       )
                     }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="w-full rounded-lg border border-studio-line bg-studio-panel px-2.5 py-1.5 text-xs text-studio-ink"
                   >
                     <option value="stenosis">{isAr ? 'تضيق وعائي مشتبه (Stenosis)' : 'Suspected Stenosis'}</option>
                     <option value="lesion">{isAr ? 'آفة مشتبهة (Lesion)' : 'Suspected Lesion'}</option>
@@ -2239,7 +2357,7 @@ export function HighResAnatomy3DViewer({
                         ? 'مثال: اشتباه تضيق قريب في شريان LAD'
                         : 'e.g., Suspected proximal LAD stenosis'
                     }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="w-full rounded-lg border border-studio-line bg-studio-panel px-2.5 py-1.5 text-xs text-studio-ink"
                   />
 
                   <textarea
@@ -2247,14 +2365,14 @@ export function HighResAnatomy3DViewer({
                     value={annotationNote}
                     onChange={(e) => setAnnotationNote(e.target.value)}
                     placeholder={isAr ? 'تفاصيل سريرية إضافية...' : 'Additional clinical details...'}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="w-full rounded-lg border border-studio-line bg-studio-panel px-2.5 py-1.5 text-xs text-studio-ink"
                   />
 
                   <button
                     type="button"
                     disabled={savingAnnotation || !(pendingPinPos || pendingPath) || !annotationLabel.trim()}
                     onClick={handleSaveAnnotation}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-studio-accent px-3 py-2 text-xs font-bold text-studio-bg transition hover:bg-studio-accent/85 disabled:opacity-40"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {savingAnnotation
@@ -2275,12 +2393,12 @@ export function HighResAnatomy3DViewer({
                   {savedAnnotations.map((ann) => (
                     <div
                       key={ann.id}
-                      className="rounded-xl border border-slate-800 bg-slate-950/60 p-2.5"
+                      className="rounded-xl border border-studio-line bg-studio-bg2/60 p-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="font-bold text-slate-100">{ann.label}</div>
-                          <div className="text-[10px] text-cyan-400">
+                          <div className="font-bold text-studio-ink">{ann.label}</div>
+                          <div className="text-[10px] text-studio-accent">
                             {ann.annotationType === 'drawing' ? (isAr ? 'رسم · ' : 'Drawing · ') : ''}
                             {ann.structureName}
                           </div>
@@ -2288,13 +2406,13 @@ export function HighResAnatomy3DViewer({
                         <button
                           type="button"
                           onClick={() => handleDeleteAnnotation(ann.id)}
-                          className="text-slate-500 hover:text-rose-400"
+                          className="text-studio-mute hover:text-rose-400"
                           title={isAr ? 'حذف' : 'Delete'}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      {ann.note && <p className="mt-1 text-[11px] text-slate-300">{ann.note}</p>}
+                      {ann.note && <p className="mt-1 text-[11px] text-studio-ink/80">{ann.note}</p>}
                     </div>
                   ))}
                 </div>

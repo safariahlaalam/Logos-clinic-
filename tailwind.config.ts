@@ -28,6 +28,18 @@ const config: Config = {
         latin: ['var(--font-display)', 'system-ui', 'sans-serif'],
       },
       colors: {
+        // Surgical Studio workstation (anatomy viewer): fixed, dark in every theme.
+        studio: {
+          bg: '#050607',
+          bg2: '#0B0F12',
+          panel: '#10161B',
+          raised: '#151D23',
+          line: '#263139',
+          ink: '#E8EDF2',
+          mute: '#8B98A5',
+          accent: '#37D6C0',
+          accent2: '#5B9DFF',
+        },
         brand: 'var(--clinic-accent)',
         canvas: 'var(--clinic-bg)',
         surface: 'var(--clinic-card)',
