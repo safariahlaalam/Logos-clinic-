@@ -3,7 +3,7 @@
 // position in the model, in cm); it picks real structures of the model, never
 // stand-in shapes. Pure: no three.js, no network.
 
-import type { AnatomicalLayerId, AnatomicalPathway } from './anatomyCatalog';
+import { FEMALE_BUNDLE_ID, HRA_ORGAN_BUNDLES, type AnatomicalLayerId, type AnatomicalPathway } from './anatomyCatalog';
 import type { StructureIndexEntry } from './structureIndex';
 
 export type AnatomyRegionId =
@@ -22,7 +22,9 @@ export type AnatomyRegionId =
   | 'brachial_plexus'
   | 'vascular'
   | 'female_reproductive'
-  | 'male_reproductive';
+  | 'male_reproductive'
+  /** A detailed organ model: the id of its bundle. */
+  | `hra-${string}`;
 
 interface Range {
   min?: number;
@@ -49,10 +51,12 @@ export interface AnatomyRegion {
   rules?: RegionRule[];
   /** Shown faintly around the region (e.g. the bones a nerve runs along). */
   context?: RegionRule[];
+  /** 'organ': a detailed organ model of its own, listed in its own group. */
+  group?: 'organ';
 }
 
 export const ZANATOMY_BUNDLE_ID = 'adult-whole-body-zanatomy';
-export const FEMALE_BUNDLE_ID = 'adult-female-reproductive';
+export { FEMALE_BUNDLE_ID };
 
 const BODY: AnatomicalLayerId[] = ['skeleton', 'muscles', 'organs', 'vascular', 'nervous', 'lymphatic'];
 const ABDOMINAL_ORGANS =
@@ -172,6 +176,16 @@ export const ANATOMY_REGIONS: AnatomyRegion[] = [
     ],
     context: [{ layers: ['skeleton'], y: { min: 72, max: 100 }, absX: { max: 17 } }],
   },
+  // Detailed organs, each its own model (the female organs are the region above).
+  ...HRA_ORGAN_BUNDLES.filter((b) => b.id !== FEMALE_BUNDLE_ID).map(
+    (b): AnatomyRegion => ({
+      id: b.id as `hra-${string}`,
+      nameAr: b.titleAr.split(':')[0],
+      nameEn: b.titleEn.split(':')[0],
+      bundleId: b.id,
+      group: 'organ',
+    })
+  ),
 ];
 
 const inRange = (v: number, r?: Range) => !r || ((r.min === undefined || v >= r.min) && (r.max === undefined || v < r.max));

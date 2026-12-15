@@ -1,0 +1,27 @@
+The hra-*.glb models and hra-*-index.json files in this folder are adapted from the
+HuBMAP Human Reference Atlas, CCF 3D Reference Object Library
+(https://github.com/hubmapconsortium/ccf-releases), made by medical illustrators
+from the Visible Human data (Indiana University and contributors). The brain model
+is based on the Allen Human Reference Atlas.
+
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Source files (newest release of each organ):
+  v2.0: 3d-vh-m-allen-brain, 3d-vh-m-pancreas
+  v1.4: 3d-vh-m-lung, -larynx, -trachea, -main-bronchus, -eye-l, -eye-r,
+        -palatine-tonsil-l, -palatine-tonsil-r
+  v1.3: VH_M_Heart, VH_M_Kidney_L/R, VH_M_Ureter_L/R, VH_M_Urinary_Bladder,
+        VH_M_Liver, VH_M_Spleen, VH_M_Small_Intestine, SBU_M_Intestine_Large,
+        VH_M_Prostate, VH_M_Thymus, VH_M_Spinal_Cord, VH_M_Knee_R,
+        NIH_M_Lymph_Node, VH_F_Uterus, VH_F_Ovary_L/R, VH_F_Fallopian_Tube_L/R,
+        VH_F_Placenta, 3d-vh-f-mammary-gland-l/r
+
+Changes made for LOGOS Clinic: files of one model were merged in their atlas
+positions, transforms were baked in, every triangle was kept, each part was given
+a lighter copy (shown only while the view moves), part names were tidied (prefixes
+removed, side read from the _L/_R suffix), and the files were compressed with
+meshopt. Shapes and colours are the atlas's own.
+
+These adapted files are shared under CC BY 4.0. This licence covers the model files
+only, not the LOGOS Clinic application code.

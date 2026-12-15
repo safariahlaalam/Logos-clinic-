@@ -12,15 +12,18 @@ const region = (id: string) => ANATOMY_REGIONS.find((r) => r.id === id)!;
 const names = (ids: Set<string> | null) => index.filter((e) => ids?.has(e.id)).map((e) => e.nameEn);
 
 describe('anatomical regions over the real model', () => {
-  it('lists the whole body and the 15 regions, each with its own model', () => {
-    expect(ANATOMY_REGIONS.map((r) => r.id)).toEqual([
+  it('lists the whole body and the 15 regions, each with its own model, then the detailed organs', () => {
+    expect(ANATOMY_REGIONS.filter((r) => !r.group).map((r) => r.id)).toEqual([
       'whole_body', 'head', 'neck', 'thorax', 'heart', 'lungs', 'upper_limb', 'lower_limb', 'pelvis', 'abdomen',
       'digestive', 'sciatic_nerve', 'brachial_plexus', 'vascular', 'female_reproductive', 'male_reproductive',
     ]);
+    const organs = ANATOMY_REGIONS.filter((r) => r.group === 'organ');
+    expect(organs.length).toBe(17);
     for (const r of ANATOMY_REGIONS) {
       expect(r.nameAr && r.nameEn).toBeTruthy();
-      expect([ZANATOMY_BUNDLE_ID, FEMALE_BUNDLE_ID]).toContain(r.bundleId);
+      expect(ANATOMY_ASSET_BUNDLES.some((b) => b.id === r.bundleId)).toBe(true);
     }
+    for (const r of organs) expect(r.bundleId).toBe(r.id);
     expect(region('female_reproductive').bundleId).toBe(FEMALE_BUNDLE_ID);
     // No region falls back to procedural stand-ins: the proxy bundles are gone.
     expect(ANATOMY_ASSET_BUNDLES.some((b) => /proxy/i.test(b.license.sourceName))).toBe(false);

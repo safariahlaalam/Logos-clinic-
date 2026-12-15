@@ -1,5 +1,8 @@
 // src/lib/anatomy/anatomyCatalog.ts
 
+/** The female reproductive organs (a detailed organ model, see HRA_ORGAN_BUNDLES). */
+export const FEMALE_BUNDLE_ID = 'adult-female-reproductive';
+
 export type AnatomicalLayerId =
   | 'skin'
   | 'superficial_fascia'
@@ -23,6 +26,8 @@ export interface AssetLicenseMetadata {
   author?: string;
   version: string;
   licenseType: string;
+  /** Link to the licence text, shown with the credit. */
+  licenseUrl?: string;
   commercialUsePermitted: boolean;
   attributionRequired: boolean;
   shareAlikeObligation: boolean;
@@ -90,6 +95,8 @@ export interface AnatomyAssetBundle {
   frame?: { center: [number, number, number]; maxDim: number; sourceUnitMm: number };
   /** Names of every structure in the parts (for search and labels). */
   structureIndexPath?: string;
+  /** For a single-file model: its source unit in mm, so measurements are real sizes. */
+  sourceUnitMm?: number;
 }
 
 export interface AnatomyBundlePart {
@@ -176,6 +183,20 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
     sourceUrl: 'https://github.com/wasserth/TotalSegmentator',
     notes: 'Software license and anatomical dataset license are tracked independently.',
   },
+  hra: {
+    sourceName: 'HuBMAP',
+    author: 'HuBMAP Human Reference Atlas, CCF 3D Reference Object Library (Indiana University and contributors)',
+    version: 'ccf-releases v1.3, v1.4 and v2.0 (newest release of each organ)',
+    licenseType: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: false,
+    requiresLegalReviewBeforeCommercialProd: false,
+    sourceUrl: 'https://github.com/hubmapconsortium/ccf-releases',
+    notes:
+      'Reference organs made by medical illustrators from the Visible Human data. Converted to GLB with every triangle kept, a lighter copy for moving views, part names tidied, and organs of one model merged in their atlas positions.',
+  },
   proxy: {
     sourceName: 'LOGOS Structured Proxy',
     version: '1.0.0',
@@ -192,6 +213,52 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
 /**
  * حزم النماذج المعيارية (Modular Bundles) — يتم تحميل الحزمة المطلوبة فقط
  */
+/** A detailed organ model from the Human Reference Atlas (source unit: metres). */
+function hraOrgan(
+  file: string,
+  titleEn: string,
+  titleAr: string,
+  region: AnatomicalStructureMeta['region'],
+  sizeMb: number,
+  id = `hra-${file}`
+): AnatomyAssetBundle {
+  return {
+    id,
+    titleEn,
+    titleAr,
+    audience: 'adult',
+    region,
+    filePath: `/models/anatomy/hra/hra-${file}.glb`,
+    structureIndexPath: `/models/anatomy/hra/hra-${file}-index.json`,
+    estimatedSizeMb: sizeMb,
+    layersIncluded: ['organs'],
+    license: VERIFIED_LICENSE_REGISTRY.hra,
+    sourceUnitMm: 1000,
+  };
+}
+
+/** Detailed organs, each its own model, in the order the region list shows them. */
+export const HRA_ORGAN_BUNDLES: AnatomyAssetBundle[] = [
+  hraOrgan('heart', 'Heart: chambers, valves and papillary muscles', 'القلب: الحجرات والصمامات والعضلات الحليمية', 'thorax', 1.1),
+  hraOrgan('lungs', 'Lungs and airway: lobes, bronchopulmonary segments, larynx and trachea', 'الرئتان والمجاري الهوائية: الفصوص والقطع الرئوية والحنجرة والرغامى', 'thorax', 3.3),
+  hraOrgan('brain', 'Brain: 283 named regions (Allen atlas)', 'الدماغ: 283 منطقة مسمّاة (أطلس ألن)', 'head_neck', 5.0),
+  hraOrgan('eyes', 'Eyes: retina, macula, lens, cornea and eye muscles', 'العينان: الشبكية واللطخة والعدسة والقرنية وعضلات العين', 'head_neck', 13.4),
+  hraOrgan('liver', 'Liver: lobes, surfaces and capsule', 'الكبد: الفصوص والسطوح والمحفظة', 'abdomen_pelvis', 0.4),
+  hraOrgan('pancreas', 'Pancreas: head, neck, body and tail', 'البنكرياس: الرأس والعنق والجسم والذيل', 'abdomen_pelvis', 0.6),
+  hraOrgan('spleen', 'Spleen and its surfaces', 'الطحال وسطوحه', 'abdomen_pelvis', 0.1),
+  hraOrgan('intestines', 'Small and large intestine', 'الأمعاء الدقيقة والغليظة', 'abdomen_pelvis', 0.5),
+  hraOrgan('urinary', 'Kidneys, ureters and bladder: cortex, pyramids, papillae and calyces', 'الكليتان والحالبان والمثانة: القشرة والأهرام والحليمات والكؤوس', 'abdomen_pelvis', 1.7),
+  hraOrgan('prostate', 'Prostate, seminal vesicles and vas deferens', 'البروستاتا والحويصلتان المنويتان والأسهران', 'abdomen_pelvis', 1.5),
+  hraOrgan('female', 'Uterus, ovaries and uterine tubes', 'الرحم والمبيضان وقناتا الرحم', 'abdomen_pelvis', 0.5, FEMALE_BUNDLE_ID),
+  hraOrgan('placenta', 'Placenta', 'المشيمة', 'abdomen_pelvis', 1.2),
+  hraOrgan('breast', 'Breasts: mammary glands, ducts and fat', 'الثديان: الغدد الثديية والقنوات والدهن', 'thorax', 9.0),
+  hraOrgan('thymus', 'Thymus', 'الغدة الزعترية', 'thorax', 0.1),
+  hraOrgan('tonsils', 'Palatine tonsils', 'اللوزتان الحنكيتان', 'head_neck', 0.6),
+  hraOrgan('lymph-node', 'Lymph node: capsule, follicles, cortex and medulla', 'العقدة اللمفية: المحفظة والجريبات والقشرة واللب', 'whole_body', 1.7),
+  hraOrgan('spinal-cord', 'Spinal cord, segment by segment', 'الحبل الشوكي قطعةً قطعة', 'whole_body', 0.2),
+  hraOrgan('knee', 'Right knee: bones, menisci, ligaments and cartilage', 'الركبة اليمنى: العظام والغضاريف الهلالية والأربطة', 'lower_limb', 0.2),
+];
+
 export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
   {
     id: 'adult-whole-body-zanatomy',
@@ -217,6 +284,7 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
       { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 1.9 },
     ],
   },
+  ...HRA_ORGAN_BUNDLES,
 ];
 
 /**

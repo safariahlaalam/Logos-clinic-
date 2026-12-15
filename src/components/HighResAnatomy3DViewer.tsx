@@ -269,6 +269,7 @@ export function HighResAnatomy3DViewer({
   const [partError, setPartError] = useState<string | null>(null);
   const startedPartsRef = useRef<Set<string>>(new Set());
   const pendingFocusRef = useRef<string | null>(null);
+  const framedAssetRef = useRef<string | null>(null);
   const isSplitBundle = Boolean(activeBundle?.parts?.length);
 
   const structureIndexById = useMemo(() => new Map(structureIndex.map((e) => [e.id, e])), [structureIndex]);
@@ -286,11 +287,11 @@ export function HighResAnatomy3DViewer({
 
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return [];
-    if (isSplitBundle && activeBundle) {
+    if (structureIndex.length && activeBundle) {
       return searchStructureIndex(structureIndex, searchQuery, 12).map((e) => structureMetaFromIndex(e, activeBundle));
     }
     return searchAnatomicalStructures(searchQuery, { audience }).slice(0, 8);
-  }, [searchQuery, audience, isSplitBundle, structureIndex, activeBundle]);
+  }, [searchQuery, audience, structureIndex, activeBundle]);
 
   useEffect(() => {
     setStructureIndex([]);
@@ -716,6 +717,13 @@ export function HighResAnatomy3DViewer({
     const box = visibleBounds(loaded.structureMeshes);
     rig.home = box ? homeFromBox(box) : null;
     if (rig.home) engineRef.current?.frameLight(rig.home.center, rig.home.radius);
+    // A single-model organ opens framed from the front; its shape differs from the body's.
+    const camera = cameraRef.current;
+    if (rig.home && camera && !isSplitBundle && framedAssetRef.current !== loaded.assetId) {
+      framedAssetRef.current = loaded.assetId;
+      const dir = new THREE.Vector3(0, 0.09, 1).normalize();
+      glideTo({ target: rig.home.center.clone(), position: dir.multiplyScalar(fitIn(rig.home, camera, mountRef.current, rig.covered)).add(rig.home.center) }, true);
+    }
     // Contact shading reads solid surfaces only: not cuts, simulated scans or see-through layers.
     rig.contact =
       !isSimulated && !activePlanes.length && !activePathway && !(focus && members.context?.size && !compareOnly) &&
@@ -1346,11 +1354,18 @@ export function HighResAnatomy3DViewer({
             disabled={isImaging}
             className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-violet-500 disabled:opacity-50"
           >
-            {ANATOMY_REGIONS.map((r) => (
+            {ANATOMY_REGIONS.filter((r) => !r.group).map((r) => (
               <option key={r.id} value={r.id}>
                 {isAr ? r.nameAr : r.nameEn}
               </option>
             ))}
+            <optgroup label={isAr ? 'أعضاء مفصّلة (أطلس NIH المرجعي)' : 'Detailed organs (NIH reference atlas)'}>
+              {ANATOMY_REGIONS.filter((r) => r.group === 'organ').map((r) => (
+                <option key={r.id} value={r.id}>
+                  {isAr ? r.nameAr : r.nameEn}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </div>
 
@@ -1362,10 +1377,10 @@ export function HighResAnatomy3DViewer({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
-              isSplitBundle
+              structureIndex.length
                 ? isAr
-                  ? `ابحث في ${structureIndex.length.toLocaleString('en-US')} تركيباً بالاسم الإنجليزي (مثال: femoral nerve)...`
-                  : `Search ${structureIndex.length.toLocaleString('en-US')} structures by English name (e.g., femoral nerve)...`
+                  ? `ابحث في ${structureIndex.length.toLocaleString('en-US')} تركيباً بالاسم الإنجليزي (مثال: ${isSplitBundle ? 'femoral nerve' : structureIndex[0].nameEn.toLowerCase()})...`
+                  : `Search ${structureIndex.length.toLocaleString('en-US')} structures by English name (e.g., ${isSplitBundle ? 'femoral nerve' : structureIndex[0].nameEn.toLowerCase()})...`
                 : isAr
                 ? 'ابحث بالاسم العربي أو الإنجليزي أو اللاتيني (مثال: LAD، الوركي)...'
                 : 'Search English, Latin, Arabic, or abbreviation (e.g., LAD, Sciatic)...'
@@ -1657,7 +1672,14 @@ export function HighResAnatomy3DViewer({
 
             {activeBundle && activeBundle.license.sourceName !== 'Z-Anatomy' && (
               <p className="text-[10px] leading-relaxed text-slate-500" dir="ltr" data-testid="anatomy-attribution">
-                3D model: {activeBundle.titleEn} by {activeBundle.license.author ?? activeBundle.license.sourceName} ({activeBundle.license.licenseType}
+                3D model: {activeBundle.titleEn} by {activeBundle.license.author ?? activeBundle.license.sourceName} (
+                {activeBundle.license.licenseUrl ? (
+                  <a href={activeBundle.license.licenseUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                    {activeBundle.license.licenseType}
+                  </a>
+                ) : (
+                  activeBundle.license.licenseType
+                )}
                 {activeBundle.license.sourceUrl ? (
                   <>
                     ,{' '}

@@ -322,5 +322,12 @@ export async function loadAnatomyBundle(
     // Its source unit is not recorded, so the grain (only the grain) is sized as if it were 20 cm across.
     cmPerUnit: (20 * scale) / SCENE_SIZE,
   });
-  return { assetId: bundle.id, root, structureMeshes, isStructuredProxy: false, loadTimeMs: Math.round(performance.now() - start) };
+  return {
+    assetId: bundle.id,
+    root,
+    structureMeshes,
+    isStructuredProxy: false,
+    loadTimeMs: Math.round(performance.now() - start),
+    ...(bundle.sourceUnitMm ? { mmPerUnit: bundle.sourceUnitMm / scale } : {}),
+  };
 }
