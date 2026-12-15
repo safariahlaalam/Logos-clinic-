@@ -126,7 +126,7 @@ import { ClinicalImagingMprViewer, type LoadedScan } from '@/components/anatomy/
 import { ScanPlanesPanel } from '@/components/anatomy/ScanPlanesPanel';
 import ProceduresPanel from '@/components/studio/ProceduresPanel';
 import { StructureTree } from '@/components/anatomy/StructureTree';
-import type { AnatomyRef } from '@/lib/studio/types';
+import { refMatches, type AnatomyRef } from '@/lib/studio/types';
 import {
   ANATOMY_REGIONS,
   largestStructures,
@@ -406,8 +406,8 @@ export function HighResAnatomy3DViewer({
   const activePathway = useMemo(() => pathways.find((p) => p.id === activePathwayId) || null, [pathways, activePathwayId]);
   const procHighlightIds = useMemo(() => {
     if (!procHighlight || !activeBundle) return null;
-    const names = new Set(procHighlight.filter((r) => r.bundleId === activeBundle.id).map((r) => r.name.toLowerCase()));
-    const ids = new Set(structureIndex.filter((e) => names.has(e.nameEn.toLowerCase())).map((e) => e.id));
+    const refs = procHighlight.filter((r) => r.bundleId === activeBundle.id);
+    const ids = new Set(structureIndex.filter((e) => refs.some((r) => refMatches(e, r))).map((e) => e.id));
     return ids.size ? ids : null;
   }, [procHighlight, activeBundle, structureIndex]);
 
@@ -799,9 +799,8 @@ export function HighResAnatomy3DViewer({
   useEffect(() => {
     const want = procFocusRef.current;
     if (!want || activeBundle?.id !== want.bundleId || !structureIndex.length) return;
-    const name = want.name.toLowerCase();
     // Right after a model switch the list can still be the previous model's: wait for the right one.
-    const entry = structureIndex.find((e) => e.nameEn.toLowerCase() === name);
+    const entry = structureIndex.find((e) => refMatches(e, want));
     if (!entry) return;
     procFocusRef.current = null;
     pendingRegionFitRef.current = false;
@@ -1709,8 +1708,7 @@ export function HighResAnatomy3DViewer({
     const refs = procFrameRef.current;
     procFrameRef.current = null;
     if (!refs) return;
-    const names = new Set(refs.map((r) => r.name.toLowerCase()));
-    frameIdsRef.current = new Set([focusId, ...structureIndex.filter((e) => names.has(e.nameEn.toLowerCase())).map((e) => e.id)]);
+    frameIdsRef.current = new Set([focusId, ...structureIndex.filter((e) => refs.some((r) => refMatches(e, r))).map((e) => e.id)]);
   };
 
   const showProcedureStructure = (ref: AnatomyRef, target: AnatomyRegionId, frameWith?: AnatomyRef[]) => {
@@ -1724,8 +1722,7 @@ export function HighResAnatomy3DViewer({
       setRegionId(target);
       return;
     }
-    const name = ref.name.toLowerCase();
-    const entry = structureIndex.find((e) => e.nameEn.toLowerCase() === name);
+    const entry = structureIndex.find((e) => refMatches(e, ref));
     if (!entry) {
       procFocusRef.current = ref;
       return;

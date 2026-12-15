@@ -20,6 +20,13 @@ export interface AnatomyRef {
   bundleId: string;
   name: string;
   role: AnatomyRole;
+  /** Only this side of a paired structure (absent = every structure of that name). */
+  side?: 'left' | 'right';
+}
+
+/** Whether an atlas structure is the one a reference names. */
+export function refMatches(e: { nameEn: string; side?: string }, r: AnatomyRef): boolean {
+  return e.nameEn.toLowerCase() === r.name.toLowerCase() && (!r.side || !e.side || e.side === r.side);
 }
 
 export interface ProcedureStage {

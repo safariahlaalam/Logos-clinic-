@@ -212,4 +212,4 @@ the app today; "partial" means part of the requirement works; "missing" means no
 4. Perioperative calculators with published formulas and references (ASA, RCRI, ARISCAT,
    STOP-Bang), joined to the existing calculator registry.
 5. Cholecystectomy stage animation once instrument illustrations exist.
-6. Tumour slice with an illustrative lesion (done, draft for review); neural and flow simulation (done); case extraction.
+6. Tumour slice with an illustrative lesion (done, draft for review); neural and flow simulation (done); case extraction (done: one pasted report, each item checked against the report text, named anatomy shown in the generic atlas, nothing saved; Procedures tab).

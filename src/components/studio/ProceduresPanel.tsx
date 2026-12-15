@@ -12,11 +12,12 @@ import { parseStructureIndex, type StructureIndexEntry } from '@/lib/anatomy/str
 import { PROCEDURES, PROCEDURES_BY_ID, SPECIALTIES } from '@/lib/studio/procedures';
 import { bundlesNeeded, resolveProcedure, type ResolvedAnatomy } from '@/lib/studio/resolve';
 import { stageFrame, stageSeconds } from '@/lib/studio/stagePlayer';
-import type { AnatomyRef, AnatomyRole, Bilingual, ProcedureRecord } from '@/lib/studio/types';
+import { refMatches, type AnatomyRef, type AnatomyRole, type Bilingual, type ProcedureRecord } from '@/lib/studio/types';
 import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorCard';
 import { PERIOPERATIVE_CALCULATOR_IDS } from '@/lib/clinical-calculators';
 import { SCENARIOS } from '@/lib/studio/scenarios/liverLesion';
 import PcsCataloguePanel from '@/components/studio/PcsCataloguePanel';
+import CaseAnalysisPanel from '@/components/studio/CaseAnalysisPanel';
 
 const indexCache = new Map<string, Promise<StructureIndexEntry[]>>();
 
@@ -115,17 +116,21 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
   const riskScores = riskOpen && riskHost ? createPortal(riskModal, riskHost) : null;
 
   /** A catalogue code's body part: frame that atlas structure on its own. */
-  const showCatalogueAnatomy = (name: string) => {
+  /** Highlight atlas structures and frame them together, the first in focus. */
+  const showAtlasStructures = (list: Array<{ name: string; side?: 'left' | 'right' }>) => {
     loadIndex(ZANATOMY_BUNDLE_ID).then((entries) => {
-      const ref: AnatomyRef = { bundleId: ZANATOMY_BUNDLE_ID, name, role: 'target' };
-      const ids = entries.filter((e) => e.nameEn === name).map((e) => e.id);
+      const refs: AnatomyRef[] = list.map((s) => ({ bundleId: ZANATOMY_BUNDLE_ID, name: s.name, role: 'target', ...(s.side ? { side: s.side } : {}) }));
+      const ref = refs[0];
+      if (!ref) return;
+      const ids = entries.filter((e) => refMatches(e, ref)).map((e) => e.id);
       if (!ids.length) return;
       const target = regionForStructure(ref, ids, entries, [regionId, ...ANATOMY_REGIONS.filter((r) => !r.group && r.rules).map((r) => r.id)]);
       if (!target) return;
-      onHighlight([ref]);
-      onShowStructure(ref, target, [ref]);
+      onHighlight(refs);
+      onShowStructure(ref, target, refs);
     });
   };
+  const showCatalogueAnatomy = (name: string) => showAtlasStructures([{ name }]);
 
   if (!procedure) {
     const groups = (Object.keys(SPECIALTIES) as Array<keyof typeof SPECIALTIES>)
@@ -190,6 +195,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
             </ul>
           </section>
         )}
+        <CaseAnalysisPanel isAr={isAr} loadEntries={() => loadIndex(ZANATOMY_BUNDLE_ID)} onShow={showAtlasStructures} />
         <PcsCataloguePanel isAr={isAr} onShow={showCatalogueAnatomy} />
         {riskScores}
       </div>
