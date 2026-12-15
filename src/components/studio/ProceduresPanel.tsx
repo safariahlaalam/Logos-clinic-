@@ -15,6 +15,7 @@ import { stageFrame, stageSeconds } from '@/lib/studio/stagePlayer';
 import type { AnatomyRef, AnatomyRole, Bilingual, ProcedureRecord } from '@/lib/studio/types';
 import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorCard';
 import { PERIOPERATIVE_CALCULATOR_IDS } from '@/lib/clinical-calculators';
+import { SCENARIOS } from '@/lib/studio/scenarios/liverLesion';
 
 const indexCache = new Map<string, Promise<StructureIndexEntry[]>>();
 
@@ -71,9 +72,11 @@ interface Props {
   onShowStructure: (ref: AnatomyRef, regionId: AnatomyRegionId, frameWith?: AnatomyRef[]) => void;
   /** Open this procedure and show its anatomy (from the studio assistant); a new nonce repeats it. */
   request?: { id: string; nonce: number } | null;
+  /** Open a staged lesion scenario. */
+  onOpenScenario?: (id: string) => void;
 }
 
-export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlight, onShowStructure, request }: Props) {
+export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlight, onShowStructure, request, onOpenScenario }: Props) {
   const [procId, setProcId] = useState<string | null>(request?.id ?? null);
   useEffect(() => {
     if (request && PROCEDURES_BY_ID.has(request.id)) setProcId(request.id);
@@ -153,6 +156,26 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
             </ul>
           </section>
         ))}
+        {onOpenScenario && (
+          <section aria-label={isAr ? 'سيناريوهات تعليمية' : 'Educational scenarios'}>
+            <h3 className="mb-1 text-[11px] font-semibold text-studio-mute">{isAr ? 'سيناريوهات تعليمية' : 'Educational scenarios'}</h3>
+            <ul className="space-y-1">
+              {SCENARIOS.map((sc) => (
+                <li key={sc.id}>
+                  <button
+                    type="button"
+                    data-testid={`scenario-${sc.id}`}
+                    onClick={() => onOpenScenario(sc.id)}
+                    className="flex w-full items-center justify-between gap-2 rounded-md border border-studio-line bg-studio-bg2 px-2.5 py-2 text-start text-studio-ink transition hover:border-studio-accent/60"
+                  >
+                    <span className="font-semibold">{t(sc.name)}</span>
+                    {isAr ? <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-studio-mute" /> : <ArrowRight className="h-3.5 w-3.5 shrink-0 text-studio-mute" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {riskScores}
       </div>
     );
@@ -175,7 +198,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
 }
 
 /** Scrolls only the panel that holds the card, never the page around the studio. */
-function revealInPanel(el: HTMLElement) {
+export function revealInPanel(el: HTMLElement) {
   for (let box = el.parentElement; box; box = box.parentElement) {
     if (!/(auto|scroll)/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) continue;
     const r = el.getBoundingClientRect();

@@ -95,6 +95,10 @@ import { WorkspacesMenu } from '@/components/anatomy/WorkspacesMenu';
 import { CoronaryPanel } from '@/components/anatomy/CoronaryPanel';
 import { AORTA, ATRIA, BEATING_PARTS, beatAt, coronaryVessel, downstreamOf, flowGlow, vesselDepth } from '@/lib/anatomy/coronary';
 import type { StudioAction } from '@/lib/ai/studio-tools';
+import { REST_POSE, poseAt, stageStartPose, type ScenarioPose } from '@/lib/studio/scenario';
+import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
+import { buildScenarioScene } from '@/lib/studio/scenarioScene';
+import ScenarioPanel from '@/components/studio/ScenarioPanel';
 import type { AnatomicalPathway } from '@/lib/anatomy/anatomyCatalog';
 import {
   clampPan,
@@ -225,6 +229,24 @@ export function HighResAnatomy3DViewer({
   const activeBundle = useMemo(() => ANATOMY_ASSET_BUNDLES.find((b) => b.id === region.bundleId), [region.bundleId]);
   const isImaging = viewMode === 'imaging';
   const isSimulated = viewMode === 'xray_sim' || viewMode === 'ct_sim';
+  // A staged lesion scenario open in the procedures tab.
+  const [scenarioRun, setScenarioRun] = useState<{ id: string; stage: number; paused: boolean; nonce: number } | null>(null);
+  const scenarioRunRef = useRef(scenarioRun);
+  scenarioRunRef.current = scenarioRun;
+  const scenario = scenarioRun ? SCENARIOS_BY_ID.get(scenarioRun.id) ?? null : null;
+  const scenarioActive = Boolean(scenario && regionId === scenario.region && !isSimulated);
+  const scenarioTickRef = useRef<((now: number) => boolean) | null>(null);
+  const scenarioClockRef = useRef<{ nonce: number; elapsed: number; last: number; start: ScenarioPose; frameDue: boolean; dirty: boolean; epoch: number }>({
+    nonce: -1,
+    elapsed: 0,
+    last: 0,
+    start: REST_POSE,
+    frameDue: false,
+    dirty: true,
+    epoch: -1,
+  });
+  /** Counts runs of the visual state, so the scenario re-applies itself after each. */
+  const visualEpochRef = useRef(0);
 
   // حالات التحكم بالمشهد
   const [layerStates, setLayerStates] = useState<LayerStateMap>(createInitialLayerState);
@@ -350,7 +372,10 @@ export function HighResAnatomy3DViewer({
   const studioActionsRef = useRef<(actions: StudioAction[]) => void>(() => undefined);
   // A procedure the assistant opened is not reopened when the tab is visited later.
   useEffect(() => {
-    if (activeTab !== 'procedures') setProcRequest(null);
+    if (activeTab !== 'procedures') {
+      setProcRequest(null);
+      setScenarioRun(null);
+    }
   }, [activeTab]);
   const [workspaceTick, setWorkspaceTick] = useState(0);
   const frameIdsRef = useRef<Set<string> | null>(null);
@@ -569,7 +594,9 @@ export function HighResAnatomy3DViewer({
         camera.updateProjectionMatrix();
       }
 
-      const beating = heartTickRef.current ? heartTickRef.current(now) : false;
+      const heartMoving = heartTickRef.current ? heartTickRef.current(now) : false;
+      const scenarioMoving = scenarioTickRef.current ? scenarioTickRef.current(now) : false;
+      const beating = heartMoving || scenarioMoving;
       if (rig.moved) {
         rig.moved = false;
         rig.stale = true;
@@ -929,8 +956,9 @@ export function HighResAnatomy3DViewer({
     }
     // Contact shading reads solid surfaces only: not cuts, simulated scans or see-through layers.
     rig.contact =
-      !isSimulated && !activePlanes.length && !activePathway && !(focus && context?.size) &&
+      !isSimulated && !scenarioActive && !activePlanes.length && !activePathway && !(focus && context?.size) &&
       !Object.values(effectiveLayerStates).some((l) => l.visible && l.opacity < 0.99);
+    visualEpochRef.current += 1;
     rig.stale = true;
   }, [
     layerStates,
@@ -955,6 +983,7 @@ export function HighResAnatomy3DViewer({
     ctPlane,
     ctPos,
     ctWindow,
+    scenarioActive,
   ]);
 
   // Heartbeat, coronary flow and a blocked artery, on the heart region's meshes.
@@ -1051,6 +1080,109 @@ export function HighResAnatomy3DViewer({
       rigRef.current.stale = true;
     };
   }, [heartBeating, heartBlocked, regionId, partsVersion, explodeFactor, structureIndexById, selectedStructureId, isSimulated]);
+
+  // Staged lesion scenario: builds its scene once the region's model is ready; the tick
+  // moves the pose through the current stage and re-applies it after the visual state.
+  useEffect(() => {
+    const loaded = loadedSceneRef.current;
+    const root = sceneRef.current;
+    if (!scenarioActive || !scenario || !loaded || !root || isLoadingModel || activeBundle?.id !== region.bundleId) return;
+    const built = buildScenarioScene({
+      structureMeshes: loaded.structureMeshes,
+      nameOf: (id, mesh) => structureIndexById.get(id)?.nameEn ?? String(mesh.userData.nameEn ?? ''),
+      scenario,
+      root,
+    });
+    if (!built) return;
+    const frame = (kind: 'region' | 'liver' | 'host') => {
+      const camera = cameraRef.current;
+      if (!camera) return;
+      if (kind === 'region') return viewFrom('anterior');
+      const at = homeFromBox(kind === 'host' ? built.hostBox : built.liverBox);
+      const dist = fitDistance(at.size.clone().max(new THREE.Vector3(0.1, 0.1, 0.1)), camera.fov, camera.aspect, kind === 'host' ? 1.7 : 1.3);
+      glideTo({ target: at.center, position: new THREE.Vector3(0, 0.09, 1).normalize().multiplyScalar(dist).add(at.center) });
+    };
+    const clock = scenarioClockRef.current;
+    clock.epoch = -1;
+    clock.dirty = true;
+    scenarioTickRef.current = (now) => {
+      const run = scenarioRunRef.current;
+      const c = scenarioClockRef.current;
+      const stage = run && run.stage >= 0 ? scenario.stages[run.stage] : null;
+      let pose = REST_POSE;
+      let moving = false;
+      if (stage && run) {
+        if (c.frameDue) {
+          c.frameDue = false;
+          frame(stage.frame);
+        }
+        if (!run.paused && c.last) c.elapsed += now - c.last;
+        const t = prefersReducedMotion() ? 1 : c.elapsed / (stage.seconds * 1000);
+        pose = poseAt(c.start, stage.keys, t);
+        moving = t < 1 && !run.paused;
+      }
+      c.last = now;
+      const fresh = c.epoch !== visualEpochRef.current;
+      if (fresh) {
+        built.snapshot();
+        c.epoch = visualEpochRef.current;
+      }
+      if (fresh || moving || c.dirty) {
+        c.dirty = false;
+        built.apply(pose, new Set(stage?.solid ?? []));
+        rigRef.current.contact = false;
+        rigRef.current.stale = true;
+      }
+      return moving;
+    };
+    rigRef.current.stale = true;
+    return () => {
+      scenarioTickRef.current = null;
+      built.dispose();
+      rigRef.current.stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenarioActive, scenario, partsVersion, explodeFactor, isLoadingModel, activeBundle, structureIndexById]);
+
+  // A new stage (or the same one again) starts from where the stages before it end.
+  useEffect(() => {
+    const c = scenarioClockRef.current;
+    if (!scenario || !scenarioRun) return;
+    c.dirty = true;
+    if (c.nonce === scenarioRun.nonce) return;
+    c.nonce = scenarioRun.nonce;
+    c.elapsed = 0;
+    c.last = 0;
+    c.start = stageStartPose(scenario, scenarioRun.stage);
+    c.frameDue = scenarioRun.stage >= 0;
+  }, [scenarioRun, scenario]);
+
+  // The scenario shows the body wall, organs and vessels of its region.
+  useEffect(() => {
+    if (!scenarioActive) return;
+    setLayerStates((prev) => {
+      const next = { ...prev };
+      for (const l of ['skin', 'superficial_fascia', 'deep_fascia', 'muscles', 'organs', 'vascular'] as AnatomicalLayerId[]) next[l] = { ...prev[l], visible: true, opacity: 1 };
+      return next;
+    });
+  }, [scenarioActive]);
+
+  const openScenario = (id: string) => {
+    const sc = SCENARIOS_BY_ID.get(id);
+    if (!sc) return;
+    setProcHighlight(null);
+    setActivePathwayId(null);
+    setCompareIds([]);
+    setIsolatedStructureId(null);
+    setSelectedStructureId(null);
+    if (isSimulated) setViewMode('dissection');
+    scenarioClockRef.current = { ...scenarioClockRef.current, nonce: -1, elapsed: 0, last: 0, start: REST_POSE, frameDue: false, dirty: true };
+    setScenarioRun({ id, stage: -1, paused: true, nonce: 0 });
+    if (regionId !== sc.region) {
+      pendingRegionFitRef.current = true;
+      setRegionId(sc.region);
+    }
+  };
 
   // Frame a newly chosen region once its structures are on screen.
   useEffect(() => {
@@ -1591,6 +1723,7 @@ export function HighResAnatomy3DViewer({
   };
 
   const handleResetView = () => {
+    setScenarioRun(null);
     setIsolatedStructureId(null);
     setActivePathwayId(null);
     setExplodeFactor(0);
@@ -2826,7 +2959,18 @@ export function HighResAnatomy3DViewer({
               />
             )}
 
-            {activeTab === 'procedures' && <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} request={procRequest} />}
+            {activeTab === 'procedures' &&
+              (scenario ? (
+                <ScenarioPanel
+                  key={scenario.id}
+                  isAr={isAr}
+                  scenario={scenario}
+                  onRun={(run) => setScenarioRun((prev) => (prev ? { ...prev, ...run } : prev))}
+                  onClose={() => setScenarioRun(null)}
+                />
+              ) : (
+                <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} request={procRequest} onOpenScenario={openScenario} />
+              ))}
 
             {/* تبويب الطبقات العشر */}
             {activeTab === 'layers' && (
