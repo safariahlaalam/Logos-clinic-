@@ -77,6 +77,7 @@ import {
   type ViewPreset,
 } from '@/lib/anatomy/cameraRig';
 import { AnatomyRenderer } from '@/lib/anatomy/anatomyRenderer';
+import { intersectMeshes, warmPicking } from '@/lib/anatomy/fastPicking';
 import { defaultQuality, QUALITY_TIERS, qualityTier, readQuality, saveQuality, type QualityChoice, type QualityId } from '@/lib/anatomy/renderQuality';
 import { applyTissueQuality } from '@/lib/anatomy/tissueMaterials';
 import { prefersReducedMotion } from '@/lib/ui/motion';
@@ -627,6 +628,7 @@ export function HighResAnatomy3DViewer({
         .then(() => {
           if (loadedSceneRef.current !== loaded) return;
           setPartsVersion((v) => v + 1);
+          warmPicking([...loaded.structureMeshes.values()].flat());
           const focusId = pendingFocusRef.current;
           if (focusId && loaded.structureMeshes.has(focusId)) {
             pendingFocusRef.current = null;
@@ -1038,7 +1040,11 @@ export function HighResAnatomy3DViewer({
     const pointer = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(visibleMeshList(), false);
+    // Picks always use the full-detail surfaces, even while the view is moving.
+    const meshes = visibleMeshList();
+    const hits = engineRef.current
+      ? engineRef.current.withFullDetail(() => intersectMeshes(raycaster, meshes))
+      : intersectMeshes(raycaster, meshes);
     // Surfaces removed by a cut cannot be touched.
     return hits.find((h) => !(materialPlanes(h.object) ?? []).some((p) => p.distanceToPoint(h.point) < 0)) ?? null;
   };
@@ -1670,8 +1676,8 @@ export function HighResAnatomy3DViewer({
                 <a href="https://github.com/LluisV/Z-Anatomy" target="_blank" rel="noopener noreferrer" className="underline">
                   Z-Anatomy
                 </a>{' '}
-                by Lluís Vinent Juanico and contributors, based on BodyParts3D © DBCLS (CC BY-SA 2.1 JP). Adapted (converted,
-                simplified, labels removed) and shared under{' '}
+                by Lluís Vinent Juanico and contributors, based on BodyParts3D © DBCLS (CC BY-SA 2.1 JP). Adapted (converted, lighter
+                copy added for moving views, labels removed) and shared under{' '}
                 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" className="underline">
                   CC BY-SA 4.0
                 </a>

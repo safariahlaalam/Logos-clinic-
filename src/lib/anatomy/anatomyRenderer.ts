@@ -47,6 +47,8 @@ export class AnatomyRenderer {
   private ratio: number;
   private size = { w: 1, h: 1 };
   private still = 0;
+  /** True while meshes show their lighter copies (see showMovingCopies). */
+  private lowDetail = false;
 
   constructor(
     private scene: THREE.Scene,
@@ -135,8 +137,47 @@ export class AnatomyRenderer {
     this.still = 0;
   }
 
+  /**
+   * Swaps every mesh that has a lighter copy (userData.lowGeometry) to it, or back
+   * to its full geometry. The copies share the full vertices, so a swap is cheap.
+   */
+  private showMovingCopies(low: boolean): void {
+    if (this.lowDetail === low) return;
+    this.lowDetail = low;
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const lowGeometry = mesh.userData?.lowGeometry as THREE.BufferGeometry | undefined;
+      if (!mesh.isMesh || !lowGeometry) return;
+      if (low && mesh.geometry !== lowGeometry) {
+        mesh.userData.fullGeometry = mesh.geometry;
+        mesh.geometry = lowGeometry;
+      } else if (!low && mesh.userData.fullGeometry) {
+        mesh.geometry = mesh.userData.fullGeometry as THREE.BufferGeometry;
+        delete mesh.userData.fullGeometry;
+      }
+    });
+    // A shadow drawn from the lighter copies is redrawn once the full ones are back.
+    if (!low && this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Runs fn with every mesh at full detail (for picking), then restores what was shown. */
+  withFullDetail<T>(fn: () => T): T {
+    const was = this.lowDetail;
+    this.showMovingCopies(false);
+    try {
+      return fn();
+    } finally {
+      if (was) {
+        const shadow = this.renderer.shadowMap.needsUpdate;
+        this.showMovingCopies(true);
+        this.renderer.shadowMap.needsUpdate = shadow;
+      }
+    }
+  }
+
   /** One quick frame while the view is moving. */
   drawMoving(frameMs: number): void {
+    this.showMovingCopies(true);
     const full = this.fullRatio();
     const next = movingPixelRatio(this.ratio, full, frameMs);
     if (Math.abs(next - this.ratio) > 0.05) {
@@ -149,6 +190,7 @@ export class AnatomyRenderer {
 
   /** Draws the resting picture, fading the contact shading in over a few frames. False once complete. */
   drawStill(contact: boolean, viewDistance: number): boolean {
+    this.showMovingCopies(false);
     const full = this.fullRatio();
     if (this.ratio !== full) {
       this.ratio = full;

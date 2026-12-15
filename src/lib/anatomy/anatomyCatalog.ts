@@ -163,7 +163,7 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
     requiresLegalReviewBeforeCommercialProd: true,
     sourceUrl: 'https://github.com/LluisV/Z-Anatomy',
     notes:
-      'Z-Anatomy by Lluís Vinent Juanico and contributors, based on BodyParts3D (DBCLS, CC BY-SA 2.1 JP). Converted to GLB, simplified and with label/helper objects removed; the converted models stay CC BY-SA 4.0.',
+      'Z-Anatomy by Lluís Vinent Juanico and contributors, based on BodyParts3D (DBCLS, CC BY-SA 2.1 JP). Converted to GLB at full detail with a lighter copy for moving views, and with label/helper objects removed; the converted models stay CC BY-SA 4.0.',
   },
   totalsegmentator: {
     sourceName: 'TotalSegmentator',
@@ -207,14 +207,14 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
     // Source in centimetres, Y up; measured from the converted files.
     frame: { center: [0, 87.1168, -1.0026], maxDim: 174.434, sourceUnitMm: 10 },
     parts: [
-      { id: 'skeletal', filePath: '/models/anatomy/zanatomy-skeletal.glb', layer: 'skeleton', sizeMb: 2.3 },
-      { id: 'muscular', filePath: '/models/anatomy/zanatomy-muscular.glb', layer: 'muscles', extraLayers: ['deep_fascia'], sizeMb: 7.0 },
-      { id: 'cardiovascular', filePath: '/models/anatomy/zanatomy-cardiovascular.glb', layer: 'vascular', sizeMb: 4.3 },
-      { id: 'nervous', filePath: '/models/anatomy/zanatomy-nervous.glb', layer: 'nervous', sizeMb: 5.1 },
-      { id: 'visceral', filePath: '/models/anatomy/zanatomy-visceral.glb', layer: 'organs', extraLayers: ['other'], sizeMb: 1.5 },
-      { id: 'lymphoid', filePath: '/models/anatomy/zanatomy-lymphoid.glb', layer: 'lymphatic', sizeMb: 0.5 },
-      { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 1.3 },
-      { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 0.9 },
+      { id: 'skeletal', filePath: '/models/anatomy/zanatomy-skeletal.glb', layer: 'skeleton', sizeMb: 5.7 },
+      { id: 'muscular', filePath: '/models/anatomy/zanatomy-muscular.glb', layer: 'muscles', extraLayers: ['deep_fascia'], sizeMb: 18.2 },
+      { id: 'cardiovascular', filePath: '/models/anatomy/zanatomy-cardiovascular.glb', layer: 'vascular', sizeMb: 11.5 },
+      { id: 'nervous', filePath: '/models/anatomy/zanatomy-nervous.glb', layer: 'nervous', sizeMb: 16.5 },
+      { id: 'visceral', filePath: '/models/anatomy/zanatomy-visceral.glb', layer: 'organs', extraLayers: ['other'], sizeMb: 4.7 },
+      { id: 'lymphoid', filePath: '/models/anatomy/zanatomy-lymphoid.glb', layer: 'lymphatic', sizeMb: 1.0 },
+      { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 3.2 },
+      { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 1.9 },
     ],
   },
 ];

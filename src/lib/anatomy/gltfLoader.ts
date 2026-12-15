@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   ANATOMICAL_STRUCTURES,
   ANATOMICAL_LAYERS,
@@ -13,7 +14,9 @@ import { longAxis, repairWinding } from './geometryRepair';
 import { createTissueMaterial, tissueOf, TISSUES } from './tissueMaterials';
 import type { QualityTier } from './renderQuality';
 
-const CACHE_NAME = 'logos-anatomy-glb-cache-v1';
+// v2: full-detail models with a lighter copy for moving views (same file names as v1).
+const CACHE_NAME = 'logos-anatomy-glb-cache-v2';
+const OLD_CACHE_NAMES = ['logos-anatomy-glb-cache-v1'];
 const MAX_IN_MEMORY_MODELS = 3; // حماية ذاكرة الجوال والحواسيب المتوسطة
 /** Scene units for the largest dimension of a model. */
 const SCENE_SIZE = 3.2;
@@ -47,6 +50,10 @@ function getLoader(): GLTFLoader {
     sharedDracoLoader.setDecoderPath('/draco/');
     sharedDracoLoader.setDecoderConfig({ type: 'wasm' });
     sharedGltfLoader.setDRACOLoader(sharedDracoLoader);
+    sharedGltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      for (const name of OLD_CACHE_NAMES) void window.caches.delete(name).catch(() => undefined);
+    }
   }
   return sharedGltfLoader;
 }
@@ -60,6 +67,8 @@ export function disposeObject3D(root: THREE.Object3D | null): void {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       mesh.geometry?.dispose();
+      (mesh.userData.lowGeometry as THREE.BufferGeometry | undefined)?.dispose();
+      (mesh.userData.fullGeometry as THREE.BufferGeometry | undefined)?.dispose();
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of materials) {
         if (!mat) continue;
@@ -140,6 +149,38 @@ export function withSectionShading(material: THREE.Material): void {
 }
 
 /**
+ * A part's lighter copy is stored as an extra primitive over the same vertices
+ * (extras.lodOf = the full primitive's number). It is taken out of the scene and
+ * kept on the full mesh as userData.lowGeometry, drawn only while the view moves.
+ */
+export function attachMovingCopies(root: THREE.Object3D): void {
+  const copies: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && typeof mesh.geometry.userData.lodOf === 'number') copies.push(mesh);
+  });
+  for (const copy of copies) {
+    const full = copy.parent?.children[copy.geometry.userData.lodOf as number] as THREE.Mesh | undefined;
+    copy.parent?.remove(copy);
+    if (full?.isMesh && typeof full.geometry.userData.lodOf !== 'number') full.userData.lowGeometry = copy.geometry;
+    else copy.geometry.dispose();
+  }
+}
+
+/** Flips the triangles of a mesh's lighter copy the same way. */
+function flipWinding(geometry: THREE.BufferGeometry): void {
+  const index = geometry.getIndex();
+  if (!index) return;
+  const arr = index.array;
+  for (let i = 0; i + 2 < arr.length; i += 3) {
+    const keep = arr[i + 1];
+    arr[i + 1] = arr[i + 2];
+    arr[i + 2] = keep;
+  }
+  index.needsUpdate = true;
+}
+
+/**
  * ربط كل شبكة مستقلة داخل ملف GLB بمعرّفها التشريحي وطبقاتها
  */
 function indexLoadedSceneMeshes(
@@ -150,7 +191,9 @@ function indexLoadedSceneMeshes(
 ): Map<string, THREE.Mesh[]> {
   const byMeshName = new Map(structures.map((s) => [s.meshName.toLowerCase(), s]));
   const byId = new Map(structures.map((s) => [s.id.toLowerCase(), s]));
+  attachMovingCopies(root);
   root.updateMatrixWorld(true);
+  const rootScale = root.getWorldScale(new THREE.Vector3()).x || 1;
 
   root.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
@@ -175,13 +218,17 @@ function indexLoadedSceneMeshes(
     const parentScale = mesh.parent ? mesh.parent.getWorldScale(new THREE.Vector3()).x || 1 : 1;
     mesh.userData.explodeOffset = dir.normalize().multiplyScalar(0.9 / parentScale);
     // Each structure gets its own material so highlighting one does not tint others.
-    repairWinding(mesh.geometry);
+    if (repairWinding(mesh.geometry) && mesh.userData.lowGeometry) flipWinding(mesh.userData.lowGeometry);
+    // Quantised vertices are stored in the part's own small units, scaled up by its
+    // node; the tissue pattern is sized from those units, so it is scaled to match.
+    const quantised = Boolean((mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined)?.normalized);
+    const unitScale = quantised ? mesh.getWorldScale(new THREE.Vector3()).x / rootScale : 1;
     const atlas = Array.isArray(mesh.material) ? null : mesh.material;
     const tissue = look && atlas ? tissueOf(atlas.name, String(mesh.userData.nameEn), String(layer)) : null;
     if (look && tissue) {
       mesh.material = createTissueMaterial({
         tissue,
-        cmPerUnit: look.cmPerUnit,
+        cmPerUnit: look.cmPerUnit * unitScale,
         fibre: TISSUES[tissue].pattern === 1 ? longAxis(mesh.geometry) : [0, 1, 0],
         tier: look.tier,
         light: look.light,

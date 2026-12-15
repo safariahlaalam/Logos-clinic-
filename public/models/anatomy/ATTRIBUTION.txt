@@ -7,8 +7,9 @@ Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0
 https://creativecommons.org/licenses/by-sa/4.0/
 
 Changes made for LOGOS Clinic: the FBX files (Resources/Models/FBX, PC-Version branch)
-were converted to glTF binary, simplified to about 75-95% of their triangles,
-compressed with Draco, split one file per body system, and label patches,
+were converted to glTF binary with every triangle kept, given a lighter copy of
+each part (about a fifth of the triangles) shown only while the view moves,
+compressed with meshopt, split one file per body system, and label patches,
 cross-section planes and muscle attachment overlays were left out. Structure names
 were taken from the original object names.
 
