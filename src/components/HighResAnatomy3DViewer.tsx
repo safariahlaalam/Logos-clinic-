@@ -35,6 +35,7 @@ import {
   ScanLine,
   Grid2x2,
   Sparkles,
+  ClipboardList,
 } from 'lucide-react';
 import {
   ANATOMICAL_LAYERS,
@@ -87,6 +88,8 @@ import { applyTissueQuality } from '@/lib/anatomy/tissueMaterials';
 import { prefersReducedMotion } from '@/lib/ui/motion';
 import { ClinicalImagingMprViewer, type LoadedScan } from '@/components/anatomy/ClinicalImagingMprViewer';
 import { ScanPlanesPanel } from '@/components/anatomy/ScanPlanesPanel';
+import ProceduresPanel from '@/components/studio/ProceduresPanel';
+import type { AnatomyRef } from '@/lib/studio/types';
 import {
   ANATOMY_REGIONS,
   largestStructures,
@@ -180,7 +183,7 @@ export function HighResAnatomy3DViewer({
   // The 3D view to return to when the patient's images are closed.
   const modelModeRef = useRef<AnatomyViewMode>('dissection');
   if (viewMode !== 'imaging') modelModeRef.current = viewMode;
-  const [activeTab, setActiveTab] = useState<'layers' | 'pathways' | 'annotations'>('layers');
+  const [activeTab, setActiveTab] = useState<'layers' | 'pathways' | 'annotations' | 'procedures'>('layers');
   const [regionId, setRegionId] = useState<AnatomyRegionId>('whole_body');
   const region = ANATOMY_REGIONS.find((r) => r.id === regionId) ?? ANATOMY_REGIONS[0];
   const activeBundle = useMemo(() => ANATOMY_ASSET_BUNDLES.find((b) => b.id === region.bundleId), [region.bundleId]);
@@ -291,12 +294,25 @@ export function HighResAnatomy3DViewer({
   const startedPartsRef = useRef<Set<string>>(new Set());
   const pendingFocusRef = useRef<string | null>(null);
   const framedAssetRef = useRef<string | null>(null);
+  /** A procedure structure to show once its model's index has loaded. */
+  const procFocusRef = useRef<AnatomyRef | null>(null);
+  /** The open procedure's anatomy, kept solid while the rest of the region fades. */
+  const [procHighlight, setProcHighlight] = useState<AnatomyRef[] | null>(null);
+  /** Frame these structures together instead of one, on the next focus. */
+  const procFrameRef = useRef<AnatomyRef[] | null>(null);
+  const frameIdsRef = useRef<Set<string> | null>(null);
   const isSplitBundle = Boolean(activeBundle?.parts?.length);
 
   const structureIndexById = useMemo(() => new Map(structureIndex.map((e) => [e.id, e])), [structureIndex]);
   const members = useMemo(() => regionMembers(region, structureIndex), [region, structureIndex]);
   const pathways = useMemo(() => resolvePathways(structureIndex), [structureIndex]);
   const activePathway = useMemo(() => pathways.find((p) => p.id === activePathwayId) || null, [pathways, activePathwayId]);
+  const procHighlightIds = useMemo(() => {
+    if (!procHighlight || !activeBundle) return null;
+    const names = new Set(procHighlight.filter((r) => r.bundleId === activeBundle.id).map((r) => r.name.toLowerCase()));
+    const ids = new Set(structureIndex.filter((e) => names.has(e.nameEn.toLowerCase())).map((e) => e.id));
+    return ids.size ? ids : null;
+  }, [procHighlight, activeBundle, structureIndex]);
 
   const selectedStructure = useMemo(() => {
     if (!selectedStructureId) return null;
@@ -631,6 +647,21 @@ export function HighResAnatomy3DViewer({
     });
   }, [region, members]);
 
+  // A structure picked in the procedure library, after its region's model is ready.
+  useEffect(() => {
+    const want = procFocusRef.current;
+    if (!want || activeBundle?.id !== want.bundleId || !structureIndex.length) return;
+    const name = want.name.toLowerCase();
+    // Right after a model switch the list can still be the previous model's: wait for the right one.
+    const entry = structureIndex.find((e) => e.nameEn.toLowerCase() === name);
+    if (!entry) return;
+    procFocusRef.current = null;
+    pendingRegionFitRef.current = false;
+    prepareProcFrame(entry.id);
+    goToStructure(entry.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [structureIndex, members, activeBundle]);
+
   // Split models: load each system the first time its layer is shown.
   useEffect(() => {
     const loaded = loadedSceneRef.current;
@@ -693,8 +724,13 @@ export function HighResAnatomy3DViewer({
 
     // What the region shows: its structures, a pathway being traced, or two being compared.
     let focus = members.focus;
+    let context: Set<string> | null = compareOnly ? null : members.context;
     if (compareOnly && compareIds.length) focus = new Set(compareIds);
     else if (focus && activePathway) focus = new Set([...focus, ...activePathway.orderedNodeIds]);
+    else if (procHighlightIds && !activePathway) {
+      context = new Set([...(focus ?? loaded.structureMeshes.keys()), ...members.context]);
+      focus = procHighlightIds;
+    }
 
     if (sceneRef.current) sceneRef.current.background = new THREE.Color(isSimulated ? '#000000' : '#050607');
     restoreAtlasMaterials(loaded.structureMeshes);
@@ -707,7 +743,8 @@ export function HighResAnatomy3DViewer({
       explodeFactor: isSimulated ? 0 : explodeFactor,
       clippingPlanes: activePlanes,
       regionFocus: focus,
-      regionContext: compareOnly ? null : members.context,
+      regionContext: context,
+      contextOpacity: focus === procHighlightIds && procHighlightIds ? 0.06 : undefined,
     });
     if (isSimulated) {
       let sliceDepth = 0.04;
@@ -744,10 +781,15 @@ export function HighResAnatomy3DViewer({
       framedAssetRef.current = loaded.assetId;
       const dir = new THREE.Vector3(0, 0.09, 1).normalize();
       glideTo({ target: rig.home.center.clone(), position: dir.multiplyScalar(fitIn(rig.home, camera, mountRef.current, rig.covered)).add(rig.home.center) }, true);
+      const focusId = pendingFocusRef.current;
+      if (focusId && loaded.structureMeshes.has(focusId)) {
+        pendingFocusRef.current = null;
+        requestAnimationFrame(() => focusOnStructure(focusId));
+      }
     }
     // Contact shading reads solid surfaces only: not cuts, simulated scans or see-through layers.
     rig.contact =
-      !isSimulated && !activePlanes.length && !activePathway && !(focus && members.context?.size && !compareOnly) &&
+      !isSimulated && !activePlanes.length && !activePathway && !(focus && context?.size) &&
       !Object.values(effectiveLayerStates).some((l) => l.visible && l.opacity < 0.99);
     rig.stale = true;
   }, [
@@ -768,6 +810,7 @@ export function HighResAnatomy3DViewer({
     region,
     compareOnly,
     compareIds,
+    procHighlightIds,
     ctPlane,
     ctPos,
     ctWindow,
@@ -923,11 +966,13 @@ export function HighResAnatomy3DViewer({
     if (!loaded || !camera || !controls) return;
 
     const box = new THREE.Box3();
-    loaded.structureMeshes.get(structureId)?.forEach((m) => box.expandByObject(m));
+    const group = frameIdsRef.current?.has(structureId) ? frameIdsRef.current : null;
+    frameIdsRef.current = null;
+    for (const id of group ?? [structureId]) loaded.structureMeshes.get(id)?.forEach((m) => box.expandByObject(m));
     if (box.isEmpty()) return;
     const at = homeFromBox(box);
     // Leave some of the surroundings in view, so it is clear where the structure sits.
-    const dist = fitDistance(at.size.clone().max(new THREE.Vector3(0.1, 0.1, 0.1)), camera.fov, camera.aspect, 1.8);
+    const dist = fitDistance(at.size.clone().max(new THREE.Vector3(0.1, 0.1, 0.1)), camera.fov, camera.aspect, group ? 1.2 : 1.8);
     const dir = camera.position.clone().sub(controls.target).normalize();
     glideTo({ target: at.center, position: dir.multiplyScalar(dist).add(at.center) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1051,6 +1096,36 @@ export function HighResAnatomy3DViewer({
       pendingFocusRef.current = id;
       setLayerStates((prev) => ({ ...prev, [entry.layer]: { ...prev[entry.layer], visible: true } }));
     }
+  };
+
+  /** Shows a procedure's structure, switching to the region that contains it. */
+  const prepareProcFrame = (focusId: string) => {
+    const refs = procFrameRef.current;
+    procFrameRef.current = null;
+    if (!refs) return;
+    const names = new Set(refs.map((r) => r.name.toLowerCase()));
+    frameIdsRef.current = new Set([focusId, ...structureIndex.filter((e) => names.has(e.nameEn.toLowerCase())).map((e) => e.id)]);
+  };
+
+  const showProcedureStructure = (ref: AnatomyRef, target: AnatomyRegionId, frameWith?: AnatomyRef[]) => {
+    procFrameRef.current = frameWith?.filter((r) => r.bundleId === ref.bundleId) ?? null;
+    setActivePathwayId(null);
+    setCompareIds([]);
+    setIsolatedStructureId(null);
+    if (target !== regionId) {
+      procFocusRef.current = ref;
+      setSelectedStructureId(null);
+      setRegionId(target);
+      return;
+    }
+    const name = ref.name.toLowerCase();
+    const entry = structureIndex.find((e) => e.nameEn.toLowerCase() === name);
+    if (!entry) {
+      procFocusRef.current = ref;
+      return;
+    }
+    prepareProcFrame(entry.id);
+    goToStructure(entry.id);
   };
 
   const pressRef = useRef<[number, number] | null>(null);
@@ -1370,6 +1445,7 @@ export function HighResAnatomy3DViewer({
             value={regionId}
             onChange={(e) => {
               setRegionId(e.target.value as AnatomyRegionId);
+              procFocusRef.current = null;
               setSelectedStructureId(null);
               setActivePathwayId(null);
               setCompareIds([]);
@@ -1472,6 +1548,7 @@ export function HighResAnatomy3DViewer({
                   { id: 'layers', Icon: Layers, ar: 'الطبقات', en: 'Layers' },
                   { id: 'pathways', Icon: GitBranch, ar: 'المسارات', en: 'Pathways' },
                   { id: 'annotations', Icon: MapPin, ar: 'الملاحظات', en: 'Notes' },
+                  { id: 'procedures', Icon: ClipboardList, ar: 'الإجراءات الجراحية', en: 'Procedures' },
                 ] as const
               ).map(({ id, Icon, ar, en }) => {
                 const on = !isImaging && panelOpen && activeTab === id;
@@ -2132,7 +2209,7 @@ export function HighResAnatomy3DViewer({
                 : `min-w-0 flex-col rounded-lg border border-studio-line bg-studio-panel p-3 xl:order-2 xl:max-h-[calc(100dvh-13rem)] xl:overflow-y-auto ${showPanel ? 'flex' : 'hidden'}`
             }
           >
-            <div className={`mb-3 grid-cols-3 gap-1 rounded-xl bg-studio-bg2 p-1 text-xs ${full ? 'grid' : 'hidden'}`}>
+            <div className={`mb-3 grid-cols-4 gap-1 rounded-xl bg-studio-bg2 p-1 text-xs ${full ? 'grid' : 'hidden'}`}>
               <button
                 type="button"
                 onClick={() => setActiveTab('layers')}
@@ -2163,7 +2240,19 @@ export function HighResAnatomy3DViewer({
                 <MapPin className="h-3.5 w-3.5" />
                 {isAr ? 'الملاحظات' : 'Notes'}
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('procedures')}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
+                  activeTab === 'procedures' ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute'
+                }`}
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                {isAr ? 'الإجراءات' : 'Procedures'}
+              </button>
             </div>
+
+            {activeTab === 'procedures' && <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} />}
 
             {/* تبويب الطبقات العشر */}
             {activeTab === 'layers' && (

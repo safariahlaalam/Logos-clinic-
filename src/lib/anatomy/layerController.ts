@@ -31,6 +31,8 @@ export function applyAnatomyVisualState(params: {
   regionFocus?: Set<string> | null;
   /** Shown faintly around the region. */
   regionContext?: Set<string> | null;
+  /** Opacity of the context structures. */
+  contextOpacity?: number;
 }): void {
   const {
     structureMeshes,
@@ -42,6 +44,7 @@ export function applyAnatomyVisualState(params: {
     clippingPlanes,
     regionFocus = null,
     regionContext = null,
+    contextOpacity = 0.22,
   } = params;
 
   const pathwaySet = activePathway
@@ -95,7 +98,7 @@ export function applyAnatomyVisualState(params: {
         mat.clippingPlanes = clippingPlanes;
         mat.clipShadows = true;
 
-        let targetOpacity = isContext ? Math.min(layerCfg.opacity, 0.22) : layerCfg.opacity;
+        let targetOpacity = isContext ? Math.min(layerCfg.opacity, contextOpacity) : layerCfg.opacity;
         if (pathwaySet && !isInPathway) {
           targetOpacity = Math.min(targetOpacity, 0.14);
         }
