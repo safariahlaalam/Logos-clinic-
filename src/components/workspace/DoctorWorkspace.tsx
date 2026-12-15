@@ -7,8 +7,8 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeftRight,
-  Pin,
-  PinOff,
+  ChevronsLeft,
+  ChevronsRight,
   Bell,
   BellRing,
   Boxes,
@@ -78,6 +78,7 @@ import { ClinicCalendar, type CalendarScope } from '@/components/calendar/Clinic
 import { bySeeOrder } from '@/lib/calendar/board';
 import { PersonalReminders } from '@/components/calendar/PersonalForms';
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings';
+import { InterfaceStyleSettings } from '@/components/settings/InterfaceStyleSettings';
 import { SURFACE_THEME_STORAGE_KEY } from '@/lib/theme/surfaceThemes';
 import { PatientTimelinePanel } from '@/components/clinical/PatientTimelinePanel';
 import { ageYears as patientAgeYears, latestVersion, normalizeVisitContent, parseVitals, patientVisits, significantChanges, VITAL_LABEL, type SignedVisit } from '@/lib/clinical/visits';
@@ -309,14 +310,20 @@ export function DoctorReceptionWorkspace() {
   const [calendarBoth, setCalendarBoth] = useState(false);
   const [panelStage, setPanelStage] = useState<ConsultationStageId>('hx');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
-  // Desktop sidebar: a slim icon rail that opens on hover, or pinned open.
+  // Desktop sidebar: a slim icon rail (names in hover cards), or pinned open with its toggle.
   const [railPinned, setRailPinned] = useState<boolean>(false);
   useEffect(() => {
-    try {
-      setRailPinned(localStorage.getItem('logos_sidebar_pinned') === '1');
-    } catch {
-      // storage unavailable: stay a rail
-    }
+    const read = () => {
+      try {
+        setRailPinned(localStorage.getItem('logos_sidebar_pinned') === '1');
+      } catch {
+        // storage unavailable: stay a rail
+      }
+    };
+    read();
+    // Choosing an interface style in Settings sets the menu too.
+    window.addEventListener('logos:theme-changed', read);
+    return () => window.removeEventListener('logos:theme-changed', read);
   }, []);
   const toggleRailPinned = () =>
     setRailPinned((p) => {
@@ -1084,7 +1091,7 @@ export function DoctorReceptionWorkspace() {
     <div className="flex h-full flex-col justify-between p-4">
       <div className="space-y-5 overflow-y-auto">
         {/* Brand Header */}
-        <div className="flex items-center justify-between gap-2">
+        <div data-rail-head className="flex items-center justify-between gap-2">
           <div data-rail-brand className="min-w-0">
           <LogosVisualIdentity
             size={38}
@@ -1101,12 +1108,13 @@ export function DoctorReceptionWorkspace() {
           <button
             type="button"
             onClick={toggleRailPinned}
-            data-rail="hide"
-            className="hidden rounded-full p-1.5 text-[var(--text-faint)] transition hover:text-[var(--text-strong)] lg:inline-flex"
-            aria-label={railPinned ? (isAr ? 'إلغاء تثبيت القائمة' : 'Unpin sidebar') : isAr ? 'تثبيت القائمة' : 'Pin sidebar'}
-            aria-pressed={railPinned}
+            className="hidden h-8 w-8 items-center justify-center rounded-full text-[var(--text-soft)] transition hover:bg-[var(--clinic-subtle)] hover:text-[var(--text-strong)] lg:inline-flex"
+            aria-label={railPinned ? (isAr ? 'تصغير القائمة' : 'Collapse the menu') : isAr ? 'توسيع القائمة' : 'Expand the menu'}
+            data-tip={railPinned ? (isAr ? 'تصغير القائمة' : 'Collapse the menu') : isAr ? 'توسيع القائمة' : 'Expand the menu'}
+            aria-expanded={railPinned}
           >
-            {railPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            {/* The arrows point the way the menu will move. */}
+            {railPinned === isAr ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
           </button>
           <button
             type="button"
@@ -1149,6 +1157,7 @@ export function DoctorReceptionWorkspace() {
               setMobileNavOpen(false);
             }}
             data-nav-row
+            data-tip-sub={isAr ? 'حالة العيادة اليوم على الساعة' : 'Today\'s clinic at a glance'}
             data-active={section === 'overview' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             data-testid="nav-overview"
@@ -1163,6 +1172,7 @@ export function DoctorReceptionWorkspace() {
               setMobileNavOpen(false);
             }}
             data-nav-row
+            data-tip-sub={roomMode === 'doctor' ? (isAr ? 'العمل مع المريض الحالي وزيارته' : 'Work with the current patient and visit') : isAr ? 'الطابور وتسجيل الوصول' : 'The queue and check-in'}
             data-active={section === 'workspace' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
           >
@@ -1189,6 +1199,7 @@ export function DoctorReceptionWorkspace() {
               }}
               data-testid="nav-my-calendar"
               data-nav-row
+              data-tip-sub={isAr ? 'مواعيدك وتذكيراتك الشخصية' : 'Your own schedule and reminders'}
             data-active={section === 'my_calendar' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1206,6 +1217,7 @@ export function DoctorReceptionWorkspace() {
               }}
               data-testid="nav-appointments-calendar"
               data-nav-row
+              data-tip-sub={isAr ? 'تقويم العيادة والحجوزات' : 'The clinic calendar and bookings'}
             data-active={section === 'appointments_calendar' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1224,6 +1236,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'نماذج ثلاثية الأبعاد للشرح للمريض' : '3D models to explain to patients'}
             data-active={section === 'anatomical_models' ? 'true' : 'false'}
             className="flex w-full items-center justify-between gap-2 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1247,6 +1260,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'النمو والمراحل والتطعيمات' : 'Growth, milestones and vaccines'}
             data-active={section === 'pediatrics' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1263,6 +1277,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'رسائل التذكير للمرضى' : 'Reminder messages to patients'}
             data-active={section === 'whatsapp_automation' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1279,6 +1294,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'الدفعات والإيصالات' : 'Payments and receipts'}
             data-active={section === 'billing' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1295,6 +1311,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'الأدوية والمستلزمات' : 'Medicines and supplies'}
             data-active={section === 'inventory' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1311,6 +1328,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'المرضى المستحقون للمتابعة' : 'Patients due for a follow-up'}
             data-active={section === 'recall' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1327,6 +1345,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'الدخل والمصاريف والأرباح' : 'Income, costs and profit'}
             data-active={section === 'financial_overview' || section === 'profit_insights' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1343,6 +1362,7 @@ export function DoctorReceptionWorkspace() {
                 setMobileNavOpen(false);
               }}
               data-nav-row
+              data-tip-sub={isAr ? 'إدخال بيانات من ملفات' : 'Bring in data from files'}
             data-active={section === 'import_legacy' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
             >
@@ -1358,6 +1378,7 @@ export function DoctorReceptionWorkspace() {
               setMobileNavOpen(false);
             }}
             data-nav-row
+            data-tip-sub={isAr ? 'الحساب والمظهر والصلاحيات' : 'Account, look and permissions'}
             data-active={section === 'settings' ? 'true' : 'false'}
             className="flex w-full items-center gap-2.5 min-h-[2.75rem] rounded-xl px-3 py-2.5 text-xs font-semibold"
           >
@@ -1476,7 +1497,7 @@ export function DoctorReceptionWorkspace() {
     >
       {canPersonalCalendar && <PersonalReminders isAr={isAr} />}
       {/* Desktop Left/Right Sidebar */}
-      <aside className={`no-print relative z-40 hidden shrink-0 lg:block ${railPinned ? 'w-[288px]' : 'is-rail w-[92px]'}`}>
+      <aside className={`logos-rail-aside no-print relative z-40 hidden shrink-0 lg:block ${railPinned ? 'w-[288px]' : 'is-rail w-[92px]'}`}>
         <div className="logos-sidebar glass-sidebar">{sidebarContent}</div>
       </aside>
 
@@ -1750,6 +1771,7 @@ export function DoctorReceptionWorkspace() {
           ) : section === 'settings' ? (
             <div className="mx-auto max-w-3xl space-y-4">
               <SubscriptionUsagePanel isAr={isAr} />
+              <InterfaceStyleSettings isAr={isAr} />
               <AppearanceSettings isAr={isAr} />
               <ClinicProfileSettings
                 isAr={isAr}

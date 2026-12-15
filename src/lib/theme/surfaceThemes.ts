@@ -4,6 +4,8 @@
 // only the accent. Pure functions; applying them to the page is done in
 // LogosSplashAndTheme.
 
+import { STYLE_SURFACES } from '@/lib/theme/interfaceStyles';
+
 export interface SurfaceTheme {
   id: string;
   nameAr: string;
@@ -133,4 +135,6 @@ export function themeVariables(t: SurfaceTheme): Record<string, string> {
 /** Every variable any theme may set, so switching back to the default clears them. */
 export const THEME_VARIABLE_NAMES = Object.keys(themeVariables(SURFACE_THEMES[0]));
 
-export const findSurfaceTheme = (id: string | null | undefined) => SURFACE_THEMES.find((t) => t.id === id);
+/** A colour theme from the picker, or the colours of an interface style. */
+export const findSurfaceTheme = (id: string | null | undefined) =>
+  SURFACE_THEMES.find((t) => t.id === id) ?? STYLE_SURFACES.find((t) => t.id === id);

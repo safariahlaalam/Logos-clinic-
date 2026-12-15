@@ -6,6 +6,7 @@ import {
   MEDICAL_THEME_PALETTE,
   MedicalThemeColorId,
 } from '@/types/logos';
+import { applyInterfaceStyle, INTERFACE_STYLE_STORAGE_KEY } from '@/lib/theme/interfaceStyles';
 import { findSurfaceTheme, seedDefaultTheme, SURFACE_THEME_STORAGE_KEY, THEME_VARIABLE_NAMES, themeVariables } from '@/lib/theme/surfaceThemes';
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -102,6 +103,7 @@ export function MedicalThemeSync() {
 
         const surface = localStorage.getItem(SURFACE_THEME_STORAGE_KEY);
         if (surface) applySurfaceTheme(surface);
+        applyInterfaceStyle(root, localStorage.getItem(INTERFACE_STYLE_STORAGE_KEY));
       } catch {
         // Ignore malformed local storage palette
       }

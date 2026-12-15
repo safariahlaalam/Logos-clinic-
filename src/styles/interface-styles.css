@@ -1,0 +1,221 @@
+/*
+ * Interface styles (Settings → Appearance), switched by html[data-ui-style]
+ * from src/lib/theme/interfaceStyles.ts. With no attribute the standard glass
+ * look applies unchanged. Colours come from the style's surface theme; this
+ * file sets surfaces, type, shape, motion and status colours.
+ *
+ * Also here, for every style: the shared hover card (HoverTips.tsx) and the
+ * icon response to hover.
+ */
+
+/* ------------------------------------------------------------ Hover card */
+
+.hover-tip {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  display: flex;
+  /* Its own width: placed at the screen edge, it must not shrink to fit. */
+  width: max-content;
+  max-width: 260px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--clinic-ink) 92%, var(--clinic-bg));
+  color: var(--clinic-bg);
+  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.55);
+  animation: hover-tip-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hover-tip[data-side='start'] {
+  translate: -100% -50%;
+  transform-origin: right center;
+}
+.hover-tip[data-side='end'] {
+  translate: 0 -50%;
+  transform-origin: left center;
+}
+.hover-tip[data-side='below'] {
+  translate: -50% 0;
+  transform-origin: top center;
+}
+.hover-tip__title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.hover-tip__sub {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  opacity: 0.78;
+}
+@keyframes hover-tip-in {
+  from { opacity: 0; scale: 0.94; }
+  to { opacity: 1; scale: 1; }
+}
+
+/* Icons answer the pointer: a quick springy grow, back on leave. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is([data-nav-row], .glass-btn, button[data-tip], [data-tip-sub]) svg {
+    transition:
+      transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity var(--dur-fade) var(--ease-out),
+      color var(--dur-fade) var(--ease-out);
+  }
+  :is([data-nav-row], .glass-btn, button[data-tip], [data-tip-sub]):hover svg {
+    transform: scale(1.18);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hover-tip {
+    animation: none;
+  }
+}
+
+/* Side menu: opening and closing slides the width smoothly. */
+.logos-rail-aside {
+  transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .logos-rail-aside {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------- Shared by the 4 styles */
+
+html[data-ui-style] {
+  /* Solid surfaces: no frosted glass, glow or grain, so text stays sharp. */
+  --blur-glass: 0px;
+  --blur-sheet: 0px;
+  --blur-crossfade: 0px;
+  --blur-dive: 0px;
+  --grain-opacity: 0;
+  --atmo-base: var(--clinic-bg);
+  --atmo-glow: transparent;
+  --atmo-glow-2: transparent;
+  --atmo-edge: transparent;
+  --accent-glow: transparent;
+  --glass-fill: var(--clinic-card);
+  --glass-fill-strong: var(--clinic-elevated);
+  --glass-fill-quiet: var(--clinic-subtle);
+  --glass-edge: var(--clinic-border);
+  --glass-sheen: color-mix(in oklab, var(--clinic-ink) 5%, transparent);
+  --glass-inner-glow: transparent;
+  --glass-shadow: 0 10px 28px -20px rgb(0 0 0 / 0.75);
+  --glass-shadow-primary: 0 16px 36px -22px rgb(0 0 0 / 0.85);
+  /* Quicker, calmer motion. */
+  --dur-rise: 280ms;
+  --dur-crossfade: 200ms;
+  --dur-stagger: 24ms;
+}
+html[data-ui-style] .glass-btn,
+html[data-ui-style] [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-ui-style] .glass-backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+html[data-ui-style] .rise-in {
+  animation-name: ui-rise;
+}
+@keyframes ui-rise {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+/* Heavier, clearer type. */
+html[data-ui-style] :is(h1, h2, h3) {
+  font-weight: 800;
+  letter-spacing: 0;
+}
+html[data-ui-style] .num-hero {
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------ 2. Operating theatre */
+
+html[data-ui-style='scrubs'] {
+  --radius-island: 20px;
+  --radius-inner: 14px;
+  --radius-control: 12px;
+  /* In the room is blue, so it never reads as the teal of done visits. */
+  --status-live: #6cb8f0;
+  --status-alert: #e8b04a;
+  --status-critical: #e5675f;
+}
+html[data-ui-style='scrubs'] :is(body, .num, .num-hero) {
+  font-family: var(--font-alexandria), var(--font-display), system-ui, sans-serif;
+}
+
+/* ---------------------------------------------------------- 3. Command rail */
+
+html[data-ui-style='command'] {
+  --radius-island: 10px;
+  --radius-inner: 8px;
+  --radius-control: 8px;
+  --radius-pill: 8px;
+  --gap-island: 10px;
+  --status-live: #5fc995;
+  --status-alert: #e2ad57;
+  --status-critical: #ec7a6b;
+}
+html[data-ui-style='command'] :is(body, .num, .num-hero) {
+  font-family: var(--font-arabic), var(--font-display), system-ui, sans-serif;
+}
+/* The active row: a quiet fill with an accent bar, not a bright pill. */
+html[data-ui-style='command'] .pill-nav__pill {
+  background: color-mix(in oklab, var(--clinic-ink) 9%, transparent) !important;
+  box-shadow: none !important;
+  border-inline-start: 3px solid var(--clinic-accent);
+}
+html[data-ui-style='command'] .pill-nav [data-nav-row][data-active='true'],
+html[data-ui-style='command'] .pill-nav [data-nav-row][data-active='true'] svg {
+  color: var(--clinic-ink);
+}
+
+/* -------------------------------------------------------- 5. Bedside monitor */
+
+html[data-ui-style='monitor'] {
+  --radius-island: 8px;
+  --radius-inner: 6px;
+  --radius-control: 6px;
+  --radius-pill: 6px;
+  /* The colours of a patient monitor, a step calmer than the device:
+     done is the green accent, in the room the SpO2 cyan. */
+  --status-live: #35a9d8;
+  --status-alert: #e0b43a;
+  --status-critical: #e5484d;
+  --status-free: #35a9d8;
+}
+html[data-ui-style='monitor'] :is(body, .num, .num-hero) {
+  font-family: var(--font-changa), var(--font-display), system-ui, sans-serif;
+}
+html[data-ui-style='monitor'] .num-hero {
+  letter-spacing: 0;
+}
+
+/* ----------------------------------------------------------- 10. Night shift */
+
+html[data-ui-style='night'] {
+  --radius-island: 14px;
+  --radius-inner: 10px;
+  --status-live: #8fcf98;
+  /* Waiting is gold, apart from the copper accent of done visits. */
+  --status-alert: #e9c46a;
+  --status-critical: #ef8a72;
+}
+html[data-ui-style='night'] :is(body, .num) {
+  font-family: var(--font-arabic), var(--font-display), system-ui, sans-serif;
+}
+html[data-ui-style='night'] :is(h1, h2, h3, .num-hero) {
+  font-family: var(--font-reem), var(--font-arabic), system-ui, sans-serif;
+  font-weight: 700;
+}
+
+/* In the slim rail the menu's header stacks, so its toggle stays in reach. */
+.is-rail:not(:has([data-nav-row]:focus-visible)) [data-rail-head] {
+  flex-direction: column;
+  gap: 10px;
+}

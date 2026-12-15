@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { Manrope, Readex_Pro } from 'next/font/google';
+import { Alexandria, Changa, Manrope, Readex_Pro, Reem_Kufi } from 'next/font/google';
 import './globals.css';
 import '@/styles/glass-tokens.css';
 import '@/styles/glass-ui.css';
 import '@/styles/calendar.css';
+import '@/styles/interface-styles.css';
+import { HoverTips } from '@/components/ui/HoverTips';
 import { motionCssText } from '@/lib/ui/motion';
 import { PressFeedback } from '@/components/ui/glass/PressFeedback';
 import { LicenseGate } from '@/components/LicenseGate';
@@ -26,6 +28,11 @@ const arabic = Readex_Pro({
   variable: '--font-arabic',
   display: 'swap',
 });
+
+// Typefaces of the interface styles (Settings → Appearance); bundled with the app, so they work offline.
+const styleAlexandria = Alexandria({ subsets: ['arabic', 'latin'], variable: '--font-alexandria', display: 'swap' });
+const styleChanga = Changa({ subsets: ['arabic', 'latin'], variable: '--font-changa', display: 'swap' });
+const styleReemKufi = Reem_Kufi({ subsets: ['arabic', 'latin'], variable: '--font-reem', display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'LOGOS Clinic | From logos software services',
@@ -54,7 +61,7 @@ export default function RootLayout({
     <html
       lang="ar"
       dir="rtl"
-      className={`${display.variable} ${arabic.variable}`}
+      className={`${display.variable} ${arabic.variable} ${styleAlexandria.variable} ${styleChanga.variable} ${styleReemKufi.variable}`}
       suppressHydrationWarning
     >
       <head>
@@ -63,6 +70,7 @@ export default function RootLayout({
       </head>
       <body className="antialiased selection:bg-[var(--clinic-accent)] selection:text-white">
         <PressFeedback />
+        <HoverTips />
         <PwaRegistrar />
         <MedicalThemeSync />
         <LogosSplashScreen language="ar" />

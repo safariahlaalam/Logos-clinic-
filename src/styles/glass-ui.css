@@ -86,8 +86,9 @@
   border-radius: var(--radius-island);
 }
 
-/* Icon rail: the desktop sidebar rests as a slim glass rail and slides open
-   over the content on hover or keyboard focus (pinned = always open). */
+/* Icon rail: the desktop sidebar rests as a slim rail; its toggle opens it
+   (pinned), and keyboard focus on a row opens it over the content. Hovering
+   an icon shows its name in a hover card (HoverTips) instead of opening. */
 .glass-sidebar {
   overflow: hidden;
   width: auto;
@@ -99,7 +100,7 @@
   width: 76px;
   transition-delay: 160ms;
 }
-.is-rail:is(:hover, :has(:focus-visible)) .glass-sidebar {
+.is-rail:has([data-nav-row]:focus-visible) .glass-sidebar {
   width: 272px;
   transition-delay: 90ms;
   box-shadow:
@@ -117,27 +118,27 @@
   max-width: 100%;
 }
 /* Collapsed rail: icons only. */
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-rail='hide'],
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-rail='label'] {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-rail='hide'],
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-rail='label'] {
   display: none;
 }
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-rail-brand] {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-rail-brand] {
   width: 40px;
 }
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-rail-grid] {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-rail-grid] {
   grid-template-columns: 1fr;
 }
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-nav-row] {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-nav-row] {
   color: transparent;
 }
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-nav-row] svg {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-nav-row] svg {
   color: var(--text-soft);
 }
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-nav-row][data-active='true'] svg {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-nav-row][data-active='true'] svg {
   color: #ffffff;
 }
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-nav-row] > span > span:not(:first-child),
-.is-rail:not(:hover, :has(:focus-visible)) .glass-sidebar [data-nav-row] > span[class*='rounded'] {
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-nav-row] > span > span:not(:first-child),
+.is-rail:not(:has([data-nav-row]:focus-visible)) .glass-sidebar [data-nav-row] > span[class*='rounded'] {
   opacity: 0;
 }
 /* Labels fade in as the rail opens. */
@@ -145,11 +146,11 @@
   from { opacity: 0; translate: -4px 0; }
   to { opacity: 1; translate: 0 0; }
 }
-.is-rail:is(:hover, :has(:focus-visible)) .glass-sidebar :is([data-rail='hide'], [data-rail='label']) {
+.is-rail:has([data-nav-row]:focus-visible) .glass-sidebar :is([data-rail='hide'], [data-rail='label']) {
   animation: rail-label-in var(--dur-crossfade) var(--ease-out) 120ms both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .is-rail:is(:hover, :has(:focus-visible)) .glass-sidebar :is([data-rail='hide'], [data-rail='label']) {
+  .is-rail:has([data-nav-row]:focus-visible) .glass-sidebar :is([data-rail='hide'], [data-rail='label']) {
     animation-name: glass-fade;
   }
 }
