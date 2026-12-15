@@ -170,7 +170,7 @@ the app today; "partial" means part of the requirement works; "missing" means no
 | Beating heart, flow, occlusion, ischaemia | partial (step 2) | Heart tab: illustrative beat (40–150 bpm), arterial flow glow in diastole and venous in systole, block any of the 6 arteries (it and its branches turn grey), usual territory on the AHA 17-segment map (Cerqueira 2002, PMID 11815441). No myocardial ischaemia model: the meshes have no wall segments, so territory is shown on the map, not tinted on the 3D heart |
 | Pathology / tumour models | partial (draft) | one illustrative lesion, placed by geometry inside the real segment 6 mesh, with an 8-stage animated anatomic segmentectomy (Tokyo 2020 terms); no tumour types, margins or invasion; instruments and retraction not shown; awaiting clinician review |
 | Staged procedure animations with instruments | partial (step 5) | Stage player for every procedure: play, pause, previous and next; each stage frames and highlights its modelled anatomy, times itself to the reading, and names the anatomy that is not in the models (cholecystectomy: cystic duct, cystic artery, common hepatic duct). No instrument models or instrument/tissue motion yet; stage content still a clinician-review draft |
-| Neural impulse simulation, nerve injury | missing | feasible on traced nerve meshes; territories (dermatomes) are not in the assets |
+| Neural impulse simulation, nerve injury | works (illustrative) | Pathways tab: stimulate any peripheral nerve; pulses run into all its distal branches and back along its own path to its roots, never down sibling nerves (tree traced from surface contact, kept to the nerve named in each branch). Injure any structure on the path: everything beyond it is listed as lost. Also arterial flow from the heart and venous return to it over all loaded vessels, with occlusion. Speed slowed for viewing; no fibres, muscles supplied or dermatomes; contact in the model can link structures that are not joined in life (e.g. hanging arm and trunk vessels) |
 | Paediatric anatomy | blocked | no validated age-specific models; scaling adult anatomy is not acceptable |
 
 ### 8.3 Clinical intelligence (parts 10–13, 15–18)
@@ -208,4 +208,4 @@ the app today; "partial" means part of the requirement works; "missing" means no
 4. Perioperative calculators with published formulas and references (ASA, RCRI, ARISCAT,
    STOP-Bang), joined to the existing calculator registry.
 5. Cholecystectomy stage animation once instrument illustrations exist.
-6. Tumour slice with an illustrative lesion (done, draft for review); neural simulation; case extraction.
+6. Tumour slice with an illustrative lesion (done, draft for review); neural and flow simulation (done); case extraction.

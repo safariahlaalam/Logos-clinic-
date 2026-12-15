@@ -99,6 +99,9 @@ import { REST_POSE, poseAt, stageStartPose, type ScenarioPose } from '@/lib/stud
 import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
 import { buildScenarioScene } from '@/lib/studio/scenarioScene';
 import ScenarioPanel from '@/components/studio/ScenarioPanel';
+import SignalPanel, { type SignalSettings, type SignalStats } from '@/components/studio/SignalPanel';
+import { buildSignalField, type SignalMode, type SignalPart } from '@/lib/anatomy/conduction';
+import { attachSignal, createSignalUniforms, setSignalValues, type SignalUniforms } from '@/lib/anatomy/signalShader';
 import type { AnatomicalPathway } from '@/lib/anatomy/anatomyCatalog';
 import {
   clampPan,
@@ -245,6 +248,16 @@ export function HighResAnatomy3DViewer({
     dirty: true,
     epoch: -1,
   });
+  // Nerve impulse or blood flow running over the atlas.
+  const [signalMode, setSignalMode] = useState<SignalMode>('nerve');
+  const [signal, setSignal] = useState<SignalSettings | null>(null);
+  const [signalStats, setSignalStats] = useState<SignalStats | null>(null);
+  const [signalBusy, setSignalBusy] = useState(false);
+  const signalTickRef = useRef<((now: number) => boolean) | null>(null);
+  const signalUniformsRef = useRef<SignalUniforms | null>(null);
+  const signalSpeedRef = useRef(1);
+  const signalFramedRef = useRef('');
+  signalSpeedRef.current = signal?.speed ?? 1;
   /** Counts runs of the visual state, so the scenario re-applies itself after each. */
   const visualEpochRef = useRef(0);
 
@@ -596,7 +609,8 @@ export function HighResAnatomy3DViewer({
 
       const heartMoving = heartTickRef.current ? heartTickRef.current(now) : false;
       const scenarioMoving = scenarioTickRef.current ? scenarioTickRef.current(now) : false;
-      const beating = heartMoving || scenarioMoving;
+      const signalMoving = signalTickRef.current ? signalTickRef.current(now) : false;
+      const beating = heartMoving || scenarioMoving || signalMoving;
       if (rig.moved) {
         rig.moved = false;
         rig.stale = true;
@@ -1080,6 +1094,128 @@ export function HighResAnatomy3DViewer({
       rigRef.current.stale = true;
     };
   }, [heartBeating, heartBlocked, regionId, partsVersion, explodeFactor, structureIndexById, selectedStructureId, isSimulated]);
+
+
+  // Nerve impulses and blood flow: traces the connected structures once, then moves pulses
+  // along them in the shader. Puts materials, colours and geometry back when it stops.
+  const signalKey = signal ? `${signal.mode}|${signal.stimulusId}|${signal.blockId}` : '';
+  useEffect(() => {
+    const loaded = loadedSceneRef.current;
+    if (!signal || !loaded || isSimulated || isLoadingModel) {
+      setSignalStats(null);
+      return;
+    }
+    let cancelled = false;
+    let undo: (() => void) | null = null;
+    setSignalBusy(true);
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const parts: SignalPart[] = [];
+      loaded.structureMeshes.forEach((meshes, id) => {
+        const e = structureIndexById.get(id);
+        if (!e) return;
+        for (const mesh of meshes) parts.push({ id, name: e.nameEn, system: e.system, mesh });
+      });
+      const mm = loaded.mmPerUnit ?? 10;
+      let heartPoint: THREE.Vector3 | null = null;
+      const lv = [...structureIndexById.values()].find((e) => e.nameEn === 'Left ventricle' && e.box);
+      if (lv?.box && loaded.content) heartPoint = loaded.content.localToWorld(new THREE.Vector3(lv.box[0], lv.box[1], lv.box[2]));
+      const field = buildSignalField(parts, { mode: signal.mode, stimulusId: signal.stimulusId, blockId: signal.blockId, heartPoint }, 3 / mm);
+      setSignalBusy(false);
+      if (!field || !field.reachedIds.size) {
+        setSignalStats({ reached: 0, cutOffIds: field ? [...field.cutOffIds] : [], empty: true });
+        return;
+      }
+      const colour = signal.mode === 'nerve' ? '#4ff3ff' : signal.mode === 'artery' ? '#ff3b3b' : '#3f8bff';
+      const uniforms = createSignalUniforms(colour);
+      const train = field.maxDistance / 5;
+      uniforms.uSigSpeed.value = field.maxDistance / 6;
+      uniforms.uSigSpacing.value = signal.mode === 'nerve' ? train : field.maxDistance / 6;
+      uniforms.uSigWidth.value = uniforms.uSigSpacing.value * 0.2;
+      uniforms.uSigMax.value = field.maxDistance;
+      uniforms.uSigDir.value = signal.mode === 'vein' ? -1 : 1;
+      // A pulse swells the surface by about 0.8 mm (1.2 mm for vessels), in the meshes' own units.
+      const first = field.values.keys().next().value as THREE.Mesh | undefined;
+      const worldPerLocal = first ? first.getWorldScale(new THREE.Vector3()).x || 1 : 1;
+      uniforms.uSigSwell.value = (signal.mode === 'nerve' ? 0.8 : 1.2) / mm / worldPerLocal;
+      signalUniformsRef.current = uniforms;
+      const undoers: Array<() => void> = [];
+      const patched = new Set<THREE.Material>();
+      field.values.forEach((values, mesh) => {
+        setSignalValues(mesh, values);
+        undoers.push(() => setSignalValues(mesh, null));
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if (patched.has(m)) continue;
+          patched.add(m);
+          undoers.push(attachSignal(m, uniforms));
+        }
+      });
+      // Cut-off structures turn grey, the injured or occluded one dark red.
+      const tint = (ids: Iterable<string>, colourTo: THREE.Color) => {
+        for (const id of ids)
+          for (const mesh of loaded.structureMeshes.get(id) ?? [])
+            for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshPhysicalMaterial[]) {
+              if (!m.color) continue;
+              const before = m.color.clone();
+              m.color.copy(colourTo);
+              undoers.push(() => m.color.copy(before));
+            }
+      };
+      // Reached structures darken so the pulses read clearly against them.
+      tint(field.reachedIds, new THREE.Color(signal.mode === 'nerve' ? '#26313d' : signal.mode === 'artery' ? '#3a1418' : '#141d3a'));
+      tint(field.cutOffIds, new THREE.Color('#4a5260'));
+      if (signal.blockId) tint([signal.blockId], new THREE.Color('#7a1020'));
+      // Time advances at the chosen speed, so changing it never makes the pulses jump.
+      let last = performance.now();
+      const still = prefersReducedMotion();
+      if (still) uniforms.uSigTime.value = 60;
+      signalTickRef.current = (now) => {
+        if (!still) uniforms.uSigTime.value += (Math.max(0, now - last) / 1000) * signalSpeedRef.current;
+        last = now;
+        return !still;
+      };
+      undo = () => {
+        signalTickRef.current = null;
+        signalUniformsRef.current = null;
+        for (let i = undoers.length - 1; i >= 0; i--) undoers[i]();
+      };
+      if (signalFramedRef.current !== signalKey) {
+        signalFramedRef.current = signalKey;
+        const camera = cameraRef.current;
+        const box = new THREE.Box3();
+        field.values.forEach((_, mesh) => box.expandByObject(mesh));
+        if (camera && !box.isEmpty()) {
+          const at = homeFromBox(box);
+          const dist = fitDistance(at.size.clone().max(new THREE.Vector3(0.1, 0.1, 0.1)), camera.fov, camera.aspect, 1.25);
+          glideTo({ target: at.center, position: new THREE.Vector3(0, 0.09, 1).normalize().multiplyScalar(dist).add(at.center) });
+        }
+      }
+      setSignalStats({ reached: field.reachedIds.size, cutOffIds: [...field.cutOffIds].sort((a, b) => (structureIndexById.get(a)?.nameEn ?? a).localeCompare(structureIndexById.get(b)?.nameEn ?? b)), empty: false });
+      rigRef.current.stale = true;
+    }, 30);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      setSignalBusy(false);
+      undo?.();
+      rigRef.current.stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signalKey, partsVersion, explodeFactor, isSimulated, isLoadingModel, structureIndexById, regionId]);
+
+  // Show the system the signal runs in.
+  useEffect(() => {
+    if (!signal) return;
+    const layer: AnatomicalLayerId = signal.mode === 'nerve' ? 'nervous' : 'vascular';
+    // The body wall would hide the signal: it fades, and the Layers tab can bring it back.
+    setLayerStates((prev) => {
+      const next = { ...prev, [layer]: { ...prev[layer], visible: true, opacity: 1 } };
+      for (const l of ['skin', 'superficial_fascia', 'deep_fascia', 'muscles'] as AnatomicalLayerId[])
+        if (prev[l]?.visible) next[l] = { ...prev[l], opacity: Math.min(prev[l].opacity, 0.15) };
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signal?.mode]);
 
   // Staged lesion scenario: builds its scene once the region's model is ready; the tick
   // moves the pose through the current stage and re-applies it after the visual state.
@@ -1724,6 +1860,7 @@ export function HighResAnatomy3DViewer({
 
   const handleResetView = () => {
     setScenarioRun(null);
+    setSignal(null);
     setIsolatedStructureId(null);
     setActivePathwayId(null);
     setExplodeFactor(0);
@@ -3079,6 +3216,18 @@ export function HighResAnatomy3DViewer({
             {/* تبويب مستكشف المسارات التشريحية */}
             {activeTab === 'pathways' && (
               <div className="flex-1 space-y-2.5 overflow-y-auto pr-1 text-xs">
+                <SignalPanel
+                  isAr={isAr}
+                  mode={signalMode}
+                  onMode={setSignalMode}
+                  signal={signal}
+                  stats={signalStats}
+                  busy={signalBusy}
+                  selected={(selectedStructureId && structureIndexById.get(selectedStructureId)) || null}
+                  nameOf={(id) => structureIndexById.get(id)?.nameEn ?? id}
+                  onChange={setSignal}
+                  onGoTo={goToStructure}
+                />
                 {pathways.length === 0 && (
                   <p className="text-[11px] text-studio-mute">{isAr ? 'لا توجد مسارات لهذا النموذج.' : 'No pathways for this model.'}</p>
                 )}
