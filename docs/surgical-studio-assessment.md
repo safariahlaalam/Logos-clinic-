@@ -181,8 +181,8 @@ the app today; "partial" means part of the requirement works; "missing" means no
 | AI tools that drive the 3D studio | works (step 3) | `anatomy_studio` agent in the existing orchestrator (doctor/admin, AI chatbot plan feature, audited): find structure, show/isolate/hide, region or organ model, layer, pathway, procedure, camera view, heart teaching view, reset. Tools check names against the real atlas and return view actions that the studio applies; no patient data, no record changes |
 | Medical RAG | partial | PubMed (esearch/esummary/efetch), ClinicalTrials.gov, OpenFDA; no MeSH expansion, reranking or citation check |
 | Case report extraction to anatomy | missing | |
-| Calculators | partial | 8 (BMI, BSA, eGFR CKD-EPI, HbA1c to eAG, paediatric dose, EDD/GA, CHA2DS2-VASc, dental anaesthetic) with audit records |
-| Perioperative workspace (ASA, RCRI, ARISCAT, STOP-Bang) | missing | |
+| Calculators | partial | 11 in the registry (BMI, BSA, eGFR CKD-EPI, HbA1c to eAG, paediatric dose, EDD/GA, CHA2DS2-VASc, dental anaesthetic, ASA, RCRI, ARISCAT) with audit records. The visit page no longer opens the calculator panel (its button went with the `page.tsx` rewrite in `6912d85`) |
+| Perioperative workspace (ASA, RCRI, ARISCAT, STOP-Bang) | partial (step 4) | ASA (2026 ASA statement), RCRI (Lee 1999) and ARISCAT (Canet 2010) in the calculator registry, opened from the studio's procedure library. STOP-Bang held: the questionnaire belongs to University Health Network, whose site asks users to request permission |
 | Exam room AI: autocomplete, scribe, copilot | partial | routes and copilot exist; per-field differential panel not checked in depth |
 | Voice dictation (Arabic, English) | works | browser speech recognition, editable before saving |
 | Audit logs | partial | AI actions, calculators and documents; not the studio |

@@ -866,7 +866,225 @@ export const MEDICAL_CALCULATORS_REGISTRY: ClinicalCalculatorDefinition[] = [
       };
     },
   },
+
+  {
+    id: 'asa_physical_status',
+    name: { ar: 'تصنيف الحالة الجسدية للجمعية الأمريكية لأطباء التخدير (ASA)', en: 'ASA Physical Status Classification' },
+    category: 'specialty',
+    subCategory: { ar: 'التقييم قبل الجراحة', en: 'Perioperative Assessment' },
+    specialties: ['general_surgery', 'orthopedics', 'urology', 'ent', 'obgyn', 'anesthesiology', 'perioperative'],
+    toolType: 'diagnostic_criteria',
+    population: { ar: 'المرضى المقبلون على التخدير', en: 'Patients scheduled for anaesthesia care' },
+    description: {
+      ar: 'يصف الأمراض المصاحبة قبل التخدير ويساعد في تواصل الفريق؛ يُستخدم مع عوامل أخرى (نوع الجراحة، الوهن، ضعف اللياقة) لتقدير الخطورة.',
+      en: 'Describes pre-anaesthesia comorbidity for communication; used with other factors (type of surgery, frailty, deconditioning) to estimate perioperative risk.',
+    },
+    formulaVersion: { ar: 'بيان ASA المعتمد 2025، المنشور 2026', en: 'ASA statement (approved 2025, published 2026)' },
+    references: [
+      'American Society of Anesthesiologists. Statement on ASA Physical Status Classification System. Anesthesiology Open. 2026;1(1):e0002. doi:10.1097/ao9.0000000000000002',
+    ],
+    clinicalSafetyNotes: {
+      ar: 'التصنيف قرار سريري؛ يحدده طبيب التخدير نهائياً يوم التخدير بعد تقييم المريض. ليس مقياس خطورة مستقلاً.',
+      en: 'A clinical decision: the final class is assigned by the anaesthesiologist on the day of anaesthesia care after evaluating the patient. Not a standalone risk score.',
+    },
+    status: 'ready',
+    inputs: [
+      {
+        key: 'asaClass',
+        label: { ar: 'الفئة', en: 'Class' },
+        type: 'select',
+        required: true,
+        defaultValue: '1',
+        options: [
+          { value: '1', label: { ar: 'ASA I — مريض سليم طبيعي', en: 'ASA I — A normal healthy patient' } },
+          { value: '2', label: { ar: 'ASA II — مريض بمرض جهازي خفيف', en: 'ASA II — A patient with mild systemic disease' } },
+          { value: '3', label: { ar: 'ASA III — مريض بمرض جهازي شديد', en: 'ASA III — A patient with severe systemic disease' } },
+          { value: '4', label: { ar: 'ASA IV — مرض جهازي شديد يهدد الحياة باستمرار', en: 'ASA IV — Severe systemic disease that is a constant threat to life' } },
+          { value: '5', label: { ar: 'ASA V — مريض مُحتضر لا يُتوقع بقاؤه دون العملية', en: 'ASA V — A moribund patient not expected to survive without the operation' } },
+          { value: '6', label: { ar: 'ASA VI — متوفى دماغياً تُستأصل أعضاؤه للتبرع', en: 'ASA VI — A declared brain-dead patient whose organs are being removed for donation' } },
+        ],
+      },
+      {
+        key: 'emergency',
+        label: { ar: 'جراحة طارئة (E): تأخير العلاج يزيد كثيراً تهديد الحياة أو جزء من الجسم', en: 'Emergency (E): delay would significantly increase the threat to life or body part' },
+        type: 'boolean',
+        defaultValue: false,
+      },
+    ],
+    calculate(raw) {
+      const cls = Math.round(safeNum(raw.asaClass, 0));
+      if (cls < 1 || cls > 6) return invalidResult('اختر فئة ASA.', 'Choose an ASA class.');
+      const roman = ['I', 'II', 'III', 'IV', 'V', 'VI'][cls - 1];
+      const emergency = safeBool(raw.emergency);
+      const defs: LocalizedText[] = [
+        { ar: 'مريض سليم طبيعي', en: 'A normal healthy patient' },
+        { ar: 'مريض بمرض جهازي خفيف', en: 'A patient with mild systemic disease' },
+        { ar: 'مريض بمرض جهازي شديد', en: 'A patient with severe systemic disease' },
+        { ar: 'مريض بمرض جهازي شديد يشكل تهديداً مستمراً للحياة', en: 'A patient with severe systemic disease that is a constant threat to life' },
+        { ar: 'مريض مُحتضر لا يُتوقع بقاؤه دون العملية', en: 'A moribund patient who is not expected to survive without the operation' },
+        { ar: 'مريض متوفى دماغياً تُستأصل أعضاؤه لغرض التبرع', en: 'A declared brain-dead patient whose organs are being removed for donor purposes' },
+      ];
+      const def = defs[cls - 1];
+      return {
+        valid: true,
+        primaryValue: 'ASA ' + roman + (emergency ? '-E' : ''),
+        interpretation: {
+          ar: def.ar + (emergency ? ' — جراحة طارئة' : ''),
+          en: def.en + (emergency ? ' — emergency surgery' : ''),
+        },
+        severity: cls <= 2 ? 'normal' : cls === 3 ? 'warning' : cls <= 5 ? 'danger' : 'info',
+        warnings: [],
+      };
+    },
+  },
+
+  {
+    id: 'rcri',
+    name: { ar: 'مؤشر الخطورة القلبية المعدّل (RCRI / Lee)', en: 'Revised Cardiac Risk Index (RCRI / Lee)' },
+    category: 'specialty',
+    subCategory: { ar: 'التقييم قبل الجراحة', en: 'Perioperative Assessment' },
+    specialties: ['general_surgery', 'orthopedics', 'urology', 'ent', 'obgyn', 'anesthesiology', 'cardiology', 'internal_medicine', 'perioperative'],
+    toolType: 'risk_score',
+    population: {
+      ar: 'مرضى بعمر 50 سنة فأكثر، مستقرون، لجراحة كبرى غير قلبية وغير طارئة',
+      en: 'Stable patients aged 50 or older having nonurgent major noncardiac surgery',
+    },
+    description: {
+      ar: 'ستة عوامل مستقلة تتنبأ بالمضاعفات القلبية الكبرى بعد الجراحة غير القلبية؛ نقطة لكل عامل.',
+      en: 'Six independent predictors of major cardiac complications after noncardiac surgery; one point each.',
+    },
+    formulaVersion: { ar: 'Lee وآخرون (1999)', en: 'Lee et al. (1999)' },
+    references: ['Lee TH et al. Circulation. 1999;100(10):1043-1049. PMID 10477528.'],
+    clinicalSafetyNotes: {
+      ar: 'النسب من مجموعة التحقق في الدراسة الأصلية (مستشفى واحد، 1999) وقد تختلف في مرضاك؛ يُستخدم مع الإرشادات الحالية والحكم السريري.',
+      en: 'Rates are from the original validation cohort (one hospital, 1999) and may differ in your population; use with current guidelines and clinical judgement.',
+    },
+    status: 'ready',
+    inputs: [
+      { key: 'highRiskSurgery', label: { ar: 'جراحة عالية الخطورة (داخل الصفاق، داخل الصدر، أو وعائية فوق الأربية)', en: 'High-risk surgery (intraperitoneal, intrathoracic or suprainguinal vascular)' }, type: 'boolean', defaultValue: false },
+      { key: 'ischemicHeart', label: { ar: 'تاريخ مرض قلبي إقفاري', en: 'History of ischaemic heart disease' }, type: 'boolean', defaultValue: false },
+      { key: 'chf', label: { ar: 'تاريخ قصور قلب احتقاني', en: 'History of congestive heart failure' }, type: 'boolean', defaultValue: false },
+      { key: 'cerebrovascular', label: { ar: 'تاريخ مرض وعائي دماغي', en: 'History of cerebrovascular disease' }, type: 'boolean', defaultValue: false },
+      { key: 'insulin', label: { ar: 'علاج بالإنسولين قبل الجراحة', en: 'Preoperative treatment with insulin' }, type: 'boolean', defaultValue: false },
+      { key: 'creatinine', label: { ar: 'كرياتينين المصل قبل الجراحة > 2.0 ملغ/دل (177 ميكرومول/ل)', en: 'Preoperative serum creatinine > 2.0 mg/dL (177 µmol/L)' }, type: 'boolean', defaultValue: false },
+    ],
+    calculate(raw) {
+      const keys = ['highRiskSurgery', 'ischemicHeart', 'chf', 'cerebrovascular', 'insulin', 'creatinine'];
+      const score = keys.filter((k) => safeBool(raw[k])).length;
+      const rate = score === 0 ? '0.4%' : score === 1 ? '0.9%' : score === 2 ? '7%' : '11%';
+      return {
+        valid: true,
+        primaryValue: score,
+        unit: '/ 6',
+        secondaryResults: [
+          {
+            label: { ar: 'مضاعفات قلبية كبرى في مجموعة التحقق', en: 'Major cardiac complications, validation cohort' },
+            value: rate,
+          },
+        ],
+        interpretation: {
+          ar: score >= 3 ? 'خطورة قلبية مرتفعة (3 عوامل أو أكثر)' : score === 2 ? 'خطورة قلبية متوسطة' : 'خطورة قلبية منخفضة',
+          en: score >= 3 ? 'Elevated cardiac risk (3 or more factors)' : score === 2 ? 'Intermediate cardiac risk' : 'Low cardiac risk',
+        },
+        severity: score >= 3 ? 'danger' : score === 2 ? 'warning' : 'normal',
+        warnings: [],
+      };
+    },
+  },
+
+  {
+    id: 'ariscat',
+    name: { ar: 'مقياس ARISCAT لمضاعفات الرئة بعد الجراحة', en: 'ARISCAT Postoperative Pulmonary Complications Score' },
+    category: 'specialty',
+    subCategory: { ar: 'التقييم قبل الجراحة', en: 'Perioperative Assessment' },
+    specialties: ['general_surgery', 'orthopedics', 'urology', 'ent', 'obgyn', 'anesthesiology', 'pulmonology', 'perioperative'],
+    toolType: 'risk_score',
+    population: {
+      ar: 'بالغون لجراحة بتخدير عام أو عصبي محوري أو موضعي ناحي',
+      en: 'Adults having surgery under general, neuraxial or regional anaesthesia',
+    },
+    description: {
+      ar: 'سبعة عوامل موضوعية تقدّر خطر المضاعفات الرئوية بعد الجراحة (عدوى، فشل تنفسي، تشنج قصبي، انخماص، انصباب، استرواح، استنشاق).',
+      en: 'Seven objective factors estimating the risk of postoperative pulmonary complications (infection, respiratory failure, bronchospasm, atelectasis, effusion, pneumothorax, aspiration).',
+    },
+    formulaVersion: { ar: 'Canet وآخرون (2010)', en: 'Canet et al. (2010)' },
+    references: ['Canet J et al. Anesthesiology. 2010;113(6):1338-1350. PMID 21045639.'],
+    clinicalSafetyNotes: {
+      ar: 'يقيّم الخطر الرئوي فقط وليس تقييماً شاملاً قبل الجراحة. SpO2 يُقاس بهواء الغرفة والمريض مستلقٍ.',
+      en: 'Addresses pulmonary risk only; not a complete preoperative assessment. SpO2 is measured on room air, supine.',
+    },
+    status: 'ready',
+    inputs: [
+      { key: 'age', label: { ar: 'العمر', en: 'Age' }, type: 'number', unit: 'yr', min: 18, max: 120, required: true, patientFieldMap: 'age' },
+      {
+        key: 'spo2',
+        label: { ar: 'SpO2 قبل الجراحة (هواء الغرفة)', en: 'Preoperative SpO2 (room air)' },
+        type: 'select',
+        defaultValue: 'ge96',
+        options: [
+          { value: 'ge96', label: { ar: '96% فأكثر (0)', en: '≥ 96% (0)' } },
+          { value: '91to95', label: { ar: '91–95% (+8)', en: '91–95% (+8)' } },
+          { value: 'le90', label: { ar: '90% أو أقل (+24)', en: '≤ 90% (+24)' } },
+        ],
+      },
+      { key: 'respInfection', label: { ar: 'عدوى تنفسية خلال الشهر السابق (+17)', en: 'Respiratory infection in the last month (+17)' }, type: 'boolean', defaultValue: false },
+      { key: 'anemia', label: { ar: 'فقر دم قبل الجراحة: Hb ≤ 10 غ/دل (+11)', en: 'Preoperative anaemia: Hb ≤ 10 g/dL (+11)' }, type: 'boolean', defaultValue: false },
+      {
+        key: 'incision',
+        label: { ar: 'موضع الشق الجراحي', en: 'Surgical incision' },
+        type: 'select',
+        defaultValue: 'peripheral',
+        options: [
+          { value: 'peripheral', label: { ar: 'طرفي (0)', en: 'Peripheral (0)' } },
+          { value: 'upperAbdominal', label: { ar: 'أعلى البطن (+15)', en: 'Upper abdominal (+15)' } },
+          { value: 'intrathoracic', label: { ar: 'داخل الصدر (+24)', en: 'Intrathoracic (+24)' } },
+        ],
+      },
+      {
+        key: 'duration',
+        label: { ar: 'مدة الجراحة', en: 'Duration of surgery' },
+        type: 'select',
+        defaultValue: 'le2',
+        options: [
+          { value: 'le2', label: { ar: 'ساعتان أو أقل (0)', en: '≤ 2 h (0)' } },
+          { value: '2to3', label: { ar: 'أكثر من 2 حتى 3 ساعات (+16)', en: '> 2 to 3 h (+16)' } },
+          { value: 'gt3', label: { ar: 'أكثر من 3 ساعات (+23)', en: '> 3 h (+23)' } },
+        ],
+      },
+      { key: 'emergency', label: { ar: 'إجراء طارئ (+8)', en: 'Emergency procedure (+8)' }, type: 'boolean', defaultValue: false },
+    ],
+    calculate(raw) {
+      const check = validateRanges(this.inputs, raw);
+      if (!check.ok) return { ...invalidResult(check.warnings[0].ar, check.warnings[0].en), warnings: check.warnings };
+      const age = safeNum(raw.age);
+      let score = age > 80 ? 16 : age > 50 ? 3 : 0;
+      const spo2 = String(raw.spo2 ?? 'ge96');
+      score += spo2 === 'le90' ? 24 : spo2 === '91to95' ? 8 : 0;
+      if (safeBool(raw.respInfection)) score += 17;
+      if (safeBool(raw.anemia)) score += 11;
+      const incision = String(raw.incision ?? 'peripheral');
+      score += incision === 'intrathoracic' ? 24 : incision === 'upperAbdominal' ? 15 : 0;
+      const duration = String(raw.duration ?? 'le2');
+      score += duration === 'gt3' ? 23 : duration === '2to3' ? 16 : 0;
+      if (safeBool(raw.emergency)) score += 8;
+      const band = score >= 45 ? 'high' : score >= 26 ? 'intermediate' : 'low';
+      return {
+        valid: true,
+        primaryValue: score,
+        unit: '/ 123',
+        interpretation: {
+          ar: band === 'high' ? 'خطورة مرتفعة (45 فأكثر)' : band === 'intermediate' ? 'خطورة متوسطة (26–44)' : 'خطورة منخفضة (أقل من 26)',
+          en: band === 'high' ? 'High risk (≥ 45)' : band === 'intermediate' ? 'Intermediate risk (26–44)' : 'Low risk (< 26)',
+        },
+        severity: band === 'high' ? 'danger' : band === 'intermediate' ? 'warning' : 'normal',
+        warnings: [],
+      };
+    },
+  },
 ];
+
+/** Perioperative scores shown together in the Surgical Studio. */
+export const PERIOPERATIVE_CALCULATOR_IDS = ['asa_physical_status', 'rcri', 'ariscat'] as const;
 
 export function getCalculatorById(id: string): ClinicalCalculatorDefinition | undefined {
   return MEDICAL_CALCULATORS_REGISTRY.find((c) => c.id === id);

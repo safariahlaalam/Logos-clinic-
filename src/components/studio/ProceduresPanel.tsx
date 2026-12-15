@@ -4,13 +4,16 @@
 // procedure's draft content and, honestly, which of its parts exist in the app.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Box, ChevronDown, CircleSlash, Eye, EyeOff, ExternalLink, ShieldAlert } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, BookOpen, Box, Calculator, ChevronDown, CircleSlash, Eye, EyeOff, ExternalLink, ShieldAlert } from 'lucide-react';
 import { ANATOMY_ASSET_BUNDLES } from '@/lib/anatomy/anatomyCatalog';
 import { ANATOMY_REGIONS, ZANATOMY_BUNDLE_ID, regionMembers, type AnatomyRegionId } from '@/lib/anatomy/regions';
 import { parseStructureIndex, type StructureIndexEntry } from '@/lib/anatomy/structureIndex';
 import { PROCEDURES, PROCEDURES_BY_ID, SPECIALTIES } from '@/lib/studio/procedures';
 import { bundlesNeeded, resolveProcedure, type ResolvedAnatomy } from '@/lib/studio/resolve';
 import type { AnatomyRef, AnatomyRole, Bilingual, ProcedureRecord } from '@/lib/studio/types';
+import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorCard';
+import { PERIOPERATIVE_CALCULATOR_IDS } from '@/lib/clinical-calculators';
 
 const indexCache = new Map<string, Promise<StructureIndexEntry[]>>();
 
@@ -76,18 +79,59 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
   }, [request]);
   const procedure = procId ? PROCEDURES_BY_ID.get(procId) ?? null : null;
   const t = (b: Bilingual) => (isAr ? b.ar : b.en);
+  const [riskOpen, setRiskOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The scores open above the page, or above the studio while it fills the screen (the only layer shown then).
+  const [riskHost, setRiskHost] = useState<Element | null>(null);
+  useEffect(() => {
+    if (!riskOpen) return;
+    const pick = () => {
+      let host: Element | null = null;
+      try {
+        host = listRef.current?.closest(':fullscreen, :popover-open') ?? null;
+      } catch {
+        host = document.fullscreenElement;
+      }
+      setRiskHost(host ?? document.body);
+    };
+    pick();
+    document.addEventListener('fullscreenchange', pick);
+    return () => document.removeEventListener('fullscreenchange', pick);
+  }, [riskOpen]);
+  const riskModal = (
+    <ClinicalCalculatorsModal
+      isOpen={riskOpen}
+      onClose={() => setRiskOpen(false)}
+      specialtyId="perioperative"
+      calculatorIds={PERIOPERATIVE_CALCULATOR_IDS}
+      lang={isAr ? 'ar' : 'en'}
+    />
+  );
+  const riskScores = riskOpen && riskHost ? createPortal(riskModal, riskHost) : null;
 
   if (!procedure) {
     const groups = (Object.keys(SPECIALTIES) as Array<keyof typeof SPECIALTIES>)
       .map((s) => ({ s, items: PROCEDURES.filter((p) => p.specialty === s) }))
       .filter((g) => g.items.length);
     return (
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto text-xs" data-testid="studio-procedures">
+      <div ref={listRef} className="flex flex-1 flex-col gap-3 overflow-y-auto text-xs" data-testid="studio-procedures">
         <p className="text-[11px] leading-relaxed text-studio-mute">
           {isAr
             ? 'مكتبة الإجراءات الجراحية. المحتوى مسودة لم يراجعها طبيب بعد، وللتعليم والشرح فقط.'
             : 'Surgical procedure library. The content is a draft, not yet reviewed by a clinician, for teaching and explanation only.'}
         </p>
+        <button
+          type="button"
+          data-testid="perioperative-risk-open"
+          onClick={() => setRiskOpen(true)}
+          className="flex w-full items-center gap-2 rounded-md border border-studio-line bg-studio-bg2 px-2.5 py-2 text-start text-studio-ink transition hover:border-studio-accent/60"
+        >
+          <Calculator className="h-3.5 w-3.5 shrink-0 text-studio-accent" />
+          <span className="flex-1">
+            <span className="block font-semibold">{isAr ? 'تقييم الخطورة قبل الجراحة' : 'Perioperative risk scores'}</span>
+            <span className="block text-[11px] text-studio-mute">ASA, RCRI, ARISCAT</span>
+          </span>
+        </button>
         {groups.map(({ s, items }) => (
           <section key={s} aria-label={t(SPECIALTIES[s])}>
             <h3 className="mb-1 text-[11px] font-semibold text-studio-mute">{t(SPECIALTIES[s])}</h3>
@@ -108,6 +152,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
             </ul>
           </section>
         ))}
+        {riskScores}
       </div>
     );
   }

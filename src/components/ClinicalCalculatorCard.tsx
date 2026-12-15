@@ -15,6 +15,7 @@ import {
   ClinicalCalculatorDefinition,
   PatientClinicalContext,
   autoPopulateCalculatorInputs,
+  getCalculatorById,
   getCalculatorsBySpecialty,
   runClinicalCalculator,
 } from '@/lib/clinical-calculators';
@@ -24,6 +25,8 @@ interface ClinicalCalculatorsModalProps {
   isOpen: boolean;
   onClose: () => void;
   specialtyId: SpecialtyId;
+  /** Limits the panel to these calculators, in this order. */
+  calculatorIds?: readonly string[];
   lang: UiLanguage;
   patientContext?: PatientClinicalContext;
   onInsertResultToNote?: (formattedSummary: string) => void;
@@ -33,13 +36,19 @@ export default function ClinicalCalculatorsModal({
   isOpen,
   onClose,
   specialtyId,
+  calculatorIds,
   lang,
   patientContext,
   onInsertResultToNote,
 }: ClinicalCalculatorsModalProps) {
   const calculators = useMemo(
-    () => getCalculatorsBySpecialty(specialtyId),
-    [specialtyId]
+    () =>
+      calculatorIds
+        ? calculatorIds
+            .map((id) => getCalculatorById(id))
+            .filter((c): c is ClinicalCalculatorDefinition => Boolean(c))
+        : getCalculatorsBySpecialty(specialtyId),
+    [specialtyId, calculatorIds]
   );
 
   const [selectedId, setSelectedId] = useState<string>(
