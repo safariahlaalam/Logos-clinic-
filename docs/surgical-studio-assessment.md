@@ -104,6 +104,9 @@ written but not run, per project rules.
 7. Professional mode: relationship panel, approach comparison, checkpoints.
 8. AI tools for the viewer in the existing orchestrator; PubMed through existing RAG.
 9. OPCS-4 / ICD-10-PCS import for the full catalogue; OECD frequency data.
+   Done for ICD-10-PCS 2027: 79,256 codes searchable in the procedure library, 22,289 of them
+   linked by exact name to an atlas structure (`scripts/terminology/pcs-catalogue.mjs`).
+   Catalogue only: codes and titles, no staged steps. OPCS-4 and frequency data still open.
 10. Patient-specific planning: stays separate, research only.
 
 Each phase ends with type check, full tests, production build and a browser check.

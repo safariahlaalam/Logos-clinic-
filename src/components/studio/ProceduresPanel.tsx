@@ -16,6 +16,7 @@ import type { AnatomyRef, AnatomyRole, Bilingual, ProcedureRecord } from '@/lib/
 import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorCard';
 import { PERIOPERATIVE_CALCULATOR_IDS } from '@/lib/clinical-calculators';
 import { SCENARIOS } from '@/lib/studio/scenarios/liverLesion';
+import PcsCataloguePanel from '@/components/studio/PcsCataloguePanel';
 
 const indexCache = new Map<string, Promise<StructureIndexEntry[]>>();
 
@@ -113,6 +114,19 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
   );
   const riskScores = riskOpen && riskHost ? createPortal(riskModal, riskHost) : null;
 
+  /** A catalogue code's body part: frame that atlas structure on its own. */
+  const showCatalogueAnatomy = (name: string) => {
+    loadIndex(ZANATOMY_BUNDLE_ID).then((entries) => {
+      const ref: AnatomyRef = { bundleId: ZANATOMY_BUNDLE_ID, name, role: 'target' };
+      const ids = entries.filter((e) => e.nameEn === name).map((e) => e.id);
+      if (!ids.length) return;
+      const target = regionForStructure(ref, ids, entries, [regionId, ...ANATOMY_REGIONS.filter((r) => !r.group && r.rules).map((r) => r.id)]);
+      if (!target) return;
+      onHighlight([ref]);
+      onShowStructure(ref, target, [ref]);
+    });
+  };
+
   if (!procedure) {
     const groups = (Object.keys(SPECIALTIES) as Array<keyof typeof SPECIALTIES>)
       .map((s) => ({ s, items: PROCEDURES.filter((p) => p.specialty === s) }))
@@ -176,6 +190,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
             </ul>
           </section>
         )}
+        <PcsCataloguePanel isAr={isAr} onShow={showCatalogueAnatomy} />
         {riskScores}
       </div>
     );
