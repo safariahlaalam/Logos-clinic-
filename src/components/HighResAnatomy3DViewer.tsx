@@ -36,6 +36,9 @@ import {
   Grid2x2,
   Sparkles,
   ClipboardList,
+  Undo2,
+  Redo2,
+  ChevronDown,
 } from 'lucide-react';
 import {
   ANATOMICAL_LAYERS,
@@ -69,6 +72,26 @@ import {
   type LayerStateMap,
 } from '@/lib/anatomy/layerController';
 import {
+  emptyHiddenHistory,
+  hideStructures,
+  redoHidden,
+  restoreAllStructures,
+  showStructures,
+  structureTree,
+  undoHidden,
+  angleDeg,
+  clipPlaneFromSpec,
+  loadWorkspaces,
+  newClipPlane,
+  setHiddenStructures,
+  storeWorkspaces,
+  type ClipPlaneSpec,
+  type SavedWorkspace,
+  type WorkspaceState,
+} from '@/lib/anatomy/workspaceTools';
+import { ClippingPanel } from '@/components/anatomy/ClippingPanel';
+import { WorkspacesMenu } from '@/components/anatomy/WorkspacesMenu';
+import {
   clampPan,
   depthRange,
   fitDistance,
@@ -89,6 +112,7 @@ import { prefersReducedMotion } from '@/lib/ui/motion';
 import { ClinicalImagingMprViewer, type LoadedScan } from '@/components/anatomy/ClinicalImagingMprViewer';
 import { ScanPlanesPanel } from '@/components/anatomy/ScanPlanesPanel';
 import ProceduresPanel from '@/components/studio/ProceduresPanel';
+import { StructureTree } from '@/components/anatomy/StructureTree';
 import type { AnatomyRef } from '@/lib/studio/types';
 import {
   ANATOMY_REGIONS,
@@ -195,12 +219,17 @@ export function HighResAnatomy3DViewer({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStructureId, setSelectedStructureId] = useState<string | null>(null);
   const [isolatedStructureId, setIsolatedStructureId] = useState<string | null>(null);
+  /** Structures removed from the scene by the user, with undo/redo; the model files never change. */
+  const [hiddenHist, setHiddenHist] = useState(emptyHiddenHistory);
+  const hiddenSet = useMemo(() => new Set(hiddenHist.present), [hiddenHist.present]);
   const [activePathwayId, setActivePathwayId] = useState<string | null>(null);
   const [explodeFactor, setExplodeFactor] = useState(0);
   const [clipEnabled, setClipEnabled] = useState(false);
-  const [clipAxial, setClipAxial] = useState(2.2);
-  const [clipSagittal, setClipSagittal] = useState(2.2);
-  const [clipCoronal, setClipCoronal] = useState(2.2);
+  // Cutting planes: start as the three body planes, nothing cut.
+  const [clipPlanes, setClipPlanes] = useState<ClipPlaneSpec[]>(defaultClipPlanes);
+  const [clipOutlines, setClipOutlines] = useState(false);
+  const clipBoundsRef = useRef<{ key: string; box: THREE.Box3 | null } | null>(null);
+  const clipOutlineRef = useRef<THREE.Group | null>(null);
   // Simulated CT: plane, slice position (0..1 across the shown anatomy) and window.
   const [ctPlane, setCtPlane] = useState<CtPlane>('axial');
   const [ctPos, setCtPos] = useState(0.5);
@@ -223,6 +252,8 @@ export function HighResAnatomy3DViewer({
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<THREE.Vector3[]>([]);
   const [measuredMm, setMeasuredMm] = useState<number | null>(null);
+  const [measureKind, setMeasureKind] = useState<'distance' | 'angle'>('distance');
+  const [measuredAngle, setMeasuredAngle] = useState<number | null>(null);
 
   // أداة الملاحظات السريرية
   const [annotationMode, setAnnotationMode] = useState(false);
@@ -277,11 +308,6 @@ export function HighResAnatomy3DViewer({
   const controlsRef = useRef<OrbitControls | null>(null);
   const loadedSceneRef = useRef<LoadedAnatomyScene | null>(null);
   const markersGroupRef = useRef<THREE.Group | null>(null);
-  const clipPlanesRef = useRef<THREE.Plane[]>([
-    new THREE.Plane(new THREE.Vector3(0, -1, 0), 2.2),
-    new THREE.Plane(new THREE.Vector3(-1, 0, 0), 2.2),
-    new THREE.Plane(new THREE.Vector3(0, 0, -1), 2.2),
-  ]);
   const slicePlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
 
 
@@ -300,12 +326,21 @@ export function HighResAnatomy3DViewer({
   const [procHighlight, setProcHighlight] = useState<AnatomyRef[] | null>(null);
   /** Frame these structures together instead of one, on the next focus. */
   const procFrameRef = useRef<AnatomyRef[] | null>(null);
+  // Saved workspaces (this device) and one waiting for its model to load.
+  const [workspaces, setWorkspaces] = useState<SavedWorkspace[]>([]);
+  const [workspaceMsg, setWorkspaceMsg] = useState<string | null>(null);
+  const pendingWorkspaceRef = useRef<WorkspaceState | null>(null);
+  const [workspaceTick, setWorkspaceTick] = useState(0);
   const frameIdsRef = useRef<Set<string> | null>(null);
   const isSplitBundle = Boolean(activeBundle?.parts?.length);
 
   const structureIndexById = useMemo(() => new Map(structureIndex.map((e) => [e.id, e])), [structureIndex]);
   const members = useMemo(() => regionMembers(region, structureIndex), [region, structureIndex]);
   const pathways = useMemo(() => resolvePathways(structureIndex), [structureIndex]);
+  // Structure tree in the Layers tab: the region's structures by layer.
+  const [treeFilter, setTreeFilter] = useState('');
+  const [openLayers, setOpenLayers] = useState<Set<AnatomicalLayerId>>(new Set());
+  const tree = useMemo(() => structureTree(structureIndex, members.focus, treeFilter), [structureIndex, members.focus, treeFilter]);
   const activePathway = useMemo(() => pathways.find((p) => p.id === activePathwayId) || null, [pathways, activePathwayId]);
   const procHighlightIds = useMemo(() => {
     if (!procHighlight || !activeBundle) return null;
@@ -332,6 +367,8 @@ export function HighResAnatomy3DViewer({
 
   useEffect(() => {
     setStructureIndex([]);
+    // Node ids belong to one model: hidden structures do not carry over.
+    setHiddenHist(emptyHiddenHistory());
     const path = activeBundle?.structureIndexPath;
     if (!path) return;
     const controller = new AbortController();
@@ -647,6 +684,34 @@ export function HighResAnatomy3DViewer({
     });
   }, [region, members]);
 
+  useEffect(() => {
+    setWorkspaces(loadWorkspaces(typeof window === 'undefined' ? undefined : window.localStorage));
+  }, []);
+
+  // A restored workspace, applied once its model and structure list have loaded.
+  useEffect(() => {
+    const ws = pendingWorkspaceRef.current;
+    const loaded = loadedSceneRef.current;
+    if (!ws || isLoadingModel || activeBundle?.id !== ws.bundleId || !structureIndex.length || loaded?.assetId !== ws.bundleId) return;
+    pendingWorkspaceRef.current = null;
+    pendingRegionFitRef.current = false;
+    framedAssetRef.current = ws.bundleId;
+    setViewMode(ws.viewMode);
+    setLayerStates(ws.layers);
+    setHiddenHist((h) => setHiddenStructures(h, ws.hidden.filter((id) => structureIndexById.has(id))));
+    setIsolatedStructureId(ws.isolated && structureIndexById.has(ws.isolated) ? ws.isolated : null);
+    setSelectedStructureId(ws.selected && structureIndexById.has(ws.selected) ? ws.selected : null);
+    setExplodeFactor(ws.explode);
+    setClipEnabled(ws.clipOn);
+    setClipPlanes(ws.clips);
+    setActivePathwayId(ws.pathwayId);
+    setLabelsOn(ws.labels);
+    setCompareIds([]);
+    setCompareOnly(false);
+    glideTo({ position: new THREE.Vector3(...ws.camera.position), target: new THREE.Vector3(...ws.camera.target) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [structureIndex, members, activeBundle, isLoadingModel, workspaceTick]);
+
   // A structure picked in the procedure library, after its region's model is ready.
   useEffect(() => {
     const want = procFocusRef.current;
@@ -704,11 +769,26 @@ export function HighResAnatomy3DViewer({
     const loaded = loadedSceneRef.current;
     if (!loaded) return;
 
-    clipPlanesRef.current[0].constant = clipAxial;
-    clipPlanesRef.current[1].constant = clipSagittal;
-    clipPlanesRef.current[2].constant = clipCoronal;
     const isCt = viewMode === 'ct_sim';
-    const activePlanes = clipEnabled && !isSimulated ? clipPlanesRef.current : [];
+    // Planes span the region's structures, measured once per model, region and load.
+    const boundsKey = `${loaded.assetId}|${partsVersion}|${regionId}`;
+    if (clipBoundsRef.current?.key !== boundsKey) {
+      const b = new THREE.Box3();
+      loaded.structureMeshes.forEach((meshes, id) => {
+        if (!members.focus || members.focus.has(id)) meshes.forEach((m) => b.expandByObject(m));
+      });
+      clipBoundsRef.current = { key: boundsKey, box: b.isEmpty() ? null : b };
+    }
+    const clipBox = clipBoundsRef.current.box;
+    const activePlanes =
+      clipEnabled && !isSimulated && clipBox ? clipPlanes.filter((p) => p.enabled).map((p) => clipPlaneFromSpec(p, clipBox)) : [];
+    clipOutlineRef.current?.removeFromParent();
+    clipOutlineRef.current?.traverse((o) => (o as THREE.LineLoop).geometry?.dispose());
+    clipOutlineRef.current = null;
+    if (clipOutlines && activePlanes.length && clipBox && sceneRef.current) {
+      clipOutlineRef.current = planeOutlines(activePlanes, clipBox);
+      sceneRef.current.add(clipOutlineRef.current);
+    }
 
     // Surface shows the skin; the simulated CT shows every tissue of the region.
     let effectiveLayerStates: LayerStateMap = layerStates;
@@ -744,6 +824,7 @@ export function HighResAnatomy3DViewer({
       clippingPlanes: activePlanes,
       regionFocus: focus,
       regionContext: context,
+      hiddenIds: hiddenSet,
       contextOpacity: focus === procHighlightIds && procHighlightIds ? 0.06 : undefined,
     });
     if (isSimulated) {
@@ -799,9 +880,9 @@ export function HighResAnatomy3DViewer({
     activePathway,
     explodeFactor,
     clipEnabled,
-    clipAxial,
-    clipSagittal,
-    clipCoronal,
+    clipPlanes,
+    clipOutlines,
+    regionId,
     viewMode,
     isSimulated,
     loadTimeMs,
@@ -811,6 +892,7 @@ export function HighResAnatomy3DViewer({
     compareOnly,
     compareIds,
     procHighlightIds,
+    hiddenSet,
     ctPlane,
     ctPos,
     ctWindow,
@@ -938,7 +1020,7 @@ export function HighResAnatomy3DViewer({
         dot.position.copy(pt);
         group.add(dot);
       });
-      if (measurePoints.length === 2) {
+      if (measurePoints.length >= 2) {
         const lineGeom = new THREE.BufferGeometry().setFromPoints(measurePoints);
         const lineMat = new THREE.LineBasicMaterial({ color: '#10b981' });
         group.add(new THREE.Line(lineGeom, lineMat));
@@ -1232,9 +1314,11 @@ export function HighResAnatomy3DViewer({
 
     // وضع القياس
     if (measureMode) {
-      const nextPoints = measurePoints.length >= 2 ? [firstHit.point.clone()] : [...measurePoints, firstHit.point.clone()];
+      const need = measureKind === 'angle' ? 3 : 2;
+      const nextPoints = measurePoints.length >= need ? [firstHit.point.clone()] : [...measurePoints, firstHit.point.clone()];
       setMeasurePoints(nextPoints);
-      setMeasuredMm(nextPoints.length === 2 ? computeDistanceMm(nextPoints[0], nextPoints[1], loaded.mmPerUnit) : null);
+      setMeasuredMm(measureKind === 'distance' && nextPoints.length === 2 ? computeDistanceMm(nextPoints[0], nextPoints[1], loaded.mmPerUnit) : null);
+      setMeasuredAngle(measureKind === 'angle' && nextPoints.length === 3 ? angleDeg(nextPoints[0], nextPoints[1], nextPoints[2]) : null);
       return;
     }
 
@@ -1256,10 +1340,13 @@ export function HighResAnatomy3DViewer({
     setActivePathwayId(null);
     setExplodeFactor(0);
     setClipEnabled(false);
+    setClipPlanes(defaultClipPlanes());
     setMeasurePoints([]);
     setMeasuredMm(null);
+    setMeasuredAngle(null);
     setCompareOnly(false);
     setDrawMode(false);
+    setHiddenHist(restoreAllStructures);
     if (region.rules) {
       // Back to the region's own layers, framed.
       setLayerStates((prev) => {
@@ -1275,6 +1362,92 @@ export function HighResAnatomy3DViewer({
       setPartsVersion((v) => v + 1);
     }
   };
+
+  /** Removes structures from the scene (undoable); clears selection and isolation of them. */
+  const hideFromScene = (ids: string[]) => {
+    if (!ids.length) return;
+    setHiddenHist((h) => hideStructures(h, ids));
+    if (selectedStructureId && ids.includes(selectedStructureId)) setSelectedStructureId(null);
+    if (isolatedStructureId && ids.includes(isolatedStructureId)) setIsolatedStructureId(null);
+  };
+  const showInScene = (ids: string[]) => setHiddenHist((h) => showStructures(h, ids));
+
+  // A structure picked in 3D opens its layer in the tree.
+  useEffect(() => {
+    const layer = selectedStructureId ? structureIndexById.get(selectedStructureId)?.layer : undefined;
+    if (layer) setOpenLayers((prev) => (prev.has(layer) ? prev : new Set(prev).add(layer)));
+  }, [selectedStructureId, structureIndexById]);
+
+  // Keyboard: H hides the selected structure, Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'z' && !e.shiftKey) setHiddenHist(undoHidden);
+      else if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) setHiddenHist(redoHidden);
+      else if (!mod && !e.altKey && key === 'h' && selectedStructureId) hideFromScene([selectedStructureId]);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStructureId, isolatedStructureId]);
+
+  const regionName = (id: string) => {
+    const r = ANATOMY_REGIONS.find((x) => x.id === id);
+    return r ? (isAr ? r.nameAr : r.nameEn) : id;
+  };
+
+  const saveWorkspace = (name: string) => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls || !activeBundle) return;
+    const ws: SavedWorkspace = {
+      id: `ws-${Date.now().toString(36)}`,
+      name,
+      savedAt: new Date().toISOString(),
+      state: {
+        regionId,
+        bundleId: activeBundle.id,
+        viewMode: isImaging ? modelModeRef.current : viewMode,
+        camera: { position: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number] },
+        layers: layerStates,
+        hidden: hiddenHist.present,
+        isolated: isolatedStructureId,
+        selected: selectedStructureId,
+        explode: explodeFactor,
+        clipOn: clipEnabled,
+        clips: clipPlanes,
+        pathwayId: activePathwayId,
+        labels: labelsOn,
+      },
+    };
+    setWorkspaces((prev) => storeWorkspaces(window.localStorage, [ws, ...prev]));
+    setWorkspaceMsg(isAr ? `حُفظت «${name}»` : `Saved “${name}”`);
+  };
+
+  const restoreWorkspace = (w: SavedWorkspace) => {
+    const region = ANATOMY_REGIONS.find((r) => r.id === w.state.regionId);
+    if (!region || region.bundleId !== w.state.bundleId) {
+      setWorkspaceMsg(isAr ? 'نموذج هذه المساحة لم يعد متوفراً.' : 'This workspace’s model is no longer available.');
+      return;
+    }
+    setWorkspaceMsg(null);
+    procFocusRef.current = null;
+    setProcHighlight(null);
+    pendingWorkspaceRef.current = w.state;
+    if (w.state.regionId !== regionId) {
+      setSelectedStructureId(null);
+      setRegionId(w.state.regionId as AnatomyRegionId);
+    } else {
+      setWorkspaceTick((t) => t + 1);
+    }
+  };
+
+  const deleteWorkspace = (id: string) => setWorkspaces((prev) => storeWorkspaces(window.localStorage, prev.filter((w) => w.id !== id)));
 
   const handleExportSnapshot = () => {
     const renderer = rendererRef.current;
@@ -1446,6 +1619,7 @@ export function HighResAnatomy3DViewer({
             onChange={(e) => {
               setRegionId(e.target.value as AnatomyRegionId);
               procFocusRef.current = null;
+              pendingWorkspaceRef.current = null;
               setSelectedStructureId(null);
               setActivePathwayId(null);
               setCompareIds([]);
@@ -1772,8 +1946,20 @@ export function HighResAnatomy3DViewer({
                   <span className="rounded-lg bg-red-950/90 px-2.5 py-1 text-[11px] font-bold text-red-300">{partError}</span>
                 )}
                 {measuredMm !== null && (
-                  <span className="rounded-lg bg-emerald-950/90 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
-                    {isAr ? `المسافة: ${measuredMm} ملم` : `Distance: ${measuredMm} mm`}
+                  <span className="rounded-lg bg-emerald-950/90 px-2.5 py-1 text-[11px] font-bold text-emerald-300" data-testid="measure-distance">
+                    {isAr ? `المسافة على النموذج: ${measuredMm} ملم` : `Distance on the model: ${measuredMm} mm`}
+                  </span>
+                )}
+                {measuredAngle !== null && (
+                  <span className="rounded-lg bg-emerald-950/90 px-2.5 py-1 text-[11px] font-bold text-emerald-300" data-testid="measure-angle">
+                    {isAr ? `الزاوية: ${measuredAngle}°` : `Angle: ${measuredAngle}°`}
+                  </span>
+                )}
+                {measureMode && measuredMm === null && measuredAngle === null && (
+                  <span className="rounded-lg bg-studio-bg2/80 px-2.5 py-1 text-[11px] text-studio-ink/80 backdrop-blur">
+                    {measureKind === 'angle'
+                      ? isAr ? `انقر ثلاث نقاط؛ الزاوية عند الثانية (${measurePoints.length}/3)` : `Click three points; the angle is at the second (${measurePoints.length}/3)`
+                      : isAr ? `انقر نقطتين (${measurePoints.length}/2)` : `Click two points (${measurePoints.length}/2)`}
                   </span>
                 )}
               </div>
@@ -1848,6 +2034,18 @@ export function HighResAnatomy3DViewer({
                         ? isAr ? 'إلغاء العزل' : 'Un-isolate'
                         : isAr ? 'عزل' : 'Isolate'}
                     </button>
+                    {structureIndexById.has(selectedStructure.id) && (
+                      <button
+                        type="button"
+                        data-testid="anatomy-hide-selected"
+                        title={isAr ? 'إخفاء من المشهد (H)' : 'Hide from the scene (H)'}
+                        onClick={() => hideFromScene([selectedStructure.id])}
+                        className="inline-flex items-center gap-1 rounded-lg bg-studio-raised px-2 py-1 text-[11px] font-semibold text-studio-ink hover:bg-studio-line"
+                      >
+                        <EyeOff className="h-3 w-3" />
+                        {isAr ? 'إخفاء' : 'Hide'}
+                      </button>
+                    )}
                   </div>
                   {(isAr ? selectedStructure.clinicalSummaryAr : selectedStructure.clinicalSummaryEn) && (
                     <p className="mt-1.5 text-[11px] leading-relaxed text-studio-ink/80">
@@ -1912,6 +2110,7 @@ export function HighResAnatomy3DViewer({
                     setDrawMode(false);
                     setMeasurePoints([]);
                     setMeasuredMm(null);
+                    setMeasuredAngle(null);
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold ${
                     measureMode ? 'bg-emerald-600 text-white' : 'bg-studio-raised text-studio-ink hover:bg-studio-line'
@@ -1920,6 +2119,32 @@ export function HighResAnatomy3DViewer({
                   <Ruler className="h-3.5 w-3.5" />
                   {isAr ? 'قياس' : 'Measure'}
                 </button>
+                {measureMode && (
+                  <div className="inline-flex rounded-lg bg-studio-raised p-0.5" role="group" aria-label={isAr ? 'نوع القياس' : 'Measurement'}>
+                    {(
+                      [
+                        ['distance', 'مسافة', 'Distance'],
+                        ['angle', 'زاوية', 'Angle'],
+                      ] as const
+                    ).map(([k, ar, en]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        aria-pressed={measureKind === k}
+                        data-testid={`measure-kind-${k}`}
+                        onClick={() => {
+                          setMeasureKind(k);
+                          setMeasurePoints([]);
+                          setMeasuredMm(null);
+                          setMeasuredAngle(null);
+                        }}
+                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${measureKind === k ? 'bg-emerald-600 text-white' : 'text-studio-ink/80'}`}
+                      >
+                        {isAr ? ar : en}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -1985,6 +2210,52 @@ export function HighResAnatomy3DViewer({
                   <Download className="h-3.5 w-3.5" />
                   {isAr ? 'تصدير صورة' : 'Export PNG'}
                 </button>
+
+                <div className="inline-flex items-center gap-0.5 rounded-lg bg-studio-raised p-0.5" role="group" aria-label={isAr ? 'البنى المخفية' : 'Hidden structures'}>
+                  <button
+                    type="button"
+                    data-testid="anatomy-undo"
+                    disabled={!hiddenHist.past.length}
+                    onClick={() => setHiddenHist(undoHidden)}
+                    title={isAr ? 'تراجع (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+                    aria-label={isAr ? 'تراجع' : 'Undo'}
+                    className="rounded-md p-1.5 text-studio-ink hover:bg-studio-line disabled:opacity-35"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="anatomy-redo"
+                    disabled={!hiddenHist.future.length}
+                    onClick={() => setHiddenHist(redoHidden)}
+                    title={isAr ? 'إعادة (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+                    aria-label={isAr ? 'إعادة' : 'Redo'}
+                    className="rounded-md p-1.5 text-studio-ink hover:bg-studio-line disabled:opacity-35"
+                  >
+                    <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="anatomy-restore-hidden"
+                    disabled={!hiddenSet.size}
+                    onClick={() => setHiddenHist(restoreAllStructures)}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-studio-ink hover:bg-studio-line disabled:opacity-35"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {isAr ? `إظهار المخفي (${hiddenSet.size})` : `Show hidden (${hiddenSet.size})`}
+                  </button>
+                </div>
+
+                <WorkspacesMenu
+                  isAr={isAr}
+                  workspaces={workspaces}
+                  defaultName={`${isAr ? region.nameAr : region.nameEn} · ${new Date().toLocaleTimeString(isAr ? 'ar' : 'en', { hour: '2-digit', minute: '2-digit' })}`}
+                  message={workspaceMsg}
+                  regionName={regionName}
+                  onSave={saveWorkspace}
+                  onRestore={restoreWorkspace}
+                  onDelete={deleteWorkspace}
+                />
 
                 <button
                   type="button"
@@ -2118,32 +2389,39 @@ export function HighResAnatomy3DViewer({
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 rounded-xl border border-studio-line bg-studio-panel/70 p-3 text-xs md:grid-cols-4">
-                {(
-                  [
-                    ['explode', 'تفجير الطبقات', 'Explode view', explodeFactor, setExplodeFactor, 0, 1, 0.05, false],
-                    ['axial', 'قص محوري', 'Axial cut', clipAxial, setClipAxial, -2, 2.2, 0.05, true],
-                    ['sagittal', 'قص سهمي', 'Sagittal cut', clipSagittal, setClipSagittal, -2, 2.2, 0.05, true],
-                    ['coronal', 'قص إكليلي', 'Coronal cut', clipCoronal, setClipCoronal, -2, 2.2, 0.05, true],
-                  ] as const
-                ).map(([id, ar, en, value, set, min, max, step, isClip]) => (
-                  <div key={id}>
-                    <div className="mb-1 flex justify-between text-[11px] text-studio-ink/80">
-                      <span>{isAr ? ar : en}</span>
-                      <span>{id === 'explode' ? `${Math.round(value * 100)}%` : value.toFixed(2)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      step={step}
-                      disabled={(isClip && !clipEnabled) || isSimulated}
-                      value={value}
-                      onChange={(e) => set(Number(e.target.value))}
-                      aria-label={isAr ? ar : en}
-                      className="w-full accent-studio-accent disabled:opacity-40"
-                    />
+                <div>
+                  <div className="mb-1 flex justify-between text-[11px] text-studio-ink/80">
+                    <span>{isAr ? 'تفجير الطبقات' : 'Explode view'}</span>
+                    <span>{Math.round(explodeFactor * 100)}%</span>
                   </div>
-                ))}
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    disabled={isSimulated}
+                    value={explodeFactor}
+                    onChange={(e) => setExplodeFactor(Number(e.target.value))}
+                    aria-label={isAr ? 'تفجير الطبقات' : 'Explode view'}
+                    className="w-full accent-studio-accent disabled:opacity-40"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  {clipEnabled ? (
+                    <ClippingPanel
+                      planes={clipPlanes}
+                      onChange={setClipPlanes}
+                      showOutlines={clipOutlines}
+                      onShowOutlines={setClipOutlines}
+                      isAr={isAr}
+                      disabled={isSimulated}
+                    />
+                  ) : (
+                    <p className="text-[11px] text-studio-mute">
+                      {isAr ? 'شغّل «مقطع عرضي» لقص النموذج بمستوى أو أكثر، مستقيم أو مائل.' : 'Turn on Clip Planes to cut the model with one or more planes, straight or oblique.'}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2257,8 +2535,25 @@ export function HighResAnatomy3DViewer({
             {/* تبويب الطبقات العشر */}
             {activeTab === 'layers' && (
               <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                {structureIndex.length > 0 && (
+                  <label className="flex items-center gap-2 rounded-xl border border-studio-line bg-studio-bg2/70 px-2.5 py-1.5 text-xs">
+                    <Search className="h-3.5 w-3.5 shrink-0 text-studio-mute" />
+                    <input
+                      value={treeFilter}
+                      onChange={(e) => setTreeFilter(e.target.value)}
+                      placeholder={isAr ? 'تصفية البنى بالاسم الإنجليزي' : 'Filter structures'}
+                      aria-label={isAr ? 'تصفية البنى' : 'Filter structures'}
+                      data-testid="structure-tree-filter"
+                      dir="ltr"
+                      className="min-w-0 flex-1 bg-transparent text-studio-ink outline-none placeholder:text-studio-mute"
+                    />
+                  </label>
+                )}
                 {ANATOMICAL_LAYERS.map((layer) => {
                   const st = layerStates[layer.id];
+                  const rows = tree.get(layer.id) ?? [];
+                  if (treeFilter.trim() && !rows.length) return null;
+                  const open = rows.length > 0 && (openLayers.has(layer.id) || Boolean(treeFilter.trim()));
                   return (
                     <div
                       key={layer.id}
@@ -2284,9 +2579,29 @@ export function HighResAnatomy3DViewer({
                             {layer.order}. {isAr ? layer.nameAr : layer.nameEn}
                           </span>
                         </button>
-                        <span className="font-mono text-[10px] text-studio-mute">
+                        <span className="ms-auto font-mono text-[10px] text-studio-mute">
                           {Math.round(st.opacity * 100)}%
                         </span>
+                        {rows.length > 0 && (
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            data-testid={`tree-layer-${layer.id}`}
+                            onClick={() =>
+                              setOpenLayers((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(layer.id)) next.delete(layer.id);
+                                else next.add(layer.id);
+                                return next;
+                              })
+                            }
+                            className="inline-flex items-center gap-0.5 rounded-md px-1 text-[10px] text-studio-mute hover:text-studio-ink"
+                            aria-label={isAr ? `بنى ${layer.nameAr}` : `${layer.nameEn} structures`}
+                          >
+                            {rows.length}
+                            <ChevronDown className={`h-3.5 w-3.5 transition ${open ? 'rotate-180' : ''}`} />
+                          </button>
+                        )}
                       </div>
                       {st.visible && (
                         <input
@@ -2302,6 +2617,17 @@ export function HighResAnatomy3DViewer({
                             }))
                           }
                           className="mt-2 w-full accent-studio-accent"
+                        />
+                      )}
+                      {open && (
+                        <StructureTree
+                          rows={rows}
+                          isAr={isAr}
+                          selectedId={selectedStructureId}
+                          hidden={hiddenSet}
+                          onSelect={goToStructure}
+                          onHide={hideFromScene}
+                          onShow={showInScene}
                         />
                       )}
                     </div>
@@ -2515,6 +2841,34 @@ export function HighResAnatomy3DViewer({
 }
 
 /** Bounds of every visible structure (scene coordinates), or null if none is shown. */
+function defaultClipPlanes(): ClipPlaneSpec[] {
+  return (['axial', 'sagittal', 'coronal'] as const).map((axis) => ({ ...newClipPlane(axis, axis), t: 1 }));
+}
+
+/** A square outline for each active cutting plane, centred on the model. Not clipped itself. */
+function planeOutlines(planes: THREE.Plane[], box: THREE.Box3): THREE.Group {
+  const group = new THREE.Group();
+  const centre = box.getCenter(new THREE.Vector3());
+  const half = box.getSize(new THREE.Vector3()).length() / 2;
+  const material = new THREE.LineBasicMaterial({ color: '#37D6C0', transparent: true, opacity: 0.8, depthTest: false });
+  for (const plane of planes) {
+    const at = plane.projectPoint(centre, new THREE.Vector3());
+    const n = plane.normal;
+    const u = new THREE.Vector3().crossVectors(n, Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize();
+    const v = new THREE.Vector3().crossVectors(n, u).normalize();
+    const pts = [
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+      [1, -1],
+    ].map(([a, b]) => at.clone().addScaledVector(u, a * half).addScaledVector(v, b * half));
+    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), material);
+    line.renderOrder = 20;
+    group.add(line);
+  }
+  return group;
+}
+
 function visibleBounds(structureMeshes: Map<string, THREE.Mesh[]>): THREE.Box3 | null {
   const box = new THREE.Box3();
   structureMeshes.forEach((meshes) => meshes.forEach((m) => m.visible && box.expandByObject(m)));

@@ -129,3 +129,83 @@ Each phase ends with type check, full tests, production build and a browser chec
   LOGOS-made models labelled as illustrations for the rest.
 - D4: the clinic owner reviews procedure content in the app. Content stays "draft" until
   approved; each approval records reviewer, date and content version.
+
+## 8. Audit against the master implementation prompt (2026-12-15)
+
+Status after commits `5a701de` (phase 1) and `2bad213` (phase 2). "Works" means usable in
+the app today; "partial" means part of the requirement works; "missing" means nothing yet;
+"blocked" means it cannot be done honestly without assets, data or a service we lack.
+
+### 8.1 3D workstation (prompt parts 1–3, 21)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Dark workstation, dominant viewport, rail, side panels | works | phase 1 |
+| Full screen with panels | works | existing; procedures tab added |
+| Layers: show/hide/opacity per system | works | 9 Z-Anatomy layers (skin, muscles, deep fascia, vascular, nervous, organs, lymphatic, skeleton, other) |
+| Layers named in the prompt but not separate in the models | blocked | subcutaneous tissue, superficial fascia, tendons, ligaments, cartilage, arteries vs veins are not separate layers in the asset; arteries/veins can be split by name |
+| Select, isolate, compare two | works | |
+| Hide / remove single structures, restore, undo/redo | works (step 1) | Hide from the selected card, the tree or the H key; Ctrl+Z / Ctrl+Y; "Show hidden (n)". Scene only: models and data are not changed |
+| Multiple, box, lasso selection | missing | |
+| Exploded view (slider) | partial | one global factor; no per-system explode or animation |
+| Pathway tracing | partial | 5 pathways (left/right coronary, aorta, sciatic, brachial plexus); no branch tree, no flow direction |
+| Clipping | works (step 1) | up to 6 planes, axial/sagittal/coronal, two tilts each (oblique), flip, per-plane on/off, optional outlines; no drag handles or presets yet |
+| Measurement | partial (step 1) | distance in mm on the model and three-point angle; no area/volume |
+| Annotations | works | pins and drawn paths saved to the patient record |
+| Camera presets | works | six views and fit; no saved cameras |
+| Rendering quality tiers | works | adaptive tiers exist; no wireframe or X-ray material modes |
+| Saved workspace states | works (step 1) | camera, region, layers, hidden, isolated, selected, explode, cuts, pathway, labels; on this device (localStorage), no patient data |
+| Screenshot / export | works | PNG export already existed ("Export PNG", can attach to the patient's case); the first audit missed it |
+| Searchable anatomy tree synced with 3D | works (step 1) | per-layer list in the Layers tab with filter, left/right, hide/show; selection syncs both ways. Grouped by layer, not a parent-child hierarchy (the models carry none) |
+| Scan planes linked by crosshair | works | phase 1; not registered to the atlas |
+
+### 8.2 Content and simulation (parts 4–9, 14, 19)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Procedure records, availability resolver | works | phase 2, 8 drafts |
+| Instrument registry | partial | 45 records, no 3D models |
+| Coronary anatomy | partial | present: left and right coronary arteries, anterior interventricular artery and septal branches, circumflex, one RCA inferolateral branch, coronary sinus, great and middle cardiac veins. Absent from every model: diagonals, obtuse marginals, posterior descending, conus, SA nodal, small cardiac vein |
+| Myocardial territories | blocked | no segmented myocardium; HRA heart has chambers and septum only |
+| Beating heart, flow, occlusion, ischaemia | missing | feasible as procedural animation on the existing meshes, labelled illustrative |
+| Pathology / tumour models | missing | no lesion assets; illustrative procedural lesions are possible, never patient findings |
+| Staged procedure animations with instruments | missing | needs instrument models and per-procedure authored stages plus review |
+| Neural impulse simulation, nerve injury | missing | feasible on traced nerve meshes; territories (dermatomes) are not in the assets |
+| Paediatric anatomy | blocked | no validated age-specific models; scaling adult anatomy is not acceptable |
+
+### 8.3 Clinical intelligence (parts 10–13, 15–18)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Provider-independent LLM with tools | works | `ai-provider-router`, `ai/orchestrator`, `ai/tools` (clinic tools, proposals) |
+| AI tools that drive the 3D studio | missing | |
+| Medical RAG | partial | PubMed (esearch/esummary/efetch), ClinicalTrials.gov, OpenFDA; no MeSH expansion, reranking or citation check |
+| Case report extraction to anatomy | missing | |
+| Calculators | partial | 8 (BMI, BSA, eGFR CKD-EPI, HbA1c to eAG, paediatric dose, EDD/GA, CHA2DS2-VASc, dental anaesthetic) with audit records |
+| Perioperative workspace (ASA, RCRI, ARISCAT, STOP-Bang) | missing | |
+| Exam room AI: autocomplete, scribe, copilot | partial | routes and copilot exist; per-field differential panel not checked in depth |
+| Voice dictation (Arabic, English) | works | browser speech recognition, editable before saving |
+| Audit logs | partial | AI actions, calculators and documents; not the studio |
+
+### 8.4 What cannot be honestly delivered in code alone
+
+- Specialist review of every procedure, pathology and paediatric record (D4 covers procedures).
+- Instrument, implant, lesion and paediatric models: they need vetted CC BY / CC0 sources or
+  LOGOS-made illustrations (D3).
+- Patient-specific reconstruction needs segmentation of real imaging; text reports give
+  approximate regions only.
+- Licensed calculators (ACS NSQIP) and licensed terminologies need agreements.
+
+### 8.5 Proposed order
+
+1. Core 3D engines on the existing models: structure hide/restore with undo/redo, anatomy
+   tree synced with the viewport, oblique and multiple clipping planes, angle measurement,
+   saved workspace states, screenshot export.
+2. Coronary slice: beating heart and coronary flow on the existing meshes, educational
+   occlusion of a chosen artery with its downstream branches, labelled illustrative.
+3. AI studio tools: highlight, isolate, show layer, trace pathway, load procedure, set view,
+   through the existing orchestrator with schemas and permissions.
+4. Perioperative calculators with published formulas and references (ASA, RCRI, ARISCAT,
+   STOP-Bang), joined to the existing calculator registry.
+5. Cholecystectomy stage animation once instrument illustrations exist.
+6. Tumour slice with an illustrative lesion; neural simulation; case extraction.
