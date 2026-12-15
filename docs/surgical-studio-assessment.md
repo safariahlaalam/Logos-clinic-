@@ -169,7 +169,7 @@ the app today; "partial" means part of the requirement works; "missing" means no
 | Myocardial territories | blocked | no segmented myocardium; HRA heart has chambers and septum only |
 | Beating heart, flow, occlusion, ischaemia | partial (step 2) | Heart tab: illustrative beat (40–150 bpm), arterial flow glow in diastole and venous in systole, block any of the 6 arteries (it and its branches turn grey), usual territory on the AHA 17-segment map (Cerqueira 2002, PMID 11815441). No myocardial ischaemia model: the meshes have no wall segments, so territory is shown on the map, not tinted on the 3D heart |
 | Pathology / tumour models | missing | no lesion assets; illustrative procedural lesions are possible, never patient findings |
-| Staged procedure animations with instruments | missing | needs instrument models and per-procedure authored stages plus review |
+| Staged procedure animations with instruments | partial (step 5) | Stage player for every procedure: play, pause, previous and next; each stage frames and highlights its modelled anatomy, times itself to the reading, and names the anatomy that is not in the models (cholecystectomy: cystic duct, cystic artery, common hepatic duct). No instrument models or instrument/tissue motion yet; stage content still a clinician-review draft |
 | Neural impulse simulation, nerve injury | missing | feasible on traced nerve meshes; territories (dermatomes) are not in the assets |
 | Paediatric anatomy | blocked | no validated age-specific models; scaling adult anatomy is not acceptable |
 

@@ -5,12 +5,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, BookOpen, Box, Calculator, ChevronDown, CircleSlash, Eye, EyeOff, ExternalLink, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Box, Calculator, ChevronDown, CircleSlash, Eye, EyeOff, ExternalLink, Pause, Play, ShieldAlert, SkipBack, SkipForward } from 'lucide-react';
 import { ANATOMY_ASSET_BUNDLES } from '@/lib/anatomy/anatomyCatalog';
 import { ANATOMY_REGIONS, ZANATOMY_BUNDLE_ID, regionMembers, type AnatomyRegionId } from '@/lib/anatomy/regions';
 import { parseStructureIndex, type StructureIndexEntry } from '@/lib/anatomy/structureIndex';
 import { PROCEDURES, PROCEDURES_BY_ID, SPECIALTIES } from '@/lib/studio/procedures';
 import { bundlesNeeded, resolveProcedure, type ResolvedAnatomy } from '@/lib/studio/resolve';
+import { stageFrame, stageSeconds } from '@/lib/studio/stagePlayer';
 import type { AnatomyRef, AnatomyRole, Bilingual, ProcedureRecord } from '@/lib/studio/types';
 import ClinicalCalculatorsModal from '@/components/ClinicalCalculatorCard';
 import { PERIOPERATIVE_CALCULATOR_IDS } from '@/lib/clinical-calculators';
@@ -173,6 +174,18 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
   );
 }
 
+/** Scrolls only the panel that holds the card, never the page around the studio. */
+function revealInPanel(el: HTMLElement) {
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    if (!/(auto|scroll)/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) continue;
+    const r = el.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (r.top < b.top) box.scrollTop -= b.top - r.top + 8;
+    else if (r.bottom > b.bottom) box.scrollTop += Math.min(r.bottom - b.bottom + 8, r.top - b.top - 8);
+    return;
+  }
+}
+
 function ProcedureDetail({
   procedure: p,
   isAr,
@@ -225,6 +238,66 @@ function ProcedureDetail({
     onShowStructure(a.ref, target, all ? solid : undefined);
   };
   const firstTarget = resolved?.anatomy.find((a) => a.ref.role === 'target' && a.ids.length) ?? resolved?.anatomy.find((a) => a.ids.length);
+
+  // Stage player: frames each stage's anatomy in turn; the bar times the reading.
+  const [current, setCurrent] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const animRef = useRef<Animation | null>(null);
+  const stageListRef = useRef<HTMLOListElement>(null);
+
+  const showStage = (i: number) => {
+    const s = p.stages[i];
+    if (!s || !resolved || !indexes) return;
+    setCurrent(i);
+    setOpenStage(s.id);
+    requestAnimationFrame(() => {
+      const card = stageListRef.current?.querySelector<HTMLElement>(`[data-stage="${s.id}"]`);
+      if (card) revealInPanel(card);
+    });
+    const { focus, highlight } = stageFrame(s, resolved);
+    // Nothing of this stage is modelled: the view stays where it was and the card says why.
+    if (!focus) return;
+    const target = regionForStructure(focus.ref, focus.ids, indexes[focus.ref.bundleId] ?? [], [p.region, regionId, ...ANATOMY_REGIONS.filter((r) => !r.group && r.rules).map((r) => r.id)]);
+    if (!target) return;
+    onHighlight(highlight);
+    onShowStructure(focus.ref, target, highlight);
+  };
+
+  const togglePlay = () => {
+    if (playing) return setPlaying(false);
+    if (current === null || current >= p.stages.length - 1) showStage(0);
+    setPlaying(true);
+  };
+
+  const showStageRef = useRef(showStage);
+  showStageRef.current = showStage;
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+  useEffect(() => {
+    const el = barRef.current;
+    const s = current === null ? null : p.stages[current];
+    if (!el || !s || current === null || typeof el.animate !== 'function') return;
+    const ms = stageSeconds(t(forPatient ? s.patient : s.explanation)) * 1000;
+    const anim = el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: ms, fill: 'forwards' });
+    animRef.current = anim;
+    anim.onfinish = () => {
+      if (current + 1 < p.stages.length) showStageRef.current(current + 1);
+      else setPlaying(false);
+    };
+    if (!playingRef.current) anim.pause();
+    return () => {
+      anim.onfinish = null;
+      anim.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, forPatient, isAr]);
+  useEffect(() => {
+    const anim = animRef.current;
+    if (!anim) return;
+    if (playing) anim.play();
+    else anim.pause();
+  }, [playing]);
 
   // Asked for by the studio assistant: show the procedure's anatomy once it is resolved.
   const shownFor = useRef<number | undefined>(undefined);
@@ -313,7 +386,11 @@ function ProcedureDetail({
           type="button"
           data-testid="procedure-show-3d"
           aria-pressed={highlighted}
-          onClick={() => (highlighted ? onHighlight(null) : show(firstTarget, true))}
+          onClick={() => {
+            setPlaying(false);
+            if (highlighted) onHighlight(null);
+            else show(firstTarget, true);
+          }}
           className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 font-semibold transition ${highlighted ? 'border border-studio-line text-studio-ink hover:border-studio-accent/60' : 'bg-studio-accent text-studio-bg hover:bg-studio-accent/90'}`}
         >
           {highlighted ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -371,13 +448,60 @@ function ProcedureDetail({
         )}
       </section>
 
-      <section>
-        <h3 className="mb-1 font-semibold text-studio-ink">{isAr ? 'المراحل' : 'Stages'}</h3>
-        <ol className="space-y-1">
+      <section data-testid="stage-player">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 className="font-semibold text-studio-ink">{isAr ? 'المراحل' : 'Stages'}</h3>
+          {resolved && (
+            <div className="flex items-center gap-0.5" role="group" aria-label={isAr ? 'تشغيل المراحل' : 'Stage playback'}>
+              <button
+                type="button"
+                data-testid="stage-prev"
+                disabled={!current}
+                onClick={() => current && showStage(current - 1)}
+                aria-label={isAr ? 'المرحلة السابقة' : 'Previous stage'}
+                className="rounded-md p-1.5 text-studio-ink hover:bg-studio-line disabled:opacity-35"
+              >
+                {isAr ? <SkipForward className="h-3.5 w-3.5" /> : <SkipBack className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                data-testid="stage-play"
+                aria-pressed={playing}
+                onClick={togglePlay}
+                className="inline-flex items-center gap-1 rounded-md bg-studio-accent px-2 py-1 font-semibold text-studio-bg hover:bg-studio-accent/90"
+              >
+                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {playing ? (isAr ? 'إيقاف مؤقت' : 'Pause') : isAr ? 'تشغيل' : 'Play'}
+              </button>
+              <button
+                type="button"
+                data-testid="stage-next"
+                disabled={current !== null && current >= p.stages.length - 1}
+                onClick={() => showStage(current === null ? 0 : current + 1)}
+                aria-label={isAr ? 'المرحلة التالية' : 'Next stage'}
+                className="rounded-md p-1.5 text-studio-ink hover:bg-studio-line disabled:opacity-35"
+              >
+                {isAr ? <SkipBack className="h-3.5 w-3.5" /> : <SkipForward className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          )}
+        </div>
+        {current !== null && (
+          <div className="mb-1.5">
+            <p className="mb-1 text-[10px] text-studio-mute" aria-live="polite" data-testid="stage-position">
+              {isAr ? `المرحلة ${current + 1} من ${p.stages.length}` : `Stage ${current + 1} of ${p.stages.length}`}
+            </p>
+            <div className="h-1 overflow-hidden rounded-full bg-studio-bg2">
+              <div ref={barRef} className="h-full origin-left bg-studio-accent rtl:origin-right" style={{ transform: 'scaleX(0)' }} />
+            </div>
+          </div>
+        )}
+        <ol className="space-y-1" ref={stageListRef}>
           {p.stages.map((s, i) => {
             const open = openStage === s.id;
+            const frame = resolved ? stageFrame(s, resolved) : null;
             return (
-              <li key={s.id} className="rounded-md border border-studio-line bg-studio-bg2">
+              <li key={s.id} data-stage={s.id} aria-current={current === i ? 'step' : undefined} className={`rounded-md border bg-studio-bg2 ${current === i ? 'border-studio-accent/70' : 'border-studio-line'}`}>
                 <button
                   type="button"
                   aria-expanded={open}
@@ -402,9 +526,29 @@ function ProcedureDetail({
                           .join(isAr ? '، ' : ', ')}
                       </p>
                     )}
+                    {frame && (
+                      <button
+                        type="button"
+                        data-testid={`stage-show-${s.id}`}
+                        onClick={() => {
+                          setPlaying(false);
+                          showStage(i);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-studio-line px-2 py-1 text-[11px] font-semibold text-studio-ink hover:border-studio-accent/60"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        {isAr ? 'اعرض هذه المرحلة' : 'Show this stage'}
+                      </button>
+                    )}
+                    {frame && frame.missing.length > 0 && (
+                      <p className="flex items-start gap-1 text-[10px] text-studio-mute" data-testid="stage-missing">
+                        <CircleSlash className="mt-px h-3 w-3 shrink-0" aria-hidden />
+                        {(isAr ? 'غير موجود في النموذج ثلاثي الأبعاد: ' : 'Not in the 3D model: ') + frame.missing.join(isAr ? '، ' : ', ')}
+                      </p>
+                    )}
                     <p className="inline-flex items-center gap-1 text-[10px] text-studio-mute">
                       <CircleSlash className="h-3 w-3" aria-hidden />
-                      {isAr ? 'لا توجد رسوم متحركة لهذه المرحلة بعد' : 'No animation for this stage yet'}
+                      {isAr ? 'لا تُعرض الأدوات ولا حركتها ثلاثية الأبعاد بعد' : 'Instruments and their movement are not shown in 3D yet'}
                     </p>
                   </div>
                 )}

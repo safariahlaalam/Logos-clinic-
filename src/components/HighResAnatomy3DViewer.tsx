@@ -768,6 +768,24 @@ export function HighResAnatomy3DViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureIndex, members, activeBundle]);
 
+  // A procedure highlight shows its structures even when their system is hidden (skin at the umbilicus).
+  useEffect(() => {
+    if (!procHighlightIds) return;
+    const layers = new Set<AnatomicalLayerId>();
+    procHighlightIds.forEach((id) => {
+      const layer = structureIndexById.get(id)?.layer;
+      if (layer) layers.add(layer);
+    });
+    setLayerStates((prev) => {
+      const hidden = [...layers].filter((l) => !prev[l]?.visible);
+      if (!hidden.length) return prev;
+      const next = { ...prev };
+      for (const l of hidden) next[l] = { ...prev[l], visible: true };
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [procHighlightIds]);
+
   // Split models: load each system the first time its layer is shown.
   useEffect(() => {
     const loaded = loadedSceneRef.current;
