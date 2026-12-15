@@ -343,6 +343,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &item("open", "فتح LOGOS · Open LOGOS")?,
+            &item("owner", "غرفة المالك · Owner room")?,
             &item("update", "البحث عن تحديث · Check for updates")?,
             &item("folder", "مجلد بيانات العيادة · Clinic data folder")?,
             &item("setup", "تغيير إعداد هذا الجهاز · Change this computer's setup")?,
@@ -352,6 +353,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let mut tray = TrayIconBuilder::new().tooltip("LOGOS Clinic").menu(&menu).on_menu_event(|app, event| match event.id().as_ref() {
         "open" => show_window(app),
+        "owner" => open_owner_room(app),
         "update" => {
             tauri::async_runtime::spawn(check_for_update(app.clone(), true));
         }
@@ -367,6 +369,29 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// The owner room is a page of the same app, asked for with the owner key; this only opens it.
+fn open_owner_room(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let page = match shell.home.role() {
+        Some(Role::Main) => shell.server.lock().unwrap().as_ref().and_then(|s| Url::parse(&s.address()).ok()),
+        Some(Role::Connected { url }) => clean_address(&url),
+        None => None,
+    }
+    .and_then(|base| base.join("master-control").ok());
+    match page {
+        Some(page) => {
+            go_to(app, page);
+            show_window(app);
+        }
+        None => say(
+            app,
+            "غرفة المالك تعمل بعد أن يفتح LOGOS ويُحدَّد دور هذا الجهاز.",
+            "The owner room is available once LOGOS has opened and this computer has been set up.",
+            MessageDialogKind::Info,
+        ),
+    }
 }
 
 fn change_setup(app: &AppHandle) {

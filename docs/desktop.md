@@ -31,6 +31,10 @@ Make only one computer the main one. The copy sent to Supabase always replaces t
 
 Updating or uninstalling the program does not touch this folder.
 
+## Owner room
+
+Right-click the LOGOS icon next to the clock and choose **Owner room**. It opens the same owner page as `/master-control` on the web and asks for your owner key. The key is never kept by the program: put `SUPER_ADMIN_MASTER_KEY=your key` on a line of `clinic.env` in the clinic folder yourself, then restart LOGOS. Without it the owner room stays locked. On this computer it manages the licences held on this computer; the owner room on your Vercel site manages the hosted ones.
+
 ## Turn on updates (once)
 
 Installed copies accept only versions signed with your key. Until it is set, the workflow runs the tests and publishes nothing.
