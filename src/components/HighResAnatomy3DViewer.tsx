@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import {
   ANATOMICAL_LAYERS,
+  OPT_IN_LAYERS,
   ANATOMICAL_STRUCTURES,
   ANATOMY_ASSET_BUNDLES,
   searchAnatomicalStructures,
@@ -750,7 +751,7 @@ export function HighResAnatomy3DViewer({
     if (!members.layers.size) return;
     setLayerStates((prev) => {
       const next = { ...prev };
-      for (const l of ANATOMICAL_LAYERS) next[l.id] = { ...prev[l.id], visible: members.layers.has(l.id) };
+      for (const l of ANATOMICAL_LAYERS) next[l.id] = { ...prev[l.id], visible: OPT_IN_LAYERS.has(l.id) ? prev[l.id].visible : members.layers.has(l.id) };
       return next;
     });
   }, [region, members]);
@@ -897,7 +898,7 @@ export function HighResAnatomy3DViewer({
     if (isCt) {
       effectiveLayerStates = { ...layerStates };
       for (const l of ANATOMICAL_LAYERS) {
-        const wanted = !region.rules || members.layers.has(l.id);
+        const wanted = !OPT_IN_LAYERS.has(l.id) && (!region.rules || members.layers.has(l.id));
         effectiveLayerStates[l.id] = { visible: wanted, opacity: 1 };
       }
     }
@@ -1878,7 +1879,7 @@ export function HighResAnatomy3DViewer({
       // Back to the region's own layers, framed.
       setLayerStates((prev) => {
         const next = { ...prev };
-        for (const l of ANATOMICAL_LAYERS) next[l.id] = { visible: members.layers.has(l.id), opacity: 1 };
+        for (const l of ANATOMICAL_LAYERS) next[l.id] = { visible: OPT_IN_LAYERS.has(l.id) ? prev[l.id].visible : members.layers.has(l.id), opacity: 1 };
         return next;
       });
       pendingRegionFitRef.current = true;
@@ -2586,6 +2587,12 @@ export function HighResAnatomy3DViewer({
                       {selectedStructure.license.sourceName} ({selectedStructure.license.licenseType})
                     </span>
                   </div>
+                  {selectedStructure.license.acknowledgement && (
+                    <p className="mt-1 text-[10px] leading-relaxed text-studio-mute" dir="ltr">
+                      {selectedStructure.license.author ? `${selectedStructure.license.author}. ` : ''}
+                      {selectedStructure.license.acknowledgement}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -3180,6 +3187,11 @@ export function HighResAnatomy3DViewer({
                           </button>
                         )}
                       </div>
+                      {st.visible && layer.noteEn && (
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-studio-mute" data-testid={`layer-note-${layer.id}`}>
+                          {isAr ? layer.noteAr : layer.noteEn}
+                        </p>
+                      )}
                       {st.visible && (
                         <input
                           type="range"

@@ -58,7 +58,7 @@ export interface AnatomyRegion {
 export const ZANATOMY_BUNDLE_ID = 'adult-whole-body-zanatomy';
 export { FEMALE_BUNDLE_ID };
 
-const BODY: AnatomicalLayerId[] = ['skeleton', 'muscles', 'organs', 'vascular', 'nervous', 'lymphatic'];
+const BODY: AnatomicalLayerId[] = ['skeleton', 'muscles', 'organs', 'vascular', 'nervous', 'white_matter', 'lymphatic'];
 const ABDOMINAL_ORGANS =
   /liver|stomach|gallbladder|pancrea|spleen|colon|colic|duodenum|jejunum|kidney|suprarenal|omentum|mesocolon|appendix|taenia|renal|ureter|bile duct|gastric|hepatic|splenic|mesenteric|epigastric|lumbar|Vertebra L[1-5]/i;
 const THORACIC_ORGANS = /lung|bronch|pleura|trachea|^(left|right) (atrium|ventricle)$|leaflet|papillary/i;

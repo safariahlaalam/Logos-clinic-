@@ -10,7 +10,8 @@ const index = parseStructureIndex(JSON.parse(fs.readFileSync(path.join(publicDir
 
 describe('Z-Anatomy whole-body model', () => {
   it('ships every system file it lists, as meshopt-compressed GLB, with the attribution', () => {
-    expect(bundle.parts).toHaveLength(8);
+    // Eight Z-Anatomy systems and the HCP1065 white-matter tracts.
+    expect(bundle.parts).toHaveLength(9);
     for (const p of bundle.parts!) {
       const file = path.join(publicDir, p.filePath);
       const head = fs.readFileSync(file).subarray(0, 4).toString('latin1');

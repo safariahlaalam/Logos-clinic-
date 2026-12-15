@@ -12,6 +12,7 @@ export type AnatomicalLayerId =
   | 'organs'
   | 'vascular'
   | 'nervous'
+  | 'white_matter'
   | 'lymphatic'
   | 'other';
 
@@ -21,7 +22,7 @@ export type AnatomicalAudience = 'adult' | 'pediatric';
 export type AnatomyViewMode = 'surface' | 'dissection' | 'xray_sim' | 'ct_sim' | 'imaging';
 
 export interface AssetLicenseMetadata {
-  sourceName: 'Z-Anatomy' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine';
+  sourceName: 'Z-Anatomy' | 'HCP1065' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine';
   /** Who made the model, when attribution names a person or team. */
   author?: string;
   version: string;
@@ -34,6 +35,8 @@ export interface AssetLicenseMetadata {
   requiresLegalReviewBeforeCommercialProd: boolean;
   sourceUrl: string;
   notes: string;
+  /** Wording the source's terms ask to be shown with its data. */
+  acknowledgement?: string;
 }
 
 export interface AnatomicalLayerDefinition {
@@ -43,6 +46,9 @@ export interface AnatomicalLayerDefinition {
   nameAr: string;
   defaultColorHex: string;
   defaultVisible: boolean;
+  /** Shown under the layer while it is visible. */
+  noteEn?: string;
+  noteAr?: string;
 }
 
 export interface AnatomicalStructureMeta {
@@ -106,6 +112,8 @@ export interface AnatomyBundlePart {
   /** Other layers some of its structures belong to (e.g. fascia in the muscle file). */
   extraLayers?: AnatomicalLayerId[];
   sizeMb: number;
+  /** When the part comes from another source than the rest of the model. */
+  license?: AssetLicenseMetadata;
 }
 
 export interface ClinicalAnatomyAnnotation {
@@ -141,9 +149,24 @@ export const ANATOMICAL_LAYERS: AnatomicalLayerDefinition[] = [
   { id: 'organs', order: 6, nameEn: 'Internal Organs', nameAr: 'الأعضاء الداخلية', defaultColorHex: '#c2410c', defaultVisible: true },
   { id: 'vascular', order: 7, nameEn: 'Arteries & Veins', nameAr: 'الشرايين والأوردة', defaultColorHex: '#dc2626', defaultVisible: true },
   { id: 'nervous', order: 8, nameEn: 'Nervous System', nameAr: 'الجهاز العصبي', defaultColorHex: '#facc15', defaultVisible: true },
-  { id: 'lymphatic', order: 9, nameEn: 'Lymphatic System', nameAr: 'الجهاز اللمفاوي', defaultColorHex: '#10b981', defaultVisible: false },
-  { id: 'other', order: 10, nameEn: 'Connective & Microanatomy', nameAr: 'الأنسجة الضامة والتراكيب الدقيقة', defaultColorHex: '#8b5cf6', defaultVisible: false },
+  {
+    id: 'white_matter',
+    order: 9,
+    nameEn: 'White-matter tracts',
+    nameAr: 'مسارات المادة البيضاء',
+    defaultColorHex: '#38bdf8',
+    defaultVisible: false,
+    noteEn:
+      'Average tractography of 1,065 adults (HCP1065), placed approximately in this brain from a template; not one person\'s tracts. Colour shows direction: red left-right, green front-back, blue up-down.',
+    noteAr:
+      'متوسط تتبع الألياف لدى 1,065 بالغاً (HCP1065)، وُضع تقريبياً في هذا الدماغ من دماغ قالبي؛ ليس مسارات شخص بعينه. اللون يدل على الاتجاه: الأحمر يمين-يسار، الأخضر أمام-خلف، الأزرق أعلى-أسفل.',
+  },
+  { id: 'lymphatic', order: 10, nameEn: 'Lymphatic System', nameAr: 'الجهاز اللمفاوي', defaultColorHex: '#10b981', defaultVisible: false },
+  { id: 'other', order: 11, nameEn: 'Connective & Microanatomy', nameAr: 'الأنسجة الضامة والتراكيب الدقيقة', defaultColorHex: '#8b5cf6', defaultVisible: false },
 ];
+
+/** Layers shown only when asked for: choosing a region or a view never turns them on. */
+export const OPT_IN_LAYERS: ReadonlySet<AnatomicalLayerId> = new Set<AnatomicalLayerId>(['white_matter']);
 
 /**
  * سجل التراخيص الموثق للمصادر التشريحية المفتوحة (القسم 21)
@@ -171,6 +194,22 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
     sourceUrl: 'https://github.com/LluisV/Z-Anatomy',
     notes:
       'Z-Anatomy by Lluís Vinent Juanico and contributors, based on BodyParts3D (DBCLS, CC BY-SA 2.1 JP). Converted to GLB at full detail with a lighter copy for moving views, and with label/helper objects removed; the converted models stay CC BY-SA 4.0.',
+  },
+  hcp1065: {
+    sourceName: 'HCP1065',
+    author: 'Fang-Cheng Yeh (Yeh 2022, Nat Commun 13:4933)',
+    version: 'Population-averaged tractography atlas, ICBM152 2009a',
+    licenseType: 'CC BY-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: true,
+    requiresLegalReviewBeforeCommercialProd: true,
+    sourceUrl: 'https://brain.labsolver.org/hcp_trk_atlas.html',
+    notes:
+      'Derived from WU-Minn Human Connectome Project data; redistributed under the WU-Minn HCP Open Access Data Use Terms. Streamlines thinned to 64 per tract, turned into tubes and placed approximately in the Z-Anatomy brain.',
+    acknowledgement:
+      'Data were provided in part by the Human Connectome Project, WU-Minn Consortium (Principal Investigators: David Van Essen and Kamil Ugurbil; 1U54MH091657) funded by the 16 NIH Institutes and Centers that support the NIH Blueprint for Neuroscience Research; and by the McDonnell Center for Systems Neuroscience at Washington University.',
   },
   totalsegmentator: {
     sourceName: 'TotalSegmentator',
@@ -269,7 +308,7 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
     filePath: '/models/anatomy/zanatomy-index.json',
     structureIndexPath: '/models/anatomy/zanatomy-index.json',
     estimatedSizeMb: 23,
-    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'lymphatic', 'other'],
+    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'white_matter', 'lymphatic', 'other'],
     license: VERIFIED_LICENSE_REGISTRY.zanatomy,
     // Source in centimetres, Y up; measured from the converted files.
     frame: { center: [0, 87.1168, -1.0026], maxDim: 174.434, sourceUnitMm: 10 },
@@ -282,6 +321,7 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
       { id: 'lymphoid', filePath: '/models/anatomy/zanatomy-lymphoid.glb', layer: 'lymphatic', sizeMb: 1.0 },
       { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 3.2 },
       { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 1.9 },
+      { id: 'tracts', filePath: '/models/anatomy/hcp1065-tracts.glb', layer: 'white_matter', sizeMb: 21.4, license: VERIFIED_LICENSE_REGISTRY.hcp1065 },
     ],
   },
   ...HRA_ORGAN_BUNDLES,

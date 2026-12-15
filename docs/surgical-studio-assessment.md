@@ -145,7 +145,8 @@ the app today; "partial" means part of the requirement works; "missing" means no
 |---|---|---|
 | Dark workstation, dominant viewport, rail, side panels | works | phase 1 |
 | Full screen with panels | works | existing; procedures tab added |
-| Layers: show/hide/opacity per system | works | 9 Z-Anatomy layers (skin, muscles, deep fascia, vascular, nervous, organs, lymphatic, skeleton, other) |
+| Layers: show/hide/opacity per system | works | 9 Z-Anatomy layers (skin, muscles, deep fascia, vascular, nervous, organs, lymphatic, skeleton, other), plus white-matter tracts |
+| White-matter tracts (neuroanatomy) | works (approximate placement) | 87 tracts from the HCP1065 population-averaged tractography atlas (Yeh 2022; CC BY-SA 4.0 and WU-Minn HCP Open Access Data Use Terms), 64 streamlines per tract as tubes coloured by direction, 3.0 M triangles, 21.4 MB; their own opt-in layer, loaded only when shown; searchable and selectable, with the HCP acknowledgement on the selected tract. Placed in the Z-Anatomy brain by a per-axis fit to its cortex and corpus callosum: a template average, not one person's tracts (`scripts/anatomy/hcp1065-tracts.mjs`) |
 | Layers named in the prompt but not separate in the models | blocked | subcutaneous tissue, superficial fascia, tendons, ligaments, cartilage, arteries vs veins are not separate layers in the asset; arteries/veins can be split by name |
 | Select, isolate, compare two | works | |
 | Hide / remove single structures, restore, undo/redo | works (step 1) | Hide from the selected card, the tree or the H key; Ctrl+Z / Ctrl+Y; "Show hidden (n)". Scene only: models and data are not changed |
