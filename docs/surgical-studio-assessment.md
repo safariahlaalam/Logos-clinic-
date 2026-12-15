@@ -167,7 +167,7 @@ the app today; "partial" means part of the requirement works; "missing" means no
 | Instrument registry | partial | 45 records, no 3D models |
 | Coronary anatomy | partial | present: left and right coronary arteries, anterior interventricular artery and septal branches, circumflex, one RCA inferolateral branch, coronary sinus, great and middle cardiac veins. Absent from every model: diagonals, obtuse marginals, posterior descending, conus, SA nodal, small cardiac vein |
 | Myocardial territories | blocked | no segmented myocardium; HRA heart has chambers and septum only |
-| Beating heart, flow, occlusion, ischaemia | missing | feasible as procedural animation on the existing meshes, labelled illustrative |
+| Beating heart, flow, occlusion, ischaemia | partial (step 2) | Heart tab: illustrative beat (40–150 bpm), arterial flow glow in diastole and venous in systole, block any of the 6 arteries (it and its branches turn grey), usual territory on the AHA 17-segment map (Cerqueira 2002, PMID 11815441). No myocardial ischaemia model: the meshes have no wall segments, so territory is shown on the map, not tinted on the 3D heart |
 | Pathology / tumour models | missing | no lesion assets; illustrative procedural lesions are possible, never patient findings |
 | Staged procedure animations with instruments | missing | needs instrument models and per-procedure authored stages plus review |
 | Neural impulse simulation, nerve injury | missing | feasible on traced nerve meshes; territories (dermatomes) are not in the assets |

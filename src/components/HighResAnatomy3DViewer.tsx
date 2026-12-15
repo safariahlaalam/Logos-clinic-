@@ -39,6 +39,7 @@ import {
   Undo2,
   Redo2,
   ChevronDown,
+  HeartPulse,
 } from 'lucide-react';
 import {
   ANATOMICAL_LAYERS,
@@ -91,6 +92,8 @@ import {
 } from '@/lib/anatomy/workspaceTools';
 import { ClippingPanel } from '@/components/anatomy/ClippingPanel';
 import { WorkspacesMenu } from '@/components/anatomy/WorkspacesMenu';
+import { CoronaryPanel } from '@/components/anatomy/CoronaryPanel';
+import { AORTA, ATRIA, BEATING_PARTS, beatAt, coronaryVessel, downstreamOf, flowGlow, vesselDepth } from '@/lib/anatomy/coronary';
 import {
   clampPan,
   depthRange,
@@ -207,7 +210,14 @@ export function HighResAnatomy3DViewer({
   // The 3D view to return to when the patient's images are closed.
   const modelModeRef = useRef<AnatomyViewMode>('dissection');
   if (viewMode !== 'imaging') modelModeRef.current = viewMode;
-  const [activeTab, setActiveTab] = useState<'layers' | 'pathways' | 'annotations' | 'procedures'>('layers');
+  const [activeTab, setActiveTab] = useState<'layers' | 'pathways' | 'annotations' | 'procedures' | 'heart'>('layers');
+  // Heart tab: illustrative beat and coronary flow, and an artery blocked for teaching.
+  const [heartBeating, setHeartBeating] = useState(false);
+  const [heartBpm, setHeartBpm] = useState(72);
+  const [heartBlocked, setHeartBlocked] = useState<string | null>(null);
+  const heartBpmRef = useRef(72);
+  heartBpmRef.current = heartBpm;
+  const heartTickRef = useRef<((now: number) => boolean) | null>(null);
   const [regionId, setRegionId] = useState<AnatomyRegionId>('whole_body');
   const region = ANATOMY_REGIONS.find((r) => r.id === regionId) ?? ANATOMY_REGIONS[0];
   const activeBundle = useMemo(() => ANATOMY_ASSET_BUNDLES.find((b) => b.id === region.bundleId), [region.bundleId]);
@@ -337,6 +347,7 @@ export function HighResAnatomy3DViewer({
   const structureIndexById = useMemo(() => new Map(structureIndex.map((e) => [e.id, e])), [structureIndex]);
   const members = useMemo(() => regionMembers(region, structureIndex), [region, structureIndex]);
   const pathways = useMemo(() => resolvePathways(structureIndex), [structureIndex]);
+  const structureNames = useMemo(() => new Set(structureIndex.map((e) => e.nameEn)), [structureIndex]);
   // Structure tree in the Layers tab: the region's structures by layer.
   const [treeFilter, setTreeFilter] = useState('');
   const [openLayers, setOpenLayers] = useState<Set<AnatomicalLayerId>>(new Set());
@@ -546,12 +557,19 @@ export function HighResAnatomy3DViewer({
         camera.updateProjectionMatrix();
       }
 
+      const beating = heartTickRef.current ? heartTickRef.current(now) : false;
       if (rig.moved) {
         rig.moved = false;
         rig.stale = true;
         rig.movedAt = now;
         engine.drawMoving(dt);
         placeLabels();
+      } else if (beating) {
+        // Full detail while the heart moves; contact shading returns once it stops.
+        engine.drawStill(false, 0);
+        placeLabels();
+        rig.stale = true;
+        rig.movedAt = now;
       } else if (rig.stale && now - rig.movedAt > 140) {
         rig.stale = engine.drawStill(rig.contact, camera.position.distanceTo(controls.target));
         placeLabels();
@@ -897,6 +915,101 @@ export function HighResAnatomy3DViewer({
     ctPos,
     ctWindow,
   ]);
+
+  // Heartbeat, coronary flow and a blocked artery, on the heart region's meshes.
+  // Runs after the visual state above and puts every mesh back as it was when it stops.
+  useEffect(() => {
+    const loaded = loadedSceneRef.current;
+    if (!loaded || regionId !== 'heart' || isSimulated || (!heartBeating && !heartBlocked)) return;
+    const blocked = heartBlocked ? downstreamOf(heartBlocked) : new Set<string>();
+    type Part = {
+      mesh: THREE.Mesh;
+      materials: THREE.MeshPhysicalMaterial[];
+      base: THREE.Vector3;
+      scale: THREE.Vector3;
+      colours: THREE.Color[];
+      emissive: Array<[THREE.Color, number] | null>;
+      centre: THREE.Vector3;
+      beats: boolean;
+      atrium: boolean;
+      glow: { kind: 'artery' | 'vein' | 'aorta'; depth: number } | null;
+      blocked: boolean;
+    };
+    const parts: Part[] = [];
+    const box = new THREE.Box3();
+    loaded.structureMeshes.forEach((meshes, id) => {
+      const name = structureIndexById.get(id)?.nameEn ?? String(meshes[0]?.userData.nameEn ?? '');
+      const vessel = coronaryVessel(name);
+      const beats = BEATING_PARTS.test(name);
+      if (!beats && !vessel && name !== AORTA) return;
+      const glow = vessel ? { kind: vessel.kind, depth: vesselDepth(name) } : name === AORTA ? { kind: 'aorta' as const, depth: 0 } : null;
+      meshes.forEach((mesh) => {
+        if (beats) box.expandByObject(mesh);
+        const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshPhysicalMaterial[];
+        parts.push({
+          mesh,
+          materials,
+          base: mesh.position.clone(),
+          scale: mesh.scale.clone(),
+          colours: materials.map((m) => m.color.clone()),
+          emissive: materials.map((m) => (m.emissive ? [m.emissive.clone(), m.emissiveIntensity] : null)),
+          centre: new THREE.Vector3(),
+          beats,
+          atrium: ATRIA.test(name),
+          glow,
+          blocked: blocked.has(name),
+        });
+      });
+    });
+    if (!parts.length || box.isEmpty()) return;
+    const centre = box.getCenter(new THREE.Vector3());
+    for (const p of parts) p.centre.copy(p.mesh.parent ? p.mesh.parent.worldToLocal(centre.clone()) : centre);
+
+    const grey = new THREE.Color('#4a5260');
+    for (const p of parts) if (p.blocked) p.materials.forEach((m) => m.color.copy(grey));
+    const arterial = new THREE.Color('#ff3b3b');
+    const venous = new THREE.Color('#3f7dff');
+    const offset = new THREE.Vector3();
+    const start = performance.now();
+    heartTickRef.current = heartBeating
+      ? (now) => {
+          const b = beatAt(now - start, heartBpmRef.current);
+          for (const p of parts) {
+            if (p.beats) {
+              const s = 1 - (p.atrium ? 0.05 * b.atria : 0.055 * b.ventricles);
+              p.mesh.scale.copy(p.scale).multiplyScalar(s);
+              p.mesh.position.copy(p.centre).addScaledVector(offset.copy(p.base).sub(p.centre), s);
+            }
+            if (p.glow && !p.blocked && p.mesh.userData.structureId !== selectedStructureId) {
+              const g = flowGlow(p.glow.kind, p.glow.depth, b);
+              for (const m of p.materials) {
+                if (!m.emissive) continue;
+                m.emissive.copy(p.glow.kind === 'vein' ? venous : arterial);
+                m.emissiveIntensity = 0.85 * g;
+              }
+            }
+          }
+          return true;
+        }
+      : null;
+    rigRef.current.stale = true;
+    return () => {
+      heartTickRef.current = null;
+      for (const p of parts) {
+        p.mesh.position.copy(p.base);
+        p.mesh.scale.copy(p.scale);
+        p.materials.forEach((m, i) => {
+          m.color.copy(p.colours[i]);
+          const e = p.emissive[i];
+          if (e && m.emissive) {
+            m.emissive.copy(e[0]);
+            m.emissiveIntensity = e[1];
+          }
+        });
+      }
+      rigRef.current.stale = true;
+    };
+  }, [heartBeating, heartBlocked, regionId, partsVersion, explodeFactor, structureIndexById, selectedStructureId, isSimulated]);
 
   // Frame a newly chosen region once its structures are on screen.
   useEffect(() => {
@@ -1341,6 +1454,8 @@ export function HighResAnatomy3DViewer({
     setExplodeFactor(0);
     setClipEnabled(false);
     setClipPlanes(defaultClipPlanes());
+    setHeartBeating(false);
+    setHeartBlocked(null);
     setMeasurePoints([]);
     setMeasuredMm(null);
     setMeasuredAngle(null);
@@ -1723,6 +1838,7 @@ export function HighResAnatomy3DViewer({
                   { id: 'pathways', Icon: GitBranch, ar: 'المسارات', en: 'Pathways' },
                   { id: 'annotations', Icon: MapPin, ar: 'الملاحظات', en: 'Notes' },
                   { id: 'procedures', Icon: ClipboardList, ar: 'الإجراءات الجراحية', en: 'Procedures' },
+                  { id: 'heart', Icon: HeartPulse, ar: 'القلب والشرايين التاجية', en: 'Heart and coronaries' },
                 ] as const
               ).map(({ id, Icon, ar, en }) => {
                 const on = !isImaging && panelOpen && activeTab === id;
@@ -2487,7 +2603,7 @@ export function HighResAnatomy3DViewer({
                 : `min-w-0 flex-col rounded-lg border border-studio-line bg-studio-panel p-3 xl:order-2 xl:max-h-[calc(100dvh-13rem)] xl:overflow-y-auto ${showPanel ? 'flex' : 'hidden'}`
             }
           >
-            <div className={`mb-3 grid-cols-4 gap-1 rounded-xl bg-studio-bg2 p-1 text-xs ${full ? 'grid' : 'hidden'}`}>
+            <div className={`mb-3 grid-cols-5 gap-1 rounded-xl bg-studio-bg2 p-1 text-xs ${full ? 'grid' : 'hidden'}`}>
               <button
                 type="button"
                 onClick={() => setActiveTab('layers')}
@@ -2528,7 +2644,45 @@ export function HighResAnatomy3DViewer({
                 <ClipboardList className="h-3.5 w-3.5" />
                 {isAr ? 'الإجراءات' : 'Procedures'}
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('heart')}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold ${
+                  activeTab === 'heart' ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40' : 'text-studio-mute'
+                }`}
+              >
+                <HeartPulse className="h-3.5 w-3.5" />
+                {isAr ? 'القلب' : 'Heart'}
+              </button>
             </div>
+
+            {activeTab === 'heart' && (
+              <CoronaryPanel
+                isAr={isAr}
+                inHeart={regionId === 'heart' && !isSimulated}
+                onOpenHeart={() => {
+                  if (isSimulated) setViewMode('dissection');
+                  setRegionId('heart');
+                  procFocusRef.current = null;
+                  pendingWorkspaceRef.current = null;
+                  setProcHighlight(null);
+                  setSelectedStructureId(null);
+                  setActivePathwayId(null);
+                  setCompareIds([]);
+                }}
+                available={structureNames}
+                beating={heartBeating}
+                onBeating={setHeartBeating}
+                bpm={heartBpm}
+                onBpm={setHeartBpm}
+                blocked={heartBlocked}
+                onBlock={setHeartBlocked}
+                onShowVessel={(name) => {
+                  const e = structureIndex.find((x) => x.nameEn === name);
+                  if (e) goToStructure(e.id);
+                }}
+              />
+            )}
 
             {activeTab === 'procedures' && <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} />}
 
