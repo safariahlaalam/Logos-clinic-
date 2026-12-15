@@ -8,6 +8,11 @@
 // Inside, a slow field of light strokes drifts around the centre. Colours are
 // read from the theme tokens, so it recolours with the theme. With reduced
 // motion it draws one still frame; it pauses when hidden or off screen.
+//
+// The "instrument" variant (interface styles) is the same clock drawn as a
+// monitoring dial: no glow or drifting light, the bookings ring split by
+// state, an inner ring for the share of the day done, a needle for now, and
+// the figures that matter in the centre and in readout cells below.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { prefersReducedMotion } from '@/lib/ui/motion';
@@ -31,6 +36,18 @@ export interface PulseCallout {
 }
 
 export type PulseFocus = 'all' | PulseState;
+
+/** Figures shown by the instrument variant; all text comes translated from the caller. */
+export interface PulseReadout {
+  /** The large centre figure (patients still to be seen) and its label. */
+  main: string;
+  mainLabel: string;
+  /** One line under it, e.g. "4 of 18 done". */
+  sub: string;
+  /** Share of the day done, 0..1, drawn as the inner ring. */
+  progress: number;
+  cells: Array<{ label: string; value: string; tone: 'live' | 'alert' | 'critical' | 'accent' | 'neutral' }>;
+}
 
 export interface PulseLabels {
   /** Labels for the side switcher, in display order. */
@@ -97,6 +114,13 @@ const STATE_COLOUR: Record<PulseState, string> = {
   missed: 'var(--status-critical)',
 };
 const ARC_ORDER: PulseState[] = ['done', 'consult', 'waiting', 'booked', 'missed'];
+const READOUT_TONE: Record<PulseReadout['cells'][number]['tone'], string> = {
+  live: 'var(--status-live)',
+  alert: 'var(--status-alert)',
+  critical: 'var(--status-critical)',
+  accent: 'var(--clinic-accent)',
+  neutral: 'var(--clinic-border-strong)',
+};
 
 const rgba = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
@@ -106,13 +130,18 @@ export function ClinicPulse({
   size = 360,
   ariaLabel,
   labels,
+  variant = 'glow',
+  readout,
 }: {
   visits: PulseVisit[];
   callouts?: PulseCallout[];
   size?: number;
   ariaLabel: string;
   labels?: PulseLabels;
+  variant?: 'glow' | 'instrument';
+  readout?: PulseReadout;
 }) {
+  const instrument = variant === 'instrument';
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [focus, setFocus] = useState<PulseFocus>('all');
@@ -167,6 +196,123 @@ export function ClinicPulse({
     let visible = true;
     const reduced = prefersReducedMotion();
     const start = performance.now();
+
+    // The monitoring dial: flat, crisp, no glow; redrawn once a second.
+    const drawInstrument = () => {
+      pal = readPalette(wrap);
+      const A = pal.accent;
+      const I = pal.ink;
+      const colourOf: Record<PulseState, RGB> = { done: A, consult: pal.live, waiting: pal.alert, booked: I, missed: pal.critical };
+      ctx.clearRect(0, 0, size, size);
+      // Dial face and bezel.
+      ctx.fillStyle = rgba(I, 0.035);
+      ctx.beginPath();
+      ctx.arc(cx, cy, rimR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(I, 0.22);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Minute scale outside the bezel; hours longer.
+      for (let m = 0; m < 60; m++) {
+        const a = -Math.PI / 2 + (m / 60) * Math.PI * 2;
+        const major = m % 5 === 0;
+        const r0 = rimR + 4;
+        const r1 = rimR + (major ? 11 : 6);
+        ctx.strokeStyle = rgba(I, major ? 0.7 : 0.22);
+        ctx.lineWidth = major ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+        ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+      // Bookings ring: today's visits split by state, flat segments with gaps.
+      const total = visits.length;
+      const arcR = rimR + size * 0.07;
+      ctx.lineWidth = Math.max(5, size * 0.018);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = rgba(I, 0.08);
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, 0, Math.PI * 2);
+      ctx.stroke();
+      if (total > 0) {
+        const gap = 0.03;
+        let a0 = -Math.PI / 2;
+        for (const st of ARC_ORDER) {
+          const n = visits.filter((v) => v.state === st).length;
+          if (!n) continue;
+          const sweep = (n / total) * Math.PI * 2;
+          const dim = focus !== 'all' && focus !== st;
+          ctx.strokeStyle = rgba(colourOf[st], dim ? 0.2 : st === 'booked' ? 0.45 : 0.92);
+          ctx.beginPath();
+          ctx.arc(cx, cy, arcR, a0 + gap / 2, a0 + Math.max(gap, sweep) - gap / 2);
+          ctx.stroke();
+          a0 += sweep;
+        }
+      }
+      // Hour numerals, quiet.
+      ctx.font = `600 ${Math.round(fontPx * 0.85)}px ${fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let h = 1; h <= 12; h++) {
+        const a = -Math.PI / 2 + (h / 12) * Math.PI * 2;
+        const rn = rimR - size * 0.06;
+        ctx.fillStyle = rgba(I, h % 3 === 0 ? 0.75 : 0.4);
+        ctx.fillText(String(h), cx + Math.cos(a) * rn, cy + Math.sin(a) * rn + 0.5);
+      }
+      // Progress ring: the share of the day done.
+      const pr = rimR * 0.74;
+      const progress = Math.max(0, Math.min(1, readout?.progress ?? 0));
+      ctx.lineWidth = Math.max(4, size * 0.016);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = rgba(I, 0.08);
+      ctx.beginPath();
+      ctx.arc(cx, cy, pr, 0, Math.PI * 2);
+      ctx.stroke();
+      if (progress > 0) {
+        ctx.strokeStyle = rgba(A, 0.95);
+        ctx.beginPath();
+        ctx.arc(cx, cy, pr, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+        ctx.stroke();
+      }
+      // Bookings at their time, flat dots on the rim (afternoon on the inner track).
+      for (const { v, a, r } of visitMarks) {
+        const c = colourOf[v.state];
+        const x = cx + Math.cos(a) * (r === rimR ? rimR : rimR - size * 0.03);
+        const y = cy + Math.sin(a) * (r === rimR ? rimR : rimR - size * 0.03);
+        ctx.fillStyle = v.state === 'booked' ? rgba(I, 0.0) : rgba(c, 1);
+        ctx.strokeStyle = rgba(c, v.state === 'booked' ? 0.7 : 1);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(x, y, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Now: a needle across the bezel at the current time of the 12-hour dial.
+      const d = new Date();
+      const a = -Math.PI / 2 + (((d.getHours() % 12) * 60 + d.getMinutes()) / 720) * Math.PI * 2;
+      ctx.strokeStyle = rgba(A, 1);
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (pr + size * 0.035), cy + Math.sin(a) * (pr + size * 0.035));
+      ctx.lineTo(cx + Math.cos(a) * (arcR + size * 0.025), cy + Math.sin(a) * (arcR + size * 0.025));
+      ctx.stroke();
+      ctx.fillStyle = rgba(A, 1);
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * (arcR + size * 0.03), cy + Math.sin(a) * (arcR + size * 0.03), 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    if (instrument) {
+      drawInstrument();
+      // Theme colours cross-fade, so a few quick redraws follow a change, then once a second.
+      const id = window.setInterval(() => !document.hidden && drawInstrument(), 1000);
+      const onTheme = () => [80, 300, 800].forEach((ms) => window.setTimeout(drawInstrument, ms));
+      window.addEventListener('logos:theme-changed', onTheme);
+      return () => {
+        window.clearInterval(id);
+        window.removeEventListener('logos:theme-changed', onTheme);
+      };
+    }
 
     const draw = (now: number) => {
       if (performance.now() - palAt > 1000) {
@@ -372,7 +518,7 @@ export function ClinicPulse({
     };
     // angleOf depends only on dayStart/dayEnd, which are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, visits, focus, size]);
+  }, [shown, visits, focus, size, instrument, readout?.progress]);
 
   // The digital readout under the hands: crisp HTML text, refreshed every second.
   const [now, setNow] = useState(() => new Date());
@@ -411,6 +557,16 @@ export function ClinicPulse({
     <div className="mx-auto flex flex-col items-center" style={{ maxWidth: size }}>
       <div ref={wrapRef} className="relative" style={{ width: size, height: size }} dir="ltr">
         <canvas ref={canvasRef} style={{ width: size, height: size }} className="block" role="img" aria-label={ariaLabel} />
+        {instrument && readout && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center" dir="auto">
+            <span className="num text-[15px] font-semibold text-[var(--text-soft)]">{timeText}</span>
+            <span className="num-hero mt-1" style={{ fontSize: Math.round(size * 0.2) }}>
+              {readout.main}
+            </span>
+            <span className="mt-1 text-[14px] font-bold text-[var(--text-strong)]">{readout.mainLabel}</span>
+            <span className="num mt-0.5 text-[12.5px] font-semibold text-[var(--text-soft)]">{readout.sub}</span>
+          </div>
+        )}
         {pins.map(({ c, x, y, right }, i) => (
           <div
             key={i}
@@ -429,12 +585,28 @@ export function ClinicPulse({
         ))}
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
-        <span className="num text-2xl font-bold leading-none text-[var(--text-strong)]">{timeText}</span>
+        {!instrument && <span className="num text-2xl font-bold leading-none text-[var(--text-strong)]">{timeText}</span>}
         <span className="text-sm font-semibold text-[var(--text-soft)]">{dateText}</span>
         {notes.map((c) => (
           <React.Fragment key={c.label}>{pill(c)}</React.Fragment>
         ))}
       </div>
+      {instrument && readout && readout.cells.length > 0 && (
+        <div className="mt-3 grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+          {readout.cells.map((c) => (
+            <div
+              key={c.label}
+              className="rounded-[var(--radius-inner)] border border-[var(--clinic-border)] bg-[var(--clinic-subtle)] px-3 py-2 text-start"
+              style={{ borderTop: `3px solid ${READOUT_TONE[c.tone]}` }}
+            >
+              <span className="block text-[12px] font-semibold text-[var(--text-soft)]">{c.label}</span>
+              <span className="num block text-xl font-extrabold leading-tight" style={{ color: c.tone === 'neutral' ? 'var(--text-strong)' : READOUT_TONE[c.tone] }}>
+                {c.value}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       {labels && labels.filters.length > 0 && (
         <div role="group" aria-label={labels.switcherLabel} className="mt-3 flex flex-wrap justify-center gap-1.5">
           {labels.filters.map((f) => {

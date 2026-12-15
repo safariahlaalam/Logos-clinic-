@@ -25,7 +25,8 @@ import type { ClinicSyncSnapshot } from '@/lib/lan-sync-store';
 import { clinicOverview, type Change } from '@/lib/overview/overview';
 import { PageHeader, StatCard, StatGrid } from '@/components/ui/primitives';
 import { RadialGauge } from '@/components/ui/glass/RadialGauge';
-import { ClinicPulse, type PulseCallout, type PulseState, type PulseVisit } from '@/components/ui/glass/ClinicPulse';
+import { ClinicPulse, type PulseCallout, type PulseReadout, type PulseState, type PulseVisit } from '@/components/ui/glass/ClinicPulse';
+import { useInterfaceStyleId } from '@/lib/theme/useInterfaceStyle';
 import { GlassBarChart, type GlassBar } from '@/components/ui/glass/GlassBarChart';
 import { CountUp } from '@/components/ui/glass/CountUp';
 import { GlassStatusPill } from '@/components/ui/glass/Glass';
@@ -143,6 +144,45 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.appointments, today, clock, isAr, o.alerts.critical]);
 
+  // The new interface styles draw the clock as a monitoring dial with these figures.
+  const uiStyle = useInterfaceStyleId();
+  const readout = useMemo((): PulseReadout => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const count = (st: PulseState) => pulse.visits.filter((v) => v.state === st).length;
+    const total = pulse.visits.length;
+    const done = count('done');
+    const remaining = Math.max(0, total - done - count('missed'));
+    // Longest wait so far: from check-in, for patients checked in and not yet seen.
+    const dayOf = (a: (typeof snapshot.appointments)[number]) => a.shiftDate ?? a.appointmentDate;
+    const waits = (snapshot.appointments ?? [])
+      .filter((a) => dayOf(a) === today && a.arrivedAt && (a.status === 'arrived' || a.status === 'waiting' || a.status === 'delayed'))
+      .map((a) => Math.floor((clock.getTime() - Date.parse(String(a.arrivedAt))) / 60_000))
+      .filter((m) => Number.isFinite(m) && m >= 0);
+    const longest = waits.length ? Math.max(...waits) : null;
+    const nowHm = `${pad(clock.getHours())}:${pad(clock.getMinutes())}`;
+    const next = pulse.visits
+      .filter((v) => v.state === 'booked' && v.time && v.time >= nowHm)
+      .sort((a, b) => a.time.localeCompare(b.time))[0];
+    return {
+      main: num(remaining),
+      mainLabel: T('متبقٍ اليوم', 'still to see'),
+      sub: T(`${done} من ${total} أُنجز`, `${done} of ${total} done`),
+      progress: total ? done / total : 0,
+      cells: [
+        { label: T('ينتظر', 'Waiting'), value: num(count('waiting')), tone: 'alert' },
+        { label: T('مع الطبيب', 'With the doctor'), value: num(count('consult')), tone: 'live' },
+        {
+          label: T('أطول انتظار', 'Longest wait'),
+          value: longest === null ? '—' : `${longest} ${T('د', 'min')}`,
+          tone: longest !== null && longest >= 30 ? 'critical' : 'neutral',
+        },
+        { label: T('الموعد التالي', 'Next booking'), value: next?.time ?? '—', tone: 'accent' },
+      ],
+    };
+    // T only switches with isAr.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pulse.visits, snapshot.appointments, today, clock, isAr]);
+
   // Bookings per day: the last 6 days, today, and the next 7 (cancelled and postponed left out).
   const bookingBars = useMemo(() => {
     const counts = new Map<string, number>();
@@ -182,6 +222,8 @@ export function ClinicOverviewPanel({ isAr, snapshot, today, canViewFinances, ca
             visits={pulse.visits}
             callouts={pulse.callouts}
             size={pulseSize}
+            variant={uiStyle === 'standard' ? 'glow' : 'instrument'}
+            readout={readout}
             labels={{
               locale: isAr ? 'ar' : 'en-GB',
               switcherLabel: T('عرض المواعيد على الساعة', 'Show bookings on the clock'),
