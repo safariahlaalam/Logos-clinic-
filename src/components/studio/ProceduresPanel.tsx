@@ -3,7 +3,7 @@
 // Surgical Studio: the procedure library in the studio side panel. Shows each
 // procedure's draft content and, honestly, which of its parts exist in the app.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Box, ChevronDown, CircleSlash, Eye, EyeOff, ExternalLink, ShieldAlert } from 'lucide-react';
 import { ANATOMY_ASSET_BUNDLES } from '@/lib/anatomy/anatomyCatalog';
 import { ANATOMY_REGIONS, ZANATOMY_BUNDLE_ID, regionMembers, type AnatomyRegionId } from '@/lib/anatomy/regions';
@@ -65,10 +65,15 @@ interface Props {
   onHighlight: (refs: AnatomyRef[] | null) => void;
   /** frameWith: frame these structures together with it. */
   onShowStructure: (ref: AnatomyRef, regionId: AnatomyRegionId, frameWith?: AnatomyRef[]) => void;
+  /** Open this procedure and show its anatomy (from the studio assistant); a new nonce repeats it. */
+  request?: { id: string; nonce: number } | null;
 }
 
-export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlight, onShowStructure }: Props) {
-  const [procId, setProcId] = useState<string | null>(null);
+export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlight, onShowStructure, request }: Props) {
+  const [procId, setProcId] = useState<string | null>(request?.id ?? null);
+  useEffect(() => {
+    if (request && PROCEDURES_BY_ID.has(request.id)) setProcId(request.id);
+  }, [request]);
   const procedure = procId ? PROCEDURES_BY_ID.get(procId) ?? null : null;
   const t = (b: Bilingual) => (isAr ? b.ar : b.en);
 
@@ -118,6 +123,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
       onBack={() => setProcId(null)}
       onOpen={setProcId}
       onShowStructure={onShowStructure}
+      autoShow={request?.id === procedure.id ? request.nonce : undefined}
     />
   );
 }
@@ -131,7 +137,9 @@ function ProcedureDetail({
   onBack,
   onOpen,
   onShowStructure,
+  autoShow,
 }: {
+  autoShow?: number;
   procedure: ProcedureRecord;
   isAr: boolean;
   regionId: AnatomyRegionId;
@@ -172,6 +180,15 @@ function ProcedureDetail({
     onShowStructure(a.ref, target, all ? solid : undefined);
   };
   const firstTarget = resolved?.anatomy.find((a) => a.ref.role === 'target' && a.ids.length) ?? resolved?.anatomy.find((a) => a.ids.length);
+
+  // Asked for by the studio assistant: show the procedure's anatomy once it is resolved.
+  const shownFor = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (autoShow === undefined || shownFor.current === autoShow || !firstTarget) return;
+    shownFor.current = autoShow;
+    show(firstTarget, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoShow, firstTarget]);
 
   const chip = (name: string) => {
     const a = byName.get(name);

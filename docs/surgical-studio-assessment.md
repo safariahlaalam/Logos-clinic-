@@ -178,7 +178,7 @@ the app today; "partial" means part of the requirement works; "missing" means no
 | Requirement | Status | Notes |
 |---|---|---|
 | Provider-independent LLM with tools | works | `ai-provider-router`, `ai/orchestrator`, `ai/tools` (clinic tools, proposals) |
-| AI tools that drive the 3D studio | missing | |
+| AI tools that drive the 3D studio | works (step 3) | `anatomy_studio` agent in the existing orchestrator (doctor/admin, AI chatbot plan feature, audited): find structure, show/isolate/hide, region or organ model, layer, pathway, procedure, camera view, heart teaching view, reset. Tools check names against the real atlas and return view actions that the studio applies; no patient data, no record changes |
 | Medical RAG | partial | PubMed (esearch/esummary/efetch), ClinicalTrials.gov, OpenFDA; no MeSH expansion, reranking or citation check |
 | Case report extraction to anatomy | missing | |
 | Calculators | partial | 8 (BMI, BSA, eGFR CKD-EPI, HbA1c to eAG, paediatric dose, EDD/GA, CHA2DS2-VASc, dental anaesthetic) with audit records |

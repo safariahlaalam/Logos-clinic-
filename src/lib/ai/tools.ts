@@ -8,6 +8,7 @@ import { inventoryAlerts } from '@/lib/inventory/inventory';
 import { MAX_AMOUNT } from '@/lib/finance/billing';
 import { MEMORY_KINDS, normalizeMemoryInput, wordMatchIndex, type MemoryKind } from '@/lib/ai/clinic-memory';
 import type { ProposalPayload } from '@/lib/ai/actions';
+import type { StudioAction } from '@/lib/ai/studio-tools';
 
 export interface ToolContext {
   snapshot: ClinicSyncSnapshot;
@@ -29,12 +30,13 @@ export interface ToolSource {
 }
 
 export type ToolResult =
-  | { ok: true; data: unknown; sources: ToolSource[]; proposal?: ProposalPayload }
+  | { ok: true; data: unknown; sources: ToolSource[]; proposal?: ProposalPayload; view?: StudioAction }
   | { ok: false; error: string };
 
 export interface ToolDef {
   name: string;
-  kind: 'read' | 'propose';
+  /** view: changes only what the 3D studio on the user's screen shows. */
+  kind: 'read' | 'propose' | 'view';
   /** Shown to the model: what it does and its arguments. */
   description: string;
   run: (ctx: ToolContext, args: Record<string, unknown>) => ToolResult;

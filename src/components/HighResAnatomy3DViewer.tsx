@@ -94,6 +94,8 @@ import { ClippingPanel } from '@/components/anatomy/ClippingPanel';
 import { WorkspacesMenu } from '@/components/anatomy/WorkspacesMenu';
 import { CoronaryPanel } from '@/components/anatomy/CoronaryPanel';
 import { AORTA, ATRIA, BEATING_PARTS, beatAt, coronaryVessel, downstreamOf, flowGlow, vesselDepth } from '@/lib/anatomy/coronary';
+import type { StudioAction } from '@/lib/ai/studio-tools';
+import type { AnatomicalPathway } from '@/lib/anatomy/anatomyCatalog';
 import {
   clampPan,
   depthRange,
@@ -340,6 +342,16 @@ export function HighResAnatomy3DViewer({
   const [workspaces, setWorkspaces] = useState<SavedWorkspace[]>([]);
   const [workspaceMsg, setWorkspaceMsg] = useState<string | null>(null);
   const pendingWorkspaceRef = useRef<WorkspaceState | null>(null);
+  // Actions from the studio assistant, applied once their region's model is ready.
+  const pendingStudioRef = useRef<{ region: AnatomyRegionId; actions: StudioAction[] } | null>(null);
+  const [studioTick, setStudioTick] = useState(0);
+  const pendingViewRef = useRef<ViewPreset | null>(null);
+  const [procRequest, setProcRequest] = useState<{ id: string; nonce: number } | null>(null);
+  const studioActionsRef = useRef<(actions: StudioAction[]) => void>(() => undefined);
+  // A procedure the assistant opened is not reopened when the tab is visited later.
+  useEffect(() => {
+    if (activeTab !== 'procedures') setProcRequest(null);
+  }, [activeTab]);
   const [workspaceTick, setWorkspaceTick] = useState(0);
   const frameIdsRef = useRef<Set<string> | null>(null);
   const isSplitBundle = Boolean(activeBundle?.parts?.length);
@@ -730,6 +742,17 @@ export function HighResAnatomy3DViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureIndex, members, activeBundle, isLoadingModel, workspaceTick]);
 
+  // Studio assistant actions waiting for their region (declared after the region effect,
+  // so layer changes land after the region's own layer choice).
+  useEffect(() => {
+    const p = pendingStudioRef.current;
+    if (!p || p.region !== regionId || isLoadingModel || !structureIndex.length || activeBundle?.id !== region.bundleId) return;
+    if (loadedSceneRef.current?.assetId !== region.bundleId) return;
+    pendingStudioRef.current = null;
+    for (const a of p.actions) applyStudioAction(a);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [structureIndex, members, activeBundle, isLoadingModel, studioTick, regionId]);
+
   // A structure picked in the procedure library, after its region's model is ready.
   useEffect(() => {
     const want = procFocusRef.current;
@@ -1016,7 +1039,8 @@ export function HighResAnatomy3DViewer({
     if (!pendingRegionFitRef.current || partsLoading > 0 || isImaging) return;
     if (!loadedSceneRef.current?.structureMeshes.size || !rigRef.current.home) return;
     pendingRegionFitRef.current = false;
-    viewFrom('anterior');
+    viewFrom(pendingViewRef.current ?? 'anterior');
+    pendingViewRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partsVersion, partsLoading, regionId, isImaging, layerStates]);
 
@@ -1292,6 +1316,106 @@ export function HighResAnatomy3DViewer({
       setLayerStates((prev) => ({ ...prev, [entry.layer]: { ...prev[entry.layer], visible: true } }));
     }
   };
+
+  const openPathway = (pw: AnatomicalPathway) => {
+    setActivePathwayId(pw.id);
+    const layers = new Set(pw.orderedNodeIds.map((id) => structureIndexById.get(id)?.layer).filter(Boolean));
+    setLayerStates((prev) => {
+      const next = { ...prev };
+      layers.forEach((l) => (next[l!] = { ...prev[l!], visible: true }));
+      return next;
+    });
+    goToStructure(pw.originStructureId);
+  };
+
+  /** One action from the studio assistant, on the current region. */
+  const applyStudioAction = (a: StudioAction) => {
+    switch (a.type) {
+      case 'region':
+        return;
+      case 'structure': {
+        if (!structureIndexById.has(a.id)) return;
+        if (a.mode === 'hide') {
+          hideFromScene([a.id]);
+          return;
+        }
+        pendingRegionFitRef.current = false;
+        setHiddenHist((h) => showStructures(h, [a.id]));
+        goToStructure(a.id);
+        setIsolatedStructureId(a.mode === 'isolate' ? a.id : null);
+        return;
+      }
+      case 'layer':
+        setLayerStates((prev) => ({ ...prev, [a.layer]: { ...prev[a.layer], visible: a.visible } }));
+        return;
+      case 'pathway': {
+        const pw = pathways.find((p) => p.id === a.pathway);
+        if (!pw) return;
+        pendingRegionFitRef.current = false;
+        setActiveTab('pathways');
+        setPanelOpen(true);
+        openPathway(pw);
+        return;
+      }
+      case 'procedure':
+        setActiveTab('procedures');
+        setPanelOpen(true);
+        setProcRequest({ id: a.procedure, nonce: Date.now() });
+        return;
+      case 'view':
+        if (pendingRegionFitRef.current) pendingViewRef.current = a.view;
+        else viewFrom(a.view);
+        return;
+      case 'heart':
+        setActiveTab('heart');
+        setPanelOpen(true);
+        if (a.bpm !== undefined) setHeartBpm(a.bpm);
+        if (a.beat !== undefined) setHeartBeating(a.beat);
+        if (a.block !== undefined) setHeartBlocked(a.block);
+        return;
+      case 'reset':
+        handleResetView();
+        return;
+    }
+  };
+
+  // The region the actions need: the last one named, else the current one when it
+  // already shows the structure; the heart teaching view needs the heart region.
+  studioActionsRef.current = (actions) => {
+    let target: AnatomyRegionId = regionId;
+    for (const a of actions) {
+      if (a.type === 'region') target = a.region;
+      else if (a.type === 'heart') target = 'heart';
+      else if (a.type === 'pathway') target = a.region;
+      else if (a.type === 'structure') {
+        const here = ANATOMY_REGIONS.find((r) => r.id === target);
+        const shownHere = here?.bundleId === a.bundleId && (target === regionId ? !members.focus || members.focus.has(a.id) || members.context.has(a.id) : false);
+        if (!shownHere) target = a.region;
+      }
+    }
+    if (isImaging) setViewMode(modelModeRef.current);
+    pendingStudioRef.current = { region: target, actions };
+    if (target !== regionId) {
+      procFocusRef.current = null;
+      pendingWorkspaceRef.current = null;
+      setProcHighlight(null);
+      setSelectedStructureId(null);
+      setActivePathwayId(null);
+      setCompareIds([]);
+      setRegionId(target);
+    } else {
+      setStudioTick((t) => t + 1);
+    }
+  };
+
+  useEffect(() => {
+    const onActions = (e: Event) => {
+      const actions = (e as CustomEvent<unknown>).detail;
+      if (Array.isArray(actions) && actions.length) studioActionsRef.current(actions as StudioAction[]);
+    };
+    window.addEventListener('logos:studio-actions', onActions);
+    return () => window.removeEventListener('logos:studio-actions', onActions);
+  }, []);
 
   /** Shows a procedure's structure, switching to the region that contains it. */
   const prepareProcFrame = (focusId: string) => {
@@ -2684,7 +2808,7 @@ export function HighResAnatomy3DViewer({
               />
             )}
 
-            {activeTab === 'procedures' && <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} />}
+            {activeTab === 'procedures' && <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} request={procRequest} />}
 
             {/* تبويب الطبقات العشر */}
             {activeTab === 'layers' && (
@@ -2816,19 +2940,7 @@ export function HighResAnatomy3DViewer({
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            const nextId = isActive ? null : pw.id;
-                            setActivePathwayId(nextId);
-                            if (nextId) {
-                              const layers = new Set(pw.orderedNodeIds.map((id) => structureIndexById.get(id)?.layer).filter(Boolean));
-                              setLayerStates((prev) => {
-                                const next = { ...prev };
-                                layers.forEach((l) => (next[l!] = { ...prev[l!], visible: true }));
-                                return next;
-                              });
-                              goToStructure(pw.originStructureId);
-                            }
-                          }}
+                          onClick={() => (isActive ? setActivePathwayId(null) : openPathway(pw))}
                           className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
                             isActive
                               ? 'bg-studio-accent/15 text-studio-accent ring-1 ring-inset ring-studio-accent/40'

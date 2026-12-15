@@ -124,6 +124,7 @@ async function handlePOST(req: NextRequest): Promise<Response> {
       return { id: p.id, kind: p.payload.kind, summaryAr: ar, summaryEn: en, reason: p.reason, expiresAt: p.expiresAt };
     }),
     toolsUsed: run.steps.map((s) => ({ tool: s.tool, ok: s.ok })),
+    viewActions: run.views,
   });
 }
 
