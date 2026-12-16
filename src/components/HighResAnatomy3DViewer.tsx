@@ -99,6 +99,16 @@ import type { StudioAction } from '@/lib/ai/studio-tools';
 import { REST_POSE, poseAt, stageStartPose, type ScenarioPose } from '@/lib/studio/scenario';
 import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
 import { buildScenarioScene } from '@/lib/studio/scenarioScene';
+import { loadPcsCatalogue, pcsEntry } from '@/lib/studio/pcsCatalogue';
+import { composeProcedure, type ComposedProcedure } from '@/lib/studio/sim/compose';
+import { act as simAct, currentStep as simStep, demoMove, restore as simRestore, setArrested as simSetArrested, snapshot as simSnapshot, startSession, tick as simTick, toolAction, CUTTING, type DemoMove, type HitRole, type SimEffect, type SimHit, type SimSnapshot, type SimState } from '@/lib/studio/sim/session';
+import { curatedRecordFor } from '@/lib/studio/sim/curatedLinks';
+import { PROCEDURES_BY_ID } from '@/lib/studio/procedures';
+import { buildSimScene, type SceneCheckpoint, type SimScene } from '@/lib/studio/sim/simScene';
+import { setLiveSimulation } from '@/lib/studio/sim/liveContext';
+import { nearbyStructures } from '@/lib/studio/caseMapping';
+import SurgicalSimPanel, { type SimMode, type SimView } from '@/components/studio/SurgicalSimPanel';
+import { ZANATOMY_BUNDLE_ID } from '@/lib/anatomy/regions';
 import ScenarioPanel from '@/components/studio/ScenarioPanel';
 import SignalPanel, { type SignalSettings, type SignalStats } from '@/components/studio/SignalPanel';
 import { buildSignalField, signalInput, toSignalField, type SignalField, type SignalMode, type SignalPart, type SignalRequest } from '@/lib/anatomy/conduction';
@@ -125,7 +135,7 @@ import { applyTissueQuality } from '@/lib/anatomy/tissueMaterials';
 import { prefersReducedMotion } from '@/lib/ui/motion';
 import { ClinicalImagingMprViewer, type LoadedScan } from '@/components/anatomy/ClinicalImagingMprViewer';
 import { ScanPlanesPanel } from '@/components/anatomy/ScanPlanesPanel';
-import ProceduresPanel from '@/components/studio/ProceduresPanel';
+import ProceduresPanel, { loadIndex, regionForStructure } from '@/components/studio/ProceduresPanel';
 import { StructureTree } from '@/components/anatomy/StructureTree';
 import { refMatches, type AnatomyRef } from '@/lib/studio/types';
 import {
@@ -250,6 +260,52 @@ export function HighResAnatomy3DViewer({
     dirty: true,
     epoch: -1,
   });
+  // Interactive surgical simulation composed from a catalogue code.
+  const [sim, setSim] = useState<{
+    plan: ComposedProcedure;
+    region: AnatomyRegionId;
+    roles: Map<string, HitRole>;
+    accessInView: boolean;
+    protect: { arteries: string[]; veins: string[]; nerves: string[] };
+    nonce: number;
+  } | null>(null);
+  const simActive = Boolean(sim && regionId === sim.region && !isSimulated);
+  const [simView, setSimView] = useState<SimView | null>(null);
+  const [simTool, setSimTool] = useState('camera');
+  const simToolRef = useRef(simTool);
+  simToolRef.current = simTool;
+  const simRef = useRef<{
+    scene: SimScene;
+    session: SimState;
+    stroke: null | { points: THREE.Vector3[]; wall: THREE.Vector3[]; normal: THREE.Vector3; hits: Map<string, { hit: SimHit; point: THREE.Vector3; normal: THREE.Vector3 }>; onWall: boolean; length: number };
+    hover: { x: number; y: number } | null;
+    movedAt: number;
+  } | null>(null);
+  const simSessionRef = useRef<SimState | null>(null);
+  const simTickRef = useRef<((now: number) => boolean) | null>(null);
+  // Simulation controls: freeze, slow motion, undo and stepping back, demonstration.
+  const [simPaused, setSimPausedState] = useState(false);
+  const simPausedRef = useRef(false);
+  const setSimPaused = (v: boolean) => {
+    simPausedRef.current = v;
+    setSimPausedState(v);
+  };
+  const [simSpeed, setSimSpeedState] = useState(1);
+  const simSpeedRef = useRef(1);
+  const setSimSpeed = (v: number) => {
+    simSpeedRef.current = v;
+    setSimSpeedState(v);
+  };
+  const [simMode, setSimMode] = useState<SimMode>('clinician');
+  const simHistoryRef = useRef<Array<{ snap: SimSnapshot; cp: SceneCheckpoint }>>([]);
+  /** The step each restore point was taken in. */
+  const [simHistory, setSimHistory] = useState<number[]>([]);
+  const [simDemo, setSimDemo] = useState<'idle' | 'step' | 'play'>('idle');
+  const simDemoRef = useRef(0);
+  const stopSimDemo = () => {
+    simDemoRef.current++;
+    setSimDemo('idle');
+  };
   // Nerve impulse or blood flow running over the atlas.
   const [signalMode, setSignalMode] = useState<SignalMode>('nerve');
   const [signal, setSignal] = useState<SignalSettings | null>(null);
@@ -390,6 +446,7 @@ export function HighResAnatomy3DViewer({
     if (activeTab !== 'procedures') {
       setProcRequest(null);
       setScenarioRun(null);
+      setSim(null);
     }
   }, [activeTab]);
   const [workspaceTick, setWorkspaceTick] = useState(0);
@@ -612,7 +669,8 @@ export function HighResAnatomy3DViewer({
       const heartMoving = heartTickRef.current ? heartTickRef.current(now) : false;
       const scenarioMoving = scenarioTickRef.current ? scenarioTickRef.current(now) : false;
       const signalMoving = signalTickRef.current ? signalTickRef.current(now) : false;
-      const beating = heartMoving || scenarioMoving || signalMoving;
+      const simMoving = simTickRef.current ? simTickRef.current(now) : false;
+      const beating = heartMoving || scenarioMoving || signalMoving || simMoving;
       if (rig.moved) {
         rig.moved = false;
         rig.stale = true;
@@ -1327,6 +1385,464 @@ export function HighResAnatomy3DViewer({
     });
   }, [scenarioActive]);
 
+  // ---- Interactive surgical simulation ----
+
+  const simCm = () => 10 / (loadedSceneRef.current?.mmPerUnit ?? 10);
+  /** Surface normal at a hit, in world space, facing the viewer. */
+  const worldNormal = (h: THREE.Intersection): THREE.Vector3 => {
+    const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 0, 1);
+    const cam = cameraRef.current;
+    if (cam && n.dot(cam.position.clone().sub(h.point)) < 0) n.negate();
+    return n;
+  };
+
+  /** The region for a simulation: the chest for chest openings, else the smallest region that shows the target. */
+  const simRegionFor = (plan: ComposedProcedure, entries: StructureIndexEntry[]): AnatomyRegionId => {
+    const route = plan.route;
+    const first: AnatomyRegionId[] =
+      route === 'sternotomy' || route === 'thoracotomy' || route === 'thoracoscopic'
+        ? ['thorax']
+        : route === 'laparotomy' || route === 'laparoscopic'
+          ? ['abdomen', 'pelvis']
+          : route === 'endovascular' && plan.system.code === '2'
+            ? ['heart']
+            : [];
+    const t = plan.target.structures;
+    if (!t.length) return plan.region;
+    const candidates: AnatomyRegionId[] = [...first, 'abdomen', 'thorax', 'pelvis', 'neck', 'head', 'upper_limb', 'lower_limb', 'heart', 'lungs', 'digestive'];
+    return regionForStructure({ bundleId: ZANATOMY_BUNDLE_ID, name: t[0].nameEn, role: 'target' }, t.map((e) => e.id), entries, candidates) ?? plan.region;
+  };
+
+  /** Composes the simulation of a catalogue code and opens it in the procedures tab. */
+  const startSimulation = async (code: string) => {
+    const [cat, entries] = await Promise.all([loadPcsCatalogue(), loadIndex(ZANATOMY_BUNDLE_ID)]);
+    const entry = cat ? pcsEntry(cat, code) : null;
+    const plan = entry ? composeProcedure(entry, entries) : null;
+    if (!plan) return;
+    const near = nearbyStructures(plan.target.structures, entries, 6);
+    const roles = new Map<string, HitRole>();
+    for (const e of [...near.nerves, ...near.organs]) roles.set(e.id, 'protect');
+    for (const e of [...near.arteries, ...near.veins]) roles.set(e.id, 'supply');
+    for (const e of plan.target.structures) roles.set(e.id, 'target');
+    const target = simRegionFor(plan, entries);
+    // Catheters go in at the groin; when the opened region does not include those vessels the
+    // access step is done off view.
+    const reg = ANATOMY_REGIONS.find((r) => r.id === target);
+    const members = reg ? regionMembers(reg, entries) : null;
+    const accessInView =
+      !members?.focus || entries.some((e) => /^(common )?femoral (artery|vein)/i.test(e.nameEn) && (members.focus!.has(e.id) || members.context.has(e.id)));
+    setScenarioRun(null);
+    setSignal(null);
+    setProcHighlight(null);
+    setIsolatedStructureId(null);
+    setSelectedStructureId(null);
+    setActivePathwayId(null);
+    setCompareIds([]);
+    if (isSimulated) setViewMode('dissection');
+    setActiveTab('procedures');
+    setSimTool('camera');
+    setSimView(null);
+    if (plan.system.code === '2') setHeartBeating(true);
+    setSim((prev) => ({
+      plan,
+      region: target,
+      roles,
+      accessInView,
+      protect: { arteries: near.arteries.map((e) => e.nameEn), veins: near.veins.map((e) => e.nameEn), nerves: near.nerves.map((e) => e.nameEn) },
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    if (target !== regionId) setRegionId(target);
+  };
+
+  // A new simulation (or a restart) starts a fresh session.
+  useEffect(() => {
+    simHistoryRef.current = [];
+    setSimHistory([]);
+    stopSimDemo();
+    setSimPaused(false);
+    if (!sim) {
+      simSessionRef.current = null;
+      setSimView(null);
+      setLiveSimulation(null);
+      return;
+    }
+    simSessionRef.current = startSession(sim.plan, { accessInView: sim.accessInView });
+  }, [sim]);
+  useEffect(() => () => setLiveSimulation(null), []);
+
+  // The simulation shows the body wall over organs, vessels and nerves; routes that go
+  // through vessels or natural openings see through the wall.
+  useEffect(() => {
+    if (!simActive || !sim) return;
+    const through = ['endovascular', 'needle', 'oral', 'anal', 'urethral', 'vaginal', 'nasal', 'ear'].includes(sim.plan.route);
+    setLayerStates((prev) => {
+      const next = { ...prev };
+      for (const l of ['organs', 'vascular', 'nervous', 'skeleton'] as AnatomicalLayerId[]) next[l] = { ...prev[l], visible: true, opacity: 1 };
+      for (const l of ['skin', 'superficial_fascia', 'deep_fascia', 'muscles'] as AnatomicalLayerId[]) next[l] = { ...prev[l], visible: true, opacity: through ? 0.15 : 1 };
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simActive, sim?.nonce]);
+
+  // Builds the simulator on the region's model once it is ready and runs it every frame.
+  useEffect(() => {
+    const loaded = loadedSceneRef.current;
+    const root = sceneRef.current;
+    const session = simSessionRef.current;
+    if (!sim || !simActive || !session || !loaded || !root || isLoadingModel || activeBundle?.id !== region.bundleId) return;
+    const unitsPerCm = 10 / (loaded.mmPerUnit ?? 10);
+    const down = new THREE.Vector3(0, 0, -1); // supine: the back faces the table
+    let scene: SimScene | null = null;
+    const castDown = (from: THREE.Vector3) => {
+      const ray = new THREE.Raycaster(from, down, 0, 60 * unitsPerCm);
+      const meshes = visibleMeshList();
+      const hits = engineRef.current ? engineRef.current.withFullDetail(() => intersectMeshes(ray, meshes)) : intersectMeshes(ray, meshes);
+      const h = hits.find((x) => !scene?.isOpen(x.point, x.object));
+      return h ? { point: h.point.clone(), normal: worldNormal(h) } : null;
+    };
+    scene = buildSimScene({
+      structureMeshes: loaded.structureMeshes,
+      entryOf: (id) => structureIndexById.get(id),
+      root,
+      unitsPerCm,
+      route: sim.plan.route,
+      roles: sim.roles,
+      castDown,
+    });
+    scene.setTool(simToolRef.current);
+    const built = scene;
+    simRef.current = { scene: built, session, stroke: null, hover: null, movedAt: 0 };
+
+    // Frame the operative field: the target and a margin around it, from the front.
+    const camera = cameraRef.current;
+    const box = new THREE.Box3();
+    sim.roles.forEach((role, id) => {
+      if (role === 'target') loaded.structureMeshes.get(id)?.forEach((m) => m.visible && box.expandByObject(m));
+    });
+    if (camera && !box.isEmpty()) {
+      const at = homeFromBox(box);
+      const dist = fitDistance(at.size.clone().max(new THREE.Vector3(16, 16, 16).multiplyScalar(unitsPerCm)), camera.fov, camera.aspect, 1.6);
+      glideTo({ target: at.center, position: new THREE.Vector3(0, 0.2, 1).normalize().multiplyScalar(dist).add(at.center) });
+    } else viewFrom('anterior');
+
+    let clock = 0; // simulated seconds: they slow down with the speed control and stop while paused
+    let last = 0;
+    let lastPub = 0;
+    let lastKey = '';
+    const publish = () => {
+      const s = session;
+      const open = s.bleeds.filter((b) => !b.stopped);
+      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      setSimView({
+        step: s.step,
+        progress: s.progress,
+        done: s.done,
+        errors: s.errors,
+        lost: s.lost,
+        arrested: s.arrested,
+        openBleeds: open.map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
+        events: s.events.slice(-30),
+      });
+      setLiveSimulation({ code: sim.plan.code, step: s.step, done: s.done, errors: s.errors, openBleeds: open.map((b) => b.name), lost: Math.round(s.lost), arrested: s.arrested });
+    };
+    publish();
+    simTickRef.current = (now) => {
+      const r = simRef.current;
+      if (!r) return false;
+      const real = last ? (now - last) / 1000 : 0;
+      last = now;
+      if (r.hover && cameraRef.current) {
+        const h = raycastAt(r.hover.x, r.hover.y);
+        r.scene.moveTool(h?.point ?? null, h ? worldNormal(h) : null, cameraRef.current);
+        r.hover = null;
+      }
+      if (simPausedRef.current) return now - r.movedAt < 300;
+      const dt = real * simSpeedRef.current;
+      clock += dt;
+      const pulse = beatAt(clock * 1000, heartBpmRef.current).ventricles;
+      simTick(r.session, dt, pulse);
+      const moving = r.scene.tick(dt, pulse, r.session.arrested);
+      if (now - lastPub > 250) {
+        lastPub = now;
+        publish();
+      }
+      return moving || now - r.movedAt < 300 || r.session.bleeds.some((b) => !b.stopped);
+    };
+    rigRef.current.stale = true;
+    return () => {
+      simTickRef.current = null;
+      built.dispose();
+      simRef.current = null;
+      rigRef.current.stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sim, simActive, partsVersion, isLoadingModel, activeBundle, structureIndexById]);
+
+  /** A restore point before an act, for undo and stepping back. */
+  const simRecord = () => {
+    const r = simRef.current;
+    if (!r) return;
+    simHistoryRef.current.push({ snap: simSnapshot(r.session), cp: r.scene.checkpoint() });
+    if (simHistoryRef.current.length > 60) simHistoryRef.current.shift();
+    setSimHistory(simHistoryRef.current.map((h) => h.snap.step));
+  };
+
+  /** Back to a restore point: the last act (undo), the start of this step, or of the previous one. */
+  const simBack = (to: 'undo' | 'stage' | 'previous') => {
+    const r = simRef.current;
+    const hs = simHistoryRef.current;
+    if (!r || !hs.length) return;
+    const cur = r.session.step;
+    let i = hs.length - 1;
+    if (to === 'stage') i = hs.findIndex((h) => h.snap.step === cur);
+    if (to === 'previous') {
+      const prev = Math.max(-1, ...hs.map((h) => h.snap.step).filter((x) => x < cur));
+      i = hs.findIndex((h) => h.snap.step === prev);
+    }
+    if (i < 0) return;
+    stopSimDemo();
+    simRestore(r.session, hs[i].snap);
+    r.scene.rollback(hs[i].cp, r.session.bleeds);
+    simHistoryRef.current = hs.slice(0, i);
+    setSimHistory(simHistoryRef.current.map((h) => h.snap.step));
+    const through = r.scene.throughWall();
+    setLayerStates((prev) => {
+      const next = { ...prev };
+      for (const l of ['skin', 'superficial_fascia', 'deep_fascia', 'muscles'] as AnatomicalLayerId[]) next[l] = { ...prev[l], visible: true, opacity: through ? 0.15 : 1 };
+      return next;
+    });
+    r.movedAt = performance.now();
+    rigRef.current.stale = true;
+  };
+
+  /** Shows in 3D what an act did. */
+  const applySimEffect = (
+    fx: SimEffect,
+    at: { point: THREE.Vector3; normal: THREE.Vector3; structureId: string } | null,
+    stroke: NonNullable<NonNullable<typeof simRef.current>['stroke']> | null
+  ) => {
+    const r = simRef.current;
+    if (!r || !sim) return;
+    const sc = r.scene;
+    if (fx.incise && stroke?.wall.length) sc.incise(stroke.wall, stroke.normal, false);
+    if (fx.saw && stroke?.points.length) sc.incise(stroke.points, stroke.normal, true);
+    for (const b of fx.newBleeds) {
+      const h = stroke?.hits.get(b.structureId) ?? at;
+      if (h) sc.addBleed(b, h.point, h.normal);
+    }
+    if (fx.port) {
+      if (at) sc.port(at.point, at.normal);
+      else if (stroke?.points.length) sc.port(stroke.points[0], stroke.normal);
+    }
+    if (at) {
+      if (fx.clip) sc.clipAt(at.point, at.normal);
+      if (fx.device) sc.markDevice(at.point, at.normal, '#a5b4fc');
+      if (fx.energy && at.structureId) sc.glow(at.structureId, '#ff8a3d');
+      if (fx.suction) sc.suction(at.point);
+      if (fx.scope) glideTo({ target: at.point.clone(), position: at.point.clone().addScaledVector(at.normal, 14 * simCm()) });
+    }
+    if (fx.retract) sc.retract();
+    if (fx.close) sc.close();
+    // With the ports in, the scope looks from inside: the wall fades and work goes on behind it.
+    const s = r.session;
+    if (fx.advanced && s.plan.steps[s.step - 1]?.goal === 'port') {
+      sc.seeThroughWall();
+      setLayerStates((prev) => {
+        const next = { ...prev };
+        for (const l of ['skin', 'superficial_fascia', 'deep_fascia', 'muscles'] as AnatomicalLayerId[]) next[l] = { ...prev[l], visible: true, opacity: 0.15 };
+        return next;
+      });
+    }
+    if (fx.removeTarget) sc.removeStructures([...sim.roles].filter(([, role]) => role === 'target').map(([id]) => id));
+    r.movedAt = performance.now();
+    rigRef.current.stale = true;
+  };
+
+  const addSimStrokePoint = (hit: THREE.Intersection) => {
+    const r = simRef.current;
+    const st = r?.stroke;
+    if (!r || !st) return;
+    const prev = st.points[st.points.length - 1];
+    if (prev) st.length += prev.distanceTo(hit.point) / simCm();
+    st.points.push(hit.point.clone());
+    const id = String(hit.object.userData.structureId || '');
+    const sh = r.scene.hitFor(id, hit.object);
+    if (sh.kind === 'wall') {
+      st.onWall = true;
+      st.wall.push(hit.point.clone());
+    } else if (!st.hits.has(id)) st.hits.set(id, { hit: sh, point: hit.point.clone(), normal: worldNormal(hit) });
+    if (toolAction(simToolRef.current) === 'suction') r.scene.suction(hit.point);
+    r.movedAt = performance.now();
+  };
+
+  /** A click with the instrument in hand. */
+  const simTap = (hit: THREE.Intersection | null) => {
+    const r = simRef.current;
+    if (!r || simPausedRef.current) return;
+    stopSimDemo();
+    const id = hit ? String(hit.object.userData.structureId || '') : '';
+    const sh = hit ? { ...r.scene.hitFor(id, hit.object), onIncision: r.scene.insideOpening(hit.point) } : null;
+    const point = hit?.point.clone();
+    const normal = hit ? worldNormal(hit) : null;
+    const vesselTool = ['clip', 'suture'].includes(toolAction(simToolRef.current ?? ''));
+    const bleed = point ? r.scene.nearestBleed(point, 3, vesselTool) ?? undefined : undefined;
+    simRecord();
+    const fx = simAct(r.session, { type: 'tap', tool: simToolRef.current, hit: sh, bleed });
+    applySimEffect(fx, point && normal ? { point, normal, structureId: id } : null, null);
+  };
+
+  const chooseSimTool = (tool: string) => {
+    setSimTool(tool);
+    simRef.current?.scene.setTool(tool);
+    if (controlsRef.current) controlsRef.current.enabled = true;
+  };
+
+  type SimStroke = NonNullable<NonNullable<typeof simRef.current>['stroke']>;
+  /** Where a demonstrated move acts, found in the model on show. */
+  const simLocate = (m: DemoMove): { hit: SimHit | null; at: { point: THREE.Vector3; normal: THREE.Vector3; structureId: string } | null; stroke?: SimStroke } | null => {
+    const r = simRef.current;
+    const loaded = loadedSceneRef.current;
+    const camera = cameraRef.current;
+    if (!r || !sim || !loaded || !camera) return null;
+    const cm = simCm();
+    const meshesOf = (ids: string[]) => ids.flatMap((id) => (loaded.structureMeshes.get(id) ?? []).filter((x) => x.visible));
+    const centreOf = (ids: string[]) => {
+      const b = new THREE.Box3();
+      meshesOf(ids).forEach((x) => b.expandByObject(x));
+      return b.isEmpty() ? null : b.getCenter(new THREE.Vector3());
+    };
+    const castTo = (to: THREE.Vector3) => {
+      const ray = new THREE.Raycaster(camera.position.clone(), to.clone().sub(camera.position).normalize());
+      const meshes = visibleMeshList();
+      return engineRef.current ? engineRef.current.withFullDetail(() => intersectMeshes(ray, meshes)) : intersectMeshes(ray, meshes);
+    };
+    const idOf = (h: THREE.Intersection) => String(h.object.userData.structureId || '');
+    const idsWith = (role: HitRole) => [...sim.roles].filter(([, x]) => x === role).map(([id]) => id);
+    const targets = idsWith('target');
+    const centre = centreOf(targets) ?? controlsRef.current?.target.clone() ?? new THREE.Vector3();
+    const facing = camera.position.clone().sub(centre).normalize();
+    const onStructure = (ids: string[]) => {
+      const c = centreOf(ids);
+      if (!c) return null;
+      const h = r.scene.reachable(castTo(c)).find((x) => ids.includes(idOf(x)));
+      if (h) return { point: h.point.clone(), normal: worldNormal(h), id: idOf(h), mesh: h.object };
+      const mesh = meshesOf(ids)[0];
+      return { point: c, normal: camera.position.clone().sub(c).normalize(), id: ids[0], mesh };
+    };
+    const onWall = (to: THREE.Vector3, bone = false) => {
+      const h = castTo(to).find((x) => {
+        const k = r.scene.hitFor(idOf(x), x.object).kind;
+        return k === 'wall' || (bone && k === 'bone');
+      });
+      return h ? { point: h.point.clone(), normal: worldNormal(h) } : null;
+    };
+    const wallHit = (onIncision = false): SimHit => ({ structureId: '', name: 'Body wall', kind: 'wall', role: 'other', onIncision });
+    const targetName = sim.plan.target.structures[0]?.nameEn ?? sim.plan.target.label;
+    const at = (p: { point: THREE.Vector3; normal: THREE.Vector3 }, structureId = '') => ({ point: p.point, normal: p.normal, structureId });
+    const s = r.session;
+    switch (m.where) {
+      case 'bleed': {
+        const b = m.bleed != null ? r.scene.bleedAt(m.bleed) : null;
+        return { hit: null, at: b ? at(b) : null };
+      }
+      case 'target': {
+        const loc = targets.length ? onStructure(targets) : null;
+        if (!loc) return { hit: { structureId: '', name: targetName, kind: 'organ', role: 'target' }, at: { point: centre, normal: facing, structureId: '' } };
+        return { hit: { ...r.scene.hitFor(loc.id, loc.mesh), role: 'target' }, at: at(loc, loc.id) };
+      }
+      case 'supply': {
+        // The demonstration controls the target's own vessels where they reach it. The atlas
+        // names nearby vessels (often ones to protect), not the small vessels of each organ, so
+        // it never clips a named neighbour.
+        const loc = targets.length ? onStructure(targets) : null;
+        const hit: SimHit = { structureId: '', name: `Vessels of the ${targetName}`, kind: 'artery', role: 'supply', calibre: 0.2 };
+        return { hit, at: loc ? at(loc) : { point: centre, normal: facing, structureId: '' } };
+      }
+      case 'tissue': {
+        const loc = targets.length ? onStructure(targets) : null;
+        return { hit: { structureId: '', name: 'tissue', kind: 'other', role: 'other' }, at: loc ? at(loc) : { point: centre, normal: facing, structureId: '' } };
+      }
+      case 'access': {
+        if (!s.accessInView) return { hit: null, at: null };
+        const ids = structureIndex.filter((e) => /^(common )?femoral artery/i.test(e.nameEn)).map((e) => e.id);
+        const loc = ids.length ? onStructure(ids) : null;
+        return loc ? { hit: { ...r.scene.hitFor(loc.id, loc.mesh), kind: 'artery', role: 'other' }, at: at(loc, loc.id) } : { hit: null, at: null };
+      }
+      case 'incision': {
+        const w = onWall(centre);
+        return { hit: wallHit(true), at: w ? at(w) : { point: centre, normal: facing, structureId: '' } };
+      }
+      case 'wall': {
+        if (m.type === 'tap') {
+          // Ports spread around the field; each tap places the next one.
+          const side = [0, -1, 1, -0.5, 0.5][s.progress % 5];
+          const w = onWall(centre.clone().add(new THREE.Vector3(side * 6 * cm, side ? -3 * cm : 2 * cm, 0)));
+          return { hit: wallHit(), at: w ? at(w) : { point: centre, normal: facing, structureId: '' } };
+        }
+        // An incision along the body's long axis over the field (the sternum for a sternotomy).
+        const route = sim.plan.route;
+        const sternum = route === 'sternotomy' ? centreOf(structureIndex.filter((e) => /^(body of sternum|sternum|manubrium)/i.test(e.nameEn)).map((e) => e.id)) : null;
+        const mid = sternum ? new THREE.Vector3(sternum.x, centre.y, centre.z) : centre;
+        const half = (route === 'laparotomy' || route === 'sternotomy' ? 8 : route === 'thoracotomy' || route === 'craniotomy' ? 6 : 3) * cm;
+        const saw = toolAction(m.tool) === 'saw';
+        const pts: Array<{ point: THREE.Vector3; normal: THREE.Vector3 }> = [];
+        for (let k = 0; k <= 10; k++) {
+          const w = onWall(mid.clone().add(new THREE.Vector3(0, -half + (2 * half * k) / 10, 0)), saw);
+          if (w) pts.push(w);
+        }
+        if (pts.length < 2) return null;
+        let length = 0;
+        for (let k = 1; k < pts.length; k++) length += pts[k].point.distanceTo(pts[k - 1].point) / cm;
+        const stroke: SimStroke = { points: pts.map((p) => p.point), wall: pts.map((p) => p.point), normal: pts[0].normal, hits: new Map(), onWall: true, length };
+        return { hit: null, at: at(pts[0]), stroke };
+      }
+    }
+  };
+
+  /** Performs one demonstrated move in the model; false when there is nowhere to do it. */
+  const simRunMove = (m: DemoMove): boolean => {
+    const r = simRef.current;
+    if (!r) return false;
+    const loc = simLocate(m);
+    if (!loc) return false;
+    chooseSimTool(m.tool);
+    if (loc.at && cameraRef.current) r.scene.moveTool(loc.at.point, loc.at.normal, cameraRef.current);
+    simRecord();
+    if (m.type === 'stroke') {
+      const st: SimStroke =
+        loc.stroke ??
+        ({ points: loc.at ? [loc.at.point] : [], wall: [], normal: loc.at?.normal ?? new THREE.Vector3(0, 0, 1), hits: new Map(loc.hit && loc.at ? [[loc.hit.structureId, { hit: loc.hit, point: loc.at.point, normal: loc.at.normal }]] : []), onWall: false, length: 3 } as SimStroke);
+      const hits = loc.stroke ? [] : loc.hit ? [loc.hit] : [];
+      applySimEffect(simAct(r.session, { type: 'stroke', tool: m.tool, hits, onWall: st.onWall, length: st.length }), loc.at, st);
+    } else applySimEffect(simAct(r.session, { type: 'tap', tool: m.tool, hit: loc.hit, bleed: m.bleed }), loc.at, null);
+    return true;
+  };
+
+  /** Demonstrates the current step (or every step left), one visible move at a time. */
+  const simDemonstrate = async (all: boolean) => {
+    const token = ++simDemoRef.current;
+    setSimDemo(all ? 'play' : 'step');
+    setSimPaused(false);
+    const r0 = simRef.current;
+    const startStep = r0?.session.step ?? 0;
+    for (let n = 0; n < 300 && token === simDemoRef.current; n++) {
+      const r = simRef.current;
+      if (!r) break;
+      const s = r.session;
+      const openBleed = s.bleeds.some((b) => !b.stopped);
+      if (!all && (s.step !== startStep || s.done) && !openBleed) break;
+      const m = demoMove(s);
+      if (!m || !simRunMove(m)) break;
+      await new Promise((res) => setTimeout(res, 900 / simSpeedRef.current));
+    }
+    if (token === simDemoRef.current) {
+      setSimDemo('idle');
+      chooseSimTool('camera');
+    }
+  };
+
   const openScenario = (id: string) => {
     const sc = SCENARIOS_BY_ID.get(id);
     if (!sc) return;
@@ -1691,7 +2207,12 @@ export function HighResAnatomy3DViewer({
 
   // The region the actions need: the last one named, else the current one when it
   // already shows the structure; the heart teaching view needs the heart region.
-  studioActionsRef.current = (actions) => {
+  studioActionsRef.current = (all) => {
+    // A simulation is started on its own; the other actions follow as usual.
+    const simulate = all.find((a): a is Extract<StudioAction, { type: 'simulate' }> => a.type === 'simulate');
+    if (simulate) void startSimulation(simulate.code);
+    const actions = all.filter((a) => a.type !== 'simulate');
+    if (!actions.length) return;
     let target: AnatomyRegionId = regionId;
     for (const a of actions) {
       if (a.type === 'region') target = a.region;
@@ -1777,7 +2298,9 @@ export function HighResAnatomy3DViewer({
       ? engineRef.current.withFullDetail(() => intersectMeshes(raycaster, meshes))
       : intersectMeshes(raycaster, meshes);
     // Surfaces removed by a cut cannot be touched.
-    return hits.find((h) => !(materialPlanes(h.object) ?? []).some((p) => p.distanceToPoint(h.point) < 0)) ?? null;
+    // Surfaces inside a simulated incision are not drawn and cannot be touched either.
+    const opened = simRef.current?.scene;
+    return (opened ? opened.reachable(hits) : hits).find((h) => !(materialPlanes(h.object) ?? []).some((p) => p.distanceToPoint(h.point) < 0)) ?? null;
   };
 
   /** The point a zoom works on: what is under the pointer, else in the middle of the view, else the anatomy's centre. */
@@ -1804,6 +2327,20 @@ export function HighResAnatomy3DViewer({
   // Drawing on the model: press, drag along the surface, release.
   const handleDrawDown = (event: React.PointerEvent<HTMLDivElement>) => {
     pressRef.current = [event.clientX, event.clientY];
+    // Simulation: cutting instruments and suction work by dragging; the others by clicking.
+    const sr = simRef.current;
+    if (sr && simToolRef.current !== 'camera') {
+      const a = toolAction(simToolRef.current);
+      if (event.button !== 0 || !(CUTTING.has(a) || a === 'suction') || simPausedRef.current) return;
+      stopSimDemo();
+      const hit = raycastAt(event.clientX, event.clientY);
+      if (!hit) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (controlsRef.current) controlsRef.current.enabled = false;
+      sr.stroke = { points: [], wall: [], normal: worldNormal(hit), hits: new Map(), onWall: false, length: 0 };
+      addSimStrokePoint(hit);
+      return;
+    }
     if (!drawMode) return;
     const hit = raycastAt(event.clientX, event.clientY);
     if (!hit) return;
@@ -1817,6 +2354,17 @@ export function HighResAnatomy3DViewer({
     markersGroupRef.current?.add(line);
   };
   const handleDrawMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const sr = simRef.current;
+    if (sr) {
+      sr.hover = { x: event.clientX, y: event.clientY };
+      sr.movedAt = performance.now();
+      if (sr.stroke) {
+        const hit = raycastAt(event.clientX, event.clientY);
+        const prev = sr.stroke.points[sr.stroke.points.length - 1];
+        if (hit && (!prev || hit.point.distanceTo(prev) > 0.25 * simCm())) addSimStrokePoint(hit);
+        return;
+      }
+    }
     const pts = drawingRef.current;
     if (!drawMode || !pts || pts.length >= 500) return;
     const hit = raycastAt(event.clientX, event.clientY);
@@ -1826,6 +2374,31 @@ export function HighResAnatomy3DViewer({
     rigRef.current.moved = true;
   };
   const handleDrawUp = () => {
+    const sr = simRef.current;
+    if (sr?.stroke) {
+      const st = sr.stroke;
+      sr.stroke = null;
+      if (controlsRef.current) controlsRef.current.enabled = true;
+      const tool = simToolRef.current;
+      const a = toolAction(tool);
+      const first = [...st.hits.values()][0];
+      // A click without a drag: diathermy coagulates, suction works where it is; a blade does nothing.
+      if (st.length < 0.4 || a === 'suction') {
+        if (a === 'cautery' || a === 'suction') {
+          const hit = first ?? null;
+          const sh = hit ? { ...hit.hit, onIncision: sr.scene.insideOpening(hit.point) } : null;
+          const at = hit ? { point: hit.point, normal: hit.normal, structureId: hit.hit.structureId } : st.points[0] ? { point: st.points[0], normal: st.normal, structureId: '' } : null;
+          const bleed = at ? sr.scene.nearestBleed(at.point, 3) ?? undefined : undefined;
+          simRecord();
+          applySimEffect(simAct(sr.session, { type: 'tap', tool, hit: sh, bleed }), at, null);
+        }
+        return;
+      }
+      simRecord();
+      const fx = simAct(sr.session, { type: 'stroke', tool, hits: [...st.hits.values()].map((h) => h.hit), onWall: st.onWall, length: st.length });
+      applySimEffect(fx, null, st);
+      return;
+    }
     const pts = drawingRef.current;
     drawingRef.current = null;
     if (controlsRef.current) controlsRef.current.enabled = true;
@@ -1847,6 +2420,13 @@ export function HighResAnatomy3DViewer({
   // التقاط النقرات على التراكيب ثلاثية الأبعاد (Raycasting)
   const handleCanvasClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (drawMode) return;
+    if (simRef.current && simToolRef.current !== 'camera') {
+      const down = pressRef.current;
+      const a = toolAction(simToolRef.current);
+      if ((down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 6) || CUTTING.has(a) || a === 'suction') return;
+      simTap(raycastAt(event.clientX, event.clientY));
+      return;
+    }
     const loaded = loadedSceneRef.current;
     if (!loaded) return;
     // Letting go after turning the model is not a click on a structure.
@@ -1882,6 +2462,7 @@ export function HighResAnatomy3DViewer({
 
   const handleResetView = () => {
     setScenarioRun(null);
+    setSim(null);
     setSignal(null);
     setIsolatedStructureId(null);
     setActivePathwayId(null);
@@ -2385,7 +2966,7 @@ export function HighResAnatomy3DViewer({
                 onPointerUp={handleDrawUp}
                 onPointerCancel={handleDrawUp}
                 data-testid="anatomy-canvas"
-                className={`h-full w-full ${drawMode || measureMode || annotationMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                className={`h-full w-full ${drawMode || measureMode || annotationMode || (simActive && simTool !== 'camera') ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
                 style={{ touchAction: drawMode ? 'none' : undefined }}
               />
 
@@ -3125,7 +3706,58 @@ export function HighResAnatomy3DViewer({
             )}
 
             {activeTab === 'procedures' &&
-              (scenario ? (
+              (sim ? (
+                <SurgicalSimPanel
+                  key={sim.nonce}
+                  isAr={isAr}
+                  plan={sim.plan}
+                  view={simView}
+                  protect={sim.protect}
+                  tool={simTool}
+                  onTool={chooseSimTool}
+                  bpm={heartBpm}
+                  onBpm={setHeartBpm}
+                  onArrest={(arrested) => {
+                    const s = simSessionRef.current;
+                    if (!s) return;
+                    simSetArrested(s, arrested);
+                    setHeartBeating(!arrested);
+                    if (simRef.current) simRef.current.movedAt = performance.now();
+                  }}
+                  onRestart={() => setSim((prev) => (prev ? { ...prev, nonce: prev.nonce + 1 } : prev))}
+                  onClose={() => setSim(null)}
+                  loading={!simActive || isLoadingModel}
+                  mode={simMode}
+                  onMode={(m) => {
+                    setSimMode(m);
+                    if (m === 'patient') chooseSimTool('camera');
+                  }}
+                  paused={simPaused}
+                  onPause={(p) => {
+                    if (p) stopSimDemo();
+                    setSimPaused(p);
+                    if (simRef.current) simRef.current.movedAt = performance.now();
+                  }}
+                  speed={simSpeed}
+                  onSpeed={setSimSpeed}
+                  history={simHistory}
+                  onBack={simBack}
+                  demo={simDemo}
+                  onDemonstrate={(all) => void simDemonstrate(all)}
+                  onStopDemo={stopSimDemo}
+                  record={(() => {
+                    const id = curatedRecordFor(sim.plan.title);
+                    const rec = id ? PROCEDURES_BY_ID.get(id) : null;
+                    return rec ? { name: rec.name, reviewed: rec.review.status === 'clinician_reviewed', references: rec.references.length } : null;
+                  })()}
+                  onOpenRecord={() => {
+                    const id = curatedRecordFor(sim.plan.title);
+                    if (!id) return;
+                    setSim(null);
+                    setProcRequest({ id, nonce: Date.now() });
+                  }}
+                />
+              ) : scenario ? (
                 <ScenarioPanel
                   key={scenario.id}
                   isAr={isAr}
@@ -3134,7 +3766,7 @@ export function HighResAnatomy3DViewer({
                   onClose={() => setScenarioRun(null)}
                 />
               ) : (
-                <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} request={procRequest} onOpenScenario={openScenario} />
+                <ProceduresPanel isAr={isAr} regionId={regionId} highlighted={Boolean(procHighlight)} onHighlight={setProcHighlight} onShowStructure={showProcedureStructure} request={procRequest} onOpenScenario={openScenario} onSimulate={(code) => void startSimulation(code)} />
               ))}
 
             {/* تبويب الطبقات العشر */}

@@ -4,29 +4,19 @@
 // operated body part in 3D where the atlas has it. Codes and titles only.
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Box, Search } from 'lucide-react';
-import { PCS_CATALOGUE_PATH, linkedCount, parsePcsCatalogue, searchPcs, type PcsCatalogue } from '@/lib/studio/pcsCatalogue';
-
-let cataloguePromise: Promise<PcsCatalogue | null> | null = null;
-function loadCatalogue(): Promise<PcsCatalogue | null> {
-  cataloguePromise ??= fetch(PCS_CATALOGUE_PATH)
-    .then((r) => (r.ok ? r.json() : null))
-    .then(parsePcsCatalogue)
-    .catch(() => null)
-    .then((c) => {
-      if (!c) cataloguePromise = null;
-      return c;
-    });
-  return cataloguePromise;
-}
+import { Box, Scissors, Search } from 'lucide-react';
+import { linkedCount, loadPcsCatalogue as loadCatalogue, searchPcs, type PcsCatalogue } from '@/lib/studio/pcsCatalogue';
+import { composable } from '@/lib/studio/sim/compose';
 
 interface Props {
   isAr: boolean;
   /** Frame this atlas structure in the 3D view; only that side when the code names one. */
   onShow: (atlasName: string, side?: 'left' | 'right') => void;
+  /** Run the interactive simulation composed from this code. */
+  onSimulate?: (code: string) => void;
 }
 
-export default function PcsCataloguePanel({ isAr, onShow }: Props) {
+export default function PcsCataloguePanel({ isAr, onShow, onSimulate }: Props) {
   const [query, setQuery] = useState('');
   const [withAnatomy, setWithAnatomy] = useState(false);
   const [state, setState] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle');
@@ -115,6 +105,17 @@ export default function PcsCataloguePanel({ isAr, onShow }: Props) {
                     {isAr
                       ? `اعرض ${r.bodyPart.atlas[0]}${r.bodyPart.side === 'right' ? ' (الأيمن)' : r.bodyPart.side === 'left' ? ' (الأيسر)' : ''} ثلاثي الأبعاد`
                       : `Show ${r.bodyPart.atlas[0]}${r.bodyPart.side === 'right' || r.bodyPart.side === 'left' ? ` (${r.bodyPart.side})` : ''} in 3D`}
+                  </button>
+                ) : null}
+                {onSimulate && composable(r.code) ? (
+                  <button
+                    type="button"
+                    data-testid={`pcs-simulate-${r.code}`}
+                    onClick={() => onSimulate(r.code)}
+                    className="mt-1 inline-flex items-center gap-1 text-[11px] text-studio-accent hover:underline ltr:ml-3 rtl:mr-3"
+                  >
+                    <Scissors className="h-3 w-3" />
+                    {isAr ? 'محاكاة تفاعلية' : 'Simulate'}
                   </button>
                 ) : null}
               </li>

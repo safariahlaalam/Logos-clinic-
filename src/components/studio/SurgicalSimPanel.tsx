@@ -1,0 +1,490 @@
+'use client';
+
+// Surgical Studio: the interactive simulation of one composed ICD-10-PCS procedure. Shows
+// the generated outline, the instrument tray (the instrument in hand acts on the 3D view),
+// the heartbeat, the bleeding and the event log; the simulation controls (play, pause,
+// step, undo, speed), the stage's teaching text, learner checkpoints, a plain-language
+// patient view, and what content exists for the procedure (and what does not).
+
+import { useState } from 'react';
+import { Activity, BookOpenCheck, Droplet, GraduationCap, HeartPulse, ListRestart, Move3d, Pause, Play, RotateCcw, ShieldAlert, SkipBack, SkipForward, Stethoscope, Undo2, UserRound, X } from 'lucide-react';
+import { INSTRUMENTS_BY_ID } from '@/lib/studio/instruments';
+import { routeName, type ComposedProcedure } from '@/lib/studio/sim/compose';
+import { CUTTING, toolAction, type SimEvent } from '@/lib/studio/sim/session';
+import type { SimStep } from '@/lib/studio/sim/compose';
+import type { Bilingual } from '@/lib/studio/types';
+
+export interface SimView {
+  step: number;
+  progress: number;
+  done: boolean;
+  errors: number;
+  lost: number;
+  arrested: boolean;
+  openBleeds: Array<{ id: number; name: string; kind: 'artery' | 'vein' | 'organ' }>;
+  events: SimEvent[];
+}
+
+/** Instruments always on the tray for bleeding control and the camera. */
+export const ALWAYS_ON_TRAY = ['camera', 'suction_irrigation', 'electrosurgery', 'clip_applier', 'needle_holder'];
+
+interface Props {
+  isAr: boolean;
+  plan: ComposedProcedure;
+  view: SimView | null;
+  /** Structures to protect, by kind. */
+  protect: { arteries: string[]; veins: string[]; nerves: string[] };
+  tool: string;
+  onTool: (tool: string) => void;
+  bpm: number;
+  onBpm: (bpm: number) => void;
+  onArrest: (arrested: boolean) => void;
+  onRestart: () => void;
+  onClose: () => void;
+  /** Waiting for the region's model. */
+  loading: boolean;
+  mode: SimMode;
+  onMode: (mode: SimMode) => void;
+  paused: boolean;
+  onPause: (paused: boolean) => void;
+  /** Simulation speed: 1 is real time. */
+  speed: number;
+  onSpeed: (speed: number) => void;
+  /** The step each undo point was taken in, oldest first. */
+  history: number[];
+  /** Undo the last act, go back to the start of this step, or of the previous one. */
+  onBack: (to: 'undo' | 'stage' | 'previous') => void;
+  /** Whether a demonstration is running. */
+  demo: 'idle' | 'step' | 'play';
+  /** Demonstrate this step, or play every step left. */
+  onDemonstrate: (all: boolean) => void;
+  onStopDemo: () => void;
+  /** The reviewed LOGOS record that describes this code, if there is one. */
+  record: { name: Bilingual; reviewed: boolean; references: number } | null;
+  onOpenRecord: () => void;
+}
+
+/** Clinician: the full simulation. Learner: adds knowledge checkpoints. Patient: plain language, no instruments or counters. */
+export type SimMode = 'clinician' | 'learner' | 'patient';
+
+const SPEEDS = [0.25, 0.5, 1];
+
+/** Up to three instruments for "which instrument fits this step": one that fits, the others do something else. */
+export function checkpointOptions(step: SimStep, tray: string[], seed: number): { options: string[]; right: Set<string> } {
+  const right = new Set(step.tools.filter((t) => t !== 'camera'));
+  const acts = new Set([...right].map(toolAction));
+  const wrong = tray.filter((t) => t !== 'camera' && !right.has(t) && !acts.has(toolAction(t)));
+  const pick = <T,>(xs: T[], k: number) => xs.slice(k % Math.max(1, xs.length)).concat(xs.slice(0, k % Math.max(1, xs.length)));
+  const options = [...pick([...right], seed).slice(0, 1), ...pick(wrong, seed * 7).slice(0, 2)];
+  // Shuffle deterministically so the answer is not always first.
+  return { options: pick(options, seed), right };
+}
+
+const EVENT_STYLE: Record<SimEvent['kind'], string> = {
+  error: 'border-red-500/40 bg-red-500/10 text-red-200',
+  warning: 'border-amber-500/40 bg-amber-500/10 text-amber-100',
+  step: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100',
+  done: 'border-studio-accent/50 bg-studio-accent/10 text-studio-ink',
+  info: 'border-studio-line bg-studio-bg2 text-studio-mute',
+};
+
+export default function SurgicalSimPanel(props: Props) {
+  const { isAr, plan, view, protect, tool, onTool, bpm, onBpm, onArrest, onRestart, onClose, loading } = props;
+  const { mode, onMode, paused, onPause, speed, onSpeed, history, onBack, demo, onDemonstrate, onStopDemo, record, onOpenRecord } = props;
+  const patient = mode === 'patient';
+  const [answer, setAnswer] = useState<{ step: number; tool: string } | null>(null);
+  const t = (b: Bilingual) => (isAr ? b.ar : b.en);
+  const T = (ar: string, en: string) => (isAr ? ar : en);
+  const step = view && !view.done ? plan.steps[view.step] : null;
+  const tray = [...new Set([...ALWAYS_ON_TRAY.slice(0, 1), ...plan.tray, ...ALWAYS_ON_TRAY.slice(1)])];
+  const cardiac = plan.system.code === '2';
+  const name = (id: string) => (id === 'camera' ? T('الكاميرا (تدوير المنظر)', 'Camera (turn the view)') : INSTRUMENTS_BY_ID.get(id) ? t(INSTRUMENTS_BY_ID.get(id)!.name) : id);
+  const howTo = (id: string) => {
+    const a = toolAction(id);
+    if (id === 'camera') return T('اسحب لتدوير المنظر', 'Drag to turn the view');
+    if (CUTTING.has(a)) return T('اسحب على السطح للقطع', 'Drag across a surface to cut');
+    if (a === 'suction') return T('اسحب فوق الدم لشفطه', 'Drag over blood to suction it');
+    return T('انقر على البنية', 'Click on a structure');
+  };
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 text-xs" data-testid="surgical-sim" aria-label={T('المحاكاة الجراحية', 'Surgical simulation')}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[11px] text-studio-accent" dir="ltr">
+            {plan.code}
+          </p>
+          <h3 className="text-sm font-semibold leading-snug text-studio-ink" dir="ltr">
+            {plan.title}
+          </h3>
+        </div>
+        <button type="button" onClick={onRestart} title={T('إعادة البدء', 'Start again')} data-testid="sim-restart" className="rounded-md p-1.5 text-studio-mute hover:bg-studio-bg2 hover:text-studio-ink">
+          <RotateCcw className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={onClose} title={T('إغلاق المحاكاة', 'Close the simulation')} data-testid="sim-close" className="rounded-md p-1.5 text-studio-mute hover:bg-studio-bg2 hover:text-studio-ink">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={T('طريقة العرض', 'View for')} data-testid="sim-mode">
+        {(
+          [
+            ['clinician', Stethoscope, T('الجرّاح', 'Clinician')],
+            ['learner', GraduationCap, T('المتعلّم', 'Learner')],
+            ['patient', UserRound, T('المريض', 'Patient')],
+          ] as const
+        ).map(([id, Icon, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={mode === id}
+            data-testid={`sim-mode-${id}`}
+            onClick={() => onMode(id)}
+            className={`flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 ${mode === id ? 'border-studio-accent bg-studio-accent/15 text-studio-ink' : 'border-studio-line bg-studio-bg2 text-studio-mute hover:text-studio-ink'}`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1 rounded-md border border-studio-line bg-studio-bg2 px-1.5 py-1" role="toolbar" aria-label={T('التحكم بالمحاكاة', 'Simulation controls')} data-testid="sim-controls">
+        {(() => {
+          const btn = 'rounded-md p-1.5 text-studio-ink hover:bg-studio-bg disabled:cursor-not-allowed disabled:opacity-35';
+          const finished = Boolean(view?.done);
+          const stageStart = history.some((h) => h === view?.step);
+          const hasPrevious = history.some((h) => h < (view?.step ?? 0));
+          return (
+            <>
+              {demo === 'play' ? (
+                <button type="button" className={btn} onClick={onStopDemo} title={T('إيقاف العرض', 'Stop the demonstration')} data-testid="sim-play">
+                  <Pause className="h-4 w-4" />
+                </button>
+              ) : (
+                <button type="button" className={btn} disabled={finished || loading} onClick={() => onDemonstrate(true)} title={T('عرض كل الخطوات المتبقية', 'Play: demonstrate every step left')} data-testid="sim-play">
+                  <Play className="h-4 w-4" />
+                </button>
+              )}
+              <button type="button" className={btn} disabled={!hasPrevious} onClick={() => onBack('previous')} title={T('الخطوة السابقة', 'Step back')} data-testid="sim-step-back">
+                <SkipBack className="h-4 w-4" />
+              </button>
+              <button type="button" className={btn} disabled={finished || loading || demo !== 'idle'} onClick={() => onDemonstrate(false)} title={T('اعرض هذه الخطوة', 'Step forward: demonstrate this step')} data-testid="sim-step-forward">
+                <SkipForward className="h-4 w-4" />
+              </button>
+              <button type="button" className={btn} disabled={!history.length} onClick={() => onBack('undo')} title={T('تراجع عن آخر حركة', 'Undo the last move')} data-testid="sim-undo">
+                <Undo2 className="h-4 w-4" />
+              </button>
+              <button type="button" className={btn} disabled={!stageStart} onClick={() => onBack('stage')} title={T('أعد هذه الخطوة من بدايتها', 'Restart this step')} data-testid="sim-restart-stage">
+                <ListRestart className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                className={`${btn} ${paused ? 'bg-amber-500/20 text-amber-100' : ''}`}
+                aria-pressed={paused}
+                onClick={() => onPause(!paused)}
+                title={paused ? T('استئناف', 'Resume') : T('إيقاف مؤقت (يجمّد الدم والنبض)', 'Pause (freezes the blood and the beat)')}
+                data-testid="sim-pause"
+              >
+                {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+              </button>
+              <label className="ms-auto flex items-center gap-1 text-[11px] text-studio-mute">
+                {T('السرعة', 'Speed')}
+                <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} data-testid="sim-speed" className="rounded border border-studio-line bg-studio-bg px-1 py-0.5 text-studio-ink">
+                  {SPEEDS.map((v) => (
+                    <option key={v} value={v}>
+                      {v === 1 ? '1×' : `${v}×`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          );
+        })()}
+      </div>
+      {paused && <p className="text-[11px] text-amber-200" role="status">{T('المحاكاة متوقفة مؤقتاً: يمكنك تدوير المنظر، والأدوات لا تعمل حتى الاستئناف.', 'Paused: you can turn the view; instruments do nothing until you resume.')}</p>}
+      {demo !== 'idle' && <p className="text-[11px] text-studio-accent" role="status">{T('عرض توضيحي: كل حركة صحيحة لهذه الخطوة. أي حركة منك توقفه.', 'Demonstration: the correct moves for the step. Any move of yours stops it.')}</p>}
+
+      {patient ? (
+        <p className="rounded-md border border-studio-line bg-studio-bg2 px-2 py-1.5 text-studio-mute" data-testid="sim-draft">
+          {T('هذا شرح عام لخطوات العملية على نموذج تشريحي عام، وليس جسمك. سيشرح لك طبيبك ما يخصك.', 'This is a general explanation of the steps on a generic anatomical model, not your body. Your doctor will explain what applies to you.')}
+        </p>
+      ) : (
+      <p className="flex gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-amber-100" data-testid="sim-draft">
+        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        {T(
+          'مخطط مولَّد آلياً من تعريف رمز ICD-10-PCS، لم يراجعه طبيب. التشريح عام وليس جسم مريض؛ النماذج صلبة والدم جسيمات توضيحية وكمية النزف توضيحية وليست تقديراً سريرياً.',
+          'Outline generated from the ICD-10-PCS code definition, not reviewed by a clinician. Generic anatomy, not a patient; rigid models, particle blood, and an illustrative blood-loss figure that is not a clinical estimate.'
+        )}
+      </p>
+      )}
+
+      {!patient && (
+      <div className="rounded-md border border-studio-line bg-studio-bg2 px-2.5 py-2">
+        <p className="text-studio-ink">
+          <span className="font-semibold">{t(plan.operation.name)}</span> · {t(plan.approach.name)} · {t(routeName(plan.route))}
+        </p>
+        <p className="mt-0.5 text-studio-mute">{t(plan.operation.definition)}</p>
+        {plan.device && (
+          <p className="mt-0.5 text-studio-mute" dir="ltr">
+            {T('الجهاز: ', 'Device: ')}
+            {plan.device}
+          </p>
+        )}
+        <p className="mt-1 text-studio-ink" data-testid="sim-target">
+          {plan.target.structures.length
+            ? `${T('الموضع: ', 'Target: ')}${[...new Set(plan.target.structures.map((e) => e.nameEn))].slice(0, 4).join('، ')}`
+            : T(`«${plan.target.label}» غير موجود في الأطلس ثلاثي الأبعاد: المحاكاة على المنطقة فقط.`, `"${plan.target.label}" is not modelled in the 3D atlas: the simulation uses the region only.`)}
+          {plan.target.match === 'approximate' && <span className="text-studio-mute">{T(' (أقرب بُنى بالاسم)', ' (closest structures by name)')}</span>}
+        </p>
+        {(protect.arteries.length > 0 || protect.veins.length > 0 || protect.nerves.length > 0) && (
+          <p className="mt-1 text-studio-mute" data-testid="sim-protect">
+            {T('احمِ: ', 'Protect: ')}
+            {[...protect.arteries, ...protect.veins, ...protect.nerves].slice(0, 8).join('، ')}
+          </p>
+        )}
+      </div>
+      )}
+
+      {loading && <p className="text-studio-mute">{T('جارٍ تحميل نموذج المنطقة…', 'Loading the region’s model…')}</p>}
+
+      <ol className="space-y-1" data-testid="sim-steps">
+        {plan.steps.map((s, i) => {
+          const state = !view ? 'pending' : view.done || i < view.step ? 'done' : i === view.step ? 'current' : 'pending';
+          return (
+            <li
+              key={`${s.id}-${i}`}
+              aria-current={state === 'current' ? 'step' : undefined}
+              className={`rounded-md border px-2 py-1 ${
+                state === 'current' ? 'border-studio-accent/60 bg-studio-accent/10 text-studio-ink' : state === 'done' ? 'border-emerald-500/30 text-emerald-200/90' : 'border-studio-line text-studio-mute'
+              }`}
+            >
+              <span className="font-mono">{i + 1}.</span> {patient ? t(s.patient) : t(s.title)}
+              {state === 'current' && !patient && s.tools.length > 0 && (
+                <span className="mt-1 flex flex-wrap gap-1">
+                  {s.tools.map((id) => (
+                    <button key={id} type="button" onClick={() => onTool(id)} className="rounded border border-studio-accent/50 px-1.5 py-0.5 text-[11px] text-studio-accent hover:bg-studio-accent/15">
+                      {name(id)}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      {step && view && (
+        <div className="rounded-md border border-studio-accent/40 bg-studio-bg2 px-2.5 py-2" data-testid="sim-stage">
+          {patient ? (
+            <p className="text-studio-ink">{t(step.patient)}</p>
+          ) : (
+            <>
+              <p className="font-semibold text-studio-ink">{t(step.objective)}</p>
+              <p className="mt-0.5 text-studio-mute">{t(step.explain)}</p>
+              <p className="mt-1 text-studio-mute">
+                {T('التشريح المعني: ', 'Relevant anatomy: ')}
+                <span className="text-studio-ink" dir="ltr">
+                  {(step.on === 'supply' || step.goal === 'clip'
+                    ? [T(`أوعية ${plan.target.structures[0]?.nameEn ?? plan.target.label} (غير ممثَّلة منفصلة في الأطلس)`, `Vessels of the ${plan.target.structures[0]?.nameEn ?? plan.target.label} (not modelled separately in the atlas)`)].concat(
+                        protect.arteries.length ? [T(`احمِ: ${protect.arteries.slice(0, 2).join('، ')}`, `protect: ${protect.arteries.slice(0, 2).join(', ')}`)] : []
+                      )
+                    : step.on === 'wall' || step.on === 'incision' || step.goal === 'close'
+                      ? [T('جدار الجسم: الجلد، الدهن، اللفافة، العضل', 'Body wall: skin, fat, fascia, muscle')]
+                      : step.on === 'access'
+                        ? [T('وعاء الدخول', 'The access vessel')]
+                        : [...new Set(plan.target.structures.map((e) => e.nameEn))].slice(0, 3).concat(plan.target.structures.length ? [] : [plan.target.label])
+                  ).join('، ')}
+                </span>
+              </p>
+              <p className="mt-1 text-studio-mute">
+                {T('الأدوات: ', 'Instruments: ')}
+                <span className="text-studio-ink">{step.tools.length ? step.tools.map(name).join('، ') : name('needle_holder')}</span>
+              </p>
+              <p className="mt-1 text-[10px] text-studio-mute">{T('نص تعليمي عام مولَّد، غير مراجَع.', 'General teaching text, generated and not reviewed.')}</p>
+            </>
+          )}
+          {mode === 'learner' &&
+            (() => {
+              const { options, right } = checkpointOptions(step, tray, view.step + plan.code.length);
+              if (options.length < 2) return null;
+              const mine = answer?.step === view.step ? answer.tool : null;
+              return (
+                <div className="mt-2 border-t border-studio-line pt-2" data-testid="sim-checkpoint">
+                  <p className="flex items-center gap-1 font-semibold text-studio-ink">
+                    <BookOpenCheck className="h-3.5 w-3.5" />
+                    {T('أيّ أداة تناسب هذه الخطوة؟', 'Which instrument fits this step?')}
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {options.map((id) => {
+                      const chosen = mine === id;
+                      const ok = right.has(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={mine !== null}
+                          onClick={() => setAnswer({ step: view.step, tool: id })}
+                          data-testid={`sim-checkpoint-${id}`}
+                          className={`rounded border px-1.5 py-0.5 text-[11px] ${chosen ? (ok ? 'border-emerald-500 bg-emerald-500/15 text-emerald-100' : 'border-red-500 bg-red-500/15 text-red-100') : mine && ok ? 'border-emerald-500/60 text-emerald-200' : 'border-studio-line text-studio-ink hover:bg-studio-bg'}`}
+                        >
+                          {name(id)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {mine && (
+                    <p className={`mt-1 ${right.has(mine) ? 'text-emerald-200' : 'text-red-200'}`} role="status">
+                      {right.has(mine) ? T('صحيح. استخدمها الآن على النموذج.', 'Right. Now use it on the model.') : T('ليست الأنسب لهذه الخطوة. الأداة المناسبة مظلّلة بالأخضر.', 'Not the best fit for this step. The right one is marked in green.')}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
+        </div>
+      )}
+
+      {!patient && (
+      <div>
+        <h4 className="mb-1 text-[11px] font-semibold text-studio-mute">{T('صينية الأدوات', 'Instrument tray')}</h4>
+        <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label={T('الأداة في اليد', 'Instrument in hand')} data-testid="sim-tray">
+          {tray.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={tool === id}
+              data-testid={`sim-tool-${id}`}
+              onClick={() => onTool(id)}
+              title={howTo(id)}
+              className={`flex items-center gap-1 rounded-md border px-1.5 py-1 text-start leading-tight ${
+                tool === id ? 'border-studio-accent bg-studio-accent/15 text-studio-ink' : 'border-studio-line bg-studio-bg2 text-studio-mute hover:text-studio-ink'
+              }`}
+            >
+              {id === 'camera' && <Move3d className="h-3.5 w-3.5 shrink-0" />}
+              <span className="min-w-0 flex-1">{name(id)}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-[11px] text-studio-mute" data-testid="sim-howto">
+          {howTo(tool)}
+          {tool !== 'camera' && T('. للتدوير اختر الكاميرا أو اسحب بالزر الأيمن.', '. To turn the view choose the camera, or drag with the right button.')}
+        </p>
+      </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-1.5" data-testid="sim-vitals">
+        <div className="rounded-md border border-studio-line bg-studio-bg2 px-2 py-1.5">
+          <p className="flex items-center gap-1 text-studio-mute">
+            <HeartPulse className="h-3.5 w-3.5" />
+            {view?.arrested ? T('القلب متوقف (على المجازة)', 'Heart arrested (on bypass)') : T(`النبض ${bpm}/د`, `Heart rate ${bpm}/min`)}
+          </p>
+          <input
+            type="range"
+            min={40}
+            max={150}
+            value={bpm}
+            disabled={view?.arrested}
+            onChange={(e) => onBpm(Number(e.target.value))}
+            aria-label={T('معدل النبض', 'Heart rate')}
+            data-testid="sim-bpm"
+            className="mt-1 w-full accent-[var(--studio-accent,#38bdf8)]"
+          />
+          {cardiac && (
+            <button type="button" onClick={() => onArrest(!view?.arrested)} data-testid="sim-arrest" className="mt-1 w-full rounded border border-studio-line px-1 py-0.5 text-[11px] text-studio-ink hover:bg-studio-bg">
+              {view?.arrested ? T('أعد تشغيل القلب', 'Restart the heart') : T('أوقف القلب (جهاز القلب والرئة)', 'Arrest the heart (bypass machine)')}
+            </button>
+          )}
+        </div>
+        {!patient && (
+        <div className="rounded-md border border-studio-line bg-studio-bg2 px-2 py-1.5">
+          <p className="flex items-center gap-1 text-studio-mute">
+            <Droplet className="h-3.5 w-3.5 text-red-400" />
+            {T('فقدان دم محاكى (توضيحي)', 'Simulated blood loss (illustrative)')}
+          </p>
+          <p className="mt-0.5 text-base font-semibold tabular-nums text-studio-ink" data-testid="sim-lost">
+            {view ? Math.round(view.lost) : 0} {T('مل', 'ml')}
+          </p>
+          <p className="flex items-center gap-1 text-studio-mute">
+            <Activity className="h-3.5 w-3.5" />
+            {T(`أخطاء: ${view?.errors ?? 0}`, `Errors: ${view?.errors ?? 0}`)}
+          </p>
+        </div>
+        )}
+      </div>
+
+      {view && !patient && view.openBleeds.length > 0 && (
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-red-100" data-testid="sim-bleeds" role="status">
+          <p className="font-semibold">{T('نزف مفتوح', 'Open bleeding')}</p>
+          <ul className="mt-0.5 space-y-0.5">
+            {view.openBleeds.map((b) => (
+              <li key={b.id} dir="ltr">
+                {b.name} · {b.kind === 'artery' ? T('شرياني نابض', 'arterial, pulsatile') : b.kind === 'vein' ? T('وريدي', 'venous') : T('نزّ من النسيج', 'tissue ooze')}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-0.5 text-[11px] text-red-200/90">{T('أوقفه بالمشبك أو الخياطة؛ الكيّ يوقف الأوردة الصغيرة ونزّ النسيج فقط.', 'Stop it with a clip or a suture; diathermy holds only small veins and tissue ooze.')}</p>
+        </div>
+      )}
+
+      {step && !patient && (
+        <p className="rounded-md border border-studio-accent/40 px-2 py-1.5 text-studio-ink" data-testid="sim-current">
+          {T('الخطوة الحالية: ', 'Now: ')}
+          {t(step.title)}
+        </p>
+      )}
+
+      {!patient && (
+      <div>
+        <h4 className="mb-1 text-[11px] font-semibold text-studio-mute">{T('سجل الأحداث', 'Event log')}</h4>
+        <ul className="space-y-1" data-testid="sim-events" aria-live="polite">
+          {(view?.events ?? [])
+            .slice(-30)
+            .reverse()
+            .map((e, i) => (
+              <li key={`${e.at}-${i}`} className={`rounded border px-2 py-1 ${EVENT_STYLE[e.kind]}`}>
+                <span className="font-mono text-[10px] opacity-70">{Math.floor(e.at / 60)}:{String(Math.floor(e.at % 60)).padStart(2, '0')}</span> {t(e.text)}
+              </li>
+            ))}
+        </ul>
+      </div>
+      )}
+
+      <details className="rounded-md border border-studio-line bg-studio-bg2 px-2.5 py-1.5" data-testid="sim-availability">
+        <summary className="cursor-pointer font-semibold text-studio-ink">{T('المحتوى المتوفر لهذا الإجراء', 'Content available for this procedure')}</summary>
+        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-studio-mute">
+          <dt>{T('التشريح ثلاثي الأبعاد', '3D anatomy')}</dt>
+          <dd className="text-studio-ink">
+            {plan.target.match === 'exact'
+              ? T('الموضع موجود في أطلس Z-Anatomy (تشريح عام)', 'Target modelled in the Z-Anatomy atlas (generic anatomy)')
+              : plan.target.match === 'approximate'
+                ? T('أقرب بُنى بالاسم فقط', 'Closest structures by name only')
+                : T('الموضع غير ممثَّل؛ المنطقة فقط', 'Target not modelled; region only')}
+          </dd>
+          <dt>{T('المراحل', 'Stages')}</dt>
+          <dd className="text-studio-ink">{T(`عدد المراحل ${plan.steps.length}، مولَّدة من تعريف الرمز، مسودة غير مراجَعة`, `${plan.steps.length} stages generated from the code definition; draft, not reviewed`)}</dd>
+          <dt>{T('الأدوات', 'Instruments')}</dt>
+          <dd className="text-studio-ink">{T(`${plan.tray.length} من سجل الأدوات؛ أشكالها رسوم LOGOS، لا نماذج ثلاثية الأبعاد مراجَعة`, `${plan.tray.length} from the instrument registry; LOGOS illustrations, no reviewed 3D models`)}</dd>
+          <dt>{T('الحركة', 'Animation')}</dt>
+          <dd className="text-studio-ink">{T('محاكاة تفاعلية وعرض توضيحي حيّ؛ لا رسوم متحركة مسجّلة', 'Interactive simulation and live demonstration; no prerecorded animation')}</dd>
+          <dt>{T('المراجع', 'References')}</dt>
+          <dd className="text-studio-ink">
+            {record
+              ? T(`${record.references} في سجل LOGOS المرتبط`, `${record.references} in the linked LOGOS record`)
+              : T('لا مراجع مرفقة؛ التعريف من CMS ICD-10-PCS', 'None attached; the definition is from CMS ICD-10-PCS')}
+          </dd>
+        </dl>
+        {record && (
+          <p className="mt-1.5 text-studio-mute" data-testid="sim-record">
+            {T('سجل LOGOS مكتوب يصف هذا الإجراء: ', 'A written LOGOS record describes this procedure: ')}
+            <span className="text-studio-ink">{t(record.name)}</span> ({record.reviewed ? T('راجعه طبيب', 'clinician reviewed') : T('مسودة', 'draft')}){' '}
+            <button type="button" onClick={onOpenRecord} className="text-studio-accent underline-offset-2 hover:underline" data-testid="sim-open-record">
+              {T('افتح السجل', 'Open the record')}
+            </button>
+          </p>
+        )}
+      </details>
+      <p className="text-[10px] text-studio-mute">{T('أشكال الأدوات رسوم توضيحية من LOGOS وليست منتجات حقيقية.', 'Instrument shapes are LOGOS illustrations, not real products.')}</p>
+    </section>
+  );
+}

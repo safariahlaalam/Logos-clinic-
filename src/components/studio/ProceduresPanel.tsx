@@ -21,7 +21,7 @@ import CaseAnalysisPanel from '@/components/studio/CaseAnalysisPanel';
 
 const indexCache = new Map<string, Promise<StructureIndexEntry[]>>();
 
-function loadIndex(bundleId: string): Promise<StructureIndexEntry[]> {
+export function loadIndex(bundleId: string): Promise<StructureIndexEntry[]> {
   let p = indexCache.get(bundleId);
   if (!p) {
     const path = ANATOMY_ASSET_BUNDLES.find((b) => b.id === bundleId)?.structureIndexPath;
@@ -76,9 +76,11 @@ interface Props {
   request?: { id: string; nonce: number } | null;
   /** Open a staged lesion scenario. */
   onOpenScenario?: (id: string) => void;
+  /** Run the interactive simulation composed from a catalogue code. */
+  onSimulate?: (code: string) => void;
 }
 
-export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlight, onShowStructure, request, onOpenScenario }: Props) {
+export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlight, onShowStructure, request, onOpenScenario, onSimulate }: Props) {
   const [procId, setProcId] = useState<string | null>(request?.id ?? null);
   useEffect(() => {
     if (request && PROCEDURES_BY_ID.has(request.id)) setProcId(request.id);
@@ -196,7 +198,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
           </section>
         )}
         <CaseAnalysisPanel isAr={isAr} loadEntries={() => loadIndex(ZANATOMY_BUNDLE_ID)} onShow={showAtlasStructures} />
-        <PcsCataloguePanel isAr={isAr} onShow={showCatalogueAnatomy} />
+        <PcsCataloguePanel isAr={isAr} onShow={showCatalogueAnatomy} onSimulate={onSimulate} />
         {riskScores}
       </div>
     );

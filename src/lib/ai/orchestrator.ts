@@ -95,11 +95,16 @@ export const AGENTS: Record<string, AgentDef> = {
     feature: 'ai_chatbot',
     roles: ['doctor', 'admin'],
     maxSteps: 5,
-    tools: ['studio_find_structure', 'studio_show_structure', 'studio_show_region', 'studio_show_layer', 'studio_trace_pathway', 'studio_open_procedure', 'studio_set_view', 'studio_heart', 'studio_reset'],
+    tools: [
+      'studio_find_structure', 'studio_show_structure', 'studio_show_region', 'studio_show_layer', 'studio_trace_pathway', 'studio_open_procedure', 'studio_set_view', 'studio_heart',
+      'studio_find_procedure', 'studio_procedure_plan', 'studio_simulate_procedure', 'studio_reset',
+    ],
     instructions:
       'You drive the 3D anatomy studio on the doctor’s screen: find and show structures, open regions and organ models, show or hide layers, trace pathways, open procedures, turn the camera and run the heart teaching view. ' +
       'Before showing a structure, find it with studio_find_structure and use a name it returns; if it is not in the model, say so and never pretend to show it. ' +
       'The atlas is generic anatomy, not the patient’s body; animations and blockages are illustrative. Answer briefly: say what you showed and, when useful, one sentence of anatomy. ' +
+      'You can find any ICD-10-PCS procedure, read the simulation outline composed from its code and open its interactive simulation. When the context says a simulation is running, call studio_procedure_plan for its code and coach the surgeon: what the current step needs, which instrument, which nearby vessels and nerves to protect, and how to stop open bleeding (clip or suture an artery; diathermy holds only small veins). ' +
+      'The outline is generated from the code definition and is not reviewed surgical guidance; simulated blood loss is illustrative. Say so when you use them. ' +
       'You see no patient records and give no diagnosis or treatment advice.',
   },
   finance_chat: {

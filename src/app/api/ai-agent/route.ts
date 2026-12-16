@@ -9,6 +9,8 @@ import { lanSyncStore, sanitizeSnapshotForRole } from '@/lib/lan-sync-store';
 import { hasClinicPermission } from '@/lib/rbac';
 import { withStores } from '@/lib/persistence/with-stores';
 import { AGENTS, ASSISTANT_PAGES, MAX_QUESTION_CHARS, pageContextLine, runAgent, scrubQuestion, type AssistantPage } from '@/lib/ai/orchestrator';
+import { isAtlasName, simulationContextLine } from '@/lib/ai/studio-tools';
+import { parseLiveSimulation } from '@/lib/studio/sim/liveContext';
 import { describeProposal, PROPOSAL_TTL_MINUTES, type AiAction, type AiAuditEntry } from '@/lib/ai/actions';
 
 function localToday(): string {
@@ -72,7 +74,13 @@ async function handlePOST(req: NextRequest): Promise<Response> {
       language,
       question: scrubQuestion(question, names),
       history,
-      context: pageContextLine(page, Boolean(focusPatientId)),
+      context: [
+        pageContextLine(page, Boolean(focusPatientId)),
+        // The studio's simulation on screen: a code, a step and counts, checked here.
+        agent.id === 'anatomy_studio' ? simulationContextLine(parseLiveSimulation(ctxBody.simulation, isAtlasName)) : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       ctx: {
         snapshot,
         role,

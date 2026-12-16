@@ -11,6 +11,13 @@ import { CORONARY_VESSELS } from '@/lib/anatomy/coronary';
 import type { ViewPreset } from '@/lib/anatomy/cameraRig';
 import { PROCEDURES, PROCEDURES_BY_ID } from '@/lib/studio/procedures';
 import type { ToolDef, ToolSource } from '@/lib/ai/tools';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parsePcsCatalogue, pcsEntry, searchPcs, type PcsCatalogue } from '@/lib/studio/pcsCatalogue';
+import { composable, composeProcedure, routeName, type ComposedProcedure } from '@/lib/studio/sim/compose';
+import { nearbyStructures } from '@/lib/studio/caseMapping';
+import { INSTRUMENTS_BY_ID } from '@/lib/studio/instruments';
+import type { LiveSimulation } from '@/lib/studio/sim/liveContext';
 
 export type StudioAction =
   | { type: 'region'; region: AnatomyRegionId }
@@ -20,9 +27,11 @@ export type StudioAction =
   | { type: 'procedure'; procedure: string }
   | { type: 'view'; view: ViewPreset }
   | { type: 'heart'; beat?: boolean; bpm?: number; block?: string | null }
+  | { type: 'simulate'; code: string }
   | { type: 'reset' };
 
 const ATLAS: ToolSource = { id: 'atlas-zanatomy', ar: 'أطلس Z-Anatomy ثلاثي الأبعاد (تشريح عام)', en: 'Z-Anatomy 3D atlas (generic anatomy)' };
+const PCS: ToolSource = { id: 'icd10pcs', ar: 'دليل إجراءات ICD-10-PCS (CMS) ومخطط مولَّد منه', en: 'ICD-10-PCS procedure catalogue (CMS) and the outline composed from it' };
 const LIBRARY: ToolSource = { id: 'procedure-library', ar: 'مكتبة الإجراءات في الاستوديو (مسودة)', en: 'Studio procedure library (draft)' };
 
 const str = (v: unknown, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -47,6 +56,69 @@ function loadAtlas() {
   atlas = { entries, regionOf, regions };
   return atlas;
 }
+
+let pcs: PcsCatalogue | null | undefined;
+/** The procedure catalogue, read once from the app's public folder. */
+function loadPcs(): PcsCatalogue | null {
+  if (pcs !== undefined) return pcs;
+  try {
+    pcs = parsePcsCatalogue(JSON.parse(fs.readFileSync(path.join(process.cwd(), 'public', 'terminology', 'procedures-icd10pcs.json'), 'utf8')));
+  } catch {
+    pcs = null;
+  }
+  return pcs;
+}
+
+const instrumentName = (id: string) => INSTRUMENTS_BY_ID.get(id)?.name.en ?? id;
+
+/** A composed plan as the assistant sees it. */
+function planData(p: ComposedProcedure) {
+  const { entries } = loadAtlas();
+  const near = nearbyStructures(p.target.structures, entries, 4);
+  return {
+    code: p.code,
+    title: p.title,
+    operation: { name: p.operation.name.en, definition: p.operation.definition.en },
+    approach: p.approach.name.en,
+    access: routeName(p.route).en,
+    device: p.device,
+    target: p.target.structures.length
+      ? { structures: [...new Set(p.target.structures.map((e) => (e.side ? `${e.nameEn} (${e.side})` : e.nameEn)))].slice(0, 8), match: p.target.match }
+      : { label: p.target.label, note: 'This body part is not modelled in the 3D atlas.' },
+    steps: p.steps.map((s, i) => ({ n: i + 1, step: s.title.en, instruments: s.tools.map(instrumentName) })),
+    protect: {
+      arteries: near.arteries.map((e) => e.nameEn),
+      veins: near.veins.map((e) => e.nameEn),
+      nerves: near.nerves.map((e) => e.nameEn),
+      organs: near.organs.map((e) => e.nameEn),
+    },
+    review: 'Generated outline from the code definition; not reviewed by a clinician.',
+  };
+}
+
+function composeCode(code: string): ComposedProcedure | null {
+  const cat = loadPcs();
+  const entry = cat ? pcsEntry(cat, code) : null;
+  return entry ? composeProcedure(entry, loadAtlas().entries) : null;
+}
+
+/** One line for the model about the simulation on screen. */
+export function simulationContextLine(sim: LiveSimulation | null): string {
+  if (!sim) return '';
+  const plan = composeCode(sim.code);
+  if (!plan) return '';
+  const step = plan.steps[sim.step];
+  return (
+    `A surgical simulation of ${plan.code} (${plan.title}) is running` +
+    (sim.done ? ', finished.' : `, at step ${sim.step + 1} of ${plan.steps.length}: "${step?.title.en ?? ''}".`) +
+    ` Errors so far: ${sim.errors}.` +
+    (sim.openBleeds.length ? ` Still bleeding: ${sim.openBleeds.join(', ')}.` : ' No open bleeding.') +
+    ` Simulated blood loss ${sim.lost} ml (illustrative).` +
+    (sim.arrested ? ' The heart is arrested on bypass.' : '')
+  );
+}
+
+export const isAtlasName = (n: string) => loadAtlas().entries.some((e) => e.nameEn === n);
 
 const BODY_REGIONS = ANATOMY_REGIONS.filter((r) => !r.group);
 const ORGAN_REGIONS = ANATOMY_REGIONS.filter((r) => r.group === 'organ');
@@ -192,6 +264,46 @@ export const STUDIO_TOOLS: Record<string, ToolDef> = {
       return { ok: true, data: { heart: { beat: action.beat, bpm: action.bpm, blocked: action.block } }, sources: [ATLAS], view: action };
     },
   },
+  studio_find_procedure: {
+    name: 'studio_find_procedure',
+    kind: 'read',
+    description:
+      'Searches the ICD-10-PCS procedure catalogue (about 79,000 codes) by English words of the official title, or by the start of a code (args: {"query": "resection gallbladder percutaneous endoscopic"}). Returns up to 10 codes; "simulate" says whether the studio can simulate it.',
+    run(_ctx, args) {
+      const q = str(args.query, 120);
+      const cat = loadPcs();
+      if (!cat) return { ok: false, error: 'The procedure catalogue is not available.' };
+      const found = searchPcs(cat, q, { limit: 10 });
+      return {
+        ok: true,
+        data: { query: q, total: found.total, codes: found.results.map((r) => ({ code: r.code, title: r.title, simulate: composable(r.code) })) },
+        sources: [PCS],
+      };
+    },
+  },
+  studio_procedure_plan: {
+    name: 'studio_procedure_plan',
+    kind: 'read',
+    description:
+      'The simulation outline composed from one ICD-10-PCS code (args: {"code": "0FT44ZZ"}): the root operation and its CMS definition, approach and access, steps with their instruments, the target structures in the atlas and nearby arteries, veins, nerves and organs to protect. Use it to guide the surgeon through a running simulation. It is a generated outline, not reviewed surgical guidance: say so.',
+    run(_ctx, args) {
+      const code = str(args.code, 10).toUpperCase();
+      if (!composable(code)) return { ok: false, error: 'Give a 7-character medical-surgical (section 0) code.' };
+      const plan = composeCode(code);
+      if (!plan) return { ok: false, error: 'No such code in the catalogue.' };
+      return { ok: true, data: planData(plan), sources: [PCS, ATLAS] };
+    },
+  },
+  studio_simulate_procedure: {
+    name: 'studio_simulate_procedure',
+    kind: 'view',
+    description: 'Opens the interactive surgical simulation of one ICD-10-PCS medical-surgical code in the studio (args: {"code": "0FT44ZZ"}).',
+    run(_ctx, args) {
+      const code = str(args.code, 10).toUpperCase();
+      if (!composable(code) || !composeCode(code)) return { ok: false, error: 'No simulation for that code; find one with studio_find_procedure.' };
+      return { ok: true, data: { simulate: code }, sources: [PCS], view: { type: 'simulate', code } };
+    },
+  },
   studio_reset: {
     name: 'studio_reset',
     kind: 'view',
@@ -210,4 +322,4 @@ STUDIO_TOOLS.studio_trace_pathway.description = STUDIO_TOOLS.studio_trace_pathwa
     .join(', ')
 );
 
-export const STUDIO_ACTION_TYPES = ['region', 'structure', 'layer', 'pathway', 'procedure', 'view', 'heart', 'reset'] as const;
+export const STUDIO_ACTION_TYPES = ['region', 'structure', 'layer', 'pathway', 'procedure', 'view', 'heart', 'simulate', 'reset'] as const;
