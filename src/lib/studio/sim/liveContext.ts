@@ -11,6 +11,8 @@ export interface LiveSimulation {
   /** Illustrative simulated blood loss, ml. */
   lost: number;
   arrested: boolean;
+  /** Atlas names of vessels and nerves divided by mistake. */
+  injured?: string[];
 }
 
 let live: LiveSimulation | null = null;
@@ -40,5 +42,6 @@ export function parseLiveSimulation(v: unknown, isName: (n: string) => boolean):
     openBleeds: Array.isArray(r.openBleeds) ? r.openBleeds.filter((n): n is string => typeof n === 'string' && n.length < 120 && isName(n)).slice(0, 8) : [],
     lost: int(r.lost, 100000),
     arrested: r.arrested === true,
+    injured: Array.isArray(r.injured) ? r.injured.filter((n): n is string => typeof n === 'string' && n.length < 120 && isName(n)).slice(0, 8) : [],
   };
 }

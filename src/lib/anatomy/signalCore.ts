@@ -40,6 +40,8 @@ export interface SignalResult {
   values: Array<Float32Array | null>;
   reachedIds: string[];
   cutOffIds: string[];
+  /** Nerve mode: the branches beyond the stimulated nerve, away from the brain and spinal cord (the nerve itself not included). */
+  distalIds?: string[];
   maxDistance: number;
 }
 
@@ -302,6 +304,7 @@ export function computeSignal(input: SignalInput, req: SignalCoreRequest, link: 
   let roots = [...new Set(g.anchored.map((v) => g.meshOf[v]))];
   let seeds: number[];
   let allowed: Set<number>;
+  let distal: Set<number> | null = null;
   if (req.mode === 'nerve') {
     const s = parts.findIndex((p) => p.id === req.stimulusId);
     if (s < 0) return null;
@@ -334,6 +337,8 @@ export function computeSignal(input: SignalInput, req: SignalCoreRequest, link: 
       allowed = new Set([s]);
       const stack = [s];
       while (stack.length) for (const k of children.get(stack.pop()!) ?? []) if (!allowed.has(k)) (allowed.add(k), stack.push(k));
+      distal = new Set(allowed);
+      distal.delete(s);
       for (let m = parent[s]; m >= 0 && !allowed.has(m); m = parent[m]) allowed.add(m);
     } else allowed = comp;
     // The stimulus point: the nerve's vertex closest to its centre.
@@ -417,5 +422,5 @@ export function computeSignal(input: SignalInput, req: SignalCoreRequest, link: 
   for (const id of reachedIds) cutOffIds.delete(id);
   // Without a block, unreached parts are only pieces the model leaves unconnected.
   if (!blocked.size) cutOffIds.clear();
-  return { values, reachedIds: [...reachedIds], cutOffIds: [...cutOffIds], maxDistance };
+  return { values, reachedIds: [...reachedIds], cutOffIds: [...cutOffIds], ...(distal ? { distalIds: [...distal].map((i) => g.ids[i]) } : {}), maxDistance };
 }

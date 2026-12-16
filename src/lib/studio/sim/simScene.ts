@@ -11,6 +11,7 @@ import { nerveKind, vesselKind } from '@/lib/anatomy/signalCore';
 import { bleedFlow, type Bleed, type HitKind, type HitRole, type SimHit } from './session';
 import { buildClip, buildInstrument, buildPort, disposeObject } from './instrumentModels';
 import { createFieldFlow } from './fieldFlow';
+import type { ConsequenceKind } from './consequences';
 
 const MAX_CUTS = 48;
 const WALL_LAYERS = new Set(['skin', 'superficial_fascia', 'deep_fascia', 'muscles']);
@@ -174,6 +175,8 @@ export interface SimScene {
   throughWall(): boolean;
   /** Where a bleed comes from. */
   bleedAt(id: number): { point: THREE.Vector3; normal: THREE.Vector3 } | null;
+  /** Tints the structures beyond divided vessels and nerves (and stops their pulsation); replaces the previous set. */
+  setAffected(affected: Map<string, ConsequenceKind>): void;
   dispose(): void;
 }
 
@@ -339,6 +342,16 @@ export function buildSimScene(p: SimSceneParams): SimScene {
 
   // Arterial pulsation and venous flow, when the surgical environment runs them.
   const flowing = p.flow ? createFieldFlow(p.structureMeshes, p.roles, p.entryOf, p.flow) : null;
+
+  // Structures beyond a divided vessel or nerve: a dusky tint for lost blood supply, a bluish
+  // one for blocked drainage, grey for nerves that no longer conduct.
+  const TINT: Record<ConsequenceKind, THREE.Color> = { perfusion: new THREE.Color('#6a4d6e'), drainage: new THREE.Color('#3b4a8c'), conduction: new THREE.Color('#5a626e') };
+  let affected = new Map<string, ConsequenceKind>();
+  const tinted = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  const untint = () => {
+    tinted.forEach((c, m) => m.color.copy(c));
+    tinted.clear();
+  };
 
   // ---- Instrument in hand ----
   let toolObj: THREE.Group | null = null;
@@ -598,7 +611,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         if (anims[i](dt)) moving = true;
         else anims.splice(i, 1);
       }
-      if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id))) moving = true;
+      if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id), (id) => affected.has(id))) moving = true;
       glowing.forEach((gw, id) => {
         gw.t -= dt;
         const k = Math.max(0, gw.t / 1.2);
@@ -651,11 +664,24 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       }));
       // After the glows: their saved state may hold a pulse frame, this holds the original.
       flowing?.restore();
+      untint();
       glowing.clear();
       through = cp.through;
     },
     throughWall() {
       return through;
+    },
+    setAffected(next) {
+      untint();
+      affected = new Map(next);
+      affected.forEach((kind, id) => {
+        for (const mesh of p.structureMeshes.get(id) ?? [])
+          for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[]) {
+            if (!m.color || tinted.has(m)) continue;
+            tinted.set(m, m.color.clone());
+            m.color.lerp(TINT[kind], 0.65);
+          }
+      });
     },
     bleedAt(id) {
       const e = emitters.find((x) => x.bleed.id === id);

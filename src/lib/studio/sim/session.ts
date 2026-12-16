@@ -63,6 +63,15 @@ export interface Bleed {
   stopped: boolean;
 }
 
+/** A vessel or nerve that has been divided, on purpose or not: its downstream consequences follow from it. */
+export interface Divided {
+  structureId: string;
+  name: string;
+  kind: 'artery' | 'vein' | 'nerve';
+  /** Part of the plan (the step divides it, or it was clipped or sealed first). */
+  planned: boolean;
+}
+
 export type EventKind = 'step' | 'done' | 'error' | 'warning' | 'info';
 export interface SimEvent {
   at: number;
@@ -79,6 +88,8 @@ export interface SimState {
   retracted: boolean;
   clipped: Set<string>;
   bleeds: Bleed[];
+  /** Vessels and nerves divided so far, in order. */
+  divided: Divided[];
   /** Illustrative simulated blood loss, ml. */
   lost: number;
   removed: boolean;
@@ -125,6 +136,7 @@ export function startSession(plan: ComposedProcedure, opts: { accessInView?: boo
     retracted: false,
     clipped: new Set(),
     bleeds: [],
+    divided: [],
     lost: 0,
     removed: false,
     arrested: false,
@@ -192,20 +204,33 @@ function bleedRate(hit: SimHit): number {
 
 let bleedSeq = 0;
 
+/** Records a divided vessel or nerve once. */
+function divide(s: SimState, hit: SimHit, planned: boolean) {
+  const kind = hit.kind === 'nerve' ? 'nerve' : hit.kind === 'artery' ? 'artery' : hit.kind === 'vein' ? 'vein' : null;
+  if (!kind || s.divided.some((d) => d.structureId === hit.structureId)) return;
+  s.divided.push({ structureId: hit.structureId, name: hit.name, kind, planned });
+}
+
 function cutStructure(s: SimState, hit: SimHit, action: ToolAction, step: SimStep | null, fx: SimEffect) {
   const isTargetStep = step && (step.goal === 'divide' || step.goal === 'dissect') && hit.role === 'target';
   if (hit.kind === 'nerve') {
-    if (isTargetStep && step!.goal === 'divide') return;
+    if (isTargetStep && step!.goal === 'divide') {
+      divide(s, hit, true);
+      return;
+    }
+    divide(s, hit, false);
     log(s, 'error', B(`Nerve cut: ${hit.name}. Nerves near the field must be identified and protected.`, `قطع عصب: ${hit.name}. يجب تحديد الأعصاب القريبة وحمايتها.`));
     return;
   }
   const vessel = hit.kind === 'artery' || hit.kind === 'vein';
   if (vessel || hit.kind === 'organ' || hit.kind === 'heart') {
     if (s.clipped.has(hit.structureId)) {
+      divide(s, hit, true);
       log(s, 'info', B(`${hit.name} divided between clips: no bleeding.`, `قُطع ${hit.name} بين المشابك: لا نزف.`));
       return;
     }
     if (hit.kind === 'vein' && action === 'cautery' && (hit.calibre ?? 0.3) < 0.6) {
+      divide(s, hit, true);
       log(s, 'info', B(`${hit.name}: small vein sealed by diathermy.`, `${hit.name}: وريد صغير خُتم بالكيّ.`));
       return;
     }
@@ -214,6 +239,7 @@ function cutStructure(s: SimState, hit: SimHit, action: ToolAction, step: SimSte
     const bleed: Bleed = { id: ++bleedSeq, structureId: hit.structureId, name: hit.name, kind, rate: bleedRate({ ...hit, kind: hit.kind === 'heart' ? 'artery' : hit.kind }), stopped: false };
     s.bleeds.push(bleed);
     fx.newBleeds.push(bleed);
+    divide(s, hit, Boolean(isTargetStep));
     const expected = isTargetStep && hit.kind === 'organ';
     if (expected) {
       const supplyClipped = s.clipped.size > 0 || !s.plan.steps.some((x) => x.goal === 'clip');

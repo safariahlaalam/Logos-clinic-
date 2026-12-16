@@ -11,7 +11,8 @@ import { Activity, BookOpenCheck, Droplet, GraduationCap, HeartPulse, ListRestar
 import { INSTRUMENTS_BY_ID } from '@/lib/studio/instruments';
 import { routeName, type ComposedProcedure } from '@/lib/studio/sim/compose';
 import { environmentAnimations, type EnvironmentDef } from '@/lib/studio/environments';
-import { CUTTING, toolAction, type SimEvent } from '@/lib/studio/sim/session';
+import { CUTTING, toolAction, type Divided, type SimEvent } from '@/lib/studio/sim/session';
+import { CONSEQUENCE_TEXT, type Consequence } from '@/lib/studio/sim/consequences';
 import type { SimStep } from '@/lib/studio/sim/compose';
 import type { Bilingual } from '@/lib/studio/types';
 
@@ -24,6 +25,7 @@ export interface SimView {
   arrested: boolean;
   openBleeds: Array<{ id: number; name: string; kind: 'artery' | 'vein' | 'organ' }>;
   events: SimEvent[];
+  divided: Divided[];
 }
 
 /** Instruments always on the tray for bleeding control and the camera. */
@@ -67,6 +69,10 @@ interface Props {
   part?: 'all' | 'course' | 'tools';
   /** The surgical environment the operation opened, which decides the animations that run. */
   environment: EnvironmentDef;
+  /** What lies beyond each divided vessel or nerve. */
+  consequences: Consequence[];
+  /** Atlas name of a structure. */
+  nameOf: (structureId: string) => string;
 }
 
 /** Clinician: the full simulation. Learner: adds knowledge checkpoints. Patient: plain language, no instruments or counters. */
@@ -458,6 +464,26 @@ export default function SurgicalSimPanel(props: Props) {
 
       {showCourse && (
         <>
+      {!patient && props.consequences.some((c) => c.affectedIds.length > 0) && (
+        <div className="rounded-md border border-violet-400/40 bg-violet-500/10 px-2 py-1.5" data-testid="sim-consequences" role="status">
+          {props.consequences
+            .filter((c) => c.affectedIds.length > 0)
+            .map((c) => (
+              <div key={c.cause.structureId} className="mb-1 last:mb-0">
+                <p className="font-semibold text-violet-100">
+                  {t(CONSEQUENCE_TEXT[c.kind].title)}: {c.cause.name}
+                  {c.cause.planned && <span className="font-normal text-studio-mute">{T(' (ضمن الخطة)', ' (planned)')}</span>}
+                </p>
+                <p className="text-studio-ink">
+                  {[...new Set(c.affectedIds.map(props.nameOf))].slice(0, 6).join('، ')}
+                  {c.affectedIds.length > 6 && T(` و${c.affectedIds.length - 6} غيرها`, ` and ${c.affectedIds.length - 6} more`)}
+                </p>
+                <p className="text-[10px] text-studio-mute">{t(CONSEQUENCE_TEXT[c.kind].model)}</p>
+              </div>
+            ))}
+        </div>
+      )}
+
       {view && !patient && view.openBleeds.length > 0 && (
         <div className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-red-100" data-testid="sim-bleeds" role="status">
           <p className="font-semibold">{T('نزف مفتوح', 'Open bleeding')}</p>

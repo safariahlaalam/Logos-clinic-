@@ -115,6 +115,7 @@ import ScenarioPanel from '@/components/studio/ScenarioPanel';
 import SignalPanel, { type SignalSettings, type SignalStats } from '@/components/studio/SignalPanel';
 import { buildSignalField, signalInput, toSignalField, type SignalField, type SignalMode, type SignalPart, type SignalRequest } from '@/lib/anatomy/conduction';
 import { computeSignalAsync } from '@/lib/anatomy/signalWorkerClient';
+import { affectedFrom, affectedMap, consequenceKind, traceRequest, type Consequence } from '@/lib/studio/sim/consequences';
 import { attachSignal, createSignalUniforms, setSignalValues, type SignalUniforms } from '@/lib/anatomy/signalShader';
 import type { AnatomicalPathway } from '@/lib/anatomy/anatomyCatalog';
 import {
@@ -273,6 +274,9 @@ export function HighResAnatomy3DViewer({
   } | null>(null);
   const simActive = Boolean(sim && regionId === sim.region && !isSimulated);
   const [simView, setSimView] = useState<SimView | null>(null);
+  /** What lies beyond each divided vessel or nerve, traced once per structure and operation. */
+  const [simConsequences, setSimConsequences] = useState<Consequence[]>([]);
+  const consequenceCacheRef = useRef(new Map<string, string[]>());
   const [simTool, setSimTool] = useState('camera');
   const simToolRef = useRef(simTool);
   simToolRef.current = simTool;
@@ -1166,6 +1170,20 @@ export function HighResAnatomy3DViewer({
   }, [heartBeating, heartBlocked, regionId, partsVersion, explodeFactor, structureIndexById, selectedStructureId, isSimulated]);
 
 
+  /** What a signal trace runs on: every loaded structure's meshes, where the heart is, and the link distance. */
+  const traceParts = (loaded: LoadedAnatomyScene) => {
+    const parts: SignalPart[] = [];
+    loaded.structureMeshes.forEach((meshes, id) => {
+      const e = structureIndexById.get(id);
+      if (!e) return;
+      for (const mesh of meshes) parts.push({ id, name: e.nameEn, system: e.system, mesh });
+    });
+    let heartPoint: THREE.Vector3 | null = null;
+    const lv = [...structureIndexById.values()].find((e) => e.nameEn === 'Left ventricle' && e.box);
+    if (lv?.box && loaded.content) heartPoint = loaded.content.localToWorld(new THREE.Vector3(lv.box[0], lv.box[1], lv.box[2]));
+    return { parts, heartPoint, link: 3 / (loaded.mmPerUnit ?? 10) };
+  };
+
   // Nerve impulses and blood flow: traces the connected structures once, then moves pulses
   // along them in the shader. Puts materials, colours and geometry back when it stops.
   const signalKey = signal ? `${signal.mode}|${signal.stimulusId}|${signal.blockId}` : '';
@@ -1181,18 +1199,8 @@ export function HighResAnatomy3DViewer({
     setSignalBusy(true);
     const timer = window.setTimeout(() => {
       if (cancelled) return;
-      const parts: SignalPart[] = [];
-      loaded.structureMeshes.forEach((meshes, id) => {
-        const e = structureIndexById.get(id);
-        if (!e) return;
-        for (const mesh of meshes) parts.push({ id, name: e.nameEn, system: e.system, mesh });
-      });
-      const mm = loaded.mmPerUnit ?? 10;
-      let heartPoint: THREE.Vector3 | null = null;
-      const lv = [...structureIndexById.values()].find((e) => e.nameEn === 'Left ventricle' && e.box);
-      if (lv?.box && loaded.content) heartPoint = loaded.content.localToWorld(new THREE.Vector3(lv.box[0], lv.box[1], lv.box[2]));
+      const { parts, heartPoint, link } = traceParts(loaded);
       const req: SignalRequest = { mode: signal.mode, stimulusId: signal.stimulusId, blockId: signal.blockId, heartPoint };
-      const link = 3 / mm;
       // The trace runs in a worker; if the worker cannot run it, here as before.
       const { input, meshes } = signalInput(parts, req);
       computeSignalAsync(input, req, link, abort.signal)
@@ -1553,7 +1561,7 @@ export function HighResAnatomy3DViewer({
     const publish = () => {
       const s = session;
       const open = s.bleeds.filter((b) => !b.stopped);
-      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}`;
+      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}`;
       if (key === lastKey) return;
       lastKey = key;
       setSimView({
@@ -1565,8 +1573,18 @@ export function HighResAnatomy3DViewer({
         arrested: s.arrested,
         openBleeds: open.map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         events: s.events.slice(-30),
+        divided: s.divided.map((d) => ({ ...d })),
       });
-      setLiveSimulation({ code: sim.plan.code, step: s.step, done: s.done, errors: s.errors, openBleeds: open.map((b) => b.name), lost: Math.round(s.lost), arrested: s.arrested });
+      setLiveSimulation({
+        code: sim.plan.code,
+        step: s.step,
+        done: s.done,
+        errors: s.errors,
+        openBleeds: open.map((b) => b.name),
+        lost: Math.round(s.lost),
+        arrested: s.arrested,
+        injured: s.divided.filter((d) => !d.planned).map((d) => d.name),
+      });
     };
     publish();
     simTickRef.current = (now) => {
@@ -1600,6 +1618,50 @@ export function HighResAnatomy3DViewer({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sim, simActive, partsVersion, isLoadingModel, activeBundle, structureIndexById]);
+
+  // Consequences of divided vessels and nerves: each one is traced once (in the worker), then
+  // the scene tints what lies beyond the cuts. Undo shortens the list and the tint follows.
+  const dividedKey = simView?.divided.map((d) => d.structureId).join('|') ?? '';
+  useEffect(() => {
+    consequenceCacheRef.current = new Map();
+    setSimConsequences([]);
+  }, [sim]);
+  useEffect(() => {
+    const loaded = loadedSceneRef.current;
+    const divided = simView?.divided ?? [];
+    if (!sim || !simActive || !loaded || isLoadingModel) return;
+    let cancelled = false;
+    const abort = new AbortController();
+    const cache = consequenceCacheRef.current;
+    const show = () => {
+      const list: Consequence[] = divided.map((d) => ({ cause: d, kind: consequenceKind(d), affectedIds: cache.get(d.structureId) ?? [] }));
+      setSimConsequences(list);
+      simRef.current?.scene.setAffected(affectedMap(list));
+      if (simRef.current) simRef.current.movedAt = performance.now();
+      rigRef.current.stale = true;
+    };
+    const todo = divided.filter((d) => !cache.has(d.structureId));
+    if (!todo.length) {
+      show();
+      return;
+    }
+    const { parts, heartPoint, link } = traceParts(loaded);
+    void (async () => {
+      for (const d of todo) {
+        const req: SignalRequest = { ...traceRequest(d), heartPoint };
+        const { input } = signalInput(parts, req);
+        const r = await computeSignalAsync(input, req, link, abort.signal).catch(() => null);
+        if (cancelled) return;
+        cache.set(d.structureId, affectedFrom(d, r));
+      }
+      show();
+    })();
+    return () => {
+      cancelled = true;
+      abort.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dividedKey, sim, simActive, isLoadingModel, partsVersion, activeBundle]);
 
   /** A restore point before an act, for undo and stepping back. */
   const simRecord = () => {
@@ -1963,6 +2025,8 @@ export function HighResAnatomy3DViewer({
         key={`${sim.nonce}-${part}`}
         part={part}
         environment={environmentForSystem(sim.plan.system.code)}
+        consequences={simConsequences}
+        nameOf={(id) => structureIndexById.get(id)?.nameEn ?? id}
         isAr={isAr}
         plan={sim.plan}
         view={simView}

@@ -114,7 +114,8 @@ export function simulationContextLine(sim: LiveSimulation | null): string {
     ` Errors so far: ${sim.errors}.` +
     (sim.openBleeds.length ? ` Still bleeding: ${sim.openBleeds.join(', ')}.` : ' No open bleeding.') +
     ` Simulated blood loss ${sim.lost} ml (illustrative).` +
-    (sim.arrested ? ' The heart is arrested on bypass.' : '')
+    (sim.arrested ? ' The heart is arrested on bypass.' : '') +
+    (sim.injured?.length ? ` Divided by mistake: ${sim.injured.join(', ')}.` : '')
   );
 }
 
