@@ -145,6 +145,9 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
  * atlas (which has no ligament meshes: an organ is taken as held where it touches the structures
  * named here). Relative solver values, all estimated; none validated.
  */
+/** What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), or leaks bile or bowel content. */
+export type OrganTearResult = 'bleeding' | 'bile' | 'enteric';
+
 export type OrganBodyKey = 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum';
 
 export interface OrganBodyMaterial {
@@ -167,6 +170,8 @@ export interface OrganBodyMaterial {
    * so pulling one part does not carry the far parts along. 0 = none.
    */
   settle?: number;
+  /** Whether it settles while held too (false: only once let go, for a light sheet lifted as a whole). */
+  settleWhileHeld?: boolean;
   /** Atlas structures the organ is held to where it touches them, and how close counts as touching (cm).
    * An organ found held by nothing (no anchor and no join) is left rigid rather than left free to drift.
    */
@@ -177,6 +182,24 @@ export interface OrganBodyMaterial {
   joinedTo?: { organ: OrganBodyKey; reachCm: number };
   /** How far an attachment may be drawn beyond where it holds before a grip stops pulling (cm). */
   slackCm: number;
+  /**
+   * Harm from handling. Strain is how far a part's points are stretched away from its centre beyond
+   * where they lay (bending and folding do not count), as a share of its size (about 2.6 cm across). Held beyond damageStrain for sec seconds the part is bruised, beyond
+   * tearStrain it tears; pulled on at the limit of its attachments for overloadSec, an attachment tears.
+   * What follows a tear of the wall and of an attachment. Values of this solver, not measured tissue
+   * strengths: set from the stretch measured on the atlas organs so that the handling the simulator
+   * expects (retracting the liver 3–4 cm, grasping the gallbladder 2–3 cm, lifting a loop 4 cm, turning
+   * up the omentum) does no harm, while pulling an organ to the limit of its attachments does.
+   */
+  injury: {
+    deformStrain: number;
+    damageStrain: number;
+    tearStrain: number;
+    sec: number;
+    overloadSec: number;
+    wall: OrganTearResult;
+    attachment: OrganTearResult;
+  };
   provenance: { behaviour: Sourced<string>; attachments: Sourced<string> };
 }
 
@@ -187,6 +210,7 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     shape: 0.35, damping: 8,
     anchors: [{ name: /^Diaphragm$/, reachCm: 0.6 }, { name: /^Inferior vena cava/, reachCm: 0.6 }],
     slackCm: 3.5,
+    injury: { deformStrain: 0.4, damageStrain: 0.55, tearStrain: 0.9, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
     provenance: {
       behaviour: est('Firm parenchyma in a capsule: keeps its shape as a whole, while its thin inferior edge can be lifted and folded back by a retractor, as when the gallbladder is exposed.'),
       attachments: est('Held where it lies against the diaphragm and the inferior vena cava (the bare area, its ligaments and the hepatic veins), taken from contact in the atlas; the ligaments themselves are not modelled.'),
@@ -199,6 +223,7 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     anchors: [],
     joinedTo: { organ: 'liver', reachCm: 0.6 },
     slackCm: 2.5,
+    injury: { deformStrain: 0.4, damageStrain: 0.6, tearStrain: 1, sec: 0.3, overloadSec: 1.5, wall: 'bile', attachment: 'bleeding' },
     provenance: {
       behaviour: est('Thin-walled distensible sac: deforms readily under a grasper and is drawn out of its fossa by traction on the fundus.'),
       attachments: est('Held to the liver where it lies in its fossa, taken from contact in the atlas.'),
@@ -213,6 +238,7 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     anchors: [{ name: /^Duodenum$/, reachCm: 0.6 }],
     mesenteryCm: 8,
     slackCm: 3,
+    injury: { deformStrain: 0.85, damageStrain: 1, tearStrain: 1.3, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
     provenance: {
       behaviour: est('Soft, thin-walled loops that are lifted and drawn aside by hand or with forceps; each loop moves on its own, and the rest stay lying where they were.'),
       attachments: est('Fixed where it meets the duodenum (the duodenojejunal flexure), and held all along by its mesentery, which the atlas does not have: each part of the wall may be drawn up to 8 cm from where it lay before the mesentery tightens, an estimate.'),
@@ -222,11 +248,13 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
   greaterOmentum: {
     nameEn: 'Greater omentum', nameAr: 'الثرب الكبير',
     heldBy: { ar: 'مثبّت حيث يلامس المعدة والقولون المستعرض', en: 'held where it touches the stomach and transverse colon' },
-    shape: 0.1, damping: 7, settle: 0.03,
+    // Settles only once let go: light and free below, its edge turned up lifts the apron instead of stretching it.
+    shape: 0.1, damping: 7, settle: 0.03, settleWhileHeld: false,
     anchors: [{ name: /^Stomach$/, reachCm: 0.6 }, { name: /^Transverse colon$/, reachCm: 0.6 }],
     slackCm: 3,
+    injury: { deformStrain: 0.45, damageStrain: 0.55, tearStrain: 0.75, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
     provenance: {
-      behaviour: est('A thin, pliable apron of fat hanging over the bowel: lifted and turned up by hand or with forceps to reach the loops beneath; the parts not held stay where they lay.'),
+      behaviour: est('A thin, pliable apron of fat hanging over the bowel: lifted and turned up by hand or with forceps to reach the loops beneath.'),
       attachments: est('Held where it touches the greater curvature of the stomach and the transverse colon in the atlas (its attachments); its two layers are treated as one sheet.'),
     },
   },

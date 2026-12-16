@@ -1,6 +1,6 @@
 // The liver and gallbladder of the atlas (Z-Anatomy, 1 unit = 1 cm) as soft bodies: held where they
 // touch the diaphragm and vena cava, the gallbladder joined to the liver, bending where held and
-// coming back exactly; a loop of the jejunum lifted apart from the loops lying against it; and the
+// coming back exactly, unharmed by ordinary handling and torn by force; a loop of the jejunum lifted apart from the loops lying against it; and the
 // greater omentum turned up off the bowel.
 // Behaviour checks of an approximate model, not a clinical validation.
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ async function load(file: string) {
 }
 
 describe('the liver and gallbladder as soft bodies on the atlas', () => {
-  it('lifts the liver edge, keeps it held above, brings the gallbladder along, stops at its attachments and comes back', async () => {
+  it('lifts the liver edge, keeps it held above, brings the gallbladder along, tears it only under force, and comes back', async () => {
     const root = new THREE.Group();
     for (const f of ['zanatomy-visceral.glb', 'zanatomy-muscular.glb', 'zanatomy-cardiovascular.glb']) root.add(await load(f));
     root.updateMatrixWorld(true);
@@ -134,17 +134,24 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     expect(besideMoved).toBeGreaterThan(0.2);
     expect(gbMoved).toBeGreaterThan(0.6 * besideMoved);
     expect(world.held()).toBe(1);
+    // Retracted as in an operation, it is not harmed.
+    expect(world.injuries()).toEqual([]);
 
-    // Dragged 30 cm away, it stops where its attachments allow.
+    // Dragged 30 cm away and held there: it stops at its attachments; overstretched, it is bruised and
+    // torn, and held pulling at the limit, an attachment gives way. The rest still holds it.
     world.moveGrip(id, edge.clone().add(new THREE.Vector3(0, 30, -20)));
     for (let i = 0; i < 300; i++) world.tick(1 / 60);
     const far = world3(liver[0], edgeI).distanceTo(edge);
-    expect(far).toBeLessThan(10);
+    expect(far).toBeLessThan(20);
     expect(status().liver.tension).toBeLessThan(1.3);
+    const harm = new Set(world.injuries().map((e) => `${e.key} ${e.kind} ${e.site}`));
+    expect([...harm].sort()).toEqual(['liver damage wall', 'liver tear attachment', 'liver tear wall']);
+    expect(status().liver).toMatchObject({ attachmentsTorn: 1 });
 
     // Undo to before the grip: the atlas shape exactly, nothing held.
     world.restore(before);
     expect(world.held()).toBe(0);
+    expect(status().liver).toMatchObject({ damaged: 0, torn: 0, attachmentsTorn: 0 });
     expect(same(liver, atlas.liver) && same(gallbladder, atlas.gallbladder) && same(segments, atlas.segments)).toBe(true);
 
     // Grasp the gallbladder and draw it down: it follows, its join to the liver tightens; let go, it settles back exactly.
@@ -153,6 +160,7 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     for (let i = 0; i < 120; i++) world.tick(1 / 60);
     expect(world3(gallbladder[0], gbI).distanceTo(gb0)).toBeGreaterThan(1);
     expect(status().gallbladder.tension).toBeGreaterThan(0.1);
+    expect(world.injuries()).toEqual([]);
     world.release(g);
     for (let i = 0; i < 600 && world.tick(1 / 60); i++);
     for (let i = 0; i < 60; i++) world.tick(1 / 60);
@@ -238,13 +246,17 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     const neighbour = at(other).distanceTo(rest[other]);
     expect(lifted).toBeGreaterThan(3);
     expect(neighbour).toBeLessThan(0.3 * lifted);
+    expect(world.injuries()).toEqual([]);
 
-    // Drawn 40 cm out, the mesentery stops it.
+    // Drawn 40 cm out and held there, the mesentery stops it; overstretched, the wall tears (spilling
+    // bowel content) and the mesentery gives way where it is drawn hardest. The rest still holds it.
     world.moveGrip(id, rest[top].clone().add(new THREE.Vector3(0, 0, 40)));
     for (let i = 0; i < 400; i++) world.tick(1 / 60);
     const far = at(top).distanceTo(rest[top]);
     expect(far).toBeLessThan(20);
     expect(status().tension).toBeLessThan(1.3);
+    const harm = new Set(world.injuries().map((e) => `${e.kind} ${e.site}`));
+    expect(harm.has('tear wall') && harm.has('tear attachment')).toBe(true);
 
     // Let go: it settles back where it lay.
     world.release(id);
@@ -256,7 +268,7 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     fs.writeFileSync('C:/Users/maher/AppData/Local/Temp/claude/s/643942190661/scratchpad/bowel-run.json', JSON.stringify({ buildMs, anchored: status().anchored, lifted, neighbour, far, along: along[other], gap: rest[other].distanceTo(rest[top]), medianTick: ticks[75], p90: ticks[135] }));
   }, 180_000);
 
-  it('turns the greater omentum up off the bowel, held at the stomach and colon, and lets it fall back', async () => {
+  it('turns the greater omentum up off the bowel, held at the stomach and colon, unharmed, and lets it fall back', async () => {
     const root = new THREE.Group();
     root.add(await load('zanatomy-visceral.glb'));
     root.updateMatrixWorld(true);
@@ -302,16 +314,25 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     const before = first(...look)!;
     expect(before.name).toBe('Greater omentum');
     // Take the edge and turn it up towards the chest, out of the wound.
+    const lying = world.snapshot();
     const id = world.grab(rest[edge], 'hand', omentum)!;
     world.moveGrip(id, rest[edge].clone().add(new THREE.Vector3(0, 12, 6)));
     for (let i = 0; i < 300; i++) world.tick(1 / 60);
     omentum.geometry.computeBoundingSphere();
     const after = first(...look);
-    fs.writeFileSync('C:/Users/maher/AppData/Local/Temp/claude/s/643942190661/scratchpad/om.json', JSON.stringify({ edge: rest[edge].toArray(), before: before.name, after: after?.name, afterZ: after?.point.z, lifted: at(edge).distanceTo(rest[edge]), status: world.status()[0] }));
     expect(after?.name).toBe('Jejunum');
     expect(at(held).distanceTo(rest[held])).toBeLessThan(0.5);
-    world.release(id);
-    for (let i = 0; i < 900 && world.tick(1 / 60); i++);
+    // Handled as expected, it is not harmed.
+    expect(world.injuries()).toEqual([]);
+    expect(world.status()[0]).toMatchObject({ damaged: 0, torn: 0, attachmentsTorn: 0 });
+    // Undo puts it back exactly where it lay; let go, it falls back there too.
+    world.restore(lying);
+    expect(rest.every((p, i) => at(i).distanceTo(p) < 1e-4)).toBe(true);
+    const again = world.grab(rest[edge], 'hand', omentum)!;
+    world.moveGrip(again, rest[edge].clone().add(new THREE.Vector3(0, 12, 6)));
+    for (let i = 0; i < 300; i++) world.tick(1 / 60);
+    world.release(again);
+    for (let i = 0; i < 1500 && world.tick(1 / 60); i++);
     for (let i = 0; i < 60; i++) world.tick(1 / 60);
     expect(rest.every((p, i) => at(i).distanceTo(p) < 1e-4)).toBe(true);
     world.dispose();

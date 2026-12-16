@@ -552,6 +552,19 @@ export default function SurgicalSimPanel(props: Props) {
               <span className="block text-[10px]">{T('الأربطة والمساريقا نفسها غير ممثَّلة في الأطلس.', 'The ligaments and mesentery themselves are not in the atlas.')}</span>
             </p>
           )}
+          {view.tissue.organs.filter((o) => o.strain >= ORGAN_BODIES[o.key].injury.deformStrain && !o.torn).map((o) => (
+            <p key={`s${o.key}`} className="text-amber-200">
+              {T(`${ORGAN_BODIES[o.key].nameAr} يتمطّط بشدّة`, `${ORGAN_BODIES[o.key].nameEn} stretched hard`)}
+            </p>
+          ))}
+          {view.tissue.organs.filter((o) => o.damaged || o.torn || o.attachmentsTorn).map((o) => (
+            <p key={`h${o.key}`} className="text-red-300" data-testid="sim-organ-harm">
+              {T(
+                `${ORGAN_BODIES[o.key].nameAr}: ${[o.damaged && 'كدمة', o.torn && 'تمزّق الجدار', o.attachmentsTorn && 'تمزّق الارتباط'].filter(Boolean).join('، ')}`,
+                `${ORGAN_BODIES[o.key].nameEn}: ${[o.damaged && 'bruised', o.torn && 'wall torn', o.attachmentsTorn && 'attachment torn'].filter(Boolean).join(', ')}`,
+              )}
+            </p>
+          ))}
           {view.tissue.organs.filter((o) => o.tension >= 0.8).map((o) => (
             <p key={o.key} className="text-amber-200">
               {T(`${ORGAN_BODIES[o.key].nameAr} مشدود إلى حدّ ارتباطاته`, `${ORGAN_BODIES[o.key].nameEn} drawn to the limit of its attachments`)}

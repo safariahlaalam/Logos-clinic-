@@ -19,7 +19,7 @@ import type { ConsequenceKind } from './consequences';
 import { createTissueField, type FieldLayer, type FieldSnapshot, type TissueField } from '@/lib/studio/physics/tissueField';
 import { spawnTissueWorker } from '@/lib/studio/physics/tissueWorkerClient';
 import type { TearEvent } from '@/lib/studio/physics/xpbd';
-import { createOrganWorld, type OrganKey, type OrganSnapshot, type OrganStatus, type OrganWorld } from '@/lib/studio/physics/organBody';
+import { createOrganWorld, type OrganInjury, type OrganKey, type OrganSnapshot, type OrganStatus, type OrganWorld } from '@/lib/studio/physics/organBody';
 
 const MAX_CUTS = 48;
 const WALL_LAYERS = new Set(['skin', 'superficial_fascia', 'deep_fascia', 'muscles']);
@@ -152,6 +152,8 @@ export interface SimSceneParams {
   motion?: FieldMotionSwitch;
   /** Tissue torn by traction, or a tissue plane opened, in the simulated wound. */
   onTissue?: (events: TearEvent[]) => void;
+  /** An organ bruised or torn by handling, or its attachment torn by traction. */
+  onOrgan?: (events: OrganInjury[]) => void;
 }
 
 export interface TissueStatus {
@@ -767,6 +769,8 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       }
       organs.forEach((w) => {
         if (w.tick(dt)) moving = tissueMoving = true;
+        const harm = w.injuries();
+        if (harm.length) p.onOrgan?.(harm);
       });
       if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id), (id) => affected.has(id))) moving = true;
       if (motion?.tick(dt, (id) => glowing.has(id))) moving = true;

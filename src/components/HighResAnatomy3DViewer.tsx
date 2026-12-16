@@ -101,6 +101,7 @@ import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
 import { buildScenarioScene } from '@/lib/studio/scenarioScene';
 import { loadPcsCatalogue, pcsEntry } from '@/lib/studio/pcsCatalogue';
 import { composeProcedure, type ComposedProcedure } from '@/lib/studio/sim/compose';
+import { ORGAN_BODIES } from '@/lib/studio/physics/materials';
 import { act as simAct, currentStep as simStep, demoMove, note as simNote, restore as simRestore, setArrested as simSetArrested, snapshot as simSnapshot, startSession, tearBleed as simTearBleed, tick as simTick, toolAction, CUTTING, type DemoMove, type HitRole, type SimEffect, type SimHit, type SimSnapshot, type SimState } from '@/lib/studio/sim/session';
 import { curatedRecordFor } from '@/lib/studio/sim/curatedLinks';
 import { PROCEDURES_BY_ID } from '@/lib/studio/procedures';
@@ -1568,6 +1569,38 @@ export function HighResAnatomy3DViewer({
           else simNote(session, 'info', { ar: `انفصل المستوى النسيجي تحت: ${nm}`, en: `Tissue plane opened beneath: ${nm}` });
         }
       },
+      onOrgan: (events) => {
+        const now = performance.now();
+        for (const e of events) {
+          const organ = ORGAN_BODIES[e.key];
+          const result = e.kind === 'tear' ? organ.injury[e.site] : null;
+          // A torn organ or attachment that bleeds oozes where it tore, until diathermy or a suture stops it.
+          if (result === 'bleeding') {
+            const bleed = simTearBleed(session, e.structureId, organ.nameEn);
+            const cam = cameraRef.current;
+            if (bleed && simRef.current) {
+              const at = new THREE.Vector3(e.at[0], e.at[1], e.at[2]);
+              const normal = cam ? cam.position.clone().sub(at).normalize() : new THREE.Vector3(0, 0, 1);
+              simRef.current.scene.addBleed(bleed, at, normal);
+            }
+          }
+          const k = `organ|${e.key}|${e.kind}|${e.site}`;
+          if (now - (tissueNoted.get(k) ?? -1e9) < 3000) continue;
+          tissueNoted.set(k, now);
+          const n = { ar: organ.nameAr, en: organ.nameEn };
+          if (e.kind === 'damage') {
+            simNote(session, 'warning', { ar: `كدمة في ${n.ar} من الشدّ الزائد`, en: `${n.en} bruised by overstretching` });
+          } else if (e.site === 'attachment') {
+            simNote(session, 'warning', { ar: `تمزّق ارتباط ${n.ar} بالشدّ: ينزّ الدم: أوقفه بالكيّ أو الخياطة.`, en: `${n.en} torn from its attachment by traction: it oozes; stop it with diathermy or a suture.` });
+          } else if (result === 'bile') {
+            simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: تسرّب الصفراء إلى الجرح.`, en: `${n.en} wall torn by traction: bile leaks into the wound.` });
+          } else if (result === 'enteric') {
+            simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: انسكب محتوى الأمعاء في الجرح.`, en: `${n.en} wall torn by traction: bowel content spills into the wound.` });
+          } else {
+            simNote(session, 'warning', { ar: `تمزّق ${n.ar} بالشدّ: ينزّ الدم: أوقفه بالكيّ أو الخياطة.`, en: `${n.en} torn by traction: it oozes; stop it with diathermy or a suture.` });
+          }
+        }
+      },
     });
     scene.setTool(simToolRef.current);
     const built = scene;
@@ -1593,7 +1626,7 @@ export function HighResAnatomy3DViewer({
       const s = session;
       const open = s.bleeds.filter((b) => !b.stopped);
       const tissue = built.tissue();
-      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}|${tissue ? [tissue.layers.length, tissue.held, tissue.planes, tissue.torn, tissue.sutures, Math.round(tissue.maxStrain * 20), ...tissue.organs.map((o) => Math.round(o.tension * 10))].join(',') : '-'}`;
+      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}|${tissue ? [tissue.layers.length, tissue.held, tissue.planes, tissue.torn, tissue.sutures, Math.round(tissue.maxStrain * 20), ...tissue.organs.map((o) => `${Math.round(o.tension * 10)}/${Math.round(o.strain * 10)}/${o.damaged}/${o.torn}/${o.attachmentsTorn}`)].join(',') : '-'}`;
       if (key === lastKey) return;
       lastKey = key;
       setSimView({

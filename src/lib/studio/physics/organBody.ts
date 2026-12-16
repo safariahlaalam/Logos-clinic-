@@ -45,10 +45,34 @@ export interface OrganStatus {
   joined: number;
   /** How far it is drawn at its attachments, as a share of what they allow (1 = a grip stops). */
   tension: number;
+  /** Its most stretched part: how far its points are drawn from its centre beyond where they lay, as a share of its size. */
+  strain: number;
+  /** Parts bruised and torn by overstretching, and attachments torn by traction. */
+  damaged: number;
+  torn: number;
+  attachmentsTorn: number;
+}
+
+/**
+ * Harm done by handling (materials.ts ORGAN_BODIES[].injury): a part overstretched for a moment is
+ * bruised, then torn; traction held at the limit of an attachment tears the attachment.
+ */
+export interface OrganInjury {
+  key: OrganKey;
+  structureId: string;
+  kind: 'damage' | 'tear';
+  site: 'wall' | 'attachment';
+  at: V3;
 }
 
 export interface OrganSnapshot {
   x: Float64Array;
+  damaged: Uint8Array;
+  torn: Uint8Array;
+  anchored: Uint8Array;
+  free: Float64Array;
+  joinOn: Uint8Array;
+  counts: Array<[number, number, number]>;
 }
 
 export interface OrganWorld {
@@ -63,6 +87,8 @@ export interface OrganWorld {
   held(): number;
   /** Advances by `dt` seconds; true while the organs move. */
   tick(dt: number): boolean;
+  /** The harm done since last asked (each reported once). */
+  injuries(): OrganInjury[];
   status(): OrganStatus[];
   snapshot(): OrganSnapshot;
   restore(s: OrganSnapshot): void;
@@ -78,6 +104,8 @@ const CLUSTER_CM = 2.6;
 const GRIP_K = 0.6;
 const ANCHOR_K = 0.5;
 const JOIN_K = 0.5;
+/** How much of an attachment gives way around the point where traction tears it. */
+const ATTACHMENT_TEAR_CM = 1.5;
 
 /** Points on a grid of cells: the nearest within reach, and the k nearest. */
 class PointGrid {
@@ -194,6 +222,10 @@ interface Cluster {
   q: Float64Array;
   /** Warm start of the rotation (x, y, z, w). */
   rot: [number, number, number, number];
+  /** Root-mean-square size of the rest offsets (strain is measured against it). */
+  size: number;
+  /** Each member's rest distance from the centre. */
+  reach: Float64Array;
 }
 
 interface Grip {
@@ -201,6 +233,8 @@ interface Grip {
   body: number;
   by: OrganGrip;
   members: Array<{ i: number; ox: number; oy: number; oz: number }>;
+  /** Where the hand asks to take it, and where it is taken (short of that at the limit of its attachments). */
+  want: V3;
   target: V3;
   at: V3;
   /** Where it took hold. */
@@ -340,7 +374,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       grid: new PointGrid(own, to - from, cell),
       meshes: new Set([...src.meshes, ...src.followers]),
       skins: [],
-      status: { key: src.key, structureId: src.structureId, nameEn: material.nameEn, anchored: 0, joined: 0, tension: 0 },
+      status: { key: src.key, structureId: src.structureId, nameEn: material.nameEn, anchored: 0, joined: 0, tension: 0, strain: 0, damaged: 0, torn: 0, attachmentsTorn: 0 },
     };
     // Each drawn vertex follows its K nearest points (along a wall: among its own point and those next to it).
     for (const mesh of [...src.meshes, ...src.followers]) {
@@ -492,7 +526,10 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       cx /= members.length; cy /= members.length; cz /= members.length;
       const q = new Float64Array(members.length * 3);
       members.forEach((m, k) => { q[k * 3] = x0[m * 3] - cx; q[k * 3 + 1] = x0[m * 3 + 1] - cy; q[k * 3 + 2] = x0[m * 3 + 2] - cz; });
-      clusters.push({ body: bi, members, q, rot: [0, 0, 0, 1] });
+      let size = 0;
+      for (let k = 0; k < q.length; k++) size += q[k] * q[k];
+      const restReach = Float64Array.from(members, (_, k) => Math.hypot(q[k * 3], q[k * 3 + 1], q[k * 3 + 2]));
+      clusters.push({ body: bi, members, q, rot: [0, 0, 0, 1], size: Math.sqrt(size / members.length) || SPACING_CM * U, reach: restReach });
     }
   });
   const inClusters = new Float64Array(n);
@@ -508,6 +545,81 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
   bodies.forEach((b, k) => live[k] && settleOf.fill(b.material.settle ?? 0, b.from, b.to));
   // Points in a grip this step (not drawn back).
   const heldNow = new Uint8Array(n);
+  // Organs held now that settle only once let go.
+  const bodyHeld = new Uint8Array(bodies.length);
+
+  // ---- Injury: each part's strain, how long it has been overstretched, and what gave way ----
+  const strainOf = new Float32Array(clusters.length);
+  const overDamage = new Float32Array(clusters.length);
+  const overTear = new Float32Array(clusters.length);
+  const damaged = new Uint8Array(clusters.length);
+  const torn = new Uint8Array(clusters.length);
+  const joinOn = new Uint8Array(joins.length).fill(1);
+  // Seconds each organ has been pulled on at the limit of its attachments.
+  const overload = new Float32Array(bodies.length);
+  const pulledAtLimit = new Uint8Array(bodies.length);
+  const pending: OrganInjury[] = [];
+  const centreOf = (c: Cluster): V3 => {
+    let cx = 0, cy = 0, cz = 0;
+    for (const m of c.members) { cx += x[m * 3]; cy += x[m * 3 + 1]; cz += x[m * 3 + 2]; }
+    return [cx / c.members.length, cy / c.members.length, cz / c.members.length];
+  };
+  const recount = () => {
+    inClusters.fill(0);
+    clusters.forEach((c, ci) => {
+      if (!torn[ci]) for (const m of c.members) inClusters[m]++;
+    });
+  };
+  /** After a step: parts overstretched long enough are bruised, then torn; attachments overloaded long enough tear. */
+  const judge = () => {
+    clusters.forEach((c, ci) => {
+      if (torn[ci]) return;
+      const b = bodies[c.body];
+      const inj = b.material.injury;
+      const s = strainOf[ci];
+      overDamage[ci] = s > inj.damageStrain ? overDamage[ci] + STEP : 0;
+      overTear[ci] = s > inj.tearStrain ? overTear[ci] + STEP : 0;
+      if (!damaged[ci] && overDamage[ci] >= inj.sec) {
+        damaged[ci] = 1;
+        b.status.damaged++;
+        pending.push({ key: b.key, structureId: b.structureId, kind: 'damage', site: 'wall', at: centreOf(c) });
+      }
+      if (overTear[ci] >= inj.sec) {
+        // The part gives way: it no longer holds its shape.
+        torn[ci] = 1;
+        b.status.torn++;
+        recount();
+        pending.push({ key: b.key, structureId: b.structureId, kind: 'tear', site: 'wall', at: centreOf(c) });
+      }
+    });
+    bodies.forEach((b, bi) => {
+      overload[bi] = pulledAtLimit[bi] ? overload[bi] + STEP : 0;
+      pulledAtLimit[bi] = 0;
+      if (overload[bi] < b.material.injury.overloadSec) return;
+      overload[bi] = 0;
+      // The most stretched attachment gives way, with what holds within reach of it.
+      let worst = -1, wd = -1;
+      for (let i = b.from; i < b.to; i++) {
+        if (!anchored[i]) continue;
+        const d = Math.hypot(x[i * 3] - x0[i * 3], x[i * 3 + 1] - x0[i * 3 + 1], x[i * 3 + 2] - x0[i * 3 + 2]) - free[i];
+        if (d > wd) { wd = d; worst = i; }
+      }
+      joins.forEach((t, k) => {
+        if (!joinOn[k] || bodyOf[t.i] !== bi) return;
+        const d = Math.hypot(x[t.i * 3] - x[t.j * 3], x[t.i * 3 + 1] - x[t.j * 3 + 1], x[t.i * 3 + 2] - x[t.j * 3 + 2]) - t.r;
+        if (d > wd) { wd = d; worst = t.i; }
+      });
+      if (worst < 0) return;
+      const r = ATTACHMENT_TEAR_CM * U;
+      const near = (i: number) => Math.hypot(x0[i * 3] - x0[worst * 3], x0[i * 3 + 1] - x0[worst * 3 + 1], x0[i * 3 + 2] - x0[worst * 3 + 2]) <= r;
+      for (let i = b.from; i < b.to; i++) if (anchored[i] && near(i)) anchored[i] = 0;
+      joins.forEach((t, k) => {
+        if (joinOn[k] && bodyOf[t.i] === bi && near(t.i)) joinOn[k] = 0;
+      });
+      b.status.attachmentsTorn++;
+      pending.push({ key: b.key, structureId: b.structureId, kind: 'tear', site: 'attachment', at: [x[worst * 3], x[worst * 3 + 1], x[worst * 3 + 2]] });
+    });
+  };
 
   const tension = () => {
     let any = false;
@@ -518,12 +630,13 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       const d = Math.max(0, Math.hypot(x[i * 3] - x0[i * 3], x[i * 3 + 1] - x0[i * 3 + 1], x[i * 3 + 2] - x0[i * 3 + 2]) - free[i]) / (b.material.slackCm * U);
       if (d > b.status.tension) b.status.tension = d;
     }
-    for (const t of joins) {
+    joins.forEach((t, k) => {
+      if (!joinOn[k]) return;
       const b = bodies[bodyOf[t.i]];
       const len = Math.hypot(x[t.i * 3] - x[t.j * 3], x[t.i * 3 + 1] - x[t.j * 3 + 1], x[t.i * 3 + 2] - x[t.j * 3 + 2]);
       const d = Math.max(0, len - t.r) / (b.material.slackCm * U);
       if (d > b.status.tension) b.status.tension = d;
-    }
+    });
     for (const b of bodies) if (b.status.tension >= 1) any = true;
     return any;
   };
@@ -548,7 +661,11 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         const host = b.material.joinedTo ? bodies.find((o) => o.key === b.material.joinedTo!.organ) : undefined;
         const limit = b.status.tension >= 1 || (host?.status.tension ?? 0) >= 1;
         const far = (q: V3) => Math.hypot(q[0] - g.from[0], q[1] - g.from[1], q[2] - g.from[2]);
-        if (limit && far(g.target) > far(g.at)) g.target = [...g.at] as V3;
+        if (limit && far(g.want) > far(g.at) + 1e-3 * U) {
+          // Still pulled on at the limit: held long enough, the attachment tears (judge()).
+          pulledAtLimit[b.status.tension >= 1 ? g.body : bodies.indexOf(host!)] = 1;
+          g.target = [...g.at] as V3;
+        } else g.target = [...g.want] as V3;
         const dx = g.target[0] - g.at[0], dy = g.target[1] - g.at[1], dz = g.target[2] - g.at[2];
         const d = Math.hypot(dx, dy, dz);
         // Hands about 15 cm/s at most, instruments the same, a retractor opened at about 3 cm/s.
@@ -557,7 +674,11 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         g.at = [g.at[0] + dx * k, g.at[1] + dy * k, g.at[2] + dz * k];
       });
       heldNow.fill(0);
-      grips.forEach((g) => g.members.forEach((m) => (heldNow[m.i] = 1)));
+      bodyHeld.fill(0);
+      grips.forEach((g) => {
+        g.members.forEach((m) => (heldNow[m.i] = 1));
+        if (bodies[g.body].material.settleWhileHeld === false) bodyHeld[g.body] = 1;
+      });
       for (let it = 0; it < ITERATIONS; it++) {
         grips.forEach((g) => {
           for (const m of g.members) {
@@ -570,7 +691,10 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         // Shape: each cluster's best rigid fit to where its points are, averaged over the clusters of each point.
         goal.fill(0);
         const A = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-        for (const c of clusters) {
+        const measure = it === ITERATIONS - 1;
+        for (let ci = 0; ci < clusters.length; ci++) {
+          if (torn[ci]) continue;
+          const c = clusters[ci];
           let cx = 0, cy = 0, cz = 0;
           const m = c.members;
           for (let k = 0; k < m.length; k++) { cx += p[m[k] * 3]; cy += p[m[k] * 3 + 1]; cz += p[m[k] * 3 + 2]; }
@@ -584,13 +708,25 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
             A[6] += pz * qx; A[7] += pz * qy; A[8] += pz * qz;
           }
           const R = rotationOf(A, c.rot);
+          let off = 0;
           for (let k = 0; k < m.length; k++) {
             const qx = c.q[k * 3], qy = c.q[k * 3 + 1], qz = c.q[k * 3 + 2];
             const i = m[k];
-            goal[i * 3] += R[0] * qx + R[4] * qy + R[8] * qz + cx;
-            goal[i * 3 + 1] += R[1] * qx + R[5] * qy + R[9] * qz + cy;
-            goal[i * 3 + 2] += R[2] * qx + R[6] * qy + R[10] * qz + cz;
+            const gx = R[0] * qx + R[4] * qy + R[8] * qz + cx;
+            const gy = R[1] * qx + R[5] * qy + R[9] * qz + cy;
+            const gz = R[2] * qx + R[6] * qy + R[10] * qz + cz;
+            goal[i * 3] += gx;
+            goal[i * 3 + 1] += gy;
+            goal[i * 3 + 2] += gz;
+            if (measure) {
+              // Stretch only: a point drawn further from the centre than it lay. Bending and folding
+              // (a sheet turned over, a loop curled) bring points closer and do not count.
+              const d = Math.hypot(p[i * 3] - cx, p[i * 3 + 1] - cy, p[i * 3 + 2] - cz) - c.reach[k];
+              if (d > 0) off += d * d;
+            }
           }
+          // Strain: how far its points are stretched from the centre, against its size.
+          if (measure) strainOf[ci] = Math.sqrt(off / m.length) / c.size;
         }
         for (let i = 0; i < n; i++) {
           const cnt = inClusters[i];
@@ -601,7 +737,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         // Points not held settle back where they lay (materials.ts: settle).
         for (let i = 0; i < n; i++) {
           const s = settleOf[i];
-          if (!s || heldNow[i]) continue;
+          if (!s || heldNow[i] || bodyHeld[bodyOf[i]]) continue;
           for (let c = 0; c < 3; c++) p[i * 3 + c] += (x0[i * 3 + c] - p[i * 3 + c]) * s;
         }
         // Anchors draw their points back to where they are held; joins hold an organ to the one it lies on.
@@ -613,7 +749,9 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
           const k = ((d - free[i]) / d) * ANCHOR_K;
           p[i * 3] -= dx * k; p[i * 3 + 1] -= dy * k; p[i * 3 + 2] -= dz * k;
         }
-        for (const t of joins) {
+        for (let k = 0; k < joins.length; k++) {
+          if (!joinOn[k]) continue;
+          const t = joins[k];
           const dx = p[t.i * 3] - p[t.j * 3], dy = p[t.i * 3 + 1] - p[t.j * 3 + 1], dz = p[t.i * 3 + 2] - p[t.j * 3 + 2];
           const len = Math.hypot(dx, dy, dz);
           if (len < 1e-9) continue;
@@ -632,6 +770,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         }
       }
     }
+    judge();
     return maxMove;
   };
 
@@ -737,13 +876,14 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         return { i, ox: x[i * 3] - point.x, oy: x[i * 3 + 1] - point.y, oz: x[i * 3 + 2] - point.z };
       });
       const id = nextGrip++;
-      grips.set(id, { id, body: bi, by, members, target: [point.x, point.y, point.z], at: [point.x, point.y, point.z], from: [point.x, point.y, point.z] });
+      grips.set(id, { id, body: bi, by, members, want: [point.x, point.y, point.z], target: [point.x, point.y, point.z], at: [point.x, point.y, point.z], from: [point.x, point.y, point.z] });
       wake();
       return id;
     },
     moveGrip(id, point) {
       const g = grips.get(id);
       if (!g) return;
+      g.want = [point.x, point.y, point.z];
       g.target = [point.x, point.y, point.z];
       wake();
     },
@@ -772,10 +912,15 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       } else refit(true); // held still: the tree catches up with the last shape drawn
       if (moved < 1e-4 * U && !grips.size) {
         if (++still > 30) {
-          // At rest: back exactly to the atlas shape.
-          x.set(x0);
+          // At rest. Back where it lay: exactly to the atlas shape (an organ that settles gets there);
+          // left elsewhere, it stays there until moved again.
+          let off = 0;
+          for (let i = 0; i < n; i++) off = Math.max(off, Math.abs(x[i] - x0[i]));
+          if (off < 0.05 * U) {
+            x.set(x0);
+            draw();
+          }
           v.fill(0);
-          draw();
           refit(true);
           asleep = true;
         }
@@ -784,15 +929,40 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
     },
     status() {
       tension();
+      bodies.forEach((b) => (b.status.strain = 0));
+      clusters.forEach((c, ci) => {
+        const b = bodies[c.body];
+        if (!torn[ci] && strainOf[ci] > b.status.strain) b.status.strain = strainOf[ci];
+      });
       return organs;
     },
+    injuries() {
+      return pending.splice(0);
+    },
     snapshot() {
-      return { x: x.slice() };
+      return {
+        x: x.slice(), damaged: damaged.slice(), torn: torn.slice(), anchored: anchored.slice(), free: free.slice(), joinOn: joinOn.slice(),
+        counts: bodies.map((b) => [b.status.damaged, b.status.torn, b.status.attachmentsTorn] as [number, number, number]),
+      };
     },
     restore(s) {
       grips.clear();
       if (s.x.length === x.length) x.set(s.x);
       v.fill(0);
+      if (s.torn.length === torn.length) {
+        damaged.set(s.damaged);
+        torn.set(s.torn);
+        anchored.set(s.anchored);
+        free.set(s.free);
+        joinOn.set(s.joinOn);
+        bodies.forEach((b, k) => ([b.status.damaged, b.status.torn, b.status.attachmentsTorn] = s.counts[k]));
+        recount();
+      }
+      strainOf.fill(0);
+      overDamage.fill(0);
+      overTear.fill(0);
+      overload.fill(0);
+      pending.length = 0;
       tension();
       draw();
       refit(true);
