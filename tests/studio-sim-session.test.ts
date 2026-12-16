@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseStructureIndex } from '@/lib/anatomy/structureIndex';
 import { parsePcsCatalogue } from '@/lib/studio/pcsCatalogue';
 import { composeProcedure } from '@/lib/studio/sim/compose';
-import { act, bleedFlow, currentStep, setArrested, startSession, tick, type SimHit } from '@/lib/studio/sim/session';
+import { act, bleedFlow, currentStep, setArrested, startSession, tearBleed, tick, type SimHit } from '@/lib/studio/sim/session';
 
 const root = join(__dirname, '..');
 const entries = parseStructureIndex(JSON.parse(readFileSync(join(root, 'public/models/anatomy/zanatomy-index.json'), 'utf8')));
@@ -120,5 +120,17 @@ describe('simulation rules', () => {
     act(offView, { type: 'tap', tool: 'access_needle', hit: heart });
     expect(currentStep(offView)?.goal).toBe('navigate');
     expect(offView.events.some((e) => /outside this view/.test(e.text.en))).toBe(true);
+  });
+
+  it('lets tissue torn by traction ooze until diathermy stops it', () => {
+    const s = startSession(plan('0FT44ZZ'));
+    const b = tearBleed(s, 'Rectus_abdominisr', 'Rectus abdominis')!;
+    expect(b).toMatchObject({ kind: 'organ', stopped: false });
+    expect(tearBleed(s, 'Rectus_abdominisr', 'Rectus abdominis')).toBeNull(); // one ooze per torn structure while it is open
+    tick(s, 2, 0);
+    expect(s.lost).toBeCloseTo(2 * bleedFlow(b, 0, false));
+    act(s, { type: 'tap', tool: 'electrosurgery', hit: null, bleed: b.id });
+    expect(s.bleeds.find((x) => x.id === b.id)!.stopped).toBe(true);
+    expect(tearBleed(s, 'Rectus_abdominisr', 'Rectus abdominis')).not.toBeNull(); // a fresh tear there oozes again
   });
 });

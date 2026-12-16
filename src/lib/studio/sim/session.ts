@@ -151,6 +151,14 @@ export function startSession(plan: ComposedProcedure, opts: { accessInView?: boo
   return s;
 }
 
+/** Tissue torn by traction oozes, once per torn structure until it is controlled; null when it already does. */
+export function tearBleed(s: SimState, structureId: string, name: string): Bleed | null {
+  if (s.bleeds.some((b) => b.structureId === structureId && !b.stopped)) return null;
+  const bleed: Bleed = { id: ++bleedSeq, structureId, name, kind: 'organ', rate: bleedRate({ structureId, name, kind: 'organ', role: 'other' }), stopped: false };
+  s.bleeds.push(bleed);
+  return bleed;
+}
+
 /** Adds an event to the log from outside the rules (the tissue simulation reports tears). */
 export function note(s: SimState, kind: EventKind, text: Bilingual) {
   log(s, kind, text);

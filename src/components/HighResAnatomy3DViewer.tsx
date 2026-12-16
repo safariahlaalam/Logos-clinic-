@@ -101,7 +101,7 @@ import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
 import { buildScenarioScene } from '@/lib/studio/scenarioScene';
 import { loadPcsCatalogue, pcsEntry } from '@/lib/studio/pcsCatalogue';
 import { composeProcedure, type ComposedProcedure } from '@/lib/studio/sim/compose';
-import { act as simAct, currentStep as simStep, demoMove, note as simNote, restore as simRestore, setArrested as simSetArrested, snapshot as simSnapshot, startSession, tick as simTick, toolAction, CUTTING, type DemoMove, type HitRole, type SimEffect, type SimHit, type SimSnapshot, type SimState } from '@/lib/studio/sim/session';
+import { act as simAct, currentStep as simStep, demoMove, note as simNote, restore as simRestore, setArrested as simSetArrested, snapshot as simSnapshot, startSession, tearBleed as simTearBleed, tick as simTick, toolAction, CUTTING, type DemoMove, type HitRole, type SimEffect, type SimHit, type SimSnapshot, type SimState } from '@/lib/studio/sim/session';
 import { curatedRecordFor } from '@/lib/studio/sim/curatedLinks';
 import { PROCEDURES_BY_ID } from '@/lib/studio/procedures';
 import { buildSimScene, type SceneCheckpoint, type SimScene } from '@/lib/studio/sim/simScene';
@@ -1549,11 +1549,22 @@ export function HighResAnatomy3DViewer({
       onTissue: (events) => {
         const now = performance.now();
         for (const e of events) {
+          // A tear oozes where it happened, facing the surgeon, until diathermy or a suture stops it.
+          if (e.kind === 'tissue') {
+            const nm = structureIndexById.get(e.structureId)?.nameEn ?? e.structureId;
+            const bleed = simTearBleed(session, e.structureId, nm);
+            const cam = cameraRef.current;
+            if (bleed && simRef.current) {
+              const at = new THREE.Vector3(e.at[0], e.at[1], e.at[2]);
+              const normal = cam ? cam.position.clone().sub(at).normalize() : new THREE.Vector3(0, 0, 1);
+              simRef.current.scene.addBleed(bleed, at, normal);
+            }
+          }
           const k = `${e.kind}|${e.structureId}`;
           if (now - (tissueNoted.get(k) ?? -1e9) < 3000) continue;
           tissueNoted.set(k, now);
           const nm = structureIndexById.get(e.structureId)?.nameEn ?? e.structureId;
-          if (e.kind === 'tissue') simNote(session, 'warning', { ar: `تمزق النسيج بالشد: ${nm}`, en: `Tissue torn by traction: ${nm}` });
+          if (e.kind === 'tissue') simNote(session, 'warning', { ar: `تمزق النسيج بالشد: ${nm}. ينزّ الدم من التمزق: أوقفه بالكيّ أو الخياطة.`, en: `Tissue torn by traction: ${nm}. The tear oozes: stop it with diathermy or a suture.` });
           else simNote(session, 'info', { ar: `انفصل المستوى النسيجي تحت: ${nm}`, en: `Tissue plane opened beneath: ${nm}` });
         }
       },
