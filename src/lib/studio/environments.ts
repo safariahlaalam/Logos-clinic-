@@ -95,20 +95,29 @@ export const ANIMATIONS: Record<AnimationId, AnimationDef> = {
   'urine-flow': {
     id: 'urine-flow',
     name: { en: 'Urine flow', ar: 'جريان البول' },
-    status: 'planned',
-    model: { en: 'Drainage from the kidneys through the ureters to the bladder.', ar: 'التصريف من الكليتين عبر الحالبين إلى المثانة.' },
+    status: 'available',
+    model: {
+      en: 'A glow passes from the kidney through the renal pelvis, ureter and bladder to the urethra, in the direction urine flows. Direction only, not volume, rate or bladder filling.',
+      ar: 'يمر توهج من الكلية عبر الحويضة والحالب والمثانة إلى الإحليل باتجاه جريان البول. الاتجاه فقط وليس الحجم أو المعدل أو امتلاء المثانة.',
+    },
   },
   'biliary-flow': {
     id: 'biliary-flow',
     name: { en: 'Biliary and pancreatic drainage', ar: 'التصريف الصفراوي والبنكرياسي' },
-    status: 'planned',
-    model: { en: 'Bile and pancreatic juice through their ducts to the duodenum.', ar: 'جريان الصفراء والعصارة البنكرياسية عبر القنوات إلى العفج.' },
+    status: 'available',
+    model: {
+      en: 'A glow passes from the liver and gallbladder down the bile duct, with the pancreatic duct beside it, towards the duodenum. Direction only; the atlas has no separate hepatic or cystic ducts, and storage and release by the gallbladder are not shown.',
+      ar: 'يمر توهج من الكبد والمرارة عبر القناة الصفراوية، ومعها القناة البنكرياسية، نحو العفج. الاتجاه فقط؛ لا يحوي الأطلس القناتين الكبدية والمرارية منفصلتين، ولا يظهر تخزين المرارة وإفراغها.',
+    },
   },
   'lymph-flow': {
     id: 'lymph-flow',
     name: { en: 'Lymphatic drainage', ar: 'التصريف اللمفي' },
     status: 'planned',
-    model: { en: 'Lymph through vessels and nodes to the venous system.', ar: 'جريان اللمف عبر الأوعية والعقد إلى الجهاز الوريدي.' },
+    model: {
+      en: 'Lymph through vessels and nodes to the venous system. Not built: the atlas has lymph nodes but no lymph vessels or thoracic duct, so a drainage path would have to be invented.',
+      ar: 'جريان اللمف عبر الأوعية والعقد إلى الجهاز الوريدي. لم يُبنَ بعد: في الأطلس عقد لمفية بلا أوعية لمفية ولا قناة صدرية، فرسم مسار التصريف يتطلب اختلاقه.',
+    },
   },
   'joint-motion': {
     id: 'joint-motion',

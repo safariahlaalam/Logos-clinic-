@@ -5,8 +5,10 @@
 //   descends, then both return; inspiration takes a third of each breath;
 // - gut: the stomach and small bowel squeeze slightly and warm in colour once per slow wave,
 //   at the textbook slow-wave rates of each segment, organ by organ (not along the wall);
-// - CSF: a glow passes from the choroid plexus through the lateral, third and fourth
-//   ventricles in their order of flow (the atlas has no subarachnoid space).
+// - drainage: a glow passes along a route in its direction of flow: CSF from the choroid
+//   plexus through the ventricles (the atlas has no subarachnoid space), urine from the
+//   kidney to the urethra, bile from the liver and gallbladder down the bile duct with the
+//   pancreatic duct beside it. Lymph is not shown: the atlas has nodes but no lymph vessels.
 // Every mesh it moves or lights is put back exactly as it was by restore().
 
 import * as THREE from 'three';
@@ -16,6 +18,8 @@ export interface FieldMotionSwitch {
   respiration: boolean;
   peristalsis: boolean;
   csf: boolean;
+  urine: boolean;
+  bile: boolean;
 }
 
 export interface FieldMotion {
@@ -31,13 +35,17 @@ export interface FieldMotion {
 export const BREATHS_PER_MIN = 12;
 /** Slow waves per minute by segment (basal electrical rhythm, standard physiology texts). */
 export const SLOW_WAVES_PER_MIN: Record<string, number> = { Stomach: 3, Duodenum: 12, Jejunum: 11 };
-/** How long one pass of CSF glow through the ventricles takes, in seconds (illustrative). */
-const CSF_PASS_SEC = 6;
-const CSF_ORDER = ['Choroid plexus', 'Lateral ventricle', 'Third ventricle', 'Aqueduct of midbrain', 'Fourth ventricle'];
+/** How long one pass of glow along a drainage route takes, in seconds (illustrative). */
+export const ROUTE_PASS_SEC = 6;
+/** Drainage routes: atlas names, step by step in the direction of flow (names on one step light together). */
+export const ROUTES: Record<'csf' | 'urine' | 'bile', { steps: string[][]; colour: string }> = {
+  csf: { steps: [['Choroid plexus'], ['Lateral ventricle'], ['Third ventricle'], ['Aqueduct of midbrain'], ['Fourth ventricle']], colour: '#7fe3ff' },
+  urine: { steps: [['Kidney'], ['Renal pelvis'], ['Ureter'], ['Urinary bladder'], ['Urethra']], colour: '#ffd84a' },
+  bile: { steps: [['Liver'], ['Gallbladder'], ['Bile duct', 'Pancreatic duct']], colour: '#9bd84a' },
+};
 
 const LUNG = /^(superior|middle|inferior) lobe of (left|right) lung$/i;
 const GUT_GLOW = new THREE.Color('#ff9a6b');
-const CSF_GLOW = new THREE.Color('#7fe3ff');
 
 type Mats = THREE.MeshStandardMaterial[];
 interface Moved {
@@ -135,25 +143,30 @@ export function createFieldMotion(
     });
   }
 
-  // CSF: lit in order of flow.
-  const csf: Array<Lit & { at: number }> = [];
-  if (on.csf)
+  // Drainage routes: each structure lit when the pass reaches its step.
+  const routed: Array<Lit & { at: number; steps: number; colour: THREE.Color; route: keyof typeof ROUTES }> = [];
+  for (const route of Object.keys(ROUTES) as Array<keyof typeof ROUTES>) {
+    if (!on[route]) continue;
+    const { steps, colour } = ROUTES[route];
     structureMeshes.forEach((meshes, id) => {
-      const i = CSF_ORDER.indexOf(entryOf(id)?.nameEn ?? '');
+      const name = entryOf(id)?.nameEn ?? '';
+      const i = steps.findIndex((names) => names.includes(name));
       if (i < 0) return;
       const mats = materialsOf(meshes);
-      if (mats.length) csf.push({ id, mats, saved: mats.map((m) => [m.emissive.clone(), m.emissiveIntensity]), at: i / CSF_ORDER.length });
+      if (mats.length) routed.push({ id, mats, saved: mats.map((m) => [m.emissive.clone(), m.emissiveIntensity]), at: i / steps.length, steps: steps.length, colour: new THREE.Color(colour), route });
     });
+  }
 
-  const running = { respiration: lungs.length > 0, peristalsis: gut.length > 0, csf: csf.length > 0 };
-  const lits = (): Lit[] => [...new Set(gut.map((g) => g.lit)), ...csf];
+  const has = (route: keyof typeof ROUTES) => routed.some((r) => r.route === route);
+  const running = { respiration: lungs.length > 0, peristalsis: gut.length > 0, csf: has('csf'), urine: has('urine'), bile: has('bile') };
+  const lits = (): Lit[] => [...new Set(gut.map((g) => g.lit)), ...routed];
   let clock = 0;
   const offset = new THREE.Vector3();
 
   return {
     running,
     tick(dt, skip) {
-      if (!moved.length && !csf.length) return false;
+      if (!moved.length && !routed.length) return false;
       clock += dt;
       const b = breathAt(clock);
       for (const { m, pivot } of lungs) {
@@ -177,13 +190,13 @@ export function createFieldMotion(
           mat.emissiveIntensity = g.lit.saved[i][1] + 0.35 * c;
         });
       }
-      const pass = (clock / CSF_PASS_SEC) % 1;
-      for (const v of csf) {
+      const pass = (clock / ROUTE_PASS_SEC) % 1;
+      for (const v of routed) {
         if (skip?.(v.id)) continue;
         const d = Math.abs(pass - v.at);
-        const k = Math.max(0, 1 - Math.min(d, 1 - d) * CSF_ORDER.length);
+        const k = Math.max(0, 1 - Math.min(d, 1 - d) * v.steps);
         v.mats.forEach((mat, i) => {
-          mat.emissive.copy(v.saved[i][0]).lerp(CSF_GLOW, k);
+          mat.emissive.copy(v.saved[i][0]).lerp(v.colour, k);
           mat.emissiveIntensity = v.saved[i][1] + 0.6 * k;
         });
       }

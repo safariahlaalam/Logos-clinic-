@@ -2521,7 +2521,9 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 | Respiration | Educational approximation | Thoracic operations: the lung lobes and pleura swell from each apex and the diaphragm descends at 12 breaths a minute, inspiration a third of each breath (`sim/fieldMotion.ts`). Both lungs move; one-lung ventilation, the chest wall and pressures are not modelled. |
 | Peristalsis | Educational approximation | Abdominal operations: the stomach, duodenum and jejunum squeeze slightly and warm in colour once per slow wave at textbook slow-wave rates (3, 12 and 11 a minute), each slightly after the one before. Organ by organ on rigid meshes, not a wave along the wall; colon and oesophagus still. |
 | CSF circulation | Educational approximation | Neurosurgery: a glow passes from the choroid plexus through the lateral, third and fourth ventricles in the direction of flow. Direction only; the atlas has no subarachnoid space. |
-| Urine, bile, lymph | Not implemented | — |
+| Urine flow | Educational approximation | Urology: a glow passes from the kidney through the renal pelvis, ureter and bladder to the urethra. Direction only. |
+| Biliary and pancreatic drainage | Educational approximation | Abdominal operations: a glow passes from the liver and gallbladder down the bile duct, with the pancreatic duct beside it. Direction only; the atlas has no separate hepatic or cystic ducts. |
+| Lymph | Not implemented | The atlas has lymph nodes but no lymph vessels or thoracic duct; a drainage path would have to be invented. Needs a licensed lymphatic vessel model. |
 | Musculoskeletal motion | Not implemented | The atlas has no rig; joint motion needs one. |
 | Universal animation controls | Partial | The simulator has play, pause, step forward and back, restart stage, undo, speed and patient, learner and clinician views. The staged scenario player has its own controls. |
 
@@ -2560,7 +2562,7 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 ### 18.6 Recommended order for the expansion
 
 1. Shared foundations: the context-aware environment controller, the animation registry, the pathology registry and the first physiological events (divided vessels and nerves and what lies beyond them) are in place (2026-12-16).
-2. Contextual animations for every region with the same controller: respiration, peristalsis and CSF are in place (2026-12-16); urine, bile and lymph drainage remain.
+2. Contextual animations for every region with the same controller: respiration, peristalsis, CSF, urine and bile are in place (2026-12-16); lymph waits for a licensed lymphatic vessel model.
 3. Soft-tissue physics beyond the wall prototype: run the solver in a worker, extend it to organs (liver, bowel) and to vessels in the wound (bleeding from the torn sheet), a hand model for blunt dissection, and the large-scale loading of the advanced physics brief (streaming, memory budget, level of detail per structure).
 4. Reactive tissue engine: tissue-specific responses (nerve conduction interruption with affected territories, organ-specific injury), driven by the relationship graph.
 5. Pathology engine: registry, parameterised morphology from report measurements, report-to-lesion with measured versus estimated parameters, then imaging-based reconstruction.

@@ -36,7 +36,7 @@ describe('context-aware surgical environments', () => {
     }
     expect(environmentAnimations(ENVIRONMENTS.thoracic).active.map((a) => a.id)).toContain('respiration');
     expect(environmentAnimations(ENVIRONMENTS.abdominal).active.map((a) => a.id)).toContain('peristalsis');
-    expect(environmentAnimations(ENVIRONMENTS.abdominal).planned.map((a) => a.id)).toContain('biliary-flow');
+    expect(environmentAnimations(ENVIRONMENTS.general).planned.map((a) => a.id)).toContain('lymph-flow');
   });
 
   it('states the model behind every animation in both languages', () => {
