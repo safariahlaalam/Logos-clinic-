@@ -108,6 +108,7 @@ import { buildSimScene, type SceneCheckpoint, type SimScene } from '@/lib/studio
 import { setLiveSimulation } from '@/lib/studio/sim/liveContext';
 import { nearbyStructures } from '@/lib/studio/caseMapping';
 import SurgicalSimPanel, { type SimMode, type SimView } from '@/components/studio/SurgicalSimPanel';
+import SectionDock, { type SectionAxis, type SectionFrame, type SectionPoint } from '@/components/studio/SectionDock';
 import { ZANATOMY_BUNDLE_ID } from '@/lib/anatomy/regions';
 import ScenarioPanel from '@/components/studio/ScenarioPanel';
 import SignalPanel, { type SignalSettings, type SignalStats } from '@/components/studio/SignalPanel';
@@ -381,6 +382,15 @@ export function HighResAnatomy3DViewer({
   const [panelOpen, setPanelOpen] = useState(true);
   /** Small screens in full screen: the tools open over the model only when asked for. */
   const [toolsOpen, setToolsOpen] = useState(false);
+  /** A large screen: while operating in full screen, the instruments get their own column. */
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const update = () => setWide(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
   // The patient's opened scan: kept here so it outlives switching between views.
   const [scan, setScan] = useState<LoadedScan | null>(null);
   const [scanOpen, setScanOpen] = useState(true);
@@ -1415,10 +1425,16 @@ export function HighResAnatomy3DViewer({
 
   /** Composes the simulation of a catalogue code and opens it in the procedures tab. */
   const startSimulation = async (code: string) => {
+    // Operating takes the whole screen (asked for at once, while the click still counts as the user's).
+    const entered = !full;
+    if (entered) void toggleFull();
     const [cat, entries] = await Promise.all([loadPcsCatalogue(), loadIndex(ZANATOMY_BUNDLE_ID)]);
     const entry = cat ? pcsEntry(cat, code) : null;
     const plan = entry ? composeProcedure(entry, entries) : null;
-    if (!plan) return;
+    if (!plan) {
+      if (entered) void leaveFull();
+      return;
+    }
     const near = nearbyStructures(plan.target.structures, entries, 6);
     const roles = new Map<string, HitRole>();
     for (const e of [...near.nerves, ...near.organs]) roles.set(e.id, 'protect');
@@ -1843,6 +1859,154 @@ export function HighResAnatomy3DViewer({
     }
   };
 
+  // ---- Live sections beside the model ----
+  /** The operative target's bounds, or null. */
+  const targetBox = (loaded: LoadedAnatomyScene): THREE.Box3 | null => {
+    const ids = sim ? [...sim.roles].filter(([, r]) => r === 'target').map(([id]) => id) : selectedStructureId ? [selectedStructureId] : [];
+    const t = new THREE.Box3();
+    for (const id of ids) for (const m of loaded.structureMeshes.get(id) ?? []) if (m.visible) t.expandByObject(m);
+    return t.isEmpty() ? null : t;
+  };
+  /** What the sections cover: while operating, the operative field (the target and at least 12 cm round it); otherwise all that is on show. */
+  const sectionBox = (loaded: LoadedAnatomyScene): THREE.Box3 | null => {
+    const all = visibleBounds(loaded.structureMeshes);
+    if (!all || !sim) return all;
+    const t = targetBox(loaded);
+    if (!t) return all;
+    const half = t.getSize(new THREE.Vector3()).multiplyScalar(0.75).max(new THREE.Vector3().setScalar(6 * simCm()));
+    const c = t.getCenter(new THREE.Vector3());
+    const field = new THREE.Box3(c.clone().sub(half), c.clone().add(half)).intersect(all);
+    return field.isEmpty() ? all : field;
+  };
+  /** Draws one section of what is on show; see SectionDock. */
+  const drawSection = (axis: SectionAxis, at: SectionPoint, canvas: HTMLCanvasElement): SectionFrame | null => {
+    const engine = engineRef.current;
+    const loaded = loadedSceneRef.current;
+    if (!engine || !loaded) return null;
+    const box = sectionBox(loaded);
+    if (!box) return null;
+    const size = box.getSize(new THREE.Vector3());
+    const p = new THREE.Vector3(box.min.x + at.x * size.x, box.min.y + at.y * size.y, box.min.z + at.z * size.z);
+    const c = box.getCenter(new THREE.Vector3());
+    const far = size.length() * 2 + 1;
+    // Axial from the feet and coronal from the front put the patient's right on the image left
+    // (+X is the patient's left); sagittal is seen from the left side, anterior on the image left.
+    let plane: THREE.Plane;
+    let eye: THREE.Vector3;
+    let up: THREE.Vector3;
+    let W: number;
+    let H: number;
+    if (axis === 'axial') {
+      plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -p.y);
+      eye = new THREE.Vector3(c.x, p.y - far / 2, c.z);
+      up = new THREE.Vector3(0, 0, 1);
+      W = size.x;
+      H = size.z;
+    } else if (axis === 'coronal') {
+      plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), p.z);
+      eye = new THREE.Vector3(c.x, c.y, p.z + far / 2);
+      up = new THREE.Vector3(0, 1, 0);
+      W = size.x;
+      H = size.y;
+    } else {
+      plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), p.x);
+      eye = new THREE.Vector3(p.x + far / 2, c.y, c.z);
+      up = new THREE.Vector3(0, 1, 0);
+      W = size.z;
+      H = size.y;
+    }
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    let hw = (W / 2) * 1.04;
+    let hh = (H / 2) * 1.04;
+    if (hw / hh > aspect) hh = hw / aspect;
+    else hw = hh * aspect;
+    const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.001, far * 1.5);
+    cam.up.copy(up);
+    cam.position.copy(eye);
+    // The camera looks along the plane's normal, at the cut face of the part that is kept.
+    cam.lookAt(eye.clone().add(plane.normal));
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    engine.drawInto(cam, [plane], canvas);
+    const w = W / (2 * hw);
+    const h = H / (2 * hh);
+    return { x0: (1 - w) / 2, y0: (1 - h) / 2, w, h };
+  };
+  const drawSectionRef = useRef(drawSection);
+  drawSectionRef.current = drawSection;
+  const renderSection = useCallback((axis: SectionAxis, at: SectionPoint, canvas: HTMLCanvasElement) => drawSectionRef.current(axis, at, canvas), []);
+
+  /** Where the sections start: the operative target, else the selected structure. */
+  const sectionFocus = useMemo((): SectionPoint | null => {
+    const loaded = loadedSceneRef.current;
+    if (!loaded || isLoadingModel) return null;
+    const box = sectionBox(loaded);
+    const t = targetBox(loaded);
+    if (!box || !t) return null;
+    const c = t.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const f = (v: number, min: number, len: number) => Math.min(1, Math.max(0, len > 0 ? (v - min) / len : 0.5));
+    return { x: f(c.x, box.min.x, size.x), y: f(c.y, box.min.y, size.y), z: f(c.z, box.min.z, size.z) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sim, selectedStructureId, isLoadingModel, simActive]);
+  const sectionStamp = useMemo(() => Date.now(), [layerStates, simView, isLoadingModel, regionId, selectedStructureId]);
+
+  /** The operation panel, whole or as one half of the full-screen workspace. */
+  const renderSimPanel = (part: 'all' | 'course' | 'tools') =>
+    sim && (
+      <SurgicalSimPanel
+        key={`${sim.nonce}-${part}`}
+        part={part}
+        isAr={isAr}
+        plan={sim.plan}
+        view={simView}
+        protect={sim.protect}
+        tool={simTool}
+        onTool={chooseSimTool}
+        bpm={heartBpm}
+        onBpm={setHeartBpm}
+        onArrest={(arrested) => {
+          const s = simSessionRef.current;
+          if (!s) return;
+          simSetArrested(s, arrested);
+          setHeartBeating(!arrested);
+          if (simRef.current) simRef.current.movedAt = performance.now();
+        }}
+        onRestart={() => setSim((prev) => (prev ? { ...prev, nonce: prev.nonce + 1 } : prev))}
+        onClose={() => setSim(null)}
+        loading={!simActive || isLoadingModel}
+        mode={simMode}
+        onMode={(m) => {
+          setSimMode(m);
+          if (m === 'patient') chooseSimTool('camera');
+        }}
+        paused={simPaused}
+        onPause={(p) => {
+          if (p) stopSimDemo();
+          setSimPaused(p);
+          if (simRef.current) simRef.current.movedAt = performance.now();
+        }}
+        speed={simSpeed}
+        onSpeed={setSimSpeed}
+        history={simHistory}
+        onBack={simBack}
+        demo={simDemo}
+        onDemonstrate={(all) => void simDemonstrate(all)}
+        onStopDemo={stopSimDemo}
+        record={(() => {
+          const id = curatedRecordFor(sim.plan.title);
+          const rec = id ? PROCEDURES_BY_ID.get(id) : null;
+          return rec ? { name: rec.name, reviewed: rec.review.status === 'clinician_reviewed', references: rec.references.length } : null;
+        })()}
+        onOpenRecord={() => {
+          const id = curatedRecordFor(sim.plan.title);
+          if (!id) return;
+          setSim(null);
+          setProcRequest({ id, nonce: Date.now() });
+        }}
+      />
+    );
+
   const openScenario = (id: string) => {
     const sc = SCENARIOS_BY_ID.get(id);
     if (!sc) return;
@@ -2070,18 +2234,20 @@ export function HighResAnatomy3DViewer({
     rigRef.current.zoom += amount;
   };
 
+  const leaveFull = async () => {
+    const el = shellRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) await document.exitFullscreen().catch(() => {});
+    else {
+      el.hidePopover?.();
+      el.removeAttribute('popover');
+      setFull(false);
+    }
+  };
   const toggleFull = async () => {
     const el = shellRef.current;
     if (!el) return;
-    if (full) {
-      if (document.fullscreenElement === el) await document.exitFullscreen().catch(() => {});
-      else {
-        el.hidePopover?.();
-        el.removeAttribute('popover');
-        setFull(false);
-      }
-      return;
-    }
+    if (full) return leaveFull();
     // On a small screen the layers would cover the model; they stay one press away.
     setPanelOpen(window.matchMedia('(min-width: 1024px)').matches);
     setToolsOpen(false);
@@ -2943,10 +3109,10 @@ export function HighResAnatomy3DViewer({
               full
                 ? `pointer-events-none absolute inset-0 flex flex-col justify-end gap-2 p-3 [&>*]:pointer-events-auto [&>*]:z-10 ${
                     panelOpen ? 'lg:ltr:pr-[23.5rem] lg:rtl:pl-[23.5rem]' : ''
-                  } ${
+                  } ${sim ? 'lg:ltr:pl-[18rem] lg:rtl:pr-[18rem]' : ''} ${
                     toolsOpen
                       ? 'max-lg:[&>[data-testid=anatomy-attribution]]:hidden'
-                      : 'max-lg:[&>*:not(:first-child):not([data-testid=anatomy-attribution])]:hidden'
+                      : `max-lg:[&>*:not(:first-child):not([data-testid=anatomy-attribution])]:hidden lg:[&>*:not(:first-child):not([data-testid=anatomy-attribution]):not([data-testid=section-dock])]:hidden`
                   }`
                 : 'flex min-w-0 flex-col gap-3 xl:order-3'
             }
@@ -3005,7 +3171,7 @@ export function HighResAnatomy3DViewer({
               {/* Zoom, framing and full screen */}
               <div
                 className={`absolute z-20 flex flex-col gap-1 rounded-xl border border-studio-line/60 bg-studio-bg2/75 p-1 backdrop-blur ${
-                  full ? 'max-lg:top-[14.5rem] max-lg:flex-row lg:top-1/3 ltr:left-3 rtl:right-3' : 'top-3 ltr:right-3 rtl:left-3'
+                  full ? `max-lg:top-[14.5rem] max-lg:flex-row lg:top-1/3 ltr:left-3 rtl:right-3 ${sim ? 'lg:ltr:left-[18rem] lg:rtl:right-[18rem]' : ''}` : 'top-3 ltr:right-3 rtl:left-3'
                 }`}
               >
                 {(
@@ -3053,13 +3219,14 @@ export function HighResAnatomy3DViewer({
                     type="button"
                     onClick={() => {
                       setToolsOpen((v) => !v);
-                      setPanelOpen(false);
+                      // On a large screen the side panel stays beside the model.
+                      if (!window.matchMedia('(min-width: 1024px)').matches) setPanelOpen(false);
                     }}
                     aria-pressed={toolsOpen}
                     aria-label={isAr ? 'الأدوات' : 'Tools'}
                     title={isAr ? 'الأدوات' : 'Tools'}
                     data-testid="anatomy-tools"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-studio-ink transition hover:bg-studio-raised aria-pressed:bg-studio-line lg:hidden"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-studio-ink transition hover:bg-studio-raised aria-pressed:bg-studio-line"
                   >
                     <SlidersHorizontal className="h-4 w-4" />
                   </button>
@@ -3235,6 +3402,9 @@ export function HighResAnatomy3DViewer({
                 . Surface colour and fine texture are illustrative; shapes are the atlas’s own.
               </p>
             )}
+
+            {/* Live sections of the model, beside it */}
+            {!isImaging && <SectionDock isAr={isAr} render={renderSection} stamp={sectionStamp} focus={sectionFocus} live={(!!sim && !simPaused) || heartBeating || !!scenario} />}
 
             {/* شريط الأدوات التشريحية السفلي */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-line bg-studio-panel/90 p-2.5 text-xs">
@@ -3616,6 +3786,16 @@ export function HighResAnatomy3DViewer({
           </div>
           )}
 
+          {/* Operating: instruments and vital signs on the other side of the screen */}
+          {full && wide && sim && !isImaging && (
+            <div
+              className="absolute bottom-3 top-28 z-30 hidden w-[16.5rem] flex-col overflow-y-auto rounded-2xl border border-studio-line/60 bg-studio-bg2/80 p-3 backdrop-blur-xl lg:flex ltr:left-3 rtl:right-3"
+              data-testid="sim-tools-column"
+            >
+              {renderSimPanel('tools')}
+            </div>
+          )}
+
           {/* اللوحة الجانبية: الطبقات الـ 10 | المسارات | الملاحظات السريرية */}
           <div
             className={
@@ -3707,56 +3887,7 @@ export function HighResAnatomy3DViewer({
 
             {activeTab === 'procedures' &&
               (sim ? (
-                <SurgicalSimPanel
-                  key={sim.nonce}
-                  isAr={isAr}
-                  plan={sim.plan}
-                  view={simView}
-                  protect={sim.protect}
-                  tool={simTool}
-                  onTool={chooseSimTool}
-                  bpm={heartBpm}
-                  onBpm={setHeartBpm}
-                  onArrest={(arrested) => {
-                    const s = simSessionRef.current;
-                    if (!s) return;
-                    simSetArrested(s, arrested);
-                    setHeartBeating(!arrested);
-                    if (simRef.current) simRef.current.movedAt = performance.now();
-                  }}
-                  onRestart={() => setSim((prev) => (prev ? { ...prev, nonce: prev.nonce + 1 } : prev))}
-                  onClose={() => setSim(null)}
-                  loading={!simActive || isLoadingModel}
-                  mode={simMode}
-                  onMode={(m) => {
-                    setSimMode(m);
-                    if (m === 'patient') chooseSimTool('camera');
-                  }}
-                  paused={simPaused}
-                  onPause={(p) => {
-                    if (p) stopSimDemo();
-                    setSimPaused(p);
-                    if (simRef.current) simRef.current.movedAt = performance.now();
-                  }}
-                  speed={simSpeed}
-                  onSpeed={setSimSpeed}
-                  history={simHistory}
-                  onBack={simBack}
-                  demo={simDemo}
-                  onDemonstrate={(all) => void simDemonstrate(all)}
-                  onStopDemo={stopSimDemo}
-                  record={(() => {
-                    const id = curatedRecordFor(sim.plan.title);
-                    const rec = id ? PROCEDURES_BY_ID.get(id) : null;
-                    return rec ? { name: rec.name, reviewed: rec.review.status === 'clinician_reviewed', references: rec.references.length } : null;
-                  })()}
-                  onOpenRecord={() => {
-                    const id = curatedRecordFor(sim.plan.title);
-                    if (!id) return;
-                    setSim(null);
-                    setProcRequest({ id, nonce: Date.now() });
-                  }}
-                />
+                renderSimPanel(full && wide ? 'course' : 'all')
               ) : scenario ? (
                 <ScenarioPanel
                   key={scenario.id}

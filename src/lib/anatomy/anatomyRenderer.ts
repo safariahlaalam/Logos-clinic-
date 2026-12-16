@@ -47,6 +47,8 @@ export class AnatomyRenderer {
   private ratio: number;
   private size = { w: 1, h: 1 };
   private still = 0;
+  /** Whether the resting picture carries contact shading (drawStill's last call). */
+  private contactShown = false;
   /** True while meshes show their lighter copies (see showMovingCopies). */
   private lowDetail = false;
 
@@ -197,16 +199,57 @@ export class AnatomyRenderer {
       this.setSize(this.size.w, this.size.h);
     }
     this.renderer.render(this.scene, this.camera);
-    if (!contact || !this.light || !this.tier.occlusionSamples) return false;
+    this.contactShown = contact && !!this.light && !!this.tier.occlusionSamples;
+    if (!this.contactShown) return false;
 
     if (this.still === 0) this.computeOcclusion(viewDistance);
     this.still += 1;
-    const strength = Math.min(1, this.still / 6);
+    this.blendOcclusion();
+    return this.still < 6;
+  }
+
+  /** Lays the computed contact shading over the frame, faded in over the first frames at rest. */
+  private blendOcclusion(): void {
     const ao = this.ao as unknown as OcclusionInternals;
-    ao.blendMaterial.uniforms.intensity.value = strength * 0.85;
+    ao.blendMaterial.uniforms.intensity.value = Math.min(1, this.still / 6) * 0.85;
     ao.blendMaterial.uniforms.tDiffuse.value = ao.pdRenderTarget.texture;
     ao.renderPass(this.renderer, ao.blendMaterial, null);
-    return strength < 1;
+  }
+
+  /**
+   * Draws the scene from another camera, cut by extra planes, into a 2D canvas (the sections
+   * beside the model), at full detail and with the same lighting. The section is drawn in a
+   * corner of this canvas and copied out; the main picture is drawn again before the browser
+   * shows anything, so it never flashes.
+   */
+  drawInto(camera: THREE.Camera, planes: THREE.Plane[], out: HTMLCanvasElement): void {
+    const r = this.renderer;
+    const ratio = r.getPixelRatio();
+    // Drawn inside the main canvas, so at most its size; the 2D canvas stretches it back.
+    const cw = Math.max(1, Math.min(out.clientWidth, this.size.w));
+    const ch = Math.max(1, Math.min(out.clientHeight, this.size.h));
+    const dw = Math.round(cw * ratio);
+    const dh = Math.round(ch * ratio);
+    if (out.width !== dw) out.width = dw;
+    if (out.height !== dh) out.height = dh;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    const keep = r.clippingPlanes;
+    this.withFullDetail(() => {
+      r.clippingPlanes = planes;
+      r.setScissorTest(true);
+      r.setViewport(0, 0, cw, ch);
+      r.setScissor(0, 0, cw, ch);
+      r.render(this.scene, camera);
+      ctx.clearRect(0, 0, dw, dh);
+      ctx.drawImage(r.domElement, 0, r.domElement.height - dh, dw, dh, 0, 0, dw, dh);
+      r.setScissorTest(false);
+      r.clippingPlanes = keep;
+      r.setViewport(0, 0, this.size.w, this.size.h);
+    });
+    // The main picture again, as it was: same camera, so its contact shading still applies.
+    r.render(this.scene, this.camera);
+    if (this.contactShown && this.still > 0) this.blendOcclusion();
   }
 
   private computeOcclusion(viewDistance: number): void {

@@ -62,6 +62,8 @@ interface Props {
   /** The reviewed LOGOS record that describes this code, if there is one. */
   record: { name: Bilingual; reviewed: boolean; references: number } | null;
   onOpenRecord: () => void;
+  /** In the full-screen workspace the panel is split: the course on one side, the instruments and vital signs on the other. */
+  part?: 'all' | 'course' | 'tools';
 }
 
 /** Clinician: the full simulation. Learner: adds knowledge checkpoints. Patient: plain language, no instruments or counters. */
@@ -92,6 +94,8 @@ export default function SurgicalSimPanel(props: Props) {
   const { isAr, plan, view, protect, tool, onTool, bpm, onBpm, onArrest, onRestart, onClose, loading } = props;
   const { mode, onMode, paused, onPause, speed, onSpeed, history, onBack, demo, onDemonstrate, onStopDemo, record, onOpenRecord } = props;
   const patient = mode === 'patient';
+  const showCourse = props.part !== 'tools';
+  const showTools = props.part !== 'course';
   const [answer, setAnswer] = useState<{ step: number; tool: string } | null>(null);
   const t = (b: Bilingual) => (isAr ? b.ar : b.en);
   const T = (ar: string, en: string) => (isAr ? ar : en);
@@ -108,7 +112,9 @@ export default function SurgicalSimPanel(props: Props) {
   };
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 text-xs" data-testid="surgical-sim" aria-label={T('المحاكاة الجراحية', 'Surgical simulation')}>
+    <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 text-xs" data-testid={props.part === 'tools' ? 'surgical-sim-tools' : 'surgical-sim'} aria-label={props.part === 'tools' ? T('أدوات العملية والعلامات الحيوية', 'Operation instruments and vital signs') : T('المحاكاة الجراحية', 'Surgical simulation')}>
+      {showCourse && (
+        <>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] text-studio-accent" dir="ltr">
@@ -343,7 +349,11 @@ export default function SurgicalSimPanel(props: Props) {
             })()}
         </div>
       )}
+        </>
+      )}
 
+      {showTools && (
+        <>
       {!patient && (
       <div>
         <h4 className="mb-1 text-[11px] font-semibold text-studio-mute">{T('صينية الأدوات', 'Instrument tray')}</h4>
@@ -412,7 +422,11 @@ export default function SurgicalSimPanel(props: Props) {
         </div>
         )}
       </div>
+        </>
+      )}
 
+      {showCourse && (
+        <>
       {view && !patient && view.openBleeds.length > 0 && (
         <div className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-red-100" data-testid="sim-bleeds" role="status">
           <p className="font-semibold">{T('نزف مفتوح', 'Open bleeding')}</p>
@@ -484,7 +498,9 @@ export default function SurgicalSimPanel(props: Props) {
           </p>
         )}
       </details>
-      <p className="text-[10px] text-studio-mute">{T('أشكال الأدوات رسوم توضيحية من LOGOS وليست منتجات حقيقية.', 'Instrument shapes are LOGOS illustrations, not real products.')}</p>
+        </>
+      )}
+      {showTools && <p className="text-[10px] text-studio-mute">{T('أشكال الأدوات رسوم توضيحية من LOGOS وليست منتجات حقيقية.', 'Instrument shapes are LOGOS illustrations, not real products.')}</p>}
     </section>
   );
 }
