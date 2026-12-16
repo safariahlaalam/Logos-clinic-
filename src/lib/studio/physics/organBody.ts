@@ -1,21 +1,23 @@
-// Whole organs as soft bodies: the liver can be lifted by a retractor and the gallbladder drawn
-// out by a grasper, each bending where it is held and keeping its shape elsewhere, and neither
-// pulled further than its attachments allow.
+// Whole organs as soft bodies: the liver can be lifted by a retractor, the gallbladder drawn
+// out by a grasper and a loop of bowel lifted by hand, each bending where it is held and keeping
+// its shape elsewhere, and none pulled further than its attachments allow.
 //
 // Each organ is a set of points about 1.2 cm apart taken from its own atlas surface, kept in shape
 // by overlapping clusters (shape matching: Müller M, Heidelberger B, Teschner M, Gross M.
 // Meshless deformations based on shape matching. ACM Trans Graph. 2005;24(3):471-478; rotations
 // found as in Müller M, Bender J, Chentanez N, Macklin M. A robust method to extract the rotational
 // part of deformations. MIG 2016). Where it touches the structures that hold it in the atlas it is
-// anchored, and an organ lying on another is joined to it there. The atlas meshes are drawn
+// anchored (pinned, or free to move a set distance where a mesentery holds it), and an organ lying
+// on another is joined to it there. A hollow organ lying in loops is sampled and grouped along its
+// own wall (distances over its surface), so one loop moves apart from the loop lying against it. The atlas meshes are drawn
 // following the nearest points, and are put back exactly as they were at rest and on dispose.
 // Relative values (materials.ts ORGAN_BODIES), estimated, not validated.
 
 import * as THREE from 'three';
-import { ORGAN_BODIES, type OrganBodyMaterial } from './materials';
+import { ORGAN_BODIES, type OrganBodyKey, type OrganBodyMaterial } from './materials';
 
 type V3 = [number, number, number];
-export type OrganKey = keyof typeof ORGAN_BODIES;
+export type OrganKey = OrganBodyKey;
 export type OrganGrip = 'hand' | 'instrument' | 'retractor';
 
 export interface OrganSource {
@@ -149,6 +151,8 @@ interface Skin {
   /** World displacement to the mesh's own space (the inverse of its world matrix, without translation). */
   toLocal: THREE.Matrix3;
   bent: boolean;
+  /** Its picking tree no longer fits the drawn shape. */
+  treeStale: boolean;
 }
 const K = 4;
 
@@ -243,13 +247,28 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
   const rest: number[] = [];
   const bodies: Body[] = [];
   const ownerOf = new Map<THREE.Object3D, number>();
+  // Points next to each other along a wall (global indices).
+  const links = new Map<number, Set<number>>();
+  /** A wall point and those up to two steps along the wall from it, nearest K to a position (local indices). */
+  const wallNear = (start: number, px: number, py: number, pz: number, from: number) => {
+    const ring = new Set<number>([start]);
+    for (const a of links.get(start) ?? []) {
+      ring.add(a);
+      for (const b of links.get(a) ?? []) ring.add(b);
+    }
+    return [...ring]
+      .map((i) => ({ i: i - from, d: Math.hypot(rest[i * 3] - px, rest[i * 3 + 1] - py, rest[i * 3 + 2] - pz) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, K);
+  };
 
   for (const src of input.organs) {
     const material = ORGAN_BODIES[src.key];
     // One point per occupied cell of the organ's surface: the vertex nearest the cell's centre.
+    // (A wall lying in loops is sampled over its own surface instead, below.)
     const cells = new Map<string, { i: number; d: number; pts: Float64Array }>();
     const cell = SPACING_CM * U;
-    for (const mesh of src.meshes) {
+    for (const mesh of material.surface ? [] : src.meshes) {
       const pts = worldPoints(mesh);
       for (let i = 0; i < pts.length / 3; i++) {
         const x = pts[i * 3], y = pts[i * 3 + 1], z = pts[i * 3 + 2];
@@ -260,10 +279,61 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         if (!best || d < best.d) cells.set(k, { i, d, pts });
       }
     }
-    if (cells.size < 8) continue;
     const from = rest.length / 3;
     cells.forEach(({ i, pts }) => rest.push(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]));
+    // Along a wall: each vertex goes to the point nearest it over the surface, so two loops lying
+    // against each other never share a point; points are joined where a triangle spans both.
+    const pointOf = new Map<THREE.Mesh, Int32Array>();
+    if (material.surface) {
+      for (const mesh of src.meshes) {
+        const g = (mesh.userData.fullGeometry as THREE.BufferGeometry | undefined) ?? mesh.geometry;
+        const index = g.getIndex();
+        if (!index) continue;
+        const pts = worldPoints(mesh);
+        const nv = pts.length / 3;
+        const next: number[][] = Array.from({ length: nv }, () => []);
+        for (let t = 0; t + 2 < index.count; t += 3)
+          for (let e = 0; e < 3; e++) {
+            const a = index.getX(t + e), b = index.getX(t + ((e + 1) % 3));
+            next[a].push(b);
+            next[b].push(a);
+          }
+        const of = new Int32Array(nv).fill(-1);
+        const best = new Float64Array(nv).fill(Infinity);
+        const len = (a: number, b: number) => Math.hypot(pts[a * 3] - pts[b * 3], pts[a * 3 + 1] - pts[b * 3 + 1], pts[a * 3 + 2] - pts[b * 3 + 2]);
+        for (let v = 0; v < nv; v++) {
+          if (of[v] >= 0) continue;
+          const pi = rest.length / 3;
+          rest.push(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]);
+          of[v] = pi;
+          best[v] = 0;
+          const queue = [v];
+          while (queue.length) {
+            const a = queue.pop()!;
+            for (const b of next[a]) {
+              const d = best[a] + len(a, b);
+              if (d >= best[b] || d > cell) continue;
+              best[b] = d;
+              of[b] = pi;
+              queue.push(b);
+            }
+          }
+        }
+        pointOf.set(mesh, of);
+        for (let t = 0; t + 2 < index.count; t += 3)
+          for (let e = 0; e < 3; e++) {
+            const a = of[index.getX(t + e)], b = of[index.getX(t + ((e + 1) % 3))];
+            if (a < 0 || b < 0 || a === b) continue;
+            (links.get(a) ?? links.set(a, new Set()).get(a)!).add(b);
+            (links.get(b) ?? links.set(b, new Set()).get(b)!).add(a);
+          }
+      }
+    }
     const to = rest.length / 3;
+    if (to - from < 8) {
+      rest.length = from * 3;
+      continue;
+    }
     const own = new Float64Array(rest.slice(from * 3, to * 3));
     const body: Body = {
       key: src.key, structureId: src.structureId, material, from, to,
@@ -272,8 +342,9 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       skins: [],
       status: { key: src.key, structureId: src.structureId, nameEn: material.nameEn, anchored: 0, joined: 0, tension: 0 },
     };
-    // Each drawn vertex follows its K nearest points.
+    // Each drawn vertex follows its K nearest points (along a wall: among its own point and those next to it).
     for (const mesh of [...src.meshes, ...src.followers]) {
+      const own = pointOf.get(mesh);
       const geom = (mesh.userData.fullGeometry as THREE.BufferGeometry | undefined) ?? mesh.geometry;
       if (!geom.getAttribute('position')) continue;
       const pts = worldPoints(mesh);
@@ -301,7 +372,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       const bind = new Int32Array(nv * K);
       const weight = new Float32Array(nv * K);
       for (let v = 0; v < nv; v++) {
-        const near = body.grid.nearest(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2], K);
+        const near = own && own[v] >= 0 ? wallNear(own[v], pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2], from) : body.grid.nearest(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2], K);
         let sum = 0;
         near.forEach((p, k) => {
           const w = 1 / (p.d / U + 0.05) ** 2;
@@ -321,6 +392,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         bind, weight,
         toLocal: new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld).invert(),
         bent: false,
+        treeStale: false,
       });
     }
     bodies.push(body);
@@ -336,12 +408,22 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
 
   // Anchors: points where the organ touches a structure that holds it.
   const anchored = new Uint8Array(n);
+  // How far each anchored point moves freely before it is held (a mesentery), world units.
+  const free = new Float64Array(n);
   bodies.forEach((b) => {
+    // A mesentery holds every part, loosely; where it touches what holds it, it is pinned.
+    if (b.material.mesenteryCm) {
+      anchored.fill(1, b.from, b.to);
+      free.fill(b.material.mesenteryCm * U, b.from, b.to);
+    }
     for (const a of b.material.anchors) {
       for (const mesh of input.anchorMeshes(a.name)) {
         const pts = worldPoints(mesh);
         for (let i = 0; i < pts.length / 3; i++) {
-          for (const q of b.grid.within(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], a.reachCm * U + SPACING_CM * U * 0.5)) anchored[b.from + q.i] = 1;
+          for (const q of b.grid.within(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], a.reachCm * U + SPACING_CM * U * 0.5)) {
+            anchored[b.from + q.i] = 1;
+            free[b.from + q.i] = 0;
+          }
         }
       }
     }
@@ -365,15 +447,43 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
   // An organ held by nothing is left rigid: it would drift away when pulled.
   const live = bodies.map((b) => b.status.anchored + b.status.joined > 0);
 
+  /** Points of a body within reach of one (local indices), by distance or, along a wall, through the wall. */
+  const reach = (b: Body, start: number, r: number, at: Float64Array): Array<{ i: number; d: number }> => {
+    const sx = at[start * 3], sy = at[start * 3 + 1], sz = at[start * 3 + 2];
+    const dist = (i: number) => Math.hypot(at[i * 3] - sx, at[i * 3 + 1] - sy, at[i * 3 + 2] - sz);
+    if (!b.material.surface) {
+      const out: Array<{ i: number; d: number }> = [];
+      for (let i = b.from; i < b.to; i++) {
+        const d = dist(i);
+        if (d <= r) out.push({ i: i - b.from, d });
+      }
+      return out.sort((p, q) => p.d - q.d);
+    }
+    const seen = new Set<number>([start]);
+    const queue = [start];
+    const out = [{ i: start - b.from, d: 0 }];
+    while (queue.length) {
+      const i = queue.shift()!;
+      for (const j of links.get(i) ?? []) {
+        if (seen.has(j)) continue;
+        seen.add(j);
+        const d = dist(j);
+        if (d > r) continue;
+        out.push({ i: j - b.from, d });
+        queue.push(j);
+      }
+    }
+    return out.sort((p, q) => p.d - q.d);
+  };
+
   // Clusters: one about every other point, taking the points within reach.
   const clusters: Cluster[] = [];
   bodies.forEach((b, bi) => {
     if (!live[bi]) return;
-    const centre = b.grid;
     const taken = new Uint8Array(b.to - b.from);
     for (let i = b.from; i < b.to; i++) {
       if (taken[i - b.from]) continue;
-      const near = centre.within(x0[i * 3], x0[i * 3 + 1], x0[i * 3 + 2], CLUSTER_CM * U);
+      const near = b.material.surface ? reach(b, i, CLUSTER_CM * U, x0) : b.grid.within(x0[i * 3], x0[i * 3 + 1], x0[i * 3 + 2], CLUSTER_CM * U);
       if (near.length < 4) continue;
       for (const q of near) if (q.d < SPACING_CM * U * 1.1) taken[q.i] = 1;
       const members = Int32Array.from(near.map((q) => b.from + q.i));
@@ -394,6 +504,10 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
   let still = 0;
   let asleep = true;
   const goal = new Float64Array(n * 3);
+  const settleOf = new Float64Array(n);
+  bodies.forEach((b, k) => live[k] && settleOf.fill(b.material.settle ?? 0, b.from, b.to));
+  // Points in a grip this step (not drawn back).
+  const heldNow = new Uint8Array(n);
 
   const tension = () => {
     let any = false;
@@ -401,7 +515,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
     for (let i = 0; i < n; i++) {
       if (!anchored[i]) continue;
       const b = bodies[bodyOf[i]];
-      const d = Math.hypot(x[i * 3] - x0[i * 3], x[i * 3 + 1] - x0[i * 3 + 1], x[i * 3 + 2] - x0[i * 3 + 2]) / (b.material.slackCm * U);
+      const d = Math.max(0, Math.hypot(x[i * 3] - x0[i * 3], x[i * 3 + 1] - x0[i * 3 + 1], x[i * 3 + 2] - x0[i * 3 + 2]) - free[i]) / (b.material.slackCm * U);
       if (d > b.status.tension) b.status.tension = d;
     }
     for (const t of joins) {
@@ -442,6 +556,8 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         const k = d > max ? max / d : 1;
         g.at = [g.at[0] + dx * k, g.at[1] + dy * k, g.at[2] + dz * k];
       });
+      heldNow.fill(0);
+      grips.forEach((g) => g.members.forEach((m) => (heldNow[m.i] = 1)));
       for (let it = 0; it < ITERATIONS; it++) {
         grips.forEach((g) => {
           for (const m of g.members) {
@@ -482,10 +598,20 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
           const s = bodies[bodyOf[i]].material.shape;
           for (let c = 0; c < 3; c++) p[i * 3 + c] += (goal[i * 3 + c] / cnt - p[i * 3 + c]) * s;
         }
+        // Points not held settle back where they lay (materials.ts: settle).
+        for (let i = 0; i < n; i++) {
+          const s = settleOf[i];
+          if (!s || heldNow[i]) continue;
+          for (let c = 0; c < 3; c++) p[i * 3 + c] += (x0[i * 3 + c] - p[i * 3 + c]) * s;
+        }
         // Anchors draw their points back to where they are held; joins hold an organ to the one it lies on.
         for (let i = 0; i < n; i++) {
           if (!anchored[i]) continue;
-          for (let c = 0; c < 3; c++) p[i * 3 + c] += (x0[i * 3 + c] - p[i * 3 + c]) * ANCHOR_K;
+          const dx = p[i * 3] - x0[i * 3], dy = p[i * 3 + 1] - x0[i * 3 + 1], dz = p[i * 3 + 2] - x0[i * 3 + 2];
+          const d = Math.hypot(dx, dy, dz);
+          if (d <= free[i]) continue;
+          const k = ((d - free[i]) / d) * ANCHOR_K;
+          p[i * 3] -= dx * k; p[i * 3 + 1] -= dy * k; p[i * 3 + 2] -= dz * k;
         }
         for (const t of joins) {
           const dx = p[t.i * 3] - p[t.j * 3], dy = p[t.i * 3 + 1] - p[t.j * 3 + 1], dz = p[t.i * 3 + 2] - p[t.j * 3 + 2];
@@ -550,10 +676,24 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         if (nrm) nrm.needsUpdate = true;
         s.geom.computeBoundingSphere();
         s.geom.computeBoundingBox();
-        // Picking trees (fastPicking.ts) are refitted to the moved triangles.
-        (s.geom as THREE.BufferGeometry & { boundsTree?: { refit(): void } }).boundsTree?.refit();
+        s.treeStale = true;
       }
     }
+  };
+  // Picking trees (fastPicking.ts) are refitted to the moved triangles: at rest, and while moving at most
+  // every REFIT_MS (refitting a large organ's tree costs about as much as solving it).
+  const REFIT_MS = 200;
+  let refitAt = 0;
+  const refit = (force: boolean) => {
+    const now = performance.now();
+    if (!force && now - refitAt < REFIT_MS) return;
+    refitAt = now;
+    for (const b of bodies)
+      for (const s of b.skins) {
+        if (!s.treeStale) continue;
+        (s.geom as THREE.BufferGeometry & { boundsTree?: { refit(): void } }).boundsTree?.refit();
+        s.treeStale = false;
+      }
   };
 
   const wake = () => {
@@ -585,8 +725,13 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       const b = bodies[bi];
       // A hand spreads over more of the surface than forceps or a retractor blade.
       const r = (by === 'hand' ? 2 : by === 'retractor' ? 1.6 : 0.9) * U;
-      let near = b.grid.within(point.x, point.y, point.z, r);
-      if (near.length < 2) near = b.grid.nearest(point.x, point.y, point.z, 3);
+      // Where the organ is now (it may already be drawn away from where it lay).
+      let seed = b.from, best = Infinity;
+      for (let i = b.from; i < b.to; i++) {
+        const d = Math.hypot(x[i * 3] - point.x, x[i * 3 + 1] - point.y, x[i * 3 + 2] - point.z);
+        if (d < best) { best = d; seed = i; }
+      }
+      const near = reach(b, seed, r + best, x);
       const members = near.map((q) => {
         const i = b.from + q.i;
         return { i, ox: x[i * 3] - point.x, oy: x[i * 3 + 1] - point.y, oz: x[i * 3 + 2] - point.z };
@@ -621,13 +766,17 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         acc -= STEP;
         moved = Math.max(moved, stepOnce());
       }
-      if (moved > 1e-6 * U) draw();
+      if (moved > 1e-6 * U) {
+        draw();
+        refit(false);
+      } else refit(true); // held still: the tree catches up with the last shape drawn
       if (moved < 1e-4 * U && !grips.size) {
         if (++still > 30) {
           // At rest: back exactly to the atlas shape.
           x.set(x0);
           v.fill(0);
           draw();
+          refit(true);
           asleep = true;
         }
       } else still = 0;
@@ -646,6 +795,7 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       v.fill(0);
       tension();
       draw();
+      refit(true);
       wake();
     },
     dispose() {

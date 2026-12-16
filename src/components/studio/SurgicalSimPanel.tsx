@@ -544,9 +544,12 @@ export default function SurgicalSimPanel(props: Props) {
           {view.tissue.organs.length > 0 && (
             <p className="text-studio-mute" data-testid="sim-organs">
               {T('أعضاء ليّنة', 'Soft organs')}: {view.tissue.organs.map((o) => T(ORGAN_BODIES[o.key].nameAr, ORGAN_BODIES[o.key].nameEn)).join(' · ')}
-              <span className="block text-[10px]">
-                {T('مثبّتة حيث تلامس الحجاب الحاجز والوريد الأجوف في الأطلس؛ الأربطة نفسها غير ممثَّلة.', 'Held where they touch the diaphragm and vena cava in the atlas; the ligaments themselves are not modelled.')}
-              </span>
+              {view.tissue.organs.map((o) => (
+                <span key={o.key} className="block text-[10px]">
+                  {T(ORGAN_BODIES[o.key].nameAr, ORGAN_BODIES[o.key].nameEn)}: {T(ORGAN_BODIES[o.key].heldBy.ar, ORGAN_BODIES[o.key].heldBy.en)}
+                </span>
+              ))}
+              <span className="block text-[10px]">{T('الأربطة والمساريقا نفسها غير ممثَّلة في الأطلس.', 'The ligaments and mesentery themselves are not in the atlas.')}</span>
             </p>
           )}
           {view.tissue.organs.filter((o) => o.tension >= 0.8).map((o) => (

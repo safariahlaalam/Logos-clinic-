@@ -145,28 +145,45 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
  * atlas (which has no ligament meshes: an organ is taken as held where it touches the structures
  * named here). Relative solver values, all estimated; none validated.
  */
+export type OrganBodyKey = 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum';
+
 export interface OrganBodyMaterial {
   nameEn: string;
   nameAr: string;
+  /** What holds it, as shown to the user. */
+  heldBy: { ar: string; en: string };
+  /**
+   * A hollow organ lying in loops: its shape, its grips and its drawn surface follow its own wall,
+   * so a loop moves apart from the loop lying against it (otherwise points are grouped by distance).
+   */
+  surface?: boolean;
   /** Share of the way each cluster of points is drawn back to its own shape per iteration (0–1). */
   shape: number;
   /** Fraction of velocity lost per second. */
   damping: number;
   /**
-   * Atlas structures the organ is held to where it touches them, and how close counts as touching (cm).
+   * Share of the way each point not held is drawn back to where it lay, per iteration: stands in for
+   * the weight of the organ on its bed and on the loops beneath (the solver has no gravity or contact),
+   * so pulling one part does not carry the far parts along. 0 = none.
+   */
+  settle?: number;
+  /** Atlas structures the organ is held to where it touches them, and how close counts as touching (cm).
    * An organ found held by nothing (no anchor and no join) is left rigid rather than left free to drift.
    */
   anchors: Array<{ name: RegExp; reachCm: number }>;
+  /** Held all along by a mesentery: every part may move this far from where it lay before it holds (cm). */
+  mesenteryCm?: number;
   /** Another simulated organ it is joined to where they touch (it moves with that organ). */
-  joinedTo?: { organ: 'liver' | 'gallbladder'; reachCm: number };
-  /** How far an attachment may be drawn from where it holds before a grip stops pulling (cm). */
+  joinedTo?: { organ: OrganBodyKey; reachCm: number };
+  /** How far an attachment may be drawn beyond where it holds before a grip stops pulling (cm). */
   slackCm: number;
   provenance: { behaviour: Sourced<string>; attachments: Sourced<string> };
 }
 
-export const ORGAN_BODIES: Record<'liver' | 'gallbladder', OrganBodyMaterial> = {
+export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
   liver: {
     nameEn: 'Liver', nameAr: 'الكبد',
+    heldBy: { ar: 'مثبّت حيث يلامس الحجاب الحاجز والوريد الأجوف السفلي', en: 'held where it touches the diaphragm and inferior vena cava' },
     shape: 0.35, damping: 8,
     anchors: [{ name: /^Diaphragm$/, reachCm: 0.6 }, { name: /^Inferior vena cava/, reachCm: 0.6 }],
     slackCm: 3.5,
@@ -177,6 +194,7 @@ export const ORGAN_BODIES: Record<'liver' | 'gallbladder', OrganBodyMaterial> = 
   },
   gallbladder: {
     nameEn: 'Gallbladder', nameAr: 'المرارة',
+    heldBy: { ar: 'متصلة بالكبد حيث تستقر في سريرها', en: 'joined to the liver where it lies in its fossa' },
     shape: 0.15, damping: 6,
     anchors: [],
     joinedTo: { organ: 'liver', reachCm: 0.6 },
@@ -184,6 +202,32 @@ export const ORGAN_BODIES: Record<'liver' | 'gallbladder', OrganBodyMaterial> = 
     provenance: {
       behaviour: est('Thin-walled distensible sac: deforms readily under a grasper and is drawn out of its fossa by traction on the fundus.'),
       attachments: est('Held to the liver where it lies in its fossa, taken from contact in the atlas.'),
+    },
+  },
+  // The atlas's single "Jejunum" structure: its loops are handled as one hollow organ.
+  jejunum: {
+    nameEn: 'Jejunum', nameAr: 'الصائم',
+    heldBy: { ar: 'مربوط بمساريقاه على طوله (حتى 8 سم تقديراً) ومثبّت عند الاثني عشر', en: 'tethered by its mesentery all along (up to an estimated 8 cm) and fixed at the duodenum' },
+    surface: true,
+    shape: 0.12, damping: 7, settle: 0.03,
+    anchors: [{ name: /^Duodenum$/, reachCm: 0.6 }],
+    mesenteryCm: 8,
+    slackCm: 3,
+    provenance: {
+      behaviour: est('Soft, thin-walled loops that are lifted and drawn aside by hand or with forceps; each loop moves on its own, and the rest stay lying where they were.'),
+      attachments: est('Fixed where it meets the duodenum (the duodenojejunal flexure), and held all along by its mesentery, which the atlas does not have: each part of the wall may be drawn up to 8 cm from where it lay before the mesentery tightens, an estimate.'),
+    },
+  },
+  // The apron over the bowel: lifted up first to reach the loops beneath.
+  greaterOmentum: {
+    nameEn: 'Greater omentum', nameAr: 'الثرب الكبير',
+    heldBy: { ar: 'مثبّت حيث يلامس المعدة والقولون المستعرض', en: 'held where it touches the stomach and transverse colon' },
+    shape: 0.1, damping: 7, settle: 0.03,
+    anchors: [{ name: /^Stomach$/, reachCm: 0.6 }, { name: /^Transverse colon$/, reachCm: 0.6 }],
+    slackCm: 3,
+    provenance: {
+      behaviour: est('A thin, pliable apron of fat hanging over the bowel: lifted and turned up by hand or with forceps to reach the loops beneath; the parts not held stay where they lay.'),
+      attachments: est('Held where it touches the greater curvature of the stomach and the transverse colon in the atlas (its attachments); its two layers are treated as one sheet.'),
     },
   },
 };

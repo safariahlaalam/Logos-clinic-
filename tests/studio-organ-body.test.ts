@@ -1,6 +1,8 @@
 // The liver and gallbladder of the atlas (Z-Anatomy, 1 unit = 1 cm) as soft bodies: held where they
 // touch the diaphragm and vena cava, the gallbladder joined to the liver, bending where held and
-// coming back exactly. Behaviour checks of an approximate model, not a clinical validation.
+// coming back exactly; a loop of the jejunum lifted apart from the loops lying against it; and the
+// greater omentum turned up off the bowel.
+// Behaviour checks of an approximate model, not a clinical validation.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -165,5 +167,153 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     expect(same(liver, atlas.liver) && same(gallbladder, atlas.gallbladder) && same(segments, atlas.segments)).toBe(true);
     // The atlas's own buffers themselves, not copies.
     expect([...liver, ...gallbladder, ...segments].every((m, k) => m.geometry.getAttribute('position') === buffers[k][0] && m.geometry.getAttribute('normal') === buffers[k][1])).toBe(true);
+  }, 180_000);
+
+  it('lifts one loop of the jejunum apart from the loop lying against it, holds it by its mesentery and lets it settle back', async () => {
+    const root = new THREE.Group();
+    for (const f of ['zanatomy-visceral.glb', 'zanatomy-cardiovascular.glb']) root.add(await load(f));
+    root.updateMatrixWorld(true);
+    const named = (re: RegExp) => {
+      const out: THREE.Mesh[] = [];
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || typeof m.geometry.userData.lodOf === 'number') return;
+        let n: THREE.Object3D | null = m;
+        while (n && !n.userData?.structureId) n = n.parent;
+        if (re.test(String(n?.userData?.nameEn ?? ''))) out.push(m);
+      });
+      return out;
+    };
+    const [bowel] = named(/^Jejunum$/);
+    expect(bowel).toBeTruthy();
+    const pa = bowel.geometry.getAttribute('position');
+    const at = (i: number) => new THREE.Vector3().fromBufferAttribute(bowel.geometry.getAttribute('position'), i).applyMatrix4(bowel.matrixWorld);
+    const rest = Array.from({ length: pa.count }, (_, i) => at(i));
+    const t0 = performance.now();
+    const world = createOrganWorld({ organs: [{ key: 'jejunum', structureId: 'Jejunum', meshes: [bowel], followers: [] }], anchorMeshes: named, unitsPerCm: 1 });
+    const buildMs = performance.now() - t0;
+    const status = () => world.status()[0];
+    expect(world.organs.map((o) => o.key)).toEqual(['jejunum']);
+    expect(status().anchored).toBeGreaterThan(5);
+
+    // The front-most point of the bowel, and a point of another loop: close in space, far along the wall.
+    let top = 0;
+    rest.forEach((p, i) => p.z > rest[top].z && (top = i));
+    const index = bowel.geometry.getIndex()!;
+    const nb: number[][] = Array.from({ length: pa.count }, () => []);
+    for (let t = 0; t < index.count; t += 3)
+      for (let e = 0; e < 3; e++) {
+        const a = index.getX(t + e), b = index.getX(t + ((e + 1) % 3));
+        nb[a].push(b);
+        nb[b].push(a);
+      }
+    const along = new Float64Array(pa.count).fill(Infinity);
+    along[top] = 0;
+    const queue = [top];
+    while (queue.length) {
+      const i = queue.shift()!;
+      for (const j of nb[i]) {
+        const d = along[i] + rest[i].distanceTo(rest[j]);
+        if (d < along[j] && d < 40) {
+          along[j] = d;
+          queue.push(j);
+        }
+      }
+    }
+    let other = -1;
+    rest.forEach((p, i) => {
+      if (along[i] > 15 && p.distanceTo(rest[top]) < 3 && (other < 0 || p.distanceTo(rest[top]) < rest[other].distanceTo(rest[top]))) other = i;
+    });
+    expect(other).toBeGreaterThanOrEqual(0);
+
+    const id = world.grab(rest[top], 'hand', bowel)!;
+    world.moveGrip(id, rest[top].clone().add(new THREE.Vector3(0, 0, 4)));
+    const ticks: number[] = [];
+    for (let i = 0; i < 150; i++) {
+      const s = performance.now();
+      world.tick(1 / 60);
+      ticks.push(performance.now() - s);
+    }
+    const lifted = at(top).distanceTo(rest[top]);
+    const neighbour = at(other).distanceTo(rest[other]);
+    expect(lifted).toBeGreaterThan(3);
+    expect(neighbour).toBeLessThan(0.3 * lifted);
+
+    // Drawn 40 cm out, the mesentery stops it.
+    world.moveGrip(id, rest[top].clone().add(new THREE.Vector3(0, 0, 40)));
+    for (let i = 0; i < 400; i++) world.tick(1 / 60);
+    const far = at(top).distanceTo(rest[top]);
+    expect(far).toBeLessThan(20);
+    expect(status().tension).toBeLessThan(1.3);
+
+    // Let go: it settles back where it lay.
+    world.release(id);
+    for (let i = 0; i < 900 && world.tick(1 / 60); i++);
+    for (let i = 0; i < 60; i++) world.tick(1 / 60);
+    expect(rest.every((p, i) => at(i).distanceTo(p) < 1e-4)).toBe(true);
+    world.dispose();
+    ticks.sort((a, b) => a - b);
+    fs.writeFileSync('C:/Users/maher/AppData/Local/Temp/claude/s/643942190661/scratchpad/bowel-run.json', JSON.stringify({ buildMs, anchored: status().anchored, lifted, neighbour, far, along: along[other], gap: rest[other].distanceTo(rest[top]), medianTick: ticks[75], p90: ticks[135] }));
+  }, 180_000);
+
+  it('turns the greater omentum up off the bowel, held at the stomach and colon, and lets it fall back', async () => {
+    const root = new THREE.Group();
+    root.add(await load('zanatomy-visceral.glb'));
+    root.updateMatrixWorld(true);
+    const all: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && typeof m.geometry.userData.lodOf !== 'number') all.push(m);
+    });
+    const nameOf = (o: THREE.Object3D) => {
+      let n: THREE.Object3D | null = o;
+      while (n && !n.userData?.structureId) n = n.parent;
+      return String(n?.userData?.nameEn ?? '');
+    };
+    const named = (re: RegExp) => all.filter((m) => re.test(nameOf(m)));
+    const [omentum] = named(/^Greater omentum$/);
+    const first = (x: number, y: number) => {
+      const r = new THREE.Raycaster(new THREE.Vector3(x, y, 60), new THREE.Vector3(0, 0, -1));
+      const h = r.intersectObjects(all, false)[0];
+      return h ? { name: nameOf(h.object), point: h.point } : null;
+    };
+    const at = (i: number) => new THREE.Vector3().fromBufferAttribute(omentum.geometry.getAttribute('position'), i).applyMatrix4(omentum.matrixWorld);
+    const n = omentum.geometry.getAttribute('position').count;
+    const rest = Array.from({ length: n }, (_, i) => at(i));
+    const world = createOrganWorld({ organs: [{ key: 'greaterOmentum', structureId: 'Greater_omentum', meshes: [omentum], followers: [] }], anchorMeshes: named, unitsPerCm: 1 });
+    expect(world.organs.map((o) => o.key)).toEqual(['greaterOmentum']);
+    expect(world.status()[0].anchored).toBeGreaterThan(5);
+    // The point most attached: nearest the stomach.
+    const [stomach] = named(/^Stomach$/);
+    const sp = stomach.geometry.getAttribute('position');
+    const sPts = Array.from({ length: sp.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(sp, i).applyMatrix4(stomach.matrixWorld));
+    let held = 0, hd = Infinity;
+    rest.forEach((p, i) => {
+      if (i % 7) return;
+      const d = Math.min(...sPts.map((q) => q.distanceTo(p)));
+      if (d < hd) { hd = d; held = i; }
+    });
+    // Its free lower edge, at the front near the midline; just above it, the omentum covers the bowel.
+    let edge = -1;
+    rest.forEach((p, i) => {
+      if (Math.abs(p.x) < 3 && p.z > 4 && (edge < 0 || p.y < rest[edge].y)) edge = i;
+    });
+    const look = [rest[edge].x, rest[edge].y + 3] as const;
+    const before = first(...look)!;
+    expect(before.name).toBe('Greater omentum');
+    // Take the edge and turn it up towards the chest, out of the wound.
+    const id = world.grab(rest[edge], 'hand', omentum)!;
+    world.moveGrip(id, rest[edge].clone().add(new THREE.Vector3(0, 12, 6)));
+    for (let i = 0; i < 300; i++) world.tick(1 / 60);
+    omentum.geometry.computeBoundingSphere();
+    const after = first(...look);
+    fs.writeFileSync('C:/Users/maher/AppData/Local/Temp/claude/s/643942190661/scratchpad/om.json', JSON.stringify({ edge: rest[edge].toArray(), before: before.name, after: after?.name, afterZ: after?.point.z, lifted: at(edge).distanceTo(rest[edge]), status: world.status()[0] }));
+    expect(after?.name).toBe('Jejunum');
+    expect(at(held).distanceTo(rest[held])).toBeLessThan(0.5);
+    world.release(id);
+    for (let i = 0; i < 900 && world.tick(1 / 60); i++);
+    for (let i = 0; i < 60; i++) world.tick(1 / 60);
+    expect(rest.every((p, i) => at(i).distanceTo(p) < 1e-4)).toBe(true);
+    world.dispose();
   }, 180_000);
 });
