@@ -2038,7 +2038,7 @@ export function HighResAnatomy3DViewer({
   const sectionStamp = useMemo(() => Date.now(), [layerStates, simView, isLoadingModel, regionId, selectedStructureId]);
 
   /** The operation panel, whole or as one half of the full-screen workspace. */
-  const renderSimPanel = (part: 'all' | 'course' | 'tools') =>
+  const renderSimPanel = (part: 'all' | 'course' | 'tools' | 'tray' | 'vitals') =>
     sim && (
       <SurgicalSimPanel
         key={`${sim.nonce}-${part}`}
@@ -3919,13 +3919,17 @@ export function HighResAnatomy3DViewer({
           </div>
           )}
 
-          {/* Operating: instruments and vital signs on the other side of the screen */}
+          {/* Operating: the instrument tray and the vital signs, each in its own dock on the other side of the screen */}
           {full && wide && sim && !isImaging && (
-            <div
-              className="absolute bottom-3 top-28 z-30 hidden w-[16.5rem] flex-col overflow-y-auto rounded-2xl border border-studio-line/60 bg-studio-bg2/80 p-3 backdrop-blur-xl lg:flex ltr:left-3 rtl:right-3"
-              data-testid="sim-tools-column"
-            >
-              {renderSimPanel('tools')}
+            <div className="pointer-events-none absolute bottom-3 top-28 z-30 hidden w-[14rem] flex-col gap-2 lg:flex ltr:left-3 rtl:right-3" data-testid="sim-tools-column">
+              {simMode !== 'patient' && (
+                <div className="pointer-events-auto flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-studio-line/60 bg-studio-bg2/80 p-2.5 backdrop-blur-xl" data-testid="sim-tray-column">
+                  {renderSimPanel('tray')}
+                </div>
+              )}
+              <div className="pointer-events-auto mt-auto flex flex-col rounded-2xl border border-studio-line/60 bg-studio-bg2/80 p-2.5 backdrop-blur-xl" data-testid="sim-vitals-column">
+                {renderSimPanel('vitals')}
+              </div>
             </div>
           )}
 
