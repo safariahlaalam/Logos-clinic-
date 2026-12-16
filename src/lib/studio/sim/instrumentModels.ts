@@ -129,6 +129,17 @@ export function buildInstrument(tool: string): THREE.Group {
     case 'veress_needle':
       g.add(rod(9, 0.06, s), rod(2.5, 0.35, plastic('#16a34a'), 9));
       break;
+    case 'hand': {
+      // The surgeon's fingers: thumb and index pads where they meet the tissue (an indicator, not an anatomical model).
+      const glove = plastic('#e9dcc9');
+      for (const x of [-0.45, 0.45]) {
+        const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.4, 4, 10), glove);
+        pad.position.set(x, 1.0, 0);
+        pad.rotation.z = x < 0 ? -0.25 : 0.25;
+        g.add(pad);
+      }
+      break;
+    }
     default:
       break;
   }

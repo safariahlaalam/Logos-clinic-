@@ -13,6 +13,8 @@ import { routeName, type ComposedProcedure } from '@/lib/studio/sim/compose';
 import { environmentAnimations, type EnvironmentDef } from '@/lib/studio/environments';
 import { CUTTING, toolAction, type Divided, type SimEvent } from '@/lib/studio/sim/session';
 import { CONSEQUENCE_TEXT, type Consequence } from '@/lib/studio/sim/consequences';
+import type { TissueStatus } from '@/lib/studio/sim/simScene';
+import { TISSUE_MATERIALS } from '@/lib/studio/physics/materials';
 import type { SimStep } from '@/lib/studio/sim/compose';
 import type { Bilingual } from '@/lib/studio/types';
 
@@ -26,10 +28,12 @@ export interface SimView {
   openBleeds: Array<{ id: number; name: string; kind: 'artery' | 'vein' | 'organ' }>;
   events: SimEvent[];
   divided: Divided[];
+  /** The simulated soft tissue at the wound, once there is one. */
+  tissue: TissueStatus | null;
 }
 
 /** Instruments always on the tray for bleeding control and the camera. */
-export const ALWAYS_ON_TRAY = ['camera', 'suction_irrigation', 'electrosurgery', 'clip_applier', 'needle_holder'];
+export const ALWAYS_ON_TRAY = ['camera', 'hand', 'suction_irrigation', 'electrosurgery', 'clip_applier', 'needle_holder'];
 
 interface Props {
   isAr: boolean;
@@ -73,6 +77,8 @@ interface Props {
   consequences: Consequence[];
   /** Atlas name of a structure. */
   nameOf: (structureId: string) => string;
+  /** Lets go of tissue held by hands and instruments. */
+  onReleaseHeld: () => void;
 }
 
 /** Clinician: the full simulation. Learner: adds knowledge checkpoints. Patient: plain language, no instruments or counters. */
@@ -84,7 +90,7 @@ const SPEEDS = [0.25, 0.5, 1];
 export function checkpointOptions(step: SimStep, tray: string[], seed: number): { options: string[]; right: Set<string> } {
   const right = new Set(step.tools.filter((t) => t !== 'camera'));
   const acts = new Set([...right].map(toolAction));
-  const wrong = tray.filter((t) => t !== 'camera' && !right.has(t) && !acts.has(toolAction(t)));
+  const wrong = tray.filter((t) => t !== 'camera' && t !== 'hand' && !right.has(t) && !acts.has(toolAction(t)));
   const pick = <T,>(xs: T[], k: number) => xs.slice(k % Math.max(1, xs.length)).concat(xs.slice(0, k % Math.max(1, xs.length)));
   const options = [...pick([...right], seed).slice(0, 1), ...pick(wrong, seed * 7).slice(0, 2)];
   // Shuffle deterministically so the answer is not always first.
@@ -111,10 +117,12 @@ export default function SurgicalSimPanel(props: Props) {
   const step = view && !view.done ? plan.steps[view.step] : null;
   const tray = [...new Set([...ALWAYS_ON_TRAY.slice(0, 1), ...plan.tray, ...ALWAYS_ON_TRAY.slice(1)])];
   const cardiac = plan.system.code === '2';
-  const name = (id: string) => (id === 'camera' ? T('الكاميرا (تدوير المنظر)', 'Camera (turn the view)') : INSTRUMENTS_BY_ID.get(id) ? t(INSTRUMENTS_BY_ID.get(id)!.name) : id);
+  const name = (id: string) => (id === 'camera' ? T('الكاميرا (تدوير المنظر)', 'Camera (turn the view)') : id === 'hand' ? T('اليد (إمساك النسيج وسحبه)', 'Hand (hold and pull tissue)') : INSTRUMENTS_BY_ID.get(id) ? t(INSTRUMENTS_BY_ID.get(id)!.name) : id);
   const howTo = (id: string) => {
     const a = toolAction(id);
     if (id === 'camera') return T('اسحب لتدوير المنظر', 'Drag to turn the view');
+    if (a === 'grasp' || a === 'retract')
+      return T('اسحب النسيج المفتوح لإمساكه وشدّه؛ مع Shift يبقى ممسوكاً', 'Drag opened tissue to hold and pull it; with Shift it stays held');
     if (CUTTING.has(a)) return T('اسحب على السطح للقطع', 'Drag across a surface to cut');
     if (a === 'suction') return T('اسحب فوق الدم لشفطه', 'Drag over blood to suction it');
     return T('انقر على البنية', 'Click on a structure');
@@ -228,8 +236,8 @@ export default function SurgicalSimPanel(props: Props) {
       <p className="flex gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-amber-100" data-testid="sim-draft">
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         {T(
-          'مخطط مولَّد آلياً من تعريف رمز ICD-10-PCS، لم يراجعه طبيب. التشريح عام وليس جسم مريض؛ النماذج صلبة والدم جسيمات توضيحية وكمية النزف توضيحية وليست تقديراً سريرياً.',
-          'Outline generated from the ICD-10-PCS code definition, not reviewed by a clinician. Generic anatomy, not a patient; rigid models, particle blood, and an illustrative blood-loss figure that is not a clinical estimate.'
+          'مخطط مولَّد آلياً من تعريف رمز ICD-10-PCS، لم يراجعه طبيب. التشريح عام وليس جسم مريض؛ النماذج صلبة إلا طبقات الجدار حول الجرح فهي نسيج محاكى تقريبي، والدم جسيمات توضيحية وكمية النزف توضيحية وليست تقديراً سريرياً.',
+          'Outline generated from the ICD-10-PCS code definition, not reviewed by a clinician. Generic anatomy, not a patient; rigid models except the wall layers around the wound, which are approximate simulated tissue; particle blood, and an illustrative blood-loss figure that is not a clinical estimate.'
         )}
       </p>
       )}
@@ -481,6 +489,26 @@ export default function SurgicalSimPanel(props: Props) {
                 <p className="text-[10px] text-studio-mute">{t(CONSEQUENCE_TEXT[c.kind].model)}</p>
               </div>
             ))}
+        </div>
+      )}
+
+      {view?.tissue && !patient && (
+        <div className="rounded-md border border-studio-line bg-studio-bg2 px-2 py-1.5" data-testid="sim-tissue" role="status">
+          <p className="font-semibold text-studio-ink">{T('النسيج المحاكى في الجرح', 'Simulated tissue at the wound')}</p>
+          <p className="text-studio-mute">{[...new Set(view.tissue.layers.map((l) => (l.kind === 'muscle' || l.kind === 'tendon' ? l.nameEn : T(TISSUE_MATERIALS[l.kind].nameAr, TISSUE_MATERIALS[l.kind].nameEn))))].join(' · ')}</p>
+          <p className="text-studio-ink">
+            {T('ممسوك', 'Held')}: {view.tissue.held} · {T('مستويات انفصلت', 'Planes opened')}: {view.tissue.planes} · {T('تمزقات', 'Tears')}: {view.tissue.torn}
+            {view.tissue.sutures > 0 && <> · {T('غرز', 'Stitches')}: {view.tissue.sutures}</>}
+          </p>
+          {view.tissue.maxStrain > 0.15 && <p className="text-amber-200">{T('النسيج مشدود بقوة', 'Tissue under heavy tension')}</p>}
+          {view.tissue.held > 0 && (
+            <button type="button" className="mt-1 rounded border border-studio-line px-2 py-0.5 text-studio-ink hover:bg-studio-bg" onClick={props.onReleaseHeld} data-testid="sim-release-held">
+              {T('أفلت النسيج الممسوك', 'Let go of held tissue')}
+            </button>
+          )}
+          <p className="mt-0.5 text-[10px] text-studio-mute">
+            {T('نموذج تقريبي: صلابة نسبية من مصادر نوعية، ليس محاكاة مُتحقَّقاً منها سريرياً.', 'Approximate model: relative stiffness from qualitative sources, not a clinically validated simulation.')}
+          </p>
         </div>
       )}
 

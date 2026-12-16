@@ -1,0 +1,140 @@
+// Mechanical behaviour of each tissue in the soft-tissue simulator. The solver (xpbd.ts)
+// works with relative stiffness, not physical units: its compliances only rank tissues and
+// set how far each one stretches, recoils and tears. Where the literature gives a measured
+// property it is recorded with its source; everything else is an estimate with its basis.
+// None of this is validated against experiments, and the simulator never claims it is.
+
+import type { Sourced } from '@/lib/studio/pathology/registry';
+
+export type TissueKind = 'skin' | 'fat' | 'fascia' | 'muscle' | 'tendon' | 'artery' | 'vein' | 'nerve' | 'organ';
+
+export interface Literature {
+  citation: string;
+  finding: string;
+}
+
+export interface TissueMaterial {
+  kind: TissueKind;
+  nameEn: string;
+  nameAr: string;
+  /** Solver compliance of a stretched edge (smaller = stiffer), along the stiff direction. */
+  stretchAlong: number;
+  /** The same across it (isotropic tissue: equal). */
+  stretchAcross: number;
+  /** Compliance of bending across an edge. */
+  bend: number;
+  /** Fraction of velocity lost per second (viscous damping). */
+  damping: number;
+  /** Resting tension: the share an edge would shorten by if freed, along and across the tension axis. Opens a wound. */
+  retractAlong: number;
+  retractAcross: number;
+  /** Seconds for stretch held beyond `yieldStrain` to set in (creep / plastic set); 0 = none. */
+  creepSec: number;
+  yieldStrain: number;
+  /** Strain at which an edge tears. */
+  tearStrain: number;
+  /** Strain at which its attachment to the layer beneath gives way (a tissue plane opens). */
+  planeStrain: number;
+  /** Illustrative thickness of the cut face drawn along a wound edge, cm. */
+  thicknessCm: number;
+  /** Colour of the cut face. */
+  cutColor: string;
+  /** Where the direction of greatest tension comes from. */
+  axis: 'langer' | 'fibres' | 'none';
+  provenance: {
+    behaviour: Sourced<string>;
+    literature: Literature[];
+  };
+}
+
+const est = (basis: string): Sourced<string> => ({ status: 'estimated', value: 'relative solver parameters', basis });
+
+const AGACHE: Literature = {
+  citation: 'Agache PG, Monneur C, Leveque JL, De Rigal J. Mechanical properties and Young’s modulus of human skin in vivo. Arch Dermatol Res. 1980;269(3):221-232.',
+  finding: 'In vivo torsion measurements: skin stiffness varies widely between people and rises with age.',
+};
+const LANGER: Literature = {
+  citation: 'Langer K. On the anatomy and physiology of the skin (1861), English translation: Br J Plast Surg. 1978;31(1):3-8.',
+  finding: 'Skin is under resting tension along lines that differ by region; round punctures gape into slits along them.',
+};
+
+export const TISSUE_MATERIALS: Record<TissueKind, TissueMaterial> = {
+  skin: {
+    kind: 'skin', nameEn: 'Skin', nameAr: 'الجلد',
+    stretchAlong: 2e-6, stretchAcross: 5e-6, bend: 4e-3, damping: 6,
+    retractAlong: 0.12, retractAcross: 0.04, creepSec: 40, yieldStrain: 0.25, tearStrain: 0.9, planeStrain: 0.35,
+    thicknessCm: 0.25, cutColor: '#d9a08f', axis: 'langer',
+    provenance: { behaviour: est('Skin recoils most across Langer’s lines, so wounds gape; stiffer than fat, weaker than fascia in tension.'), literature: [AGACHE, LANGER] },
+  },
+  fat: {
+    kind: 'fat', nameEn: 'Subcutaneous tissue', nameAr: 'النسيج تحت الجلد',
+    stretchAlong: 6e-5, stretchAcross: 6e-5, bend: 6e-2, damping: 10,
+    retractAlong: 0.02, retractAcross: 0.02, creepSec: 8, yieldStrain: 0.15, tearStrain: 0.6, planeStrain: 0.2,
+    thicknessCm: 0.8, cutColor: '#e8c65a', axis: 'none',
+    provenance: { behaviour: est('Fat is the softest wall layer and separates easily along its planes.'), literature: [] },
+  },
+  fascia: {
+    kind: 'fascia', nameEn: 'Fascia', nameAr: 'اللفافة',
+    stretchAlong: 3e-7, stretchAcross: 2e-6, bend: 1e-3, damping: 5,
+    retractAlong: 0.05, retractAcross: 0.02, creepSec: 90, yieldStrain: 0.08, tearStrain: 0.3, planeStrain: 0.3,
+    thicknessCm: 0.1, cutColor: '#f1f1ea', axis: 'fibres',
+    provenance: { behaviour: est('Fascia resists tension strongly along its fibres and stretches little before it tears.'), literature: [] },
+  },
+  muscle: {
+    kind: 'muscle', nameEn: 'Skeletal muscle', nameAr: 'العضلة الهيكلية',
+    stretchAlong: 4e-6, stretchAcross: 3e-5, bend: 1e-2, damping: 8,
+    retractAlong: 0.1, retractAcross: 0.02, creepSec: 25, yieldStrain: 0.3, tearStrain: 0.7, planeStrain: 0.4,
+    thicknessCm: 0.6, cutColor: '#9b2f2f', axis: 'fibres',
+    provenance: { behaviour: est('Divided muscle retracts along its fibres; across them it splits more easily than it tears.'), literature: [] },
+  },
+  tendon: {
+    kind: 'tendon', nameEn: 'Tendon or ligament', nameAr: 'وتر أو رباط',
+    stretchAlong: 1e-7, stretchAcross: 2e-6, bend: 1e-3, damping: 5,
+    retractAlong: 0.04, retractAcross: 0.01, creepSec: 120, yieldStrain: 0.06, tearStrain: 0.15, planeStrain: 0.4,
+    thicknessCm: 0.3, cutColor: '#f4efe2', axis: 'fibres',
+    provenance: { behaviour: est('Very stiff along the fibres; little stretch before failure.'), literature: [] },
+  },
+  artery: {
+    kind: 'artery', nameEn: 'Artery', nameAr: 'شريان',
+    stretchAlong: 2e-6, stretchAcross: 2e-6, bend: 2e-3, damping: 6,
+    retractAlong: 0.15, retractAcross: 0.03, creepSec: 0, yieldStrain: 0.3, tearStrain: 0.6, planeStrain: 0.5,
+    thicknessCm: 0.1, cutColor: '#c9605a', axis: 'fibres',
+    provenance: { behaviour: est('Elastic wall; a divided artery retracts its ends.'), literature: [] },
+  },
+  vein: {
+    kind: 'vein', nameEn: 'Vein', nameAr: 'وريد',
+    stretchAlong: 1e-5, stretchAcross: 1e-5, bend: 4e-2, damping: 9,
+    retractAlong: 0.05, retractAcross: 0.02, creepSec: 0, yieldStrain: 0.3, tearStrain: 0.5, planeStrain: 0.5,
+    thicknessCm: 0.05, cutColor: '#6b3550', axis: 'fibres',
+    provenance: { behaviour: est('More compliant wall than an artery; collapses under pressure.'), literature: [] },
+  },
+  nerve: {
+    kind: 'nerve', nameEn: 'Nerve', nameAr: 'عصب',
+    stretchAlong: 3e-6, stretchAcross: 1e-5, bend: 1e-2, damping: 8,
+    retractAlong: 0.05, retractAcross: 0.01, creepSec: 0, yieldStrain: 0.08, tearStrain: 0.2, planeStrain: 0.5,
+    thicknessCm: 0.2, cutColor: '#f3e7b6', axis: 'fibres',
+    provenance: { behaviour: est('Tolerates little stretch; protected by its connective tissue coverings.'), literature: [] },
+  },
+  organ: {
+    kind: 'organ', nameEn: 'Solid organ', nameAr: 'عضو مصمت',
+    stretchAlong: 4e-5, stretchAcross: 4e-5, bend: 3e-2, damping: 10,
+    retractAlong: 0.01, retractAcross: 0.01, creepSec: 10, yieldStrain: 0.15, tearStrain: 0.35, planeStrain: 0.5,
+    thicknessCm: 0.5, cutColor: '#7a2a22', axis: 'none',
+    provenance: { behaviour: est('Soft parenchyma that deforms easily and tears at low strain under traction.'), literature: [] },
+  },
+};
+
+const ORGAN_RE = /liver|spleen|kidney|pancrea|lung|stomach|intestin|colon|bowel|caecum|cecum|appendix|gallbladder|bladder|uterus|ovar|prostat|thyroid|brain/i;
+
+/** The tissue a structure of the atlas is simulated as, from its layer and name. */
+export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 'vein' | null, nerve?: boolean): TissueKind {
+  if (vessel) return vessel;
+  if (nerve) return 'nerve';
+  if (layer === 'skin') return 'skin';
+  if (layer === 'superficial_fascia') return /fascia/i.test(nameEn) && !/superficial/i.test(nameEn) ? 'fascia' : 'fat';
+  if (layer === 'deep_fascia') return 'fascia';
+  if (/tendon|ligament|aponeuros|retinacul|linea alba/i.test(nameEn)) return 'tendon';
+  if (layer === 'muscles') return 'muscle';
+  if (ORGAN_RE.test(nameEn)) return 'organ';
+  return 'organ';
+}

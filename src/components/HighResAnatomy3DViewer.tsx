@@ -101,7 +101,7 @@ import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
 import { buildScenarioScene } from '@/lib/studio/scenarioScene';
 import { loadPcsCatalogue, pcsEntry } from '@/lib/studio/pcsCatalogue';
 import { composeProcedure, type ComposedProcedure } from '@/lib/studio/sim/compose';
-import { act as simAct, currentStep as simStep, demoMove, restore as simRestore, setArrested as simSetArrested, snapshot as simSnapshot, startSession, tick as simTick, toolAction, CUTTING, type DemoMove, type HitRole, type SimEffect, type SimHit, type SimSnapshot, type SimState } from '@/lib/studio/sim/session';
+import { act as simAct, currentStep as simStep, demoMove, note as simNote, restore as simRestore, setArrested as simSetArrested, snapshot as simSnapshot, startSession, tick as simTick, toolAction, CUTTING, type DemoMove, type HitRole, type SimEffect, type SimHit, type SimSnapshot, type SimState } from '@/lib/studio/sim/session';
 import { curatedRecordFor } from '@/lib/studio/sim/curatedLinks';
 import { PROCEDURES_BY_ID } from '@/lib/studio/procedures';
 import { buildSimScene, type SceneCheckpoint, type SimScene } from '@/lib/studio/sim/simScene';
@@ -288,7 +288,8 @@ export function HighResAnatomy3DViewer({
     movedAt: number;
   } | null>(null);
   const simSessionRef = useRef<SimState | null>(null);
-  const simTickRef = useRef<((now: number) => boolean) | null>(null);
+  /** The simulation's frame: whether it moved, and 'light' while simulated tissue moves (drawn like a camera move). */
+  const simTickRef = useRef<((now: number) => boolean | 'light') | null>(null);
   // Simulation controls: freeze, slow motion, undo and stepping back, demonstration.
   const [simPaused, setSimPausedState] = useState(false);
   const simPausedRef = useRef(false);
@@ -685,8 +686,10 @@ export function HighResAnatomy3DViewer({
       const scenarioMoving = scenarioTickRef.current ? scenarioTickRef.current(now) : false;
       const signalMoving = signalTickRef.current ? signalTickRef.current(now) : false;
       const simMoving = simTickRef.current ? simTickRef.current(now) : false;
-      const beating = heartMoving || scenarioMoving || signalMoving || simMoving;
-      if (rig.moved) {
+      const beating = heartMoving || scenarioMoving || signalMoving || !!simMoving;
+      if (rig.moved || (simMoving === 'light' && !heartMoving && !scenarioMoving && !signalMoving)) {
+        // Moving tissue redraws every frame: like a camera move, it uses the lighter copies and an
+        // adaptive resolution; the full picture returns once it rests.
         rig.moved = false;
         rig.stale = true;
         rig.movedAt = now;
@@ -1518,6 +1521,7 @@ export function HighResAnatomy3DViewer({
     const unitsPerCm = 10 / (loaded.mmPerUnit ?? 10);
     const down = new THREE.Vector3(0, 0, -1); // supine: the back faces the table
     let scene: SimScene | null = null;
+    const tissueNoted = new Map<string, number>();
     const castDown = (from: THREE.Vector3) => {
       const ray = new THREE.Raycaster(from, down, 0, 60 * unitsPerCm);
       const meshes = visibleMeshList();
@@ -1537,6 +1541,18 @@ export function HighResAnatomy3DViewer({
         const env = environmentForSystem(sim.plan.system.code);
         return { arteries: runs(env, 'arterial-pulse'), veins: runs(env, 'venous-flow') };
       })(),
+      // Tears and opened tissue planes go into the event log, once per structure every few seconds.
+      onTissue: (events) => {
+        const now = performance.now();
+        for (const e of events) {
+          const k = `${e.kind}|${e.structureId}`;
+          if (now - (tissueNoted.get(k) ?? -1e9) < 3000) continue;
+          tissueNoted.set(k, now);
+          const nm = structureIndexById.get(e.structureId)?.nameEn ?? e.structureId;
+          if (e.kind === 'tissue') simNote(session, 'warning', { ar: `تمزق النسيج بالشد: ${nm}`, en: `Tissue torn by traction: ${nm}` });
+          else simNote(session, 'info', { ar: `انفصل المستوى النسيجي تحت: ${nm}`, en: `Tissue plane opened beneath: ${nm}` });
+        }
+      },
     });
     scene.setTool(simToolRef.current);
     const built = scene;
@@ -1561,7 +1577,8 @@ export function HighResAnatomy3DViewer({
     const publish = () => {
       const s = session;
       const open = s.bleeds.filter((b) => !b.stopped);
-      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}`;
+      const tissue = built.tissue();
+      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}|${tissue ? [tissue.layers.length, tissue.held, tissue.planes, tissue.torn, tissue.sutures, Math.round(tissue.maxStrain * 20)].join(',') : '-'}`;
       if (key === lastKey) return;
       lastKey = key;
       setSimView({
@@ -1574,6 +1591,7 @@ export function HighResAnatomy3DViewer({
         openBleeds: open.map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         events: s.events.slice(-30),
         divided: s.divided.map((d) => ({ ...d })),
+        tissue,
       });
       setLiveSimulation({
         code: sim.plan.code,
@@ -1607,6 +1625,7 @@ export function HighResAnatomy3DViewer({
         lastPub = now;
         publish();
       }
+      if (r.scene.tissueMoving()) return 'light';
       return moving || now - r.movedAt < 300 || r.session.bleeds.some((b) => !b.stopped);
     };
     rigRef.current.stale = true;
@@ -2027,6 +2046,11 @@ export function HighResAnatomy3DViewer({
         environment={environmentForSystem(sim.plan.system.code)}
         consequences={simConsequences}
         nameOf={(id) => structureIndexById.get(id)?.nameEn ?? id}
+        onReleaseHeld={() => {
+          simRef.current?.scene.releaseAll();
+          if (simRef.current) simRef.current.movedAt = performance.now();
+          rigRef.current.stale = true;
+        }}
         isAr={isAr}
         plan={sim.plan}
         view={simView}
@@ -2513,6 +2537,8 @@ export function HighResAnatomy3DViewer({
   };
 
   const pressRef = useRef<[number, number] | null>(null);
+  /** Tissue being pulled by the hand or instrument in use, on a plane facing the camera. */
+  const simGrabRef = useRef<{ id: number; plane: THREE.Plane } | null>(null);
 
   const visibleMeshList = (): THREE.Mesh[] => {
     const out: THREE.Mesh[] = [];
@@ -2529,7 +2555,8 @@ export function HighResAnatomy3DViewer({
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, camera);
     // Picks always use the full-detail surfaces, even while the view is moving.
-    const meshes = visibleMeshList();
+    // The simulated tissue at a wound is touched like the rest of the anatomy.
+    const meshes = [...visibleMeshList(), ...(simRef.current?.scene.pickables() ?? [])];
     const hits = engineRef.current
       ? engineRef.current.withFullDetail(() => intersectMeshes(raycaster, meshes))
       : intersectMeshes(raycaster, meshes);
@@ -2567,6 +2594,21 @@ export function HighResAnatomy3DViewer({
     const sr = simRef.current;
     if (sr && simToolRef.current !== 'camera') {
       const a = toolAction(simToolRef.current);
+      // Hands, graspers and retractors take hold of simulated tissue and pull it.
+      const by = simToolRef.current === 'hand' ? 'hand' : a === 'retract' ? 'retractor' : a === 'grasp' ? 'instrument' : null;
+      if (by && event.button === 0 && !simPausedRef.current && cameraRef.current) {
+        const hit = raycastAt(event.clientX, event.clientY);
+        const id = hit?.object.userData.tissuePatch ? sr.scene.grab(hit.point, by) : null;
+        if (hit && id !== null) {
+          stopSimDemo();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          if (controlsRef.current) controlsRef.current.enabled = false;
+          simGrabRef.current = { id, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(cameraRef.current.getWorldDirection(new THREE.Vector3()), hit.point) };
+          sr.movedAt = performance.now();
+          rigRef.current.stale = true;
+          return;
+        }
+      }
       if (event.button !== 0 || !(CUTTING.has(a) || a === 'suction') || simPausedRef.current) return;
       stopSimDemo();
       const hit = raycastAt(event.clientX, event.clientY);
@@ -2591,6 +2633,17 @@ export function HighResAnatomy3DViewer({
   };
   const handleDrawMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const sr = simRef.current;
+    const grab = simGrabRef.current;
+    if (sr && grab && cameraRef.current && mountRef.current) {
+      const rect = mountRef.current.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1), cameraRef.current);
+      const to = ray.ray.intersectPlane(grab.plane, new THREE.Vector3());
+      if (to) sr.scene.moveGrab(grab.id, to);
+      sr.movedAt = performance.now();
+      rigRef.current.stale = true;
+      return;
+    }
     if (sr) {
       sr.hover = { x: event.clientX, y: event.clientY };
       sr.movedAt = performance.now();
@@ -2609,8 +2662,18 @@ export function HighResAnatomy3DViewer({
     liveStrokeRef.current?.geometry.setFromPoints(pts);
     rigRef.current.moved = true;
   };
-  const handleDrawUp = () => {
+  const handleDrawUp = (event?: React.PointerEvent<HTMLDivElement>) => {
     const sr = simRef.current;
+    const grab = simGrabRef.current;
+    if (grab) {
+      simGrabRef.current = null;
+      if (controlsRef.current) controlsRef.current.enabled = true;
+      // A retractor stays where it was set; a hand or instrument holds on only with Shift.
+      if (sr && !(event?.shiftKey || toolAction(simToolRef.current) === 'retract')) sr.scene.releaseGrab(grab.id);
+      if (sr) sr.movedAt = performance.now();
+      rigRef.current.stale = true;
+      return;
+    }
     if (sr?.stroke) {
       const st = sr.stroke;
       sr.stroke = null;

@@ -135,7 +135,8 @@ export const ANATOMY_REGIONS: AnatomyRegion[] = [
     nameAr: 'البطن',
     nameEn: 'Abdomen',
     bundleId: ZANATOMY_BUNDLE_ID,
-    rules: [{ layers: BODY, y: { min: 88, max: 122 }, absX: { max: 16 }, exclude: THORACIC_ORGANS }],
+    // The wall layers too (hidden unless switched on), so an abdominal operation goes through skin and fascia.
+    rules: [{ layers: [...BODY, 'skin', 'superficial_fascia', 'deep_fascia'], y: { min: 88, max: 122 }, absX: { max: 16 }, exclude: THORACIC_ORGANS }],
   },
   {
     id: 'digestive',

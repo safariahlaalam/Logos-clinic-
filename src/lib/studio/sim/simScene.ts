@@ -1,5 +1,8 @@
-// The simulator's 3D side on the loaded atlas: incisions open a window through the body
-// wall (and bone, after the saw) by discarding fragments inside each cut, cut vessels throw
+// The simulator's 3D side on the loaded atlas: the first incision on an open route turns the
+// body wall around it into simulated soft tissue (physics/tissueField.ts: real atlas surfaces
+// that split along the stroke, gape by their own tension, and are held by retractors and
+// hands); elsewhere incisions open a window through the body wall (and bone, after the saw)
+// by discarding fragments inside each cut, cut vessels throw
 // blood particles (arterial spurts follow the heartbeat, venous blood wells out), blood
 // collects in pools that suction clears, clips and ports stay where they were placed, and
 // the instrument in hand follows the pointer. dispose() removes everything it added and
@@ -12,6 +15,8 @@ import { bleedFlow, type Bleed, type HitKind, type HitRole, type SimHit } from '
 import { buildClip, buildInstrument, buildPort, disposeObject } from './instrumentModels';
 import { createFieldFlow } from './fieldFlow';
 import type { ConsequenceKind } from './consequences';
+import { createTissueField, type FieldLayer, type FieldSnapshot, type TissueField } from '@/lib/studio/physics/tissueField';
+import type { TearEvent } from '@/lib/studio/physics/xpbd';
 
 const MAX_CUTS = 48;
 const WALL_LAYERS = new Set(['skin', 'superficial_fascia', 'deep_fascia', 'muscles']);
@@ -47,7 +52,7 @@ float simCut(vec3 p, out float rim) {
   for (int i = 0; i < ${MAX_CUTS}; i++) {
     if (i >= uCutCount) break;
     vec3 r = uCutR[i];
-    if (uCutBone > 0.5 && r.y < 0.5) continue;
+    if (uCutBone > 0.5 && abs(r.y - 1.0) > 0.5) continue;
     vec3 a = uCutA[i], b = uCutB[i], n = uCutN[i];
     vec3 ab = b - a;
     float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
@@ -57,7 +62,7 @@ float simCut(vec3 p, out float rim) {
     float lat = length(d - n * depth);
     float open = r.z > 0.5 ? -1.0 : r.x;
     best = min(best, lat - open);
-    rim = min(rim, lat - max(open, 0.0));
+    if (r.y < 1.5) rim = min(rim, lat - max(open, 0.0));
   }
   return best;
 }
@@ -111,6 +116,8 @@ interface Cut {
   target: number;
   bone: boolean;
   closed: boolean;
+  /** Where simulated tissue stands in for the atlas wall (hidden, no rim). */
+  window?: boolean;
 }
 
 interface Emitter {
@@ -138,6 +145,18 @@ export interface SimSceneParams {
   castDown: (from: THREE.Vector3) => { point: THREE.Vector3; normal: THREE.Vector3 } | null;
   /** Physiological animations the surgical environment runs on the field's vessels (see environments.ts). */
   flow?: { arteries: boolean; veins: boolean };
+  /** Tissue torn by traction, or a tissue plane opened, in the simulated wound. */
+  onTissue?: (events: TearEvent[]) => void;
+}
+
+export interface TissueStatus {
+  layers: FieldLayer[];
+  held: number;
+  planes: number;
+  torn: number;
+  sutures: number;
+  /** How far the most stretched tissue is beyond its resting tension (strain). */
+  maxStrain: number;
 }
 
 export interface SimScene {
@@ -175,6 +194,16 @@ export interface SimScene {
   throughWall(): boolean;
   /** Where a bleed comes from. */
   bleedAt(id: number): { point: THREE.Vector3; normal: THREE.Vector3 } | null;
+  /** Simulated tissue surfaces a pointer can touch. */
+  pickables(): THREE.Mesh[];
+  /** A hand, an instrument or a retractor takes hold of the simulated tissue at a point; null if there is none. */
+  grab(point: THREE.Vector3, by: 'hand' | 'instrument' | 'retractor'): number | null;
+  moveGrab(id: number, point: THREE.Vector3): void;
+  releaseGrab(id: number): void;
+  releaseAll(): void;
+  tissue(): TissueStatus | null;
+  /** Whether the simulated tissue moved on the last tick (the view may then draw lighter copies). */
+  tissueMoving(): boolean;
   /** Tints the structures beyond divided vessels and nerves (and stops their pulsation); replaces the previous set. */
   setAffected(affected: Map<string, ConsequenceKind>): void;
   dispose(): void;
@@ -187,6 +216,7 @@ export interface SceneCheckpoint {
   emitters: number[];
   removed: number;
   through: boolean;
+  tissue: FieldSnapshot | null;
 }
 
 const ARTERIAL = new THREE.Color('#b0000d');
@@ -241,15 +271,17 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     }
   });
   const cuts: Cut[] = [];
+  const windows: Cut[] = [];
   const syncCuts = () => {
-    const n = Math.min(cuts.length, MAX_CUTS);
+    const all = [...windows, ...cuts.slice(-Math.max(0, MAX_CUTS - windows.length))];
+    const n = Math.min(all.length, MAX_CUTS);
     uniforms.uCutCount.value = n;
     for (let i = 0; i < n; i++) {
-      const c = cuts[cuts.length - n + i];
+      const c = all[i];
       uniforms.uCutA.value[i].copy(c.a);
       uniforms.uCutB.value[i].copy(c.b);
       uniforms.uCutN.value[i].copy(c.n);
-      uniforms.uCutR.value[i].set(c.r, c.bone ? 1 : 0, c.closed ? 1 : 0);
+      uniforms.uCutR.value[i].set(c.r, c.window ? 2 : c.bone ? 1 : 0, c.closed ? 1 : 0);
     }
   };
   const tmp = new THREE.Vector3();
@@ -262,10 +294,36 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     if (depth < -Math.max(c.r * 1.5, uniforms.uCutRim.value * 4) || depth > uniforms.uCutDepth.value) return Infinity;
     return d.addScaledVector(c.n, -depth).length();
   };
-  const openAt = (pt: THREE.Vector3, bone: boolean) => cuts.some((c) => !c.closed && (!bone || c.bone) && lateral(pt, c) < c.r);
+  const openAt = (pt: THREE.Vector3, bone: boolean) =>
+    cuts.some((c) => !c.closed && (!bone || c.bone) && lateral(pt, c) < c.r) || (!bone && windows.some((c) => lateral(pt, c) < c.r));
 
   // Retractors open a route-sized window; ports stay small.
   const WINDOW_CM: Record<string, number> = { laparotomy: 5, sternotomy: 3.5, thoracotomy: 3.5, craniotomy: 3, open_incision: 2 };
+
+  // ---- Simulated tissue at the wound ----
+  let field: TissueField | null = null;
+  let tissueMoving = false;
+  const fieldFor = (points: THREE.Vector3[], outward: THREE.Vector3) => {
+    const surfaces: Parameters<typeof createTissueField>[0]['surfaces'] = [];
+    cutMeshes.forEach((bone, mesh) => {
+      if (bone) return;
+      const id = String(mesh.userData.structureId ?? '');
+      const e = p.entryOf(id);
+      if (e) surfaces.push({ structureId: id, nameEn: e.nameEn, layer: e.layer, mesh: mesh as THREE.Mesh, box: e.box });
+    });
+    const radiusCm = Math.min(4.5, (WINDOW_CM[p.route] ?? 2) + 2);
+    const f = createTissueField({ surfaces, path: points, outward, unitsPerCm: U, radiusCm, depthCm: 4, parent: group });
+    if (!f) return null;
+    // The atlas wall gives way to the simulated tissue inside the patch.
+    const n = outward.clone().negate().normalize();
+    for (let i = 0; i + 1 < points.length || i === 0; i++) {
+      const a = points[i], b = points[Math.min(i + 1, points.length - 1)];
+      windows.push({ a: a.clone(), b: b.clone(), n, r: f.radius - 0.2 * U, target: 0, bone: false, closed: false, window: true });
+      if (i + 1 >= points.length) break;
+    }
+    syncCuts();
+    return f;
+  };
 
   // ---- Blood ----
   const CAP = 6000;
@@ -404,6 +462,11 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       return cuts.some((c) => !c.closed && lateral(point, c) < Math.max(c.r, 0.6 * U) + uniforms.uCutRim.value);
     },
     incise(points, normal, bone) {
+      // The first soft-tissue incision on an open route becomes simulated tissue; later ones cut it.
+      if (!bone && !through && points.length > 1) {
+        if (!field) field = fieldFor(points, normal);
+        field?.cut(points, normal);
+      }
       const n = normal.clone().negate().normalize();
       let last = points[0];
       const pts = [last];
@@ -433,8 +496,10 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       place(buildPort(), point, normal.clone().normalize(), 0);
     },
     retract() {
+      field?.retract(WINDOW_CM[p.route] ?? 2);
       const w = (WINDOW_CM[p.route] ?? 2) * U;
-      for (const c of cuts) if (!c.closed && c.a.distanceTo(c.b) > 0) c.target = Math.max(c.target, c.bone ? w * 0.8 : w);
+      // With simulated tissue at the wound, its retractors open the soft tissue; the shader opens only bone.
+      for (const c of cuts) if (!c.closed && c.a.distanceTo(c.b) > 0 && (!field || c.bone)) c.target = Math.max(c.target, c.bone ? w * 0.8 : w);
       anims.push((dt) => {
         let moving = false;
         for (const c of cuts) {
@@ -448,6 +513,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       });
     },
     close() {
+      field?.close();
       anims.push((dt) => {
         let moving = false;
         for (const c of cuts) {
@@ -611,6 +677,12 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         if (anims[i](dt)) moving = true;
         else anims.splice(i, 1);
       }
+      tissueMoving = false;
+      if (field) {
+        const r = field.tick(dt);
+        if (r.moving) moving = tissueMoving = true;
+        if (r.tears.length) p.onTissue?.(r.tears);
+      }
       if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id), (id) => affected.has(id))) moving = true;
       glowing.forEach((gw, id) => {
         gw.t -= dt;
@@ -631,6 +703,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         emitters: emitters.map((e) => e.volume),
         removed: restoreMeshes.length,
         through,
+        tissue: field ? field.snapshot() : null,
       };
     },
     rollback(cp, bleeds) {
@@ -667,6 +740,13 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       untint();
       glowing.clear();
       through = cp.through;
+      if (cp.tissue && field) field.restore(cp.tissue);
+      else if (!cp.tissue && field) {
+        field.dispose();
+        field = null;
+        windows.length = 0;
+        syncCuts();
+      }
     },
     throughWall() {
       return through;
@@ -683,11 +763,35 @@ export function buildSimScene(p: SimSceneParams): SimScene {
           }
       });
     },
+    pickables() {
+      return field ? field.meshes : [];
+    },
+    grab(point, by) {
+      return field ? field.grab(point, by) : null;
+    },
+    moveGrab(id, point) {
+      field?.moveGrip(id, point);
+    },
+    releaseGrab(id) {
+      field?.release(id);
+    },
+    releaseAll() {
+      field?.releaseAll();
+    },
+    tissue() {
+      return field ? { layers: field.layers, held: field.held(), ...field.stats() } : null;
+    },
+    tissueMoving() {
+      return tissueMoving;
+    },
     bleedAt(id) {
       const e = emitters.find((x) => x.bleed.id === id);
       return e ? { point: e.point.clone(), normal: e.normal.clone() } : null;
     },
     dispose() {
+      field?.dispose();
+      field = null;
+      windows.length = 0;
       undo.forEach((f) => f());
       restoreMeshes.forEach((f) => f());
       glowing.forEach((gw) => gw.mats.forEach((m, i) => {

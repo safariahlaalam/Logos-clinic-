@@ -19,7 +19,7 @@ const ACTION_OF: Record<string, ToolAction> = {
   clip_applier: 'clip', ligature: 'clip', vascular_clamp: 'clip', embolisation_coil: 'clip', haemostat: 'clip',
   needle_holder: 'suture', lap_needle_driver: 'suture', sutures: 'suture', sternal_wires: 'suture', stapler: 'suture', closure_device: 'suture',
   suction_irrigation: 'suction',
-  dissecting_forceps: 'grasp', lap_grasper: 'grasp', maryland_dissector: 'grasp', tissue_forceps: 'grasp',
+  hand: 'grasp', dissecting_forceps: 'grasp', lap_grasper: 'grasp', maryland_dissector: 'grasp', tissue_forceps: 'grasp',
   hand_retractor: 'retract', self_retractor: 'retract', rib_spreader: 'retract', sternal_retractor: 'retract',
   trocar: 'port', arthroscope: 'port', veress_needle: 'puncture', insufflator: 'puncture',
   access_needle: 'puncture', vascular_sheath: 'puncture', biopsy_needle: 'puncture',
@@ -149,6 +149,11 @@ export function startSession(plan: ComposedProcedure, opts: { accessInView?: boo
   log(s, 'info', B(`Simulation of ${plan.code}: ${plan.title}`, `محاكاة ${plan.code}: ${plan.title}`));
   skipAutomatic(s);
   return s;
+}
+
+/** Adds an event to the log from outside the rules (the tissue simulation reports tears). */
+export function note(s: SimState, kind: EventKind, text: Bilingual) {
+  log(s, kind, text);
 }
 
 export const currentStep = (s: SimState): SimStep | null => (s.done ? null : s.plan.steps[s.step] ?? null);
