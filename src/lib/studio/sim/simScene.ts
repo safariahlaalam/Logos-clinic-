@@ -10,6 +10,7 @@ import type { StructureIndexEntry } from '@/lib/anatomy/structureIndex';
 import { nerveKind, vesselKind } from '@/lib/anatomy/signalCore';
 import { bleedFlow, type Bleed, type HitKind, type HitRole, type SimHit } from './session';
 import { buildClip, buildInstrument, buildPort, disposeObject } from './instrumentModels';
+import { createFieldFlow } from './fieldFlow';
 
 const MAX_CUTS = 48;
 const WALL_LAYERS = new Set(['skin', 'superficial_fascia', 'deep_fascia', 'muscles']);
@@ -134,6 +135,8 @@ export interface SimSceneParams {
   roles: Map<string, HitRole>;
   /** Raycast towards the table (the patient is supine) from a point onto visible surfaces (for where blood lands). */
   castDown: (from: THREE.Vector3) => { point: THREE.Vector3; normal: THREE.Vector3 } | null;
+  /** Physiological animations the surgical environment runs on the field's vessels (see environments.ts). */
+  flow?: { arteries: boolean; veins: boolean };
 }
 
 export interface SimScene {
@@ -333,6 +336,9 @@ export function buildSimScene(p: SimSceneParams): SimScene {
 
   const restoreMeshes: Array<() => void> = [];
   const glowing = new Map<string, { mats: THREE.MeshStandardMaterial[]; saved: Array<[THREE.Color, number]>; t: number; color: THREE.Color }>();
+
+  // Arterial pulsation and venous flow, when the surgical environment runs them.
+  const flowing = p.flow ? createFieldFlow(p.structureMeshes, p.roles, p.entryOf, p.flow) : null;
 
   // ---- Instrument in hand ----
   let toolObj: THREE.Group | null = null;
@@ -592,6 +598,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         if (anims[i](dt)) moving = true;
         else anims.splice(i, 1);
       }
+      if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id))) moving = true;
       glowing.forEach((gw, id) => {
         gw.t -= dt;
         const k = Math.max(0, gw.t / 1.2);
@@ -642,6 +649,8 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         m.emissive.copy(gw.saved[i][0]);
         m.emissiveIntensity = gw.saved[i][1];
       }));
+      // After the glows: their saved state may hold a pulse frame, this holds the original.
+      flowing?.restore();
       glowing.clear();
       through = cp.through;
     },

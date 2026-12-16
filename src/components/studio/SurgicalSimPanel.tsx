@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { Activity, BookOpenCheck, Droplet, GraduationCap, HeartPulse, ListRestart, Move3d, Pause, Play, RotateCcw, ShieldAlert, SkipBack, SkipForward, Stethoscope, Undo2, UserRound, X } from 'lucide-react';
 import { INSTRUMENTS_BY_ID } from '@/lib/studio/instruments';
 import { routeName, type ComposedProcedure } from '@/lib/studio/sim/compose';
+import { environmentAnimations, type EnvironmentDef } from '@/lib/studio/environments';
 import { CUTTING, toolAction, type SimEvent } from '@/lib/studio/sim/session';
 import type { SimStep } from '@/lib/studio/sim/compose';
 import type { Bilingual } from '@/lib/studio/types';
@@ -64,6 +65,8 @@ interface Props {
   onOpenRecord: () => void;
   /** In the full-screen workspace the panel is split: the course on one side, the instruments and vital signs on the other. */
   part?: 'all' | 'course' | 'tools';
+  /** The surgical environment the operation opened, which decides the animations that run. */
+  environment: EnvironmentDef;
 }
 
 /** Clinician: the full simulation. Learner: adds knowledge checkpoints. Patient: plain language, no instruments or counters. */
@@ -251,6 +254,34 @@ export default function SurgicalSimPanel(props: Props) {
         )}
       </div>
       )}
+
+      {!patient &&
+        (() => {
+          const { active, planned } = environmentAnimations(props.environment);
+          return (
+            <div className="rounded-md border border-studio-line bg-studio-bg2 px-2.5 py-2" data-testid="sim-environment">
+              <p className="text-studio-ink">
+                {T('بيئة العملية: ', 'Environment: ')}
+                <span className="font-semibold">{t(props.environment.name)}</span>
+              </p>
+              {active.length > 0 && (
+                <ul className="mt-1 space-y-0.5" data-testid="sim-environment-active">
+                  {active.map((a) => (
+                    <li key={a.id} className="text-studio-mute">
+                      <span className="text-studio-ink">{t(a.name)}</span>: {t(a.model)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {planned.length > 0 && (
+                <p className="mt-1 text-studio-mute" data-testid="sim-environment-planned">
+                  {T('لم تُبنَ بعد: ', 'Not built yet: ')}
+                  {planned.map((a) => t(a.name)).join('، ')}
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
       {loading && <p className="text-studio-mute">{T('جارٍ تحميل نموذج المنطقة…', 'Loading the region’s model…')}</p>}
 

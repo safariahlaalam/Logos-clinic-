@@ -108,6 +108,7 @@ import { buildSimScene, type SceneCheckpoint, type SimScene } from '@/lib/studio
 import { setLiveSimulation } from '@/lib/studio/sim/liveContext';
 import { nearbyStructures } from '@/lib/studio/caseMapping';
 import SurgicalSimPanel, { type SimMode, type SimView } from '@/components/studio/SurgicalSimPanel';
+import { environmentForSystem, runs } from '@/lib/studio/environments';
 import SectionDock, { type SectionAxis, type SectionFrame, type SectionPoint } from '@/components/studio/SectionDock';
 import { ZANATOMY_BUNDLE_ID } from '@/lib/anatomy/regions';
 import ScenarioPanel from '@/components/studio/ScenarioPanel';
@@ -1458,7 +1459,7 @@ export function HighResAnatomy3DViewer({
     setActiveTab('procedures');
     setSimTool('camera');
     setSimView(null);
-    if (plan.system.code === '2') setHeartBeating(true);
+    if (runs(environmentForSystem(plan.system.code), 'cardiac-cycle')) setHeartBeating(true);
     setSim((prev) => ({
       plan,
       region: target,
@@ -1524,6 +1525,10 @@ export function HighResAnatomy3DViewer({
       route: sim.plan.route,
       roles: sim.roles,
       castDown,
+      flow: (() => {
+        const env = environmentForSystem(sim.plan.system.code);
+        return { arteries: runs(env, 'arterial-pulse'), veins: runs(env, 'venous-flow') };
+      })(),
     });
     scene.setTool(simToolRef.current);
     const built = scene;
@@ -1957,6 +1962,7 @@ export function HighResAnatomy3DViewer({
       <SurgicalSimPanel
         key={`${sim.nonce}-${part}`}
         part={part}
+        environment={environmentForSystem(sim.plan.system.code)}
         isAr={isAr}
         plan={sim.plan}
         view={simView}

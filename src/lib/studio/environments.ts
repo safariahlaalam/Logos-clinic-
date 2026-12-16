@@ -1,0 +1,194 @@
+// Context-aware surgical environments (master plan §5.4): one shared library of physiological
+// animations, and for each surgical environment the animations it switches on. Animations run
+// because an environment is open, never merely because a structure is loaded: in general
+// anatomy exploration nothing moves. Each animation states what it is a model of, and the
+// ones not built yet are listed as such, never shown as present.
+
+import type { Bilingual } from './types';
+
+export type AnimationId =
+  | 'cardiac-cycle'
+  | 'arterial-pulse'
+  | 'venous-flow'
+  | 'neural-conduction'
+  | 'respiration'
+  | 'peristalsis'
+  | 'csf-flow'
+  | 'urine-flow'
+  | 'biliary-flow'
+  | 'lymph-flow'
+  | 'joint-motion';
+
+export interface AnimationDef {
+  id: AnimationId;
+  name: Bilingual;
+  /** available: runs in the studio; planned: in the plan, not built yet. */
+  status: 'available' | 'planned';
+  /** What it shows and what it assumes (master plan §15: identify the model and its assumptions). */
+  model: Bilingual;
+}
+
+export const ANIMATIONS: Record<AnimationId, AnimationDef> = {
+  'cardiac-cycle': {
+    id: 'cardiac-cycle',
+    name: { en: 'Cardiac cycle', ar: 'الدورة القلبية' },
+    status: 'available',
+    model: {
+      en: 'Illustrative heartbeat: atria then ventricles squeeze at the chosen rate. Educational timing, not a haemodynamic model.',
+      ar: 'نبض توضيحي: ينقبض الأذينان ثم البطينان بالمعدل المختار. توقيت تعليمي وليس نموذجاً ديناميكياً دموياً.',
+    },
+  },
+  'arterial-pulse': {
+    id: 'arterial-pulse',
+    name: { en: 'Arterial pulsation', ar: 'نبض الشرايين' },
+    status: 'available',
+    model: {
+      en: 'Arteries of the operative field glow with each heartbeat; they stop when the heart is arrested. Shows timing only, not pressure or flow rate.',
+      ar: 'تتوهج شرايين ساحة العملية مع كل نبضة وتتوقف عند إيقاف القلب. يُظهر التوقيت فقط وليس الضغط أو معدل الجريان.',
+    },
+  },
+  'venous-flow': {
+    id: 'venous-flow',
+    name: { en: 'Venous flow', ar: 'الجريان الوريدي' },
+    status: 'available',
+    model: {
+      en: 'Veins of the operative field show a steady, slowly varying glow: low-pressure, non-pulsatile return. Not a flow measurement.',
+      ar: 'تُظهر أوردة ساحة العملية توهجاً ثابتاً بطيء التغير: عودة منخفضة الضغط غير نابضة. ليس قياساً للجريان.',
+    },
+  },
+  'neural-conduction': {
+    id: 'neural-conduction',
+    name: { en: 'Neural conduction', ar: 'التوصيل العصبي' },
+    status: 'available',
+    model: {
+      en: 'Impulse spread from a stimulated nerve along nerves that touch in the atlas (Signals tab). A path abstraction, not a membrane model.',
+      ar: 'انتشار السيالة من عصب منبَّه عبر الأعصاب المتلامسة في الأطلس (تبويب الإشارات). تجريد للمسار وليس نموذجاً للغشاء.',
+    },
+  },
+  respiration: {
+    id: 'respiration',
+    name: { en: 'Respiration', ar: 'التنفس' },
+    status: 'planned',
+    model: { en: 'Lung expansion, diaphragm and chest wall movement.', ar: 'تمدد الرئتين وحركة الحجاب الحاجز وجدار الصدر.' },
+  },
+  peristalsis: {
+    id: 'peristalsis',
+    name: { en: 'Peristalsis', ar: 'التمعج' },
+    status: 'planned',
+    model: { en: 'Waves of contraction along the gut wall.', ar: 'موجات انقباض على طول جدار الأمعاء.' },
+  },
+  'csf-flow': {
+    id: 'csf-flow',
+    name: { en: 'CSF circulation', ar: 'دوران السائل الدماغي الشوكي' },
+    status: 'planned',
+    model: { en: 'CSF pathways through the ventricles and subarachnoid space.', ar: 'مسارات السائل عبر البطينات والحيز تحت العنكبوتي.' },
+  },
+  'urine-flow': {
+    id: 'urine-flow',
+    name: { en: 'Urine flow', ar: 'جريان البول' },
+    status: 'planned',
+    model: { en: 'Drainage from the kidneys through the ureters to the bladder.', ar: 'التصريف من الكليتين عبر الحالبين إلى المثانة.' },
+  },
+  'biliary-flow': {
+    id: 'biliary-flow',
+    name: { en: 'Biliary and pancreatic drainage', ar: 'التصريف الصفراوي والبنكرياسي' },
+    status: 'planned',
+    model: { en: 'Bile and pancreatic juice through their ducts to the duodenum.', ar: 'جريان الصفراء والعصارة البنكرياسية عبر القنوات إلى العفج.' },
+  },
+  'lymph-flow': {
+    id: 'lymph-flow',
+    name: { en: 'Lymphatic drainage', ar: 'التصريف اللمفي' },
+    status: 'planned',
+    model: { en: 'Lymph through vessels and nodes to the venous system.', ar: 'جريان اللمف عبر الأوعية والعقد إلى الجهاز الوريدي.' },
+  },
+  'joint-motion': {
+    id: 'joint-motion',
+    name: { en: 'Joint and muscle motion', ar: 'حركة المفاصل والعضلات' },
+    status: 'planned',
+    model: { en: 'Needs a rigged skeleton; the atlas meshes have none yet.', ar: 'يتطلب هيكلاً عظمياً مجهزاً للحركة؛ مجسمات الأطلس لا تملكه بعد.' },
+  },
+};
+
+export type EnvironmentId =
+  | 'neurosurgery'
+  | 'cardiac'
+  | 'thoracic'
+  | 'abdominal'
+  | 'vascular'
+  | 'orthopaedic'
+  | 'urology'
+  | 'gynaecology'
+  | 'ent'
+  | 'ophthalmic'
+  | 'general';
+
+export interface EnvironmentDef {
+  id: EnvironmentId;
+  name: Bilingual;
+  /** The animations this environment switches on (master plan §5.4), available or not. */
+  animations: AnimationId[];
+}
+
+export const ENVIRONMENTS: Record<EnvironmentId, EnvironmentDef> = {
+  neurosurgery: { id: 'neurosurgery', name: { en: 'Neurosurgery', ar: 'جراحة الأعصاب' }, animations: ['arterial-pulse', 'venous-flow', 'neural-conduction', 'csf-flow'] },
+  cardiac: { id: 'cardiac', name: { en: 'Cardiac surgery', ar: 'جراحة القلب' }, animations: ['cardiac-cycle', 'arterial-pulse', 'venous-flow'] },
+  thoracic: { id: 'thoracic', name: { en: 'Thoracic surgery', ar: 'جراحة الصدر' }, animations: ['respiration', 'arterial-pulse', 'venous-flow'] },
+  abdominal: { id: 'abdominal', name: { en: 'Abdominal surgery', ar: 'جراحة البطن' }, animations: ['peristalsis', 'arterial-pulse', 'venous-flow', 'biliary-flow'] },
+  vascular: { id: 'vascular', name: { en: 'Vascular surgery', ar: 'جراحة الأوعية' }, animations: ['arterial-pulse', 'venous-flow'] },
+  orthopaedic: { id: 'orthopaedic', name: { en: 'Orthopaedic surgery', ar: 'جراحة العظام' }, animations: ['joint-motion', 'arterial-pulse', 'venous-flow'] },
+  urology: { id: 'urology', name: { en: 'Urology', ar: 'جراحة المسالك البولية' }, animations: ['urine-flow', 'arterial-pulse', 'venous-flow'] },
+  gynaecology: { id: 'gynaecology', name: { en: 'Gynaecology', ar: 'الجراحة النسائية' }, animations: ['arterial-pulse', 'venous-flow'] },
+  ent: { id: 'ent', name: { en: 'Ear, nose and throat, head and neck', ar: 'الأنف والأذن والحنجرة والرأس والعنق' }, animations: ['arterial-pulse', 'venous-flow'] },
+  ophthalmic: { id: 'ophthalmic', name: { en: 'Ophthalmic surgery', ar: 'جراحة العيون' }, animations: ['arterial-pulse', 'venous-flow'] },
+  general: { id: 'general', name: { en: 'General surgery', ar: 'الجراحة العامة' }, animations: ['arterial-pulse', 'venous-flow', 'lymph-flow'] },
+};
+
+/** The surgical environment of an ICD-10-PCS medical-surgical body system (the code's 2nd character). */
+const BY_SYSTEM: Record<string, EnvironmentId> = {
+  '0': 'neurosurgery',
+  '1': 'neurosurgery',
+  '2': 'cardiac',
+  '3': 'vascular',
+  '4': 'vascular',
+  '5': 'vascular',
+  '6': 'vascular',
+  '7': 'general',
+  '8': 'ophthalmic',
+  '9': 'ent',
+  B: 'thoracic',
+  C: 'ent',
+  D: 'abdominal',
+  F: 'abdominal',
+  G: 'ent',
+  H: 'general',
+  J: 'general',
+  K: 'orthopaedic',
+  L: 'orthopaedic',
+  M: 'orthopaedic',
+  N: 'orthopaedic',
+  P: 'orthopaedic',
+  Q: 'orthopaedic',
+  R: 'orthopaedic',
+  S: 'orthopaedic',
+  T: 'urology',
+  U: 'gynaecology',
+  V: 'urology',
+  W: 'general',
+  X: 'orthopaedic',
+  Y: 'orthopaedic',
+};
+
+export function environmentForSystem(code: string): EnvironmentDef {
+  return ENVIRONMENTS[BY_SYSTEM[code] ?? 'general'];
+}
+
+/** What an open environment runs now, and what it will run once built. */
+export function environmentAnimations(env: EnvironmentDef): { active: AnimationDef[]; planned: AnimationDef[] } {
+  const defs = env.animations.map((id) => ANIMATIONS[id]);
+  return { active: defs.filter((a) => a.status === 'available'), planned: defs.filter((a) => a.status === 'planned') };
+}
+
+/** Whether an environment runs an animation now. Nothing runs outside an environment. */
+export function runs(env: EnvironmentDef | null, id: AnimationId): boolean {
+  return Boolean(env && env.animations.includes(id) && ANIMATIONS[id].status === 'available');
+}
