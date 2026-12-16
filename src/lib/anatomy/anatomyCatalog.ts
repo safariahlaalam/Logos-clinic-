@@ -22,7 +22,7 @@ export type AnatomicalAudience = 'adult' | 'pediatric';
 export type AnatomyViewMode = 'surface' | 'dissection' | 'xray_sim' | 'ct_sim' | 'imaging';
 
 export interface AssetLicenseMetadata {
-  sourceName: 'Z-Anatomy' | 'HCP1065' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine';
+  sourceName: 'Z-Anatomy' | 'HCP1065' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine' | 'Multiscale human cerebrovasculature (image-based model)';
   /** Who made the model, when attribution names a person or team. */
   author?: string;
   version: string;
@@ -236,6 +236,20 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
     notes:
       'Reference organs made by medical illustrators from the Visible Human data. Converted to GLB with every triangle kept, a lighter copy for moving views, part names tidied, and organs of one model merged in their atlas positions.',
   },
+  ii2020: {
+    sourceName: 'Multiscale human cerebrovasculature (image-based model)',
+    author: 'Satoshi Ii, Hiroki Kitade, Shunichi Ishida, Yohsuke Imai, Yoshiyuki Watanabe, Shigeo Wada (PLoS Comput Biol 2020;16(6):e1007943)',
+    version: 'Zenodo record 3707179 (2020-03-12), ActualBrain/ImageBasedModel',
+    licenseType: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: false,
+    requiresLegalReviewBeforeCommercialProd: false,
+    sourceUrl: 'https://doi.org/10.5281/zenodo.3707179',
+    notes:
+      "One individual's cerebral arteries and veins reconstructed from imaging, with the same brain's surface. Vessel centrelines with their radii turned into tubes; the arteries grouped by the dataset's own unnamed group number; turned to Y up and Z front (left and right assume the scanner's LPS axes). The dataset's mathematically generated vessel trees and connector extensions are not included.",
+  },
   proxy: {
     sourceName: 'LOGOS Structured Proxy',
     version: '1.0.0',
@@ -302,6 +316,21 @@ export const HRA_ORGAN_BUNDLES: AnatomyAssetBundle[] = [
   hraOrgan('head-muscles', 'Eye and larynx muscles and optic nerves', 'عضلات العين والحنجرة والعصبان البصريان', 'head_neck', 4.8),
 ];
 
+/** One individual's cerebral vessels from imaging, with the same brain's surface (its own model, in mm). */
+export const BRAIN_VESSELS_BUNDLE: AnatomyAssetBundle = {
+  id: 'brain-vessels',
+  titleEn: 'Brain vessels: one individual\u2019s arteries and veins from imaging (unnamed)',
+  titleAr: 'أوعية الدماغ: شرايين فرد واحد وأوردته من التصوير (غير مسمّاة)',
+  audience: 'adult',
+  region: 'head_neck',
+  filePath: '/models/anatomy/brain-vessels/brain-vessels.glb',
+  structureIndexPath: '/models/anatomy/brain-vessels/brain-vessels-index.json',
+  estimatedSizeMb: 14.3,
+  layersIncluded: ['organs'],
+  license: VERIFIED_LICENSE_REGISTRY.ii2020,
+  sourceUnitMm: 1,
+};
+
 export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
   {
     id: 'adult-whole-body-zanatomy',
@@ -329,6 +358,7 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
     ],
   },
   ...HRA_ORGAN_BUNDLES,
+  BRAIN_VESSELS_BUNDLE,
 ];
 
 /**

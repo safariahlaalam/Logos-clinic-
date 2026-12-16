@@ -3,7 +3,7 @@
 // position in the model, in cm); it picks real structures of the model, never
 // stand-in shapes. Pure: no three.js, no network.
 
-import { FEMALE_BUNDLE_ID, HRA_ORGAN_BUNDLES, type AnatomicalLayerId, type AnatomicalPathway } from './anatomyCatalog';
+import { BRAIN_VESSELS_BUNDLE, FEMALE_BUNDLE_ID, HRA_ORGAN_BUNDLES, type AnatomicalLayerId, type AnatomicalPathway } from './anatomyCatalog';
 import type { StructureIndexEntry } from './structureIndex';
 
 export type AnatomyRegionId =
@@ -24,7 +24,8 @@ export type AnatomyRegionId =
   | 'female_reproductive'
   | 'male_reproductive'
   /** A detailed organ model: the id of its bundle. */
-  | `hra-${string}`;
+  | `hra-${string}`
+  | 'brain-vessels';
 
 interface Range {
   min?: number;
@@ -187,6 +188,7 @@ export const ANATOMY_REGIONS: AnatomyRegion[] = [
       group: 'organ',
     })
   ),
+  { id: 'brain-vessels', nameAr: 'أوعية الدماغ (من التصوير)', nameEn: 'Brain vessels (from imaging)', bundleId: BRAIN_VESSELS_BUNDLE.id, group: 'organ' },
 ];
 
 const inRange = (v: number, r?: Range) => !r || ((r.min === undefined || v >= r.min) && (r.max === undefined || v < r.max));

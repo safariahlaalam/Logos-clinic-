@@ -44,3 +44,25 @@ direction, given a lighter copy for moving views, and placed in the Z-Anatomy br
 a per-axis scale and offset fitted to its cortex and corpus callosum. The placement is
 approximate; the tracts are a population average, not one person's anatomy.
 Converted with scripts/anatomy/hcp1065-tracts.mjs.
+
+----------------------------------------------------------------------------
+
+brain-vessels/brain-vessels.glb and brain-vessels-index.json are adapted from the
+image-based model in "Dataset for modeling of a multiscale human cerebrovasculature"
+by Satoshi Ii, Hiroki Kitade, Shunichi Ishida, Yohsuke Imai, Yoshiyuki Watanabe and
+Shigeo Wada (Zenodo, 2020), https://doi.org/10.5281/zenodo.3707179, which accompanies
+Ii S. et al., PLoS Comput Biol 16(6): e1007943 (2020),
+https://doi.org/10.1371/journal.pcbi.1007943.
+
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes made for LOGOS Clinic: from ActualBrain/ImageBasedModel, the major cerebral
+artery centrelines (MajorCA.vtp) and the vein centrelines (Vein.vtp) were turned into
+eight-sided tubes using the radius given at each point, the arteries grouped by the
+dataset's own "willis" group number (the groups are not named in the data and are
+not named here), and the brain-hemisphere surface (Polygon.ply) was kept with every
+triangle. Everything was turned from the scan axes to Y up and Z front around the
+brain's centre (left and right assume the scanner's LPS axes), given a lighter copy of
+each part for moving views, and compressed with meshopt. The dataset's mathematically
+generated vessel trees, the connector extensions, and the volume data were not used.
