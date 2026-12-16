@@ -68,20 +68,29 @@ export const ANIMATIONS: Record<AnimationId, AnimationDef> = {
   respiration: {
     id: 'respiration',
     name: { en: 'Respiration', ar: 'التنفس' },
-    status: 'planned',
-    model: { en: 'Lung expansion, diaphragm and chest wall movement.', ar: 'تمدد الرئتين وحركة الحجاب الحاجز وجدار الصدر.' },
+    status: 'available',
+    model: {
+      en: 'Illustrative ventilation at 12 breaths a minute: the lung lobes and pleura swell from each apex and the diaphragm descends, then return; inspiration is a third of each breath. Both lungs move: one-lung ventilation, the chest wall and pressures are not modelled.',
+      ar: 'تهوية توضيحية بمعدل 12 نفساً في الدقيقة: تتمدد فصوص الرئتين والجنبة من القمة وينزل الحجاب الحاجز ثم تعود؛ الشهيق ثلث كل نفس. تتحرك الرئتان كلتاهما: لا تُمثَّل تهوية الرئة الواحدة ولا جدار الصدر ولا الضغوط.',
+    },
   },
   peristalsis: {
     id: 'peristalsis',
     name: { en: 'Peristalsis', ar: 'التمعج' },
-    status: 'planned',
-    model: { en: 'Waves of contraction along the gut wall.', ar: 'موجات انقباض على طول جدار الأمعاء.' },
+    status: 'available',
+    model: {
+      en: 'The stomach, duodenum and jejunum each squeeze slightly and warm in colour once per slow wave, at textbook slow-wave rates (3, 12 and 11 a minute), each a little after the one before. Organ by organ, not a wave along the wall; the colon and oesophagus are not animated.',
+      ar: 'تنقبض المعدة والعفج والصائم قليلاً ويدفأ لونها مرة مع كل موجة بطيئة بمعدلاتها المعروفة في كتب الفسيولوجيا (3 و12 و11 في الدقيقة)، كل منها بعد سابقه بقليل. عضو بعد عضو وليس موجة على طول الجدار؛ لا يتحرك القولون ولا المريء.',
+    },
   },
   'csf-flow': {
     id: 'csf-flow',
     name: { en: 'CSF circulation', ar: 'دوران السائل الدماغي الشوكي' },
-    status: 'planned',
-    model: { en: 'CSF pathways through the ventricles and subarachnoid space.', ar: 'مسارات السائل عبر البطينات والحيز تحت العنكبوتي.' },
+    status: 'available',
+    model: {
+      en: 'A glow passes from the choroid plexus through the lateral, third and fourth ventricles in the direction CSF flows. Direction only, not volume or rate; the atlas has no subarachnoid space, so absorption is not shown.',
+      ar: 'يمر توهج من الضفيرة المشيمية عبر البطينين الجانبيين والبطين الثالث والمسال والبطين الرابع باتجاه جريان السائل. الاتجاه فقط وليس الحجم أو المعدل؛ الأطلس لا يحوي الحيز تحت العنكبوتي فلا يظهر الامتصاص.',
+    },
   },
   'urine-flow': {
     id: 'urine-flow',

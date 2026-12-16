@@ -14,6 +14,7 @@ import { nerveKind, vesselKind } from '@/lib/anatomy/signalCore';
 import { bleedFlow, type Bleed, type HitKind, type HitRole, type SimHit } from './session';
 import { buildClip, buildInstrument, buildPort, disposeObject } from './instrumentModels';
 import { createFieldFlow } from './fieldFlow';
+import { createFieldMotion, type FieldMotionSwitch } from './fieldMotion';
 import type { ConsequenceKind } from './consequences';
 import { createTissueField, type FieldLayer, type FieldSnapshot, type TissueField } from '@/lib/studio/physics/tissueField';
 import type { TearEvent } from '@/lib/studio/physics/xpbd';
@@ -145,6 +146,8 @@ export interface SimSceneParams {
   castDown: (from: THREE.Vector3) => { point: THREE.Vector3; normal: THREE.Vector3 } | null;
   /** Physiological animations the surgical environment runs on the field's vessels (see environments.ts). */
   flow?: { arteries: boolean; veins: boolean };
+  /** Breathing, gut contractions and CSF circulation, as the environment runs them. */
+  motion?: FieldMotionSwitch;
   /** Tissue torn by traction, or a tissue plane opened, in the simulated wound. */
   onTissue?: (events: TearEvent[]) => void;
 }
@@ -400,6 +403,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
 
   // Arterial pulsation and venous flow, when the surgical environment runs them.
   const flowing = p.flow ? createFieldFlow(p.structureMeshes, p.roles, p.entryOf, p.flow) : null;
+  const motion = p.motion ? createFieldMotion(p.structureMeshes, p.entryOf, p.motion) : null;
 
   // Structures beyond a divided vessel or nerve: a dusky tint for lost blood supply, a bluish
   // one for blocked drainage, grey for nerves that no longer conduct.
@@ -684,6 +688,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         if (r.tears.length) p.onTissue?.(r.tears);
       }
       if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id), (id) => affected.has(id))) moving = true;
+      if (motion?.tick(dt, (id) => glowing.has(id))) moving = true;
       glowing.forEach((gw, id) => {
         gw.t -= dt;
         const k = Math.max(0, gw.t / 1.2);
@@ -737,6 +742,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       }));
       // After the glows: their saved state may hold a pulse frame, this holds the original.
       flowing?.restore();
+      motion?.restore();
       untint();
       glowing.clear();
       through = cp.through;
@@ -789,6 +795,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       return e ? { point: e.point.clone(), normal: e.normal.clone() } : null;
     },
     dispose() {
+      motion?.restore();
       field?.dispose();
       field = null;
       windows.length = 0;

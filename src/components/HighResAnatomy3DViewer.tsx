@@ -1541,6 +1541,10 @@ export function HighResAnatomy3DViewer({
         const env = environmentForSystem(sim.plan.system.code);
         return { arteries: runs(env, 'arterial-pulse'), veins: runs(env, 'venous-flow') };
       })(),
+      motion: (() => {
+        const env = environmentForSystem(sim.plan.system.code);
+        return { respiration: runs(env, 'respiration'), peristalsis: runs(env, 'peristalsis'), csf: runs(env, 'csf-flow') };
+      })(),
       // Tears and opened tissue planes go into the event log, once per structure every few seconds.
       onTissue: (events) => {
         const now = performance.now();
