@@ -352,4 +352,123 @@ describe('simulated tissue at a wound (three.js meshes)', () => {
     field.dispose();
     expect(root.children.filter((c) => c.name === 'simulated-tissue')).toHaveLength(0);
   });
+
+  // Two plain layers, as above, for comparing the worker with this thread.
+  const wall = async () => {
+    const THREE = await import('three');
+    const plane = (z: number, color: string) => {
+      const g = new THREE.PlaneGeometry(30, 30, 30, 30);
+      g.translate(0, 0, z);
+      return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color }));
+    };
+    const root = new THREE.Group();
+    const skin = plane(0, '#d8a48f');
+    const muscle = plane(-1.5, '#9b2f2f');
+    root.add(skin, muscle);
+    root.updateMatrixWorld(true);
+    return {
+      THREE,
+      root,
+      path: [new THREE.Vector3(0, -3, 0), new THREE.Vector3(0, 3, 0)],
+      surfaces: [
+        { structureId: 'muscle', nameEn: 'Rectus abdominis', layer: 'muscles', mesh: muscle, box: [0, 0, -1.5, 8, 30, 1] },
+        { structureId: 'skin', nameEn: 'Skin', layer: 'skin', mesh: skin },
+      ],
+    };
+  };
+  // A stand-in for a worker: the same host, every message copied and delivered later, as across threads.
+  const fakeWorker = async (opts: { fail?: boolean } = {}) => {
+    const { createTissueHost } = await import('@/lib/studio/physics/tissueHost');
+    const on: Record<string, Array<(e: unknown) => void>> = { message: [], error: [] };
+    const host = createTissueHost((r) => setTimeout(() => on.message.forEach((l) => l({ data: structuredClone(r) }))));
+    let failed = false;
+    return {
+      postMessage(msg: unknown) {
+        if (opts.fail) {
+          if (!failed) setTimeout(() => on.error.forEach((l) => l({ preventDefault() {}, message: 'could not load' })));
+          failed = true;
+          return;
+        }
+        const copy = structuredClone(msg) as Parameters<typeof host.handle>[0];
+        setTimeout(() => host.handle(copy));
+      },
+      addEventListener(type: string, l: (e: unknown) => void) {
+        on[type]?.push(l);
+      },
+      terminate() {},
+    };
+  };
+  // Lets the messages sent so far go across and their answers come back.
+  const across = () => new Promise((r) => setTimeout(r, 0)).then(() => new Promise((r) => setTimeout(r, 0))).then(() => new Promise((r) => setTimeout(r, 0)));
+
+  it('gives the same tissue from a worker as on this thread, frame by frame', async () => {
+    const { createTissueField } = await import('@/lib/studio/physics/tissueField');
+    const here = await wall();
+    const there = await wall();
+    const common = { outward: new here.THREE.Vector3(0, 0, 1), unitsPerCm: 1, radiusCm: 6, depthCm: 9 };
+    const local = createTissueField({ ...common, surfaces: here.surfaces, path: here.path, parent: here.root })!;
+    const w = await fakeWorker();
+    let readyCalls = 0;
+    const remote = createTissueField({ ...common, surfaces: there.surfaces, path: there.path, parent: there.root, worker: () => w as never, onReady: () => readyCalls++ })!;
+    expect(remote).not.toBeNull();
+    // Nothing yet: the tissue is being built in the worker.
+    expect(remote.meshes).toHaveLength(0);
+    expect(remote.grab(there.path[0], 'hand')).toBeNull();
+    await across();
+    expect(readyCalls).toBe(1);
+    expect(remote.layers).toEqual(local.layers);
+    const before = { local: local.snapshot(), remote: remote.snapshot() };
+    // The same acts on both, each tick answered before the next (as a fast enough worker would).
+    const both = async (fn: (f: typeof local) => void) => {
+      fn(local);
+      fn(remote);
+      await across();
+    };
+    const ticks = async (n: number) => {
+      for (let i = 0; i < n; i++) await both((f) => f.tick(1 / 60));
+    };
+    await both((f) => f.cut(f === local ? here.path : there.path, common.outward));
+    await ticks(60);
+    await both((f) => f.retract(4));
+    await ticks(90);
+    expect(remote.held()).toBe(2);
+    const positions = (f: typeof local) => Array.from(f.meshes[0].geometry.getAttribute('position').array as Float32Array);
+    expect(positions(remote)).toEqual(positions(local));
+    expect(remote.stats()).toEqual(local.stats());
+    // A hand on the skin from the worker: held once it answers, moved, let go.
+    const id = remote.grab(new here.THREE.Vector3(1, 0, 0), 'hand');
+    expect(id).not.toBeNull();
+    await across();
+    expect(remote.held()).toBe(3);
+    remote.moveGrip(id!, new here.THREE.Vector3(1.5, 0, 0.5));
+    remote.release(id!);
+    await ticks(2);
+    expect(remote.held()).toBe(2);
+    // Undo to before the incision: both back to the same, untouched tissue.
+    await both((f) => f.restore(f === local ? before.local : before.remote));
+    expect(positions(remote)).toEqual(positions(local));
+    expect(remote.held()).toBe(0);
+    expect(remote.stats().planes).toBe(0);
+    remote.dispose();
+    local.dispose();
+    expect(there.root.children.filter((c) => c.name === 'simulated-tissue')).toHaveLength(0);
+  });
+
+  it('builds the tissue on this thread when the worker cannot load', async () => {
+    const { createTissueField } = await import('@/lib/studio/physics/tissueField');
+    const there = await wall();
+    const w = await fakeWorker({ fail: true });
+    let ready = false;
+    const field = createTissueField({ surfaces: there.surfaces, path: there.path, outward: new there.THREE.Vector3(0, 0, 1), unitsPerCm: 1, radiusCm: 6, depthCm: 9, parent: there.root, worker: () => w as never, onReady: () => (ready = true) })!;
+    // Asked of it before it was built: kept and done once it is.
+    field.cut(there.path, new there.THREE.Vector3(0, 0, 1));
+    await across();
+    expect(ready).toBe(true);
+    expect(field.layers.map((l) => l.kind)).toEqual(['skin', 'muscle']);
+    // Now on this thread: answers at once.
+    for (let i = 0; i < 60; i++) field.tick(1 / 60);
+    expect(field.cut(there.path, new there.THREE.Vector3(0, 0, 1))).toBeGreaterThanOrEqual(0);
+    expect(field.meshes[1].geometry.getAttribute('position').count).toBeGreaterThan(0); // the first cut's faces
+    field.dispose();
+  });
 });

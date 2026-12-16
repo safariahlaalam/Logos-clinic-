@@ -17,6 +17,7 @@ import { createFieldFlow } from './fieldFlow';
 import { createFieldMotion, type FieldMotionSwitch } from './fieldMotion';
 import type { ConsequenceKind } from './consequences';
 import { createTissueField, type FieldLayer, type FieldSnapshot, type TissueField } from '@/lib/studio/physics/tissueField';
+import { spawnTissueWorker } from '@/lib/studio/physics/tissueWorkerClient';
 import type { TearEvent } from '@/lib/studio/physics/xpbd';
 
 const MAX_CUTS = 48;
@@ -315,17 +316,36 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       if (e) surfaces.push({ structureId: id, nameEn: e.nameEn, layer: e.layer, mesh: mesh as THREE.Mesh, box: e.box });
     });
     const radiusCm = Math.min(4.5, (WINDOW_CM[p.route] ?? 2) + 2);
-    const f = createTissueField({ surfaces, path: points, outward, unitsPerCm: U, radiusCm, depthCm: 4, parent: group });
-    if (!f) return null;
-    // The atlas wall gives way to the simulated tissue inside the patch.
-    const n = outward.clone().negate().normalize();
-    for (let i = 0; i + 1 < points.length || i === 0; i++) {
-      const a = points[i], b = points[Math.min(i + 1, points.length - 1)];
-      windows.push({ a: a.clone(), b: b.clone(), n, r: f.radius - 0.2 * U, target: 0, bone: false, closed: false, window: true });
-      if (i + 1 >= points.length) break;
-    }
-    syncCuts();
-    return f;
+    // Kept for when the tissue is ready (in a worker, after this returns): the caller may reuse its vectors.
+    const pts = points.map((q) => q.clone());
+    const out = outward.clone();
+    const made: TissueField | null = createTissueField({
+      surfaces, path: points, outward, unitsPerCm: U, radiusCm, depthCm: 4, parent: group,
+      // Solved in a worker where one can start, so the view keeps drawing while the tissue is built and moves.
+      worker: spawnTissueWorker,
+      // The atlas wall gives way to the simulated tissue inside the patch once that tissue is there to show.
+      onReady: (f) => {
+        const n = out.clone().negate().normalize();
+        for (let i = 0; i + 1 < pts.length || i === 0; i++) {
+          const a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)];
+          windows.push({ a: a.clone(), b: b.clone(), n, r: f.radius - 0.2 * U, target: 0, bone: false, closed: false, window: true });
+          if (i + 1 >= pts.length) break;
+        }
+        syncCuts();
+        // Draw the change even if nothing else is moving.
+        let once = true;
+        anims.push(() => {
+          const m = once;
+          once = false;
+          return m;
+        });
+      },
+      // Built in the worker, no layer was large enough: the wall keeps its plain opening.
+      onEmpty: () => {
+        if (field === made) field = null;
+      },
+    });
+    return made;
   };
 
   // ---- Blood ----
