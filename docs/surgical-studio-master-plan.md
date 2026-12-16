@@ -2528,8 +2528,9 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 |---|---|---|
 | Composed procedures | Implemented (draft content) | Any composable ICD-10-PCS code becomes an interactive plan: access route, stages, instrument tray, teaching text per stage, links to the reviewed LOGOS records. |
 | Cutting and incision | Implemented | Incision window cut through the model in a shader, retraction, saw for bone, ports and see-through wall for laparoscopy, off-view vascular access. |
-| Arterial and venous injury | Educational approximation | Bleeding from the injured vessel at the injury point: arterial spurts with the heartbeat, venous flow, tissue ooze, pooling. Illustrative rates. Downstream perfusion and ischaemia are not modelled. |
-| Nerve injury | Partial | Cutting a nerve is recorded as an error. Conduction is not yet interrupted, and affected muscles and skin territories are not shown. |
+| Arterial and venous injury | Educational approximation | Bleeding from the injured vessel at the injury point: arterial spurts with the heartbeat, venous flow, tissue ooze, pooling. Illustrative rates. Every divided artery or vein is recorded; what lies beyond it (the arteries flow from the heart reaches only through it, or the veins that drain only through it) is traced over the atlas and tinted, its arteries stop pulsing, and the panel lists them with the model's limits (no collateral circulation in the atlas). Tissue perfusion and ischaemia of organs are not modelled. |
+| Nerve injury | Partial | Cutting a nerve is recorded as an error, and its branches away from the brain and spinal cord are traced, tinted grey and listed as no longer conducting (`sim/consequences.ts`). Affected muscles and skin territories are not shown: the atlas has no innervation map yet. The assistant is told which structures were divided by mistake. |
+| Physiological event system | Partial | Divided vessels and nerves are recorded in the simulation state (undo included) and their consequences follow from the shared trace. Organ-specific injury, lymphatic injury and repair recovery are not yet events. |
 | Organ-specific injury (liver, lung, bowel, kidney, heart) | Not implemented | Organs are rigid and react alike. |
 | Repair | Partial | Clip, ligate, coagulate, suture and close stop bleeding and complete stages. Nerve repair, anastomosis and functional recovery are not modelled. |
 | Undo, demonstration, sections | Implemented | Undo restores the session and the 3D scene; demonstrations perform each stage on the model; live axial, coronal and sagittal sections in the operating workstation. |
@@ -2547,12 +2548,13 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 ### 18.5 What cannot be met by implementation alone
 
 * **Structure counts.** No open, commercially usable dataset provides tens or hundreds of thousands of named 3D structures. Coverage grows by adding real licensed atlases region by region (for the brain: cytoarchitectonic and parcellation atlases), each needing a licence check and the owner's approval to download. Structures are never generated to raise a count.
+* **Candidate datasets checked on 2026-12-16, awaiting the owner's approval to download:** HuBMAP Human Reference Atlas v2.0 male "united" model (`3d-vh-m-united.glb.zip`, 85,967,961 bytes, CC BY 4.0, github.com/hubmapconsortium/ccf-releases), which includes reference organs not yet on the PC such as the blood vasculature; and the Zenodo "multiscale human cerebrovasculature" dataset (record 3707179, CC BY 4.0; `ActualBrain.zip` 525,508,133 bytes, `SimplifiedBrain.zip` 245,171,044 bytes), a brain vessel network of many segments identified by vascular subregion rather than by anatomical name. Julich-Brain cytoarchitectonic maps (about 150–250 named areas) need their licence confirmed on EBRAINS first.
 * **Microscopic anatomy and histology** need licensed image sets or validated reconstructions.
 * **Physiological consequences** (perfusion, ischaemia, organ function) are educational models whose assumptions must be stated; they are not predictions for a patient.
 
 ### 18.6 Recommended order for the expansion
 
-1. Shared foundations: the context-aware environment controller, the animation registry and the pathology registry are in place (2026-12-16); the physiological event system remains.
+1. Shared foundations: the context-aware environment controller, the animation registry, the pathology registry and the first physiological events (divided vessels and nerves and what lies beyond them) are in place (2026-12-16).
 2. Contextual animations for every region with the same controller: respiration, peristalsis and CSF alongside the existing heartbeat and flow.
 3. Reactive tissue engine: tissue-specific responses (nerve conduction interruption with affected territories, organ-specific injury), driven by the relationship graph.
 4. Pathology engine: registry, parameterised morphology from report measurements, report-to-lesion with measured versus estimated parameters, then imaging-based reconstruction.
