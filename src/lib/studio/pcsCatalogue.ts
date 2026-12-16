@@ -64,6 +64,27 @@ export function parsePcsCatalogue(raw: unknown): PcsCatalogue | null {
   };
 }
 
+let cataloguePromise: Promise<PcsCatalogue | null> | null = null;
+/** The catalogue in the browser, fetched once (a failed fetch is retried next time). */
+export function loadPcsCatalogue(): Promise<PcsCatalogue | null> {
+  cataloguePromise ??= fetch(PCS_CATALOGUE_PATH)
+    .then((r) => (r.ok ? r.json() : null))
+    .then(parsePcsCatalogue)
+    .catch(() => null)
+    .then((c) => {
+      if (!c) cataloguePromise = null;
+      return c;
+    });
+  return cataloguePromise;
+}
+
+/** The catalogue entry for a code, or null. */
+export function pcsEntry(cat: PcsCatalogue, code: string): PcsEntry | null {
+  const i = cat.codes.indexOf(code);
+  if (i < 0) return null;
+  return { code, title: cat.titles[i], bodyPart: cat.parts[i] >= 0 ? cat.bodyParts[cat.parts[i]] : null };
+}
+
 const CODE_QUERY = /^[0-9A-HJ-NP-Z]{1,7}$/i;
 
 /**

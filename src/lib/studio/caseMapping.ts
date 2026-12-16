@@ -137,6 +137,29 @@ const NEAR_CM = 0.8;
 /** Share of a structure that must lie within the focus and its margin to count as next to it. */
 const NEAR_SHARE = 0.3;
 
+export type NearbyStructures = CaseMap['nearby'];
+
+/** Arteries, veins, nerves and organs that lie mostly within the focus structures' boxes. */
+export function nearbyStructures(focus: StructureIndexEntry[], entries: StructureIndexEntry[], limit = 6): NearbyStructures {
+  const nearby: NearbyStructures = { arteries: [], veins: [], nerves: [], organs: [] };
+  const focusBoxes = focus.flatMap((e) => (e.box ? [e.box] : []));
+  if (!focusBoxes.length) return nearby;
+  const named = new Set(focus.map((e) => e.id));
+  const scored = entries
+    .filter((e) => e.box && !named.has(e.id) && e.layer !== 'white_matter')
+    .map((e) => ({ e, share: Math.max(...focusBoxes.map((b) => shareInside(b, e.box!, NEAR_CM))) }))
+    .filter((x) => x.share >= NEAR_SHARE)
+    // Most of it at the focus first; among equals, the larger structure (main trunks before twigs).
+    .sort((a, b) => b.share - a.share || volume(b.e) - volume(a.e));
+  for (const { e } of scored) {
+    const v = vesselKind(e.nameEn, e.system);
+    const n = nerveKind(e.nameEn, e.system);
+    const bucket = v === 'artery' ? nearby.arteries : v === 'vein' ? nearby.veins : n ? nearby.nerves : e.layer === 'organs' ? nearby.organs : null;
+    if (bucket && bucket.length < limit) bucket.push(e);
+  }
+  return nearby;
+}
+
 export function mapCaseToAtlas(c: StudioCase, entries: StructureIndexEntry[]): CaseMap {
   const organContext = c.organs.map((o) => o.text).join(' ');
   const targets: CaseTarget[] = [
@@ -152,24 +175,10 @@ export function mapCaseToAtlas(c: StudioCase, entries: StructureIndexEntry[]): C
   const locations = matched.filter((t) => t.kind === 'location');
   const focus = (locations.length ? locations : matched.filter((t) => t.kind === 'organ')).flatMap((t) => t.entries);
 
-  const nearby: CaseMap['nearby'] = { arteries: [], veins: [], nerves: [], organs: [] };
-  const focusBoxes = focus.flatMap((e) => (e.box ? [e.box] : []));
-  if (focusBoxes.length) {
-    const named = new Set(matched.flatMap((t) => t.entries.map((e) => e.id)));
-    const scored = entries
-      .filter((e) => e.box && !named.has(e.id) && e.layer !== 'white_matter')
-      .map((e) => ({ e, share: Math.max(...focusBoxes.map((b) => shareInside(b, e.box!, NEAR_CM))) }))
-      .filter((x) => x.share >= NEAR_SHARE)
-      // Most of it at the focus first; among equals, the larger structure (main trunks before twigs).
-      .sort((a, b) => b.share - a.share || volume(b.e) - volume(a.e));
-    for (const { e } of scored) {
-      const v = vesselKind(e.nameEn, e.system);
-      const n = nerveKind(e.nameEn, e.system);
-      const bucket = v === 'artery' ? nearby.arteries : v === 'vein' ? nearby.veins : n ? nearby.nerves : e.layer === 'organs' ? nearby.organs : null;
-      if (bucket && bucket.length < 6) bucket.push(e);
-    }
-  }
-  return { matched, unmatched, focus, nearby };
+  // Structures the report names are not listed again as nearby.
+  const named = new Set(matched.flatMap((t) => t.entries.map((e) => e.id)));
+  const near = nearbyStructures(focus, entries.filter((e) => !named.has(e.id) || focus.some((f) => f.id === e.id)));
+  return { matched, unmatched, focus, nearby: near };
 }
 
 const volume = (e: StructureIndexEntry) => (e.box ? e.box[3] * e.box[4] * e.box[5] : 0);

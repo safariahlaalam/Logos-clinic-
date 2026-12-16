@@ -1,0 +1,680 @@
+// The simulator's 3D side on the loaded atlas: incisions open a window through the body
+// wall (and bone, after the saw) by discarding fragments inside each cut, cut vessels throw
+// blood particles (arterial spurts follow the heartbeat, venous blood wells out), blood
+// collects in pools that suction clears, clips and ports stay where they were placed, and
+// the instrument in hand follows the pointer. dispose() removes everything it added and
+// restores every material and mesh.
+
+import * as THREE from 'three';
+import type { StructureIndexEntry } from '@/lib/anatomy/structureIndex';
+import { nerveKind, vesselKind } from '@/lib/anatomy/signalCore';
+import { bleedFlow, type Bleed, type HitKind, type HitRole, type SimHit } from './session';
+import { buildClip, buildInstrument, buildPort, disposeObject } from './instrumentModels';
+
+const MAX_CUTS = 48;
+const WALL_LAYERS = new Set(['skin', 'superficial_fascia', 'deep_fascia', 'muscles']);
+/** Bone the saw or drill opens for each access route. */
+const BONE_FOR: Record<string, RegExp> = {
+  sternotomy: /sternum/i,
+  craniotomy: /^(Frontal|Parietal|Temporal|Occipital) bone$/i,
+  thoracotomy: /costal cartilage|^(\w+) rib$/i,
+};
+
+interface CutUniforms {
+  uCutA: { value: THREE.Vector3[] };
+  uCutB: { value: THREE.Vector3[] };
+  uCutN: { value: THREE.Vector3[] };
+  /** x: radius, y: 1 if it also opens bone, z: closed (scar only). */
+  uCutR: { value: THREE.Vector3[] };
+  uCutCount: { value: number };
+  uCutDepth: { value: number };
+  uCutRim: { value: number };
+}
+
+const CUT_HEAD = `
+uniform vec3 uCutA[${MAX_CUTS}];
+uniform vec3 uCutB[${MAX_CUTS}];
+uniform vec3 uCutN[${MAX_CUTS}];
+uniform vec3 uCutR[${MAX_CUTS}];
+uniform int uCutCount;
+uniform float uCutDepth, uCutRim, uCutBone;
+varying vec3 vSimPos;
+float simCut(vec3 p, out float rim) {
+  float best = 1e5;
+  rim = 1e5;
+  for (int i = 0; i < ${MAX_CUTS}; i++) {
+    if (i >= uCutCount) break;
+    vec3 r = uCutR[i];
+    if (uCutBone > 0.5 && r.y < 0.5) continue;
+    vec3 a = uCutA[i], b = uCutB[i], n = uCutN[i];
+    vec3 ab = b - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    vec3 d = p - (a + ab * t);
+    float depth = dot(d, n);
+    if (depth < -max(r.x * 1.5, uCutRim * 4.0) || depth > uCutDepth) continue;
+    float lat = length(d - n * depth);
+    float open = r.z > 0.5 ? -1.0 : r.x;
+    best = min(best, lat - open);
+    rim = min(rim, lat - max(open, 0.0));
+  }
+  return best;
+}
+`;
+
+const zeroCuts = () => Array.from({ length: MAX_CUTS }, () => new THREE.Vector3());
+const SHARED_CUT: CutUniforms = {
+  uCutA: { value: zeroCuts() },
+  uCutB: { value: zeroCuts() },
+  uCutN: { value: zeroCuts() },
+  uCutR: { value: zeroCuts() },
+  uCutCount: { value: 0 },
+  uCutDepth: { value: 1 },
+  uCutRim: { value: 0.01 },
+};
+const BONE_ON = { uCutBone: { value: 1 } };
+const BONE_OFF = { uCutBone: { value: 0 } };
+
+function attachCut(material: THREE.Material, shared: CutUniforms, bone: boolean): () => void {
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey;
+  const own = bone ? BONE_ON : BONE_OFF;
+  material.onBeforeCompile = (shader, renderer) => {
+    prevCompile.call(material, shader, renderer);
+    Object.assign(shader.uniforms, shared, own);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSimPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSimPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${CUT_HEAD}`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat simRim;\nif (simCut(vSimPos, simRim) < 0.0) discard;')
+      .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\nif (simRim < uCutRim) diffuseColor.rgb = mix(vec3(0.42, 0.02, 0.03), diffuseColor.rgb, smoothstep(0.0, uCutRim, simRim));'
+      );
+  };
+  material.customProgramCacheKey = () => `${prevKey.call(material)}-simcut${bone ? 'b' : ''}`;
+  material.needsUpdate = true;
+  return () => {
+    material.onBeforeCompile = prevCompile;
+    material.customProgramCacheKey = prevKey;
+    material.needsUpdate = true;
+  };
+}
+
+interface Cut {
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  n: THREE.Vector3;
+  r: number;
+  target: number;
+  bone: boolean;
+  closed: boolean;
+}
+
+interface Emitter {
+  bleed: Bleed;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** Direction droplets leave in: arteries jet off at an angle, so the arc shows from above. */
+  jet: THREE.Vector3;
+  pool: THREE.Mesh;
+  /** Pool volume, ml (illustrative). */
+  volume: number;
+  carry: number;
+}
+
+export interface SimSceneParams {
+  structureMeshes: Map<string, THREE.Mesh[]>;
+  entryOf: (structureId: string) => StructureIndexEntry | undefined;
+  /** Scene root (identity transform). */
+  root: THREE.Object3D;
+  /** Model units per centimetre. */
+  unitsPerCm: number;
+  route: string;
+  roles: Map<string, HitRole>;
+  /** Raycast towards the table (the patient is supine) from a point onto visible surfaces (for where blood lands). */
+  castDown: (from: THREE.Vector3) => { point: THREE.Vector3; normal: THREE.Vector3 } | null;
+}
+
+export interface SimScene {
+  hitFor(structureId: string, mesh: THREE.Object3D): SimHit;
+  /** Whether a point on a mesh lies inside an opening (the fragment there is not drawn). */
+  isOpen(point: THREE.Vector3, mesh: THREE.Object3D): boolean;
+  insideOpening(point: THREE.Vector3): boolean;
+  /** Hits (nearest first) an instrument can reach: not inside an opening, and when working
+   *  behind the wall, nothing in the near body wall (its nerves, vessels and ribs included). */
+  reachable<T extends { point: THREE.Vector3; object: THREE.Object3D; distance: number }>(hits: T[]): T[];
+  /** Work behind the wall (through ports with a scope): the wall can no longer be touched. */
+  seeThroughWall(): void;
+  incise(points: THREE.Vector3[], normal: THREE.Vector3, bone: boolean): void;
+  port(point: THREE.Vector3, normal: THREE.Vector3): void;
+  retract(): void;
+  close(): void;
+  addBleed(bleed: Bleed, point: THREE.Vector3, normal: THREE.Vector3): void;
+  stopBleed(id: number): void;
+  /** The open bleed a tap at a point acts on; vessel tools (clip, suture) go for a bleeding vessel over tissue ooze beside it. */
+  nearestBleed(point: THREE.Vector3, withinCm: number, preferVessel?: boolean): number | null;
+  suction(point: THREE.Vector3): void;
+  clipAt(point: THREE.Vector3, normal: THREE.Vector3): void;
+  markDevice(point: THREE.Vector3, normal: THREE.Vector3, color: string): void;
+  glow(structureId: string, color: string): void;
+  removeStructures(ids: string[]): void;
+  setTool(tool: string | null): void;
+  moveTool(point: THREE.Vector3 | null, normal: THREE.Vector3 | null, camera: THREE.Camera): void;
+  /** Advances particles, pools and animations; true while anything moves. */
+  tick(dtSec: number, pulse: number, arrested: boolean): boolean;
+  /** A restore point for undo. */
+  checkpoint(): SceneCheckpoint;
+  /** Back to a restore point; bleeds are the restored session's (new objects with the same ids). */
+  rollback(cp: SceneCheckpoint, bleeds: Bleed[]): void;
+  /** Whether the wall is worked through (ports in, or a vessel or natural-opening route). */
+  throughWall(): boolean;
+  /** Where a bleed comes from. */
+  bleedAt(id: number): { point: THREE.Vector3; normal: THREE.Vector3 } | null;
+  dispose(): void;
+}
+
+/** Opaque to callers: what the scene had at one moment. */
+export interface SceneCheckpoint {
+  cuts: Cut[];
+  placed: boolean[];
+  emitters: number[];
+  removed: number;
+  through: boolean;
+}
+
+const ARTERIAL = new THREE.Color('#b0000d');
+const VENOUS = new THREE.Color('#4d0610');
+
+function dropletTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(26, 24, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.25, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.85, 'rgba(200,200,200,0.9)');
+  g.addColorStop(1, 'rgba(160,160,160,0)');
+  x.fillStyle = g;
+  x.beginPath();
+  x.arc(32, 32, 30, 0, Math.PI * 2);
+  x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function buildSimScene(p: SimSceneParams): SimScene {
+  const U = p.unitsPerCm;
+  const group = new THREE.Group();
+  group.name = 'surgical-simulation';
+  p.root.add(group);
+
+  // ---- Incision shader on the body wall (and the route's bone) ----
+  // three.js keeps a compiled program per material and cache key, bound to the
+  // uniform objects of its first compile, so every scene reuses the same objects.
+  const uniforms = SHARED_CUT;
+  uniforms.uCutCount.value = 0;
+  uniforms.uCutDepth.value = 9 * U;
+  uniforms.uCutRim.value = 0.35 * U;
+  const boneRe = BONE_FOR[p.route];
+  // Routes through the vessels or a natural opening work behind a see-through wall.
+  let through = ['endovascular', 'needle', 'oral', 'anal', 'urethral', 'vaginal', 'nasal', 'ear'].includes(p.route);
+  const undo: Array<() => void> = [];
+  const cutMeshes = new Map<THREE.Object3D, boolean>();
+  p.structureMeshes.forEach((meshes, id) => {
+    const e = p.entryOf(id);
+    const layer = e?.layer ?? '';
+    const wall = WALL_LAYERS.has(layer);
+    const bone = !wall && Boolean(boneRe && e && layer === 'skeleton' && boneRe.test(e.nameEn));
+    if (!wall && !bone) return;
+    for (const mesh of meshes) {
+      cutMeshes.set(mesh, bone);
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) undo.push(attachCut(m, uniforms, bone));
+    }
+  });
+  const cuts: Cut[] = [];
+  const syncCuts = () => {
+    const n = Math.min(cuts.length, MAX_CUTS);
+    uniforms.uCutCount.value = n;
+    for (let i = 0; i < n; i++) {
+      const c = cuts[cuts.length - n + i];
+      uniforms.uCutA.value[i].copy(c.a);
+      uniforms.uCutB.value[i].copy(c.b);
+      uniforms.uCutN.value[i].copy(c.n);
+      uniforms.uCutR.value[i].set(c.r, c.bone ? 1 : 0, c.closed ? 1 : 0);
+    }
+  };
+  const tmp = new THREE.Vector3();
+  const tmp2 = new THREE.Vector3();
+  const lateral = (pt: THREE.Vector3, c: Cut) => {
+    const ab = tmp.copy(c.b).sub(c.a);
+    const t = Math.min(1, Math.max(0, tmp2.copy(pt).sub(c.a).dot(ab) / Math.max(ab.lengthSq(), 1e-9)));
+    const d = tmp2.copy(pt).sub(c.a).sub(ab.multiplyScalar(t));
+    const depth = d.dot(c.n);
+    if (depth < -Math.max(c.r * 1.5, uniforms.uCutRim.value * 4) || depth > uniforms.uCutDepth.value) return Infinity;
+    return d.addScaledVector(c.n, -depth).length();
+  };
+  const openAt = (pt: THREE.Vector3, bone: boolean) => cuts.some((c) => !c.closed && (!bone || c.bone) && lateral(pt, c) < c.r);
+
+  // Retractors open a route-sized window; ports stay small.
+  const WINDOW_CM: Record<string, number> = { laparotomy: 5, sternotomy: 3.5, thoracotomy: 3.5, craniotomy: 3, open_incision: 2 };
+
+  // ---- Blood ----
+  const CAP = 6000;
+  const pos = new Float32Array(CAP * 3);
+  const col = new Float32Array(CAP * 3);
+  const vel = new Float32Array(CAP * 3);
+  const life = new Float32Array(CAP);
+  const floor = new Float32Array(CAP);
+  const owner = new Int32Array(CAP).fill(-1);
+  let alive = 0;
+  let cursor = 0;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geom.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  geom.setDrawRange(0, CAP);
+  const tex = dropletTexture();
+  const dropMat = new THREE.PointsMaterial({ size: 0.75 * U, map: tex, vertexColors: true, transparent: true, alphaTest: 0.35, depthWrite: true, sizeAttenuation: true });
+  const drops = new THREE.Points(geom, dropMat);
+  drops.frustumCulled = false;
+  drops.renderOrder = 3;
+  group.add(drops);
+  for (let i = 0; i < CAP; i++) pos[i * 3 + 1] = -1e6;
+
+  const emitters: Emitter[] = [];
+  const poolMat = new THREE.MeshPhysicalMaterial({ color: '#5c0410', roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, polygonOffset: true, polygonOffsetFactor: -4, transparent: true, opacity: 0.96 });
+  const poolGeom = new THREE.CircleGeometry(1, 40);
+  const g = 981 * U;
+  const MAX_TRAVEL2 = (25 * U) ** 2;
+
+  const spawn = (e: Emitter, ei: number, n: number, speed: number) => {
+    const basis = new THREE.Vector3(0, 1, 0);
+    if (Math.abs(e.jet.y) > 0.9) basis.set(1, 0, 0);
+    const t1 = basis.clone().cross(e.jet).normalize();
+    const t2 = e.jet.clone().cross(t1);
+    const c = e.bleed.kind === 'artery' ? ARTERIAL : VENOUS;
+    for (let k = 0; k < n; k++) {
+      const i = cursor;
+      cursor = (cursor + 1) % CAP;
+      if (owner[i] < 0) alive++;
+      owner[i] = ei;
+      const spread = e.bleed.kind === 'artery' ? 0.07 : 0.6;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * spread;
+      const dir = tmp.copy(e.jet).addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).normalize();
+      const v = speed * (0.75 + Math.random() * 0.5);
+      pos[i * 3] = e.point.x + (Math.random() - 0.5) * 0.15 * U;
+      pos[i * 3 + 1] = e.point.y + (Math.random() - 0.5) * 0.15 * U;
+      pos[i * 3 + 2] = e.point.z + (Math.random() - 0.5) * 0.15 * U;
+      vel[i * 3] = dir.x * v;
+      vel[i * 3 + 1] = dir.y * v;
+      vel[i * 3 + 2] = dir.z * v;
+      life[i] = e.bleed.kind === 'artery' ? 1.6 : 2.4;
+      floor[i] = e.pool.position.z - 0.05 * U;
+      const shade = 0.82 + Math.random() * 0.3;
+      col[i * 3] = c.r * shade;
+      col[i * 3 + 1] = c.g * shade;
+      col[i * 3 + 2] = c.b * shade;
+    }
+  };
+
+  // ---- Placed objects and animations ----
+  const placed: THREE.Object3D[] = [];
+  const anims: Array<(dt: number) => boolean> = [];
+  const place = (o: THREE.Object3D, point: THREE.Vector3, normal: THREE.Vector3, lift = 0) => {
+    o.position.copy(point).addScaledVector(normal, lift);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal.clone().normalize());
+    o.scale.setScalar(U);
+    group.add(o);
+    placed.push(o);
+  };
+
+  const restoreMeshes: Array<() => void> = [];
+  const glowing = new Map<string, { mats: THREE.MeshStandardMaterial[]; saved: Array<[THREE.Color, number]>; t: number; color: THREE.Color }>();
+
+  // ---- Instrument in hand ----
+  let toolObj: THREE.Group | null = null;
+  const setTool = (tool: string | null) => {
+    if (toolObj) {
+      group.remove(toolObj);
+      disposeObject(toolObj);
+      toolObj = null;
+    }
+    if (!tool || tool === 'camera') return;
+    toolObj = buildInstrument(tool);
+    toolObj.scale.setScalar(U);
+    toolObj.visible = false;
+    toolObj.traverse((o) => (o.renderOrder = 4));
+    group.add(toolObj);
+  };
+
+  const scene: SimScene = {
+    hitFor(structureId, mesh) {
+      const e = p.entryOf(structureId);
+      const name = e?.nameEn ?? String(mesh.userData.nameEn ?? structureId);
+      const layer = e?.layer ?? String(mesh.userData.layer ?? '');
+      const v = e ? vesselKind(e.nameEn, e.system) : null;
+      const n = e ? nerveKind(e.nameEn, e.system) : null;
+      const kind: HitKind = v ?? (n ? 'nerve' : WALL_LAYERS.has(layer) ? 'wall' : layer === 'skeleton' ? 'bone' : layer === 'organs' ? 'organ' : 'other');
+      const box = e?.box;
+      const calibre = box ? Math.min(box[3], box[4], box[5]) : undefined;
+      return { structureId, name, kind, role: p.roles.get(structureId) ?? 'other', calibre, onIncision: false };
+    },
+    isOpen(point, mesh) {
+      const bone = cutMeshes.get(mesh);
+      if (bone === false && through) return true;
+      return bone !== undefined && openAt(point, bone);
+    },
+    reachable(hits) {
+      let wallEnd = -Infinity;
+      if (through) {
+        const first = hits.find((h) => cutMeshes.get(h.object) === false);
+        if (first) {
+          const limit = first.distance + 5 * U;
+          for (const h of hits) if (cutMeshes.get(h.object) === false && h.distance <= limit) wallEnd = h.distance;
+        }
+      }
+      return hits.filter((h) => h.distance > wallEnd && !this.isOpen(h.point, h.object));
+    },
+    seeThroughWall() {
+      through = true;
+    },
+    insideOpening(point) {
+      return cuts.some((c) => !c.closed && lateral(point, c) < Math.max(c.r, 0.6 * U) + uniforms.uCutRim.value);
+    },
+    incise(points, normal, bone) {
+      const n = normal.clone().negate().normalize();
+      let last = points[0];
+      const pts = [last];
+      for (const q of points) if (q.distanceTo(last) >= 0.8 * U) pts.push((last = q));
+      if (pts.length === 1 && points.length > 1) pts.push(points[points.length - 1]);
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const c: Cut = { a: pts[i].clone(), b: pts[i + 1].clone(), n, r: 0, target: (bone ? 0.4 : 0.3) * U, bone, closed: false };
+        cuts.push(c);
+      }
+      if (cuts.length > MAX_CUTS) cuts.splice(0, cuts.length - MAX_CUTS);
+      anims.push((dt) => {
+        let moving = false;
+        for (const c of cuts) {
+          if (c.r < c.target) {
+            c.r = Math.min(c.target, c.r + dt * 2 * U);
+            moving = true;
+          }
+        }
+        syncCuts();
+        return moving;
+      });
+    },
+    port(point, normal) {
+      cuts.push({ a: point.clone(), b: point.clone(), n: normal.clone().negate().normalize(), r: 0.5 * U, target: 0.5 * U, bone: false, closed: false });
+      if (cuts.length > MAX_CUTS) cuts.shift();
+      syncCuts();
+      place(buildPort(), point, normal.clone().normalize(), 0);
+    },
+    retract() {
+      const w = (WINDOW_CM[p.route] ?? 2) * U;
+      for (const c of cuts) if (!c.closed && c.a.distanceTo(c.b) > 0) c.target = Math.max(c.target, c.bone ? w * 0.8 : w);
+      anims.push((dt) => {
+        let moving = false;
+        for (const c of cuts) {
+          if (c.r < c.target) {
+            c.r = Math.min(c.target, c.r + dt * 6 * U);
+            moving = true;
+          }
+        }
+        syncCuts();
+        return moving;
+      });
+    },
+    close() {
+      anims.push((dt) => {
+        let moving = false;
+        for (const c of cuts) {
+          if (c.closed) continue;
+          c.r = Math.max(0, c.r - dt * 8 * U);
+          if (c.r === 0) c.closed = true;
+          else moving = true;
+        }
+        syncCuts();
+        return moving;
+      });
+      // Ports come out when the wounds close.
+      for (const o of placed) if (o.userData.port) o.visible = false;
+    },
+    addBleed(bleed, point, normal) {
+      const nrm = normal.clone().normalize();
+      const pool = new THREE.Mesh(poolGeom, poolMat);
+      const land = p.castDown(point.clone().addScaledVector(nrm, 0.3 * U));
+      const at = land ?? { point: point.clone(), normal: nrm };
+      pool.position.copy(at.point).addScaledVector(at.normal, 0.04 * U);
+      pool.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), at.normal.clone().normalize());
+      pool.scale.setScalar(0.001);
+      pool.renderOrder = 2;
+      group.add(pool);
+      const side = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).projectOnPlane(nrm).normalize();
+      // An arterial jet rises out of the wound against gravity (towards the surgeon of a supine patient).
+      const jet = bleed.kind === 'artery' ? new THREE.Vector3(0, 0, 0.8).addScaledVector(nrm, 0.35).addScaledVector(side, 0.45).normalize() : nrm.clone();
+      emitters.push({ bleed, point: point.clone().addScaledVector(nrm, 0.05 * U), normal: nrm, jet, pool, volume: 0, carry: 0 });
+    },
+    stopBleed() {
+      // Emitters read bleed.stopped; nothing to do until the pool is suctioned.
+    },
+    nearestBleed(point, withinCm, preferVessel = false) {
+      let best: number | null = null;
+      let bestD = withinCm * U;
+      for (const e of emitters) {
+        if (e.bleed.stopped) continue;
+        const raw = Math.min(e.point.distanceTo(point), e.pool.position.distanceTo(point));
+        const d = preferVessel && e.bleed.kind === 'organ' ? raw * 3 : raw;
+        if (d < bestD) {
+          bestD = d;
+          best = e.bleed.id;
+        }
+      }
+      return best;
+    },
+    suction(point) {
+      for (const e of emitters) if (e.pool.position.distanceTo(point) < 4 * U) e.volume *= 0.35;
+      for (let i = 0; i < CAP; i++) {
+        if (owner[i] < 0) continue;
+        tmp.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+        if (tmp.distanceTo(point) < 4 * U) life[i] = 0;
+      }
+    },
+    clipAt(point, normal) {
+      place(buildClip(), point, normal.clone().normalize(), 0.2 * U);
+    },
+    markDevice(point, normal, color) {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 24), new THREE.MeshStandardMaterial({ color, metalness: 0.6, roughness: 0.3, emissive: color, emissiveIntensity: 0.25 }));
+      place(m, point, normal.clone().normalize(), 0.1 * U);
+    },
+    glow(structureId, color) {
+      const meshes = p.structureMeshes.get(structureId) ?? [];
+      const mats = meshes.flatMap((m) => (Array.isArray(m.material) ? m.material : [m.material])) as THREE.MeshStandardMaterial[];
+      const withEmissive = mats.filter((m) => m.emissive);
+      if (!withEmissive.length) return;
+      const prev = glowing.get(structureId);
+      const saved = prev?.saved ?? withEmissive.map((m) => [m.emissive.clone(), m.emissiveIntensity] as [THREE.Color, number]);
+      glowing.set(structureId, { mats: withEmissive, saved, t: 1.2, color: new THREE.Color(color) });
+    },
+    removeStructures(ids) {
+      const lift = new THREE.Vector3(0, 8 * U, 0);
+      for (const id of ids) {
+        for (const mesh of p.structureMeshes.get(id) ?? []) {
+          const start = mesh.position.clone();
+          const visible = mesh.visible;
+          const local = mesh.parent ? mesh.parent.worldToLocal(mesh.getWorldPosition(new THREE.Vector3()).add(lift)).sub(mesh.parent.worldToLocal(mesh.getWorldPosition(new THREE.Vector3()))) : lift.clone();
+          restoreMeshes.push(() => {
+            mesh.position.copy(start);
+            mesh.visible = visible;
+          });
+          let t = 0;
+          anims.push((dt) => {
+            t = Math.min(1, t + dt / 1.4);
+            mesh.position.copy(start).addScaledVector(local, t * t);
+            if (t >= 1) mesh.visible = false;
+            return t < 1;
+          });
+        }
+      }
+    },
+    setTool,
+    moveTool(point, normal, camera) {
+      if (!toolObj) return;
+      if (!point || !normal) {
+        toolObj.visible = false;
+        return;
+      }
+      toolObj.visible = true;
+      // Held from the viewer's side, tilted along the surface normal.
+      const toCam = camera.position.clone().sub(point).normalize();
+      const axis = normal.clone().normalize().multiplyScalar(0.55).add(toCam.multiplyScalar(0.45)).normalize();
+      toolObj.position.copy(point).addScaledVector(normal, 0.05 * U);
+      toolObj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+    },
+    tick(dt, pulse, arrested) {
+      dt = Math.min(dt, 0.05);
+      let moving = false;
+      // Emit
+      emitters.forEach((e, ei) => {
+        const flow = bleedFlow(e.bleed, pulse, arrested);
+        if (flow <= 0) return;
+        moving = true;
+        e.volume += flow * dt;
+        const perMl = e.bleed.kind === 'artery' ? 110 : e.bleed.kind === 'vein' ? 45 : 14;
+        e.carry += flow * dt * perMl;
+        const n = Math.floor(e.carry);
+        e.carry -= n;
+        if (!n) return;
+        const speed =
+          e.bleed.kind === 'artery'
+            ? (arrested ? 6 : 30 + 120 * pulse) * U * Math.min(1.6, Math.max(0.7, Math.sqrt(e.bleed.rate / 4)))
+            : e.bleed.kind === 'vein'
+              ? 6 * U
+              : 3 * U;
+        spawn(e, ei, Math.min(n, 240), speed);
+      });
+      // Move
+      if (alive) {
+        moving = true;
+        for (let i = 0; i < CAP; i++) {
+          if (owner[i] < 0) continue;
+          life[i] -= dt;
+          vel[i * 3 + 2] -= g * dt; // supine patient: the back (-Z) is down
+          pos[i * 3] += vel[i * 3] * dt;
+          pos[i * 3 + 1] += vel[i * 3 + 1] * dt;
+          pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+          const src = emitters[owner[i]]?.point;
+          const far = src ? (pos[i * 3] - src.x) ** 2 + (pos[i * 3 + 1] - src.y) ** 2 + (pos[i * 3 + 2] - src.z) ** 2 > MAX_TRAVEL2 : false;
+          if (life[i] <= 0 || far || (vel[i * 3 + 2] < 0 && pos[i * 3 + 2] < floor[i])) {
+            owner[i] = -1;
+            alive--;
+            pos[i * 3 + 1] = -1e6;
+          }
+        }
+        (geom.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        (geom.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+      }
+      // Pools grow with what has bled (area follows volume) and shrink under suction.
+      for (const e of emitters) {
+        const r = Math.min(7, 0.5 * Math.sqrt(e.volume)) * U;
+        const cur = e.pool.scale.x;
+        const next = cur + (Math.max(r, 0.001) - cur) * Math.min(1, dt * 3);
+        if (Math.abs(next - cur) > 1e-4 * U) {
+          e.pool.scale.setScalar(next);
+          moving = true;
+        }
+      }
+      // Animations
+      for (let i = anims.length - 1; i >= 0; i--) {
+        if (anims[i](dt)) moving = true;
+        else anims.splice(i, 1);
+      }
+      glowing.forEach((gw, id) => {
+        gw.t -= dt;
+        const k = Math.max(0, gw.t / 1.2);
+        gw.mats.forEach((m, i) => {
+          m.emissive.copy(gw.saved[i][0]).lerp(gw.color, k);
+          m.emissiveIntensity = gw.saved[i][1] + k * 1.4;
+        });
+        if (gw.t <= 0) glowing.delete(id);
+        else moving = true;
+      });
+      return moving;
+    },
+    checkpoint() {
+      return {
+        cuts: cuts.map((c) => ({ ...c, a: c.a.clone(), b: c.b.clone(), n: c.n.clone(), r: c.closed ? 0 : c.target })),
+        placed: placed.map((o) => o.visible),
+        emitters: emitters.map((e) => e.volume),
+        removed: restoreMeshes.length,
+        through,
+      };
+    },
+    rollback(cp, bleeds) {
+      anims.length = 0;
+      cuts.length = 0;
+      for (const c of cp.cuts) cuts.push({ ...c, a: c.a.clone(), b: c.b.clone(), n: c.n.clone() });
+      syncCuts();
+      for (const o of placed.splice(cp.placed.length)) {
+        group.remove(o);
+        disposeObject(o);
+      }
+      placed.forEach((o, i) => (o.visible = cp.placed[i]));
+      const keep = cp.emitters.length;
+      for (const e of emitters.splice(keep)) group.remove(e.pool);
+      for (let i = 0; i < CAP; i++) {
+        if (owner[i] >= keep) {
+          owner[i] = -1;
+          alive--;
+          pos[i * 3 + 1] = -1e6;
+        }
+      }
+      (geom.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      emitters.forEach((e, i) => {
+        e.volume = cp.emitters[i];
+        e.bleed = bleeds.find((b) => b.id === e.bleed.id) ?? e.bleed;
+      });
+      for (const f of restoreMeshes.splice(cp.removed).reverse()) f();
+      glowing.forEach((gw) => gw.mats.forEach((m, i) => {
+        m.emissive.copy(gw.saved[i][0]);
+        m.emissiveIntensity = gw.saved[i][1];
+      }));
+      glowing.clear();
+      through = cp.through;
+    },
+    throughWall() {
+      return through;
+    },
+    bleedAt(id) {
+      const e = emitters.find((x) => x.bleed.id === id);
+      return e ? { point: e.point.clone(), normal: e.normal.clone() } : null;
+    },
+    dispose() {
+      undo.forEach((f) => f());
+      restoreMeshes.forEach((f) => f());
+      glowing.forEach((gw) => gw.mats.forEach((m, i) => {
+        m.emissive.copy(gw.saved[i][0]);
+        m.emissiveIntensity = gw.saved[i][1];
+      }));
+      setTool(null);
+      for (const o of placed) disposeObject(o);
+      for (const e of emitters) group.remove(e.pool);
+      poolGeom.dispose();
+      poolMat.dispose();
+      geom.dispose();
+      dropMat.dispose();
+      tex.dispose();
+      p.root.remove(group);
+    },
+  };
+  // Ports are marked so closing can take them out.
+  const portFn = scene.port;
+  scene.port = (point, normal) => {
+    portFn(point, normal);
+    placed[placed.length - 1].userData.port = true;
+  };
+  return scene;
+}

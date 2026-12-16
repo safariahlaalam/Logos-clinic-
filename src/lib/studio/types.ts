@@ -82,7 +82,7 @@ export interface ProcedureRecord {
   references: ScientificReference[];
 }
 
-export type InstrumentCategory = 'general' | 'laparoscopic' | 'orthopaedic' | 'dental' | 'ophthalmic' | 'implant';
+export type InstrumentCategory = 'general' | 'laparoscopic' | 'orthopaedic' | 'dental' | 'ophthalmic' | 'implant' | 'vascular' | 'endoscopic' | 'cardiothoracic' | 'neurosurgical';
 
 export interface InstrumentRecord {
   id: string;
