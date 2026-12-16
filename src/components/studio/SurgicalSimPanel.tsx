@@ -26,7 +26,7 @@ const ACTION_ICON: Partial<Record<ToolAction, LucideIcon>> = {
 };
 import { CONSEQUENCE_TEXT, type Consequence } from '@/lib/studio/sim/consequences';
 import type { TissueStatus } from '@/lib/studio/sim/simScene';
-import { TISSUE_MATERIALS } from '@/lib/studio/physics/materials';
+import { ORGAN_BODIES, TISSUE_MATERIALS } from '@/lib/studio/physics/materials';
 import type { SimStep } from '@/lib/studio/sim/compose';
 import type { Bilingual } from '@/lib/studio/types';
 
@@ -541,6 +541,19 @@ export default function SurgicalSimPanel(props: Props) {
             {view.tissue.sutures > 0 && <> · {T('غرز', 'Stitches')}: {view.tissue.sutures}</>}
           </p>
           {view.tissue.maxStrain > 0.15 && <p className="text-amber-200">{T('النسيج مشدود بقوة', 'Tissue under heavy tension')}</p>}
+          {view.tissue.organs.length > 0 && (
+            <p className="text-studio-mute" data-testid="sim-organs">
+              {T('أعضاء ليّنة', 'Soft organs')}: {view.tissue.organs.map((o) => T(ORGAN_BODIES[o.key].nameAr, ORGAN_BODIES[o.key].nameEn)).join(' · ')}
+              <span className="block text-[10px]">
+                {T('مثبّتة حيث تلامس الحجاب الحاجز والوريد الأجوف في الأطلس؛ الأربطة نفسها غير ممثَّلة.', 'Held where they touch the diaphragm and vena cava in the atlas; the ligaments themselves are not modelled.')}
+              </span>
+            </p>
+          )}
+          {view.tissue.organs.filter((o) => o.tension >= 0.8).map((o) => (
+            <p key={o.key} className="text-amber-200">
+              {T(`${ORGAN_BODIES[o.key].nameAr} مشدود إلى حدّ ارتباطاته`, `${ORGAN_BODIES[o.key].nameEn} drawn to the limit of its attachments`)}
+            </p>
+          ))}
           {view.tissue.held > 0 && (
             <button type="button" className="mt-1 rounded border border-studio-line px-2 py-0.5 text-studio-ink hover:bg-studio-bg" onClick={props.onReleaseHeld} data-testid="sim-release-held">
               {T('أفلت النسيج الممسوك', 'Let go of held tissue')}

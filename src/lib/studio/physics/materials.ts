@@ -138,3 +138,52 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
   if (ORGAN_RE.test(nameEn)) return 'organ';
   return 'organ';
 }
+
+/**
+ * Organs simulated as whole soft bodies (organBody.ts): how firmly each keeps its shape, how far
+ * it may be pulled from where its attachments hold it, and how its attachments are found in the
+ * atlas (which has no ligament meshes: an organ is taken as held where it touches the structures
+ * named here). Relative solver values, all estimated; none validated.
+ */
+export interface OrganBodyMaterial {
+  nameEn: string;
+  nameAr: string;
+  /** Share of the way each cluster of points is drawn back to its own shape per iteration (0–1). */
+  shape: number;
+  /** Fraction of velocity lost per second. */
+  damping: number;
+  /**
+   * Atlas structures the organ is held to where it touches them, and how close counts as touching (cm).
+   * An organ found held by nothing (no anchor and no join) is left rigid rather than left free to drift.
+   */
+  anchors: Array<{ name: RegExp; reachCm: number }>;
+  /** Another simulated organ it is joined to where they touch (it moves with that organ). */
+  joinedTo?: { organ: 'liver' | 'gallbladder'; reachCm: number };
+  /** How far an attachment may be drawn from where it holds before a grip stops pulling (cm). */
+  slackCm: number;
+  provenance: { behaviour: Sourced<string>; attachments: Sourced<string> };
+}
+
+export const ORGAN_BODIES: Record<'liver' | 'gallbladder', OrganBodyMaterial> = {
+  liver: {
+    nameEn: 'Liver', nameAr: 'الكبد',
+    shape: 0.35, damping: 8,
+    anchors: [{ name: /^Diaphragm$/, reachCm: 0.6 }, { name: /^Inferior vena cava/, reachCm: 0.6 }],
+    slackCm: 3.5,
+    provenance: {
+      behaviour: est('Firm parenchyma in a capsule: keeps its shape as a whole, while its thin inferior edge can be lifted and folded back by a retractor, as when the gallbladder is exposed.'),
+      attachments: est('Held where it lies against the diaphragm and the inferior vena cava (the bare area, its ligaments and the hepatic veins), taken from contact in the atlas; the ligaments themselves are not modelled.'),
+    },
+  },
+  gallbladder: {
+    nameEn: 'Gallbladder', nameAr: 'المرارة',
+    shape: 0.15, damping: 6,
+    anchors: [],
+    joinedTo: { organ: 'liver', reachCm: 0.6 },
+    slackCm: 2.5,
+    provenance: {
+      behaviour: est('Thin-walled distensible sac: deforms readily under a grasper and is drawn out of its fossa by traction on the fundus.'),
+      attachments: est('Held to the liver where it lies in its fossa, taken from contact in the atlas.'),
+    },
+  },
+};

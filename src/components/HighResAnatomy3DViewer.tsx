@@ -1593,7 +1593,7 @@ export function HighResAnatomy3DViewer({
       const s = session;
       const open = s.bleeds.filter((b) => !b.stopped);
       const tissue = built.tissue();
-      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}|${tissue ? [tissue.layers.length, tissue.held, tissue.planes, tissue.torn, tissue.sutures, Math.round(tissue.maxStrain * 20)].join(',') : '-'}`;
+      const key = `${s.step}|${s.progress}|${s.done}|${s.errors}|${Math.round(s.lost)}|${s.arrested}|${open.length}|${s.events.length}|${s.divided.length}|${tissue ? [tissue.layers.length, tissue.held, tissue.planes, tissue.torn, tissue.sutures, Math.round(tissue.maxStrain * 20), ...tissue.organs.map((o) => Math.round(o.tension * 10))].join(',') : '-'}`;
       if (key === lastKey) return;
       lastKey = key;
       setSimView({
@@ -2609,11 +2609,11 @@ export function HighResAnatomy3DViewer({
     const sr = simRef.current;
     if (sr && simToolRef.current !== 'camera') {
       const a = toolAction(simToolRef.current);
-      // Hands, graspers and retractors take hold of simulated tissue and pull it.
+      // Hands, graspers and retractors take hold of simulated tissue, or of an organ in the wound, and pull it.
       const by = simToolRef.current === 'hand' ? 'hand' : a === 'retract' ? 'retractor' : a === 'grasp' ? 'instrument' : null;
       if (by && event.button === 0 && !simPausedRef.current && cameraRef.current) {
         const hit = raycastAt(event.clientX, event.clientY);
-        const id = hit?.object.userData.tissuePatch ? sr.scene.grab(hit.point, by) : null;
+        const id = hit ? sr.scene.grab(hit.point, by, hit.object) : null;
         if (hit && id !== null) {
           stopSimDemo();
           event.currentTarget.setPointerCapture(event.pointerId);

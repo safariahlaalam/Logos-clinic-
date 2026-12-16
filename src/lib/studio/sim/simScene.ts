@@ -19,6 +19,7 @@ import type { ConsequenceKind } from './consequences';
 import { createTissueField, type FieldLayer, type FieldSnapshot, type TissueField } from '@/lib/studio/physics/tissueField';
 import { spawnTissueWorker } from '@/lib/studio/physics/tissueWorkerClient';
 import type { TearEvent } from '@/lib/studio/physics/xpbd';
+import { createOrganWorld, type OrganKey, type OrganSnapshot, type OrganStatus, type OrganWorld } from '@/lib/studio/physics/organBody';
 
 const MAX_CUTS = 48;
 const WALL_LAYERS = new Set(['skin', 'superficial_fascia', 'deep_fascia', 'muscles']);
@@ -161,6 +162,8 @@ export interface TissueStatus {
   sutures: number;
   /** How far the most stretched tissue is beyond its resting tension (strain). */
   maxStrain: number;
+  /** Organs handled as soft bodies through the wound (once one has been touched). */
+  organs: OrganStatus[];
 }
 
 export interface SimScene {
@@ -200,8 +203,11 @@ export interface SimScene {
   bleedAt(id: number): { point: THREE.Vector3; normal: THREE.Vector3 } | null;
   /** Simulated tissue surfaces a pointer can touch. */
   pickables(): THREE.Mesh[];
-  /** A hand, an instrument or a retractor takes hold of the simulated tissue at a point; null if there is none. */
-  grab(point: THREE.Vector3, by: 'hand' | 'instrument' | 'retractor'): number | null;
+  /**
+   * A hand, an instrument or a retractor takes hold of the simulated tissue at a point, or of the
+   * organ whose surface was touched (through an open wound); null if there is nothing to hold.
+   */
+  grab(point: THREE.Vector3, by: 'hand' | 'instrument' | 'retractor', touched?: THREE.Object3D): number | null;
   moveGrab(id: number, point: THREE.Vector3): void;
   releaseGrab(id: number): void;
   releaseAll(): void;
@@ -221,6 +227,7 @@ export interface SceneCheckpoint {
   removed: number;
   through: boolean;
   tissue: FieldSnapshot | null;
+  organs: OrganSnapshot | null;
 }
 
 const ARTERIAL = new THREE.Color('#b0000d');
@@ -307,6 +314,44 @@ export function buildSimScene(p: SimSceneParams): SimScene {
   // ---- Simulated tissue at the wound ----
   let field: TissueField | null = null;
   let tissueMoving = false;
+
+  // ---- Organs as soft bodies, made when first touched through the wound ----
+  let organs: OrganWorld | null = null;
+  // Grips on organs are told apart from grips on the wound's tissue by their range.
+  const ORGAN_GRIP = 1_000_000;
+  const ORGAN_OF: Array<{ key: OrganKey; name: RegExp; followers?: RegExp }> = [
+    { key: 'liver', name: /^Liver$/i, followers: /segment of liver/i },
+    { key: 'gallbladder', name: /^Gallbladder$/i },
+  ];
+  const organOf = (mesh: THREE.Object3D): boolean => {
+    for (const { name, followers } of ORGAN_OF)
+      for (const [id, meshes] of p.structureMeshes) {
+        const nm = p.entryOf(id)?.nameEn ?? id;
+        if ((name.test(nm) || (followers && followers.test(nm))) && meshes.some((m) => m === mesh || m.getObjectById(mesh.id))) return true;
+      }
+    return false;
+  };
+  const makeOrgans = (): OrganWorld | null => {
+    const named = (re: RegExp) => [...p.structureMeshes].filter(([id]) => re.test(p.entryOf(id)?.nameEn ?? id));
+    const meshesOf = (list: Array<[string, THREE.Mesh[]]>) => list.flatMap(([, m]) => m).filter((m) => m.visible);
+    const sources = ORGAN_OF.flatMap(({ key, name, followers }) => {
+      const own = named(name);
+      const meshes = meshesOf(own);
+      if (!meshes.length) return [];
+      return [{ key, structureId: own[0][0], meshes, followers: followers ? meshesOf(named(followers)) : [] }];
+    });
+    if (!sources.length) return null;
+    const world = createOrganWorld({ organs: sources, anchorMeshes: (re) => meshesOf(named(re)), unitsPerCm: U });
+    if (!world.organs.length) {
+      world.dispose();
+      return null;
+    }
+    return world;
+  };
+  const dropOrgans = () => {
+    organs?.dispose();
+    organs = null;
+  };
   const fieldFor = (points: THREE.Vector3[], outward: THREE.Vector3) => {
     const surfaces: Parameters<typeof createTissueField>[0]['surfaces'] = [];
     cutMeshes.forEach((bone, mesh) => {
@@ -610,6 +655,8 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     },
     removeStructures(ids) {
       const lift = new THREE.Vector3(0, 8 * U, 0);
+      // An organ taken out leaves the soft bodies: the rest settle back where they lay.
+      if (organs && ids.some((id) => organs!.organs.some((o) => o.structureId === id))) dropOrgans();
       for (const id of ids) {
         for (const mesh of p.structureMeshes.get(id) ?? []) {
           const start = mesh.position.clone();
@@ -707,6 +754,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         if (r.moving) moving = tissueMoving = true;
         if (r.tears.length) p.onTissue?.(r.tears);
       }
+      if (organs?.tick(dt)) moving = tissueMoving = true;
       if (flowing?.tick(dt, pulse, arrested, (id) => glowing.has(id), (id) => affected.has(id))) moving = true;
       if (motion?.tick(dt, (id) => glowing.has(id))) moving = true;
       glowing.forEach((gw, id) => {
@@ -729,10 +777,14 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         removed: restoreMeshes.length,
         through,
         tissue: field ? field.snapshot() : null,
+        organs: organs ? organs.snapshot() : null,
       };
     },
     rollback(cp, bleeds) {
       anims.length = 0;
+      // Organs back first, before the structures taken out are put back where they were.
+      if (cp.organs && organs) organs.restore(cp.organs);
+      else dropOrgans();
       cuts.length = 0;
       for (const c of cp.cuts) cuts.push({ ...c, a: c.a.clone(), b: c.b.clone(), n: c.n.clone() });
       syncCuts();
@@ -792,20 +844,31 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     pickables() {
       return field ? field.meshes : [];
     },
-    grab(point, by) {
-      return field ? field.grab(point, by) : null;
+    grab(point, by, touched) {
+      if (!touched || touched.userData.tissuePatch) return field ? field.grab(point, by) : null;
+      // Organs are reached through an opened wall only.
+      if (!(field || through) || !organOf(touched)) return null;
+      organs ??= makeOrgans();
+      const id = organs?.grab(point, by, touched) ?? null;
+      return id === null ? null : ORGAN_GRIP + id;
     },
     moveGrab(id, point) {
-      field?.moveGrip(id, point);
+      if (id >= ORGAN_GRIP) organs?.moveGrip(id - ORGAN_GRIP, point);
+      else field?.moveGrip(id, point);
     },
     releaseGrab(id) {
-      field?.release(id);
+      if (id >= ORGAN_GRIP) organs?.release(id - ORGAN_GRIP);
+      else field?.release(id);
     },
     releaseAll() {
       field?.releaseAll();
+      organs?.releaseAll();
     },
     tissue() {
-      return field ? { layers: field.layers, held: field.held(), ...field.stats() } : null;
+      const organList = organs ? organs.status().map((o) => ({ ...o })) : [];
+      if (field) return { layers: field.layers, ...field.stats(), held: field.held() + (organs?.held() ?? 0), organs: organList };
+      if (organs) return { layers: [], held: organs.held(), planes: 0, torn: 0, sutures: 0, maxStrain: 0, organs: organList };
+      return null;
     },
     tissueMoving() {
       return tissueMoving;
@@ -816,6 +879,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     },
     dispose() {
       motion?.restore();
+      dropOrgans();
       field?.dispose();
       field = null;
       windows.length = 0;
