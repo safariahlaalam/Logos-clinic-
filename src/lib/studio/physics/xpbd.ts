@@ -122,6 +122,10 @@ export class Sheet {
   /** Original edges that were inside the surface (not its border) before any cut. */
   private interior = new Set<number>();
   private cm: number;
+  /** Counts changes to the triangles (cuts, tears, restores), so derived lists can be reused until the next. */
+  topology = 0;
+  private edgesAt = -1;
+  private edgesCache: Array<[number, number]> = [];
 
   constructor(s: SheetInput, unitsPerCm: number) {
     this.material = s.material;
@@ -174,6 +178,7 @@ export class Sheet {
 
   /** Rebuilds edge and bending constraints from the triangles (after a cut). */
   rebuild() {
+    this.topology++;
     const edges = new Map<number, { a: number; b: number; opp: number[] }>();
     for (let t = 0; t < this.tris.length; t += 3)
       for (let k = 0; k < 3; k++) {
@@ -235,7 +240,9 @@ export class Sheet {
   }
 
   /** Border edges a cut or tear made (were inside the surface, now have one side), as vertex pairs. */
+  /** Edges of the wound (inside the original surface, now used by one triangle). Reused until the triangles change; do not modify. */
   woundEdges(): Array<[number, number]> {
+    if (this.edgesAt === this.topology) return this.edgesCache;
     const uses = new Map<number, [number, number, number]>();
     for (let t = 0; t < this.tris.length; t += 3)
       for (let k = 0; k < 3; k++) {
@@ -250,6 +257,8 @@ export class Sheet {
     uses.forEach(([a, b, u]) => {
       if (u === 1 && this.interior.has(key(this.orig[a], this.orig[b]))) out.push([a, b]);
     });
+    this.edgesAt = this.topology;
+    this.edgesCache = out;
     return out;
   }
 

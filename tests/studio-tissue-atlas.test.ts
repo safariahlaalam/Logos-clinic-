@@ -81,6 +81,17 @@ describe('simulated tissue on the atlas abdominal wall', () => {
       const p = m.geometry.getAttribute('position');
       if (p) expect(Array.from(p.array as ArrayLike<number>).every(Number.isFinite)).toBe(true);
     }
+    // The layers' normals (computed directly from the solver each frame) match three.js's own.
+    for (const m of field.meshes.filter((x) => x.geometry.index && x.geometry.getAttribute('color'))) {
+      const own = m.geometry.getAttribute('normal').array as Float32Array;
+      const ref = m.geometry.clone();
+      ref.deleteAttribute('normal');
+      ref.computeVertexNormals();
+      const want = ref.getAttribute('normal').array as Float32Array;
+      let worst = 0;
+      for (let i = 0; i < want.length; i++) worst = Math.max(worst, Math.abs(own[i] - want[i]));
+      expect(worst).toBeLessThan(1e-3); // 64-bit solver positions against their 32-bit copy
+    }
     field.dispose();
   }, 120_000);
 });

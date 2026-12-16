@@ -69,6 +69,34 @@ interface Drawn {
   n: number;
 }
 
+/**
+ * Area-weighted vertex normals straight from the solver's arrays: the same result as
+ * computeVertexNormals for an indexed surface, without its per-vertex objects (it runs every frame).
+ */
+function sheetNormals(g: THREE.BufferGeometry, x: Float64Array, tris: number[], n: number) {
+  let attr = g.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  if (!attr || attr.count !== n) {
+    attr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    g.setAttribute('normal', attr);
+  }
+  const out = attr.array as Float32Array;
+  out.fill(0);
+  for (let t = 0; t < tris.length; t += 3) {
+    const a = tris[t] * 3, b = tris[t + 1] * 3, c = tris[t + 2] * 3;
+    const e1x = x[b] - x[a], e1y = x[b + 1] - x[a + 1], e1z = x[b + 2] - x[a + 2];
+    const e2x = x[c] - x[a], e2y = x[c + 1] - x[a + 1], e2z = x[c + 2] - x[a + 2];
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    out[a] += nx; out[a + 1] += ny; out[a + 2] += nz;
+    out[b] += nx; out[b + 1] += ny; out[b + 2] += nz;
+    out[c] += nx; out[c + 1] += ny; out[c + 2] += nz;
+  }
+  for (let i = 0; i < n * 3; i += 3) {
+    const l = Math.hypot(out[i], out[i + 1], out[i + 2]);
+    if (l > 0) { out[i] /= l; out[i + 1] /= l; out[i + 2] /= l; }
+  }
+  attr.needsUpdate = true;
+}
+
 /** Long axis of a structure's index box (cm), as a unit vector (fibre direction, approximate). */
 function longAxis(box?: number[]): V3 | null {
   if (!box) return null;
@@ -238,7 +266,7 @@ export function createTissueField(p: {
       const pos = g.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < s.n * 3; i++) pos.array[i] = s.x[i];
       pos.needsUpdate = true;
-      g.computeVertexNormals();
+      sheetNormals(g, s.x, s.tris, s.n);
       g.computeBoundingSphere();
       // Tension shows as a warm tint where tissue is stretched towards tearing.
       s.strain(d.strain);

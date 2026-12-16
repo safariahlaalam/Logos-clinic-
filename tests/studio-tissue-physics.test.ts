@@ -71,6 +71,7 @@ describe('soft-tissue solver', () => {
     const s = skinSheet();
     w.add(s);
     const n0 = s.n;
+    expect(s.woundEdges()).toHaveLength(0); // remembered until the triangles change
     const split = w.cut([[0, -3, 0], [0, 3, 0]], [0, 0, 1], 0.25);
     expect(split).toBeGreaterThan(10);
     expect(s.n).toBe(n0 + split);
