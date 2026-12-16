@@ -190,6 +190,22 @@ export class AnatomyRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /**
+   * One frame of continuous animation (a heartbeat, pulsing vessels, breathing): every mesh at
+   * full detail, but the resolution adapts to the frame time as it does while the view moves,
+   * since the cost of these frames is in the pixels. The full resolution returns at rest.
+   */
+  drawAnimating(frameMs: number): void {
+    this.showMovingCopies(false);
+    const next = movingPixelRatio(this.ratio, this.fullRatio(), frameMs);
+    if (Math.abs(next - this.ratio) > 0.05) {
+      this.ratio = next;
+      this.setSize(this.size.w, this.size.h);
+    }
+    this.still = 0;
+    this.renderer.render(this.scene, this.camera);
+  }
+
   /** Draws the resting picture, fading the contact shading in over a few frames. False once complete. */
   drawStill(contact: boolean, viewDistance: number): boolean {
     this.showMovingCopies(false);

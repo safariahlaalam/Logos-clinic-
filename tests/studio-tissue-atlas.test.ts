@@ -73,6 +73,10 @@ describe('simulated tissue on the atlas abdominal wall', () => {
     field.retract(5);
     expect(field.held()).toBe(2);
     expect(run(120)).toBe(0); // held open
+    // Retractors stop where the tissue resists rather than hunting, so the held wound comes to rest.
+    run(240);
+    expect(field.held()).toBe(2);
+    expect(field.tick(1 / 60).moving).toBe(false);
     field.close();
     expect(field.stats().sutures).toBeGreaterThan(20);
     expect(run(240)).toBe(0); // stitched

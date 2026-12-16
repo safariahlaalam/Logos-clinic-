@@ -696,8 +696,8 @@ export function HighResAnatomy3DViewer({
         engine.drawMoving(dt);
         placeLabels();
       } else if (beating) {
-        // Full detail while the heart moves; contact shading returns once it stops.
-        engine.drawStill(false, 0);
+        // Full detail while the heart moves, at a resolution the frame time allows; full resolution and contact shading return once it stops.
+        engine.drawAnimating(dt);
         placeLabels();
         rig.stale = true;
         rig.movedAt = now;

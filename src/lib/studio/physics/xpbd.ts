@@ -735,8 +735,9 @@ export class TissueWorld {
     const tears: TearEvent[] = [];
     const tying = this.att.some((t) => t.suture && !t.broken && t.r > 0);
     if (tying) this.asleep = false;
-    if (this.asleep && !this.grips.size) return { tears, moving: false };
-    this.acc = Math.min(this.acc + dtSec, this.step * 4);
+    if (this.asleep && this.gripsAtRest()) return { tears, moving: false };
+    // At most two steps per frame: an overloaded frame slows the simulation rather than adding work to the next.
+    this.acc = Math.min(this.acc + dtSec, this.step * 2);
     let moved = 0;
     let stepped = false;
     this.checkSlips();
@@ -745,12 +746,22 @@ export class TissueWorld {
       moved = Math.max(moved, this.stepOnce(tears));
       stepped = true;
     }
-    if (moved < 1e-4 * this.cm && !this.grips.size) {
+    // Still tissue sleeps, held or not, once every hand and instrument has reached where it is going.
+    if (moved < 1e-4 * this.cm && this.gripsAtRest()) {
       if (++this.still > 30) this.asleep = true;
     } else this.still = 0;
     // Moving means visibly moving (held tissue at rest is still); a frame with no step keeps the last answer.
     if (stepped) this.visiblyMoving = moved > 5e-5 * this.cm || tears.length > 0;
     return { tears, moving: !this.asleep && this.visiblyMoving };
+  }
+
+  /** Every grip has reached its goal (a retractor easing back counts its starting point as the goal). */
+  private gripsAtRest(): boolean {
+    for (const g of this.grips.values()) {
+      const goal = g.by === 'retractor' && this.tight ? g.from : g.target;
+      if (Math.hypot(goal[0] - g.at[0], goal[1] - g.at[1], goal[2] - g.at[2]) > 1e-4 * this.cm) return false;
+    }
+    return true;
   }
 
   /** Tissue pulled harder than a grip can hold slips out of it. */
@@ -792,6 +803,8 @@ export class TissueWorld {
         const max = (back ? 1 : g.by === 'retractor' ? 1.5 : 15) * this.cm * h;
         const k = d > max ? max / d : 1;
         g.at = [g.at[0] + dx * k, g.at[1] + dy * k, g.at[2] + dz * k];
+        // Having eased back, it stays where the resistance let go instead of opening into it again.
+        if (back) g.target = [...g.at] as V3;
       });
       // Grips: each held vertex is drawn to the grip's point (plus where it sat in the grip).
       this.grips.forEach((g, id) => {

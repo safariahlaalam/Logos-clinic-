@@ -243,6 +243,24 @@ describe('soft-tissue solver', () => {
     w.cut([[0, -2, 0], [0, 2, 0]], [0, 0, 1], 0.25);
     expect(w.asleep).toBe(false);
   });
+
+  it('held tissue sleeps too once the grip has arrived and nothing moves, and wakes when the grip moves', () => {
+    const w = new TissueWorld(CM);
+    const s = skinSheet();
+    w.add(s);
+    w.cut([[0, -3, 0], [0, 3, 0]], [0, 0, 1], 0.25);
+    settle(w, 1);
+    const g = w.grab([-1, 0, 0], 0.85, 'retractor', { only: (_, v) => s.x[v * 3] < 0 })!;
+    w.moveGrip(g.id, [-1.6, 0, 0.2]);
+    settle(w, 4);
+    expect(w.grips.size).toBe(1); // still held
+    expect(w.asleep).toBe(true);
+    const at = s.x.slice();
+    expect(w.advance(1 / 60).moving).toBe(false);
+    expect(Array.from(s.x)).toEqual(Array.from(at)); // asleep: nothing is recomputed
+    w.moveGrip(g.id, [-2, 0, 0.2]);
+    expect(w.asleep).toBe(false);
+  });
 });
 
 describe('wound patch from an atlas surface', () => {
