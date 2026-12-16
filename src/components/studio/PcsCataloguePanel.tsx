@@ -22,8 +22,8 @@ function loadCatalogue(): Promise<PcsCatalogue | null> {
 
 interface Props {
   isAr: boolean;
-  /** Frame this atlas structure in the 3D view. */
-  onShow: (atlasName: string) => void;
+  /** Frame this atlas structure in the 3D view; only that side when the code names one. */
+  onShow: (atlasName: string, side?: 'left' | 'right') => void;
 }
 
 export default function PcsCataloguePanel({ isAr, onShow }: Props) {
@@ -108,11 +108,13 @@ export default function PcsCataloguePanel({ isAr, onShow }: Props) {
                   <button
                     type="button"
                     data-testid={`pcs-show-${r.code}`}
-                    onClick={() => onShow(r.bodyPart!.atlas[0])}
+                    onClick={() => onShow(r.bodyPart!.atlas[0], r.bodyPart!.side === 'left' || r.bodyPart!.side === 'right' ? r.bodyPart!.side : undefined)}
                     className="mt-1 inline-flex items-center gap-1 text-[11px] text-studio-accent hover:underline"
                   >
                     <Box className="h-3 w-3" />
-                    {isAr ? `اعرض ${r.bodyPart.atlas[0]} ثلاثي الأبعاد` : `Show ${r.bodyPart.atlas[0]} in 3D`}
+                    {isAr
+                      ? `اعرض ${r.bodyPart.atlas[0]}${r.bodyPart.side === 'right' ? ' (الأيمن)' : r.bodyPart.side === 'left' ? ' (الأيسر)' : ''} ثلاثي الأبعاد`
+                      : `Show ${r.bodyPart.atlas[0]}${r.bodyPart.side === 'right' || r.bodyPart.side === 'left' ? ` (${r.bodyPart.side})` : ''} in 3D`}
                   </button>
                 ) : null}
               </li>

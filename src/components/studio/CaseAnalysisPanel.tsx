@@ -4,8 +4,9 @@
 // server extracts what it states (each item checked against the report), and the
 // studio shows the named anatomy in the generic atlas. Nothing is saved.
 
-import { useState } from 'react';
-import { Box, FileSearch, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Box, FileSearch, Upload, X } from 'lucide-react';
+import { extractPdfText } from '@/lib/reports/pdf-text';
 import {
   CASE_GAP_LABELS,
   CASE_REPORT_LABELS,
@@ -36,6 +37,48 @@ export default function CaseAnalysisPanel({ isAr, loadEntries, onShow }: Props) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ c: StudioCase; map: CaseMap } | null>(null);
+  const [fileNote, setFileNote] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // The file is read on this computer; only its text goes in the box, for the doctor to check.
+  const readFile = async (f: File) => {
+    setFileNote(null);
+    setError(null);
+    setResult(null);
+    const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    const isText = f.type.startsWith('text/') || /\.txt$/i.test(f.name);
+    let text = '';
+    try {
+      if (isText) text = await f.text();
+      else if (isPdf) {
+        const r = await extractPdfText(new Uint8Array(await f.arrayBuffer()));
+        if (r.encrypted) return setFileNote(isAr ? 'الملف محمي بكلمة مرور ولا يمكن قراءته. الصق النص بدلاً منه.' : 'This PDF is password-protected and cannot be read. Paste the text instead.');
+        text = r.text;
+        if (!text.trim())
+          return setFileNote(
+            isAr
+              ? 'هذا الملف صورة ممسوحة بلا نص (يحتاج OCR، قرار P4). الصق نص التقرير.'
+              : 'This PDF is a scanned image with no text layer (needs OCR, decision P4). Paste the report text.'
+          );
+      } else
+        return setFileNote(
+          isAr ? 'اختر ملف PDF أو ملفاً نصياً. قراءة الصور تحتاج OCR (قرار P4).' : 'Choose a PDF or a text file. Reading photos needs OCR (decision P4).'
+        );
+    } catch {
+      return setFileNote(isAr ? 'تعذّرت قراءة الملف.' : 'The file could not be read.');
+    }
+    const clean = text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    setReport(clean.slice(0, MAX_CASE_REPORT_CHARS));
+    setFileNote(
+      clean.length > MAX_CASE_REPORT_CHARS
+        ? isAr
+          ? `قُرئ ${f.name.slice(0, 80)}، واقتُطع إلى أول ${MAX_CASE_REPORT_CHARS} حرف. راجع النص قبل التحليل.`
+          : `Read ${f.name.slice(0, 80)}; cut to the first ${MAX_CASE_REPORT_CHARS} characters. Check the text before analysing.`
+        : isAr
+          ? `قُرئ ${f.name.slice(0, 80)} على هذا الجهاز. راجع النص قبل التحليل.`
+          : `Read ${f.name.slice(0, 80)} on this computer. Check the text before analysing.`
+    );
+  };
 
   const analyse = async () => {
     setBusy(true);
@@ -63,6 +106,7 @@ export default function CaseAnalysisPanel({ isAr, loadEntries, onShow }: Props) 
 
   const clear = () => {
     setReport('');
+    setFileNote(null);
     setResult(null);
     setError(null);
   };
@@ -118,6 +162,32 @@ export default function CaseAnalysisPanel({ isAr, loadEntries, onShow }: Props) 
           </option>
         ))}
       </select>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".pdf,.txt,application/pdf,text/plain"
+        className="hidden"
+        data-testid="case-file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void readFile(f);
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => fileRef.current?.click()}
+        data-testid="case-file-open"
+        className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-studio-line px-2 py-1.5 text-studio-mute hover:border-studio-accent/50 hover:text-studio-ink"
+      >
+        <Upload className="h-3.5 w-3.5" />
+        {isAr ? 'اقرأ تقريراً من ملف (PDF أو نص)' : 'Read a report from a file (PDF or text)'}
+      </button>
+      {fileNote && (
+        <p className="text-[11px] text-studio-mute" data-testid="case-file-note" role="status">
+          {fileNote}
+        </p>
+      )}
       <textarea
         value={report}
         onChange={(e) => setReport(e.target.value.slice(0, MAX_CASE_REPORT_CHARS))}

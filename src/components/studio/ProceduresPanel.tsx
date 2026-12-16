@@ -130,7 +130,7 @@ export default function ProceduresPanel({ isAr, regionId, highlighted, onHighlig
       onShowStructure(ref, target, refs);
     });
   };
-  const showCatalogueAnatomy = (name: string) => showAtlasStructures([{ name }]);
+  const showCatalogueAnatomy = (name: string, side?: 'left' | 'right') => showAtlasStructures([{ name, side }]);
 
   if (!procedure) {
     const groups = (Object.keys(SPECIALTIES) as Array<keyof typeof SPECIALTIES>)
