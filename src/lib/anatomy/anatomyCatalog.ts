@@ -225,7 +225,7 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
   hra: {
     sourceName: 'HuBMAP',
     author: 'HuBMAP Human Reference Atlas, CCF 3D Reference Object Library (Indiana University and contributors)',
-    version: 'ccf-releases v1.3, v1.4 and v2.0 (newest release of each organ)',
+    version: 'ccf-releases v1.3, v1.4 and v2.0 (newest release of each organ; vessels, skeleton, bile ducts and head muscles from the v2.0 male united model)',
     licenseType: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     commercialUsePermitted: true,
@@ -296,6 +296,10 @@ export const HRA_ORGAN_BUNDLES: AnatomyAssetBundle[] = [
   hraOrgan('lymph-node', 'Lymph node: capsule, follicles, cortex and medulla', 'العقدة اللمفية: المحفظة والجريبات والقشرة واللب', 'whole_body', 1.7),
   hraOrgan('spinal-cord', 'Spinal cord, segment by segment', 'الحبل الشوكي قطعةً قطعة', 'whole_body', 0.2),
   hraOrgan('knee', 'Right knee: bones, menisci, ligaments and cartilage', 'الركبة اليمنى: العظام والغضاريف الهلالية والأربطة', 'lower_limb', 0.2),
+  hraOrgan('vasculature', 'Blood vessels: aorta, coeliac, mesenteric, renal, iliac and eye vessels', 'الأوعية الدموية: الأبهر والجذع الزلاقي والمساريقية والكلوية والحرقفية وأوعية العين', 'whole_body', 7.7),
+  hraOrgan('skeleton', 'Spine, pelvis and legs: vertebrae, pelvic bones and knee ligaments', 'العمود الفقري والحوض والساقان: الفقرات وعظام الحوض وأربطة الركبة', 'whole_body', 5.3),
+  hraOrgan('biliary', 'Gallbladder and bile ducts', 'المرارة والقنوات الصفراوية', 'abdomen_pelvis', 0.4),
+  hraOrgan('head-muscles', 'Eye and larynx muscles and optic nerves', 'عضلات العين والحنجرة والعصبان البصريان', 'head_neck', 4.8),
 ];
 
 export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [

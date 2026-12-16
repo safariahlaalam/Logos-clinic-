@@ -8,7 +8,11 @@ Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Source files (newest release of each organ):
-  v2.0: 3d-vh-m-allen-brain, 3d-vh-m-pancreas
+  v2.0: 3d-vh-m-allen-brain, 3d-vh-m-pancreas; and from 3d-vh-m-united (the male
+        united model) the parts not in the files above: blood vasculature,
+        skeleton (vertebrae, pelvis, lower-limb bones and knee ligaments), biliary
+        tree and gallbladder, and eye and larynx muscles with the optic nerves
+        (hra-vasculature, hra-skeleton, hra-biliary, hra-head-muscles)
   v1.4: 3d-vh-m-lung, -larynx, -trachea, -main-bronchus, -eye-l, -eye-r,
         -palatine-tonsil-l, -palatine-tonsil-r
   v1.3: VH_M_Heart, VH_M_Kidney_L/R, VH_M_Ureter_L/R, VH_M_Urinary_Bladder,

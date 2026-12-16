@@ -14,7 +14,7 @@ function readGltf(file: string) {
 
 describe('detailed organ models (Human Reference Atlas)', () => {
   it('ships every organ it lists, with its named parts, licence and attribution', () => {
-    expect(HRA_ORGAN_BUNDLES.length).toBe(18);
+    expect(HRA_ORGAN_BUNDLES.length).toBe(22);
     expect(HRA_ORGAN_BUNDLES.some((b) => b.id === FEMALE_BUNDLE_ID)).toBe(true);
     for (const b of HRA_ORGAN_BUNDLES) {
       const gltf = readGltf(path.join(publicDir, b.filePath));

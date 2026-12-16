@@ -18,7 +18,7 @@ describe('anatomical regions over the real model', () => {
       'digestive', 'sciatic_nerve', 'brachial_plexus', 'vascular', 'female_reproductive', 'male_reproductive',
     ]);
     const organs = ANATOMY_REGIONS.filter((r) => r.group === 'organ');
-    expect(organs.length).toBe(17);
+    expect(organs.length).toBe(21);
     for (const r of ANATOMY_REGIONS) {
       expect(r.nameAr && r.nameEn).toBeTruthy();
       expect(ANATOMY_ASSET_BUNDLES.some((b) => b.id === r.bundleId)).toBe(true);
