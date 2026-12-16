@@ -2494,7 +2494,7 @@ The final vision is a complete interactive human anatomical and surgical digital
 
 ---
 
-## 18. CURRENT IMPLEMENTATION STATUS (Phase 1 audit, 2026-12-16)
+## 18. CURRENT IMPLEMENTATION STATUS (Phase 1 audit, 2026-12-16; updated with Expansion Phase 2)
 
 Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educational approximation**, **Awaiting external data**, **Not implemented**. This table describes the `feature/next-tier` branch; the live website is built from `main` and does not have the simulator yet.
 
@@ -2508,14 +2508,15 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 | Structure registry | Partial | `zanatomy-index.json`: unique ID, English name, side, layer, system and bounding box per structure. No Arabic or Latin names, parents or children, blood supply, drainage or innervation yet. |
 | Relationship graph (§13.1) | Partial | Connections are derived from touching surfaces (`signalCore.ts`) and distance (`nearbyStructures`); the coronary tree and its territories are hand-mapped for the heart (`coronary.ts`). No ontology-based graph yet. |
 | Region loading | Partial | Region bundles and region membership rules (`regions.ts`), loaded on demand. No installable region packs yet; everything is bundled. |
-| Context-aware scene controller (§5.4) | Not implemented | The heartbeat runs in the heart view and cardiac simulations; no controller activates or unloads modules by environment. |
+| Context-aware scene controller (§5.4) | Partial | `src/lib/studio/environments.ts`: eleven surgical environments, each ICD-10-PCS body system mapped to one, and the animations each environment switches on. Opening an operation opens its environment; closing it restores every material. Nothing animates in general exploration. The panel shows the environment, what runs (with its model and assumptions) and what is not built yet. Region-pack loading and unloading are not part of it yet. |
+| Animation registry | Implemented | One shared list of physiological animations, each with its status and a statement of the model it uses (`ANIMATIONS` in `environments.ts`). |
 
 ### 18.2 Animations (§7)
 
 | Animation | Status | What exists |
 |---|---|---|
 | Cardiac cycle | Educational approximation | Illustrative heartbeat with adjustable rate, synchronised with arterial bleeding; arrest on bypass. |
-| Arterial and venous flow | Educational approximation | Flow traced over the atlas (arterial away from the heart, venous return), shown as a moving signal. |
+| Arterial and venous flow | Educational approximation | Flow traced over the atlas (arterial away from the heart, venous return), shown as a moving signal. While operating, the arteries of the operative field pulse with the heartbeat (still when the heart is arrested; slowed with the simulation speed) and its veins show steady low-pressure flow (`sim/fieldFlow.ts`). Timing only, not pressure or flow rate. |
 | Neural conduction | Educational approximation | Impulse spread from a stimulated nerve along connected nerves. Not a NEURON-type model. |
 | Respiration, peristalsis, CSF, urine, bile, lymph | Not implemented | — |
 | Musculoskeletal motion | Not implemented | The atlas has no rig; joint motion needs one. |
@@ -2537,7 +2538,7 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 
 | Capability | Status | What exists |
 |---|---|---|
-| Pathology registry | Not implemented | — |
+| Pathology registry | Partial | `src/lib/studio/pathology/registry.ts`: eight categories, 72 starting conditions across ten specialties (bilingual, with environment, model kind and usual organs), and a lesion-parameter schema in which every value is measured (with its source), estimated (with its basis) or missing. Not yet connected to report reading or 3D generation. |
 | Report reading | Partial | A case report (PDF or text) is read by the AI into a structured case limited to what the report says (`caseExtraction.ts`) and matched to atlas structures by name (`caseMapping.ts`). |
 | Lesion placement and morphology | Educational approximation | An illustrative lesion can be placed inside an organ mesh (`lesionPlacement.ts`); one staged scenario exists (liver lesion). Lesions are not yet shaped from reported dimensions, margins or components. |
 | Histopathology, microscopic levels | Awaiting external data | Needs licensed histology images or validated reconstructions. |
@@ -2551,7 +2552,7 @@ Status terms follow the Master Expansion: **Implemented**, **Partial**, **Educat
 
 ### 18.6 Recommended order for the expansion
 
-1. Shared foundations: the context-aware environment controller, an animation registry, a physiological event system and a pathology registry, built on the existing renderer, simulator and registries.
+1. Shared foundations: the context-aware environment controller, the animation registry and the pathology registry are in place (2026-12-16); the physiological event system remains.
 2. Contextual animations for every region with the same controller: respiration, peristalsis and CSF alongside the existing heartbeat and flow.
 3. Reactive tissue engine: tissue-specific responses (nerve conduction interruption with affected territories, organ-specific injury), driven by the relationship graph.
 4. Pathology engine: registry, parameterised morphology from report measurements, report-to-lesion with measured versus estimated parameters, then imaging-based reconstruction.
