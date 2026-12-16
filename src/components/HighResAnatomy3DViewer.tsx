@@ -101,7 +101,8 @@ import { SCENARIOS_BY_ID } from '@/lib/studio/scenarios/liverLesion';
 import { buildScenarioScene } from '@/lib/studio/scenarioScene';
 import ScenarioPanel from '@/components/studio/ScenarioPanel';
 import SignalPanel, { type SignalSettings, type SignalStats } from '@/components/studio/SignalPanel';
-import { buildSignalField, type SignalMode, type SignalPart } from '@/lib/anatomy/conduction';
+import { buildSignalField, signalInput, toSignalField, type SignalField, type SignalMode, type SignalPart, type SignalRequest } from '@/lib/anatomy/conduction';
+import { computeSignalAsync } from '@/lib/anatomy/signalWorkerClient';
 import { attachSignal, createSignalUniforms, setSignalValues, type SignalUniforms } from '@/lib/anatomy/signalShader';
 import type { AnatomicalPathway } from '@/lib/anatomy/anatomyCatalog';
 import {
@@ -1107,6 +1108,7 @@ export function HighResAnatomy3DViewer({
     }
     let cancelled = false;
     let undo: (() => void) | null = null;
+    const abort = new AbortController();
     setSignalBusy(true);
     const timer = window.setTimeout(() => {
       if (cancelled) return;
@@ -1120,7 +1122,28 @@ export function HighResAnatomy3DViewer({
       let heartPoint: THREE.Vector3 | null = null;
       const lv = [...structureIndexById.values()].find((e) => e.nameEn === 'Left ventricle' && e.box);
       if (lv?.box && loaded.content) heartPoint = loaded.content.localToWorld(new THREE.Vector3(lv.box[0], lv.box[1], lv.box[2]));
-      const field = buildSignalField(parts, { mode: signal.mode, stimulusId: signal.stimulusId, blockId: signal.blockId, heartPoint }, 3 / mm);
+      const req: SignalRequest = { mode: signal.mode, stimulusId: signal.stimulusId, blockId: signal.blockId, heartPoint };
+      const link = 3 / mm;
+      // The trace runs in a worker; if the worker cannot run it, here as before.
+      const { input, meshes } = signalInput(parts, req);
+      computeSignalAsync(input, req, link, abort.signal)
+        .then(
+          (r) => (r ? toSignalField(meshes, r) : null),
+          (err: unknown) => {
+            if (err instanceof DOMException && err.name === 'AbortError') throw err;
+            return buildSignalField(parts, req, link);
+          }
+        )
+        .then((field) => {
+          if (!cancelled) apply(field);
+        })
+        .catch(() => undefined);
+    }, 30);
+
+    const apply = (field: SignalField | null) => {
+      const loaded = loadedSceneRef.current;
+      if (!signal || !loaded) return;
+      const mm = loaded.mmPerUnit ?? 10;
       setSignalBusy(false);
       if (!field || !field.reachedIds.size) {
         setSignalStats({ reached: 0, cutOffIds: field ? [...field.cutOffIds] : [], empty: true });
@@ -1192,9 +1215,10 @@ export function HighResAnatomy3DViewer({
       }
       setSignalStats({ reached: field.reachedIds.size, cutOffIds: [...field.cutOffIds].sort((a, b) => (structureIndexById.get(a)?.nameEn ?? a).localeCompare(structureIndexById.get(b)?.nameEn ?? b)), empty: false });
       rigRef.current.stale = true;
-    }, 30);
+    };
     return () => {
       cancelled = true;
+      abort.abort();
       window.clearTimeout(timer);
       setSignalBusy(false);
       undo?.();
