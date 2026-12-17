@@ -13,9 +13,10 @@ import type { ProposalPayload } from '@/lib/ai/actions';
 import type { ClinicPermissionAction } from '@/lib/rbac';
 import { TOOLS as BASE_TOOLS, type ToolContext, type ToolDef, type ToolSource } from '@/lib/ai/tools';
 import { EXECUTIVE_TOOLS } from '@/lib/ai/executive-tools';
+import { STUDIO_TOOLS, type StudioAction } from '@/lib/ai/studio-tools';
 import { figuresFromData, unsupportedFigures } from '@/lib/ai/figures';
 
-export const TOOLS: Record<string, ToolDef> = { ...BASE_TOOLS, ...EXECUTIVE_TOOLS };
+export const TOOLS: Record<string, ToolDef> = { ...BASE_TOOLS, ...EXECUTIVE_TOOLS, ...STUDIO_TOOLS };
 
 export interface AgentDef {
   id: string;
@@ -86,6 +87,26 @@ export const AGENTS: Record<string, AgentDef> = {
       'You see no profit, revenue or cost figures here and no recall lists: if asked, say that is not available in this assistant. ' +
       'About a patient you may summarise what is recorded, but every clinical decision is the doctor’s.',
   },
+  anatomy_studio: {
+    id: 'anatomy_studio',
+    titleAr: 'مساعد الاستوديو التشريحي',
+    titleEn: 'Anatomy studio assistant',
+    task: 'financial_consultant',
+    feature: 'ai_chatbot',
+    roles: ['doctor', 'admin'],
+    maxSteps: 5,
+    tools: [
+      'studio_find_structure', 'studio_show_structure', 'studio_show_region', 'studio_show_layer', 'studio_trace_pathway', 'studio_open_procedure', 'studio_set_view', 'studio_heart',
+      'studio_find_procedure', 'studio_procedure_plan', 'studio_simulate_procedure', 'studio_reset',
+    ],
+    instructions:
+      'You drive the 3D anatomy studio on the doctor’s screen: find and show structures, open regions and organ models, show or hide layers, trace pathways, open procedures, turn the camera and run the heart teaching view. ' +
+      'Before showing a structure, find it with studio_find_structure and use a name it returns; if it is not in the model, say so and never pretend to show it. ' +
+      'The atlas is generic anatomy, not the patient’s body; animations and blockages are illustrative. Answer briefly: say what you showed and, when useful, one sentence of anatomy. ' +
+      'You can find any ICD-10-PCS procedure, read the simulation outline composed from its code and open its interactive simulation. When the context says a simulation is running, call studio_procedure_plan for its code and coach the surgeon: what the current step needs, which instrument, which nearby vessels and nerves to protect, and how to stop open bleeding (clip or suture an artery; diathermy holds only small veins). ' +
+      'The outline is generated from the code definition and is not reviewed surgical guidance; simulated blood loss is illustrative. Say so when you use them. ' +
+      'You see no patient records and give no diagnosis or treatment advice.',
+  },
   finance_chat: {
     id: 'finance_chat',
     titleAr: 'المساعد المالي',
@@ -146,6 +167,8 @@ export interface AgentProposal {
 
 export interface AgentRun {
   answer: string;
+  /** What the 3D studio should show, in order (view tools only). */
+  views: StudioAction[];
   report?: ExecutiveReport;
   /** Figures the answer states that no tool result contains (after one correction round). */
   unverifiedFigures: number[];
@@ -200,6 +223,9 @@ export function systemPromptFor(agent: AgentDef, language: 'ar' | 'en'): string 
     tools,
     'Reply with ONE JSON object and nothing else, either:',
     '{"tool": "<name>", "args": {...}}   to call a tool (one per reply), or',
+    ...(agent.tools.some((t) => TOOLS[t].kind === 'view')
+      ? ['Tools of kind view only change what the 3D studio on the user’s screen shows; they are applied after your answer, in order.']
+      : []),
     agent.answerFormat === 'executive'
       ? '{"answer": "<one-sentence summary>", "report": {"problem": "...", "supportingData": ["one figure per item, from tool results", ...], "explanation": "...", "recommendedAction": "...", "expectedImpact": "...", "assumptions": "assumptions and limits"}, "confidence": "high" | "medium" | "low", "sources": ["<source id>", ...]}   to finish.'
       : '{"answer": "<text>", "confidence": "high" | "medium" | "low", "sources": ["<source id>", ...]}   to finish.',
@@ -263,6 +289,7 @@ export async function runAgent(opts: {
   const steps: AgentStep[] = [];
   const sources = new Map<string, ToolSource>();
   const proposals: AgentProposal[] = [];
+  const views: StudioAction[] = [];
   let readOk = 0;
   let modelCalls = 0;
 
@@ -296,7 +323,8 @@ export async function runAgent(opts: {
       steps.push({ tool: name, args, ok: res.ok, ...(res.ok ? {} : { error: res.error }) });
       audit({ kind: 'tool', name, ok: res.ok, ...(res.ok ? {} : { note: res.error }) });
       if (res.ok) {
-        if (tool.kind === 'read') readOk++;
+        if (tool.kind === 'read' || tool.kind === 'view') readOk++;
+        if (res.view) views.push(res.view);
         results.push(res.data);
         for (const s of res.sources) sources.set(s.id, s);
         if (res.proposal) proposals.push({ payload: res.proposal, reason: typeof args.reason === 'string' ? args.reason.trim().slice(0, 300) : '' });
@@ -327,6 +355,7 @@ export async function runAgent(opts: {
       if (readOk === 0 || cited.length === 0 || unverified.length) confidence = 'low';
       return {
         answer: reply.answer.trim().slice(0, 4000),
+        views,
         ...(report ? { report } : {}),
         unverifiedFigures: unverified,
         confidence,
@@ -346,6 +375,7 @@ export async function runAgent(opts: {
 
   return {
     answer: opts.language === 'ar' ? 'تعذر على المساعد إكمال الإجابة. حاول صياغة السؤال بشكل أبسط.' : 'The assistant could not complete an answer. Try asking more simply.',
+    views,
     unverifiedFigures: [],
     confidence: 'low',
     sources: [],

@@ -7,6 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Send, Trash2 } from 'lucide-react';
 import type { AssistantPage } from '@/lib/ai/orchestrator';
+import { getLiveSimulation } from '@/lib/studio/sim/liveContext';
 
 export type AgentChatState = 'idle' | 'thinking' | 'speaking' | 'error';
 
@@ -21,7 +22,7 @@ interface Turn {
 }
 
 export interface AgentChatProps {
-  agent: 'workspace_assistant' | 'finance_chat';
+  agent: 'workspace_assistant' | 'finance_chat' | 'anatomy_studio';
   isAr: boolean;
   context?: { page?: AssistantPage; patientId?: string };
   suggestions: Array<[string, string]>;
@@ -82,7 +83,14 @@ export function AgentChat({ agent, isAr, context, suggestions, storageKey, place
       const res = await fetch('/api/ai-agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agent, question: text, language: isAr ? 'ar' : 'en', context, history: history.slice(-4) }),
+        body: JSON.stringify({
+          agent,
+          question: text,
+          language: isAr ? 'ar' : 'en',
+          // The studio assistant also hears where the surgical simulation on screen is.
+          context: agent === 'anatomy_studio' ? { ...context, simulation: getLiveSimulation() ?? undefined } : context,
+          history: history.slice(-4),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
@@ -102,6 +110,10 @@ export function AgentChat({ agent, isAr, context, suggestions, storageKey, place
           unverified: data.unverifiedFigures ?? [],
         },
       ]);
+      // Studio assistant: hand what to show to the 3D studio on this screen.
+      if (Array.isArray(data.viewActions) && data.viewActions.length) {
+        window.dispatchEvent(new CustomEvent('logos:studio-actions', { detail: data.viewActions }));
+      }
       stateRef.current?.('speaking');
       window.setTimeout(() => stateRef.current?.('idle'), 2500);
     } catch {

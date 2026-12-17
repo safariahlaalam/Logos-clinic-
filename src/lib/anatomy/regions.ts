@@ -3,7 +3,7 @@
 // position in the model, in cm); it picks real structures of the model, never
 // stand-in shapes. Pure: no three.js, no network.
 
-import type { AnatomicalLayerId, AnatomicalPathway } from './anatomyCatalog';
+import { BRAIN_VESSELS_BUNDLE, FEMALE_BUNDLE_ID, HRA_ORGAN_BUNDLES, type AnatomicalLayerId, type AnatomicalPathway } from './anatomyCatalog';
 import type { StructureIndexEntry } from './structureIndex';
 
 export type AnatomyRegionId =
@@ -22,7 +22,10 @@ export type AnatomyRegionId =
   | 'brachial_plexus'
   | 'vascular'
   | 'female_reproductive'
-  | 'male_reproductive';
+  | 'male_reproductive'
+  /** A detailed organ model: the id of its bundle. */
+  | `hra-${string}`
+  | 'brain-vessels';
 
 interface Range {
   min?: number;
@@ -49,14 +52,19 @@ export interface AnatomyRegion {
   rules?: RegionRule[];
   /** Shown faintly around the region (e.g. the bones a nerve runs along). */
   context?: RegionRule[];
+  /** 'organ': a detailed organ model of its own, listed in its own group. */
+  group?: 'organ';
 }
 
 export const ZANATOMY_BUNDLE_ID = 'adult-whole-body-zanatomy';
-export const FEMALE_BUNDLE_ID = 'adult-female-reproductive';
+export { FEMALE_BUNDLE_ID };
 
-const BODY: AnatomicalLayerId[] = ['skeleton', 'muscles', 'organs', 'vascular', 'nervous', 'lymphatic'];
+const BODY: AnatomicalLayerId[] = ['skeleton', 'muscles', 'organs', 'vascular', 'nervous', 'white_matter', 'lymphatic'];
 const ABDOMINAL_ORGANS =
   /liver|stomach|gallbladder|pancrea|spleen|colon|colic|duodenum|jejunum|kidney|suprarenal|omentum|mesocolon|appendix|taenia|renal|ureter|bile duct|gastric|hepatic|splenic|mesenteric|epigastric|lumbar|Vertebra L[1-5]/i;
+/** The front abdominal wall, whose long muscles and fasciae reach down over the pelvis from centres above it. */
+const ANTERIOR_ABDOMINAL_WALL =
+  /^(Rectus abdominis muscle|Linea alba|Pyramidalis muscle|External abdominal oblique muscle|Internal abdominal oblique muscle|Transversus abdominis muscle|Transversalis fascia|Investing abdominal fascia|Inguinal ligament)$/;
 const THORACIC_ORGANS = /lung|bronch|pleura|trachea|^(left|right) (atrium|ventricle)$|leaflet|papillary/i;
 
 const HEART =
@@ -124,14 +132,19 @@ export const ANATOMY_REGIONS: AnatomyRegion[] = [
     nameAr: 'الحوض',
     nameEn: 'Pelvis',
     bundleId: ZANATOMY_BUNDLE_ID,
-    rules: [{ layers: BODY, y: { min: 72, max: 98 }, absX: { max: 17 } }],
+    // The wall layers too, and the front abdominal wall over it, so a pelvic operation goes through skin, fascia and muscle.
+    rules: [
+      { layers: [...BODY, 'skin', 'superficial_fascia', 'deep_fascia'], y: { min: 72, max: 98 }, absX: { max: 17 } },
+      { names: ANTERIOR_ABDOMINAL_WALL },
+    ],
   },
   {
     id: 'abdomen',
     nameAr: 'البطن',
     nameEn: 'Abdomen',
     bundleId: ZANATOMY_BUNDLE_ID,
-    rules: [{ layers: BODY, y: { min: 88, max: 122 }, absX: { max: 16 }, exclude: THORACIC_ORGANS }],
+    // The wall layers too (hidden unless switched on), so an abdominal operation goes through skin and fascia.
+    rules: [{ layers: [...BODY, 'skin', 'superficial_fascia', 'deep_fascia'], y: { min: 88, max: 122 }, absX: { max: 16 }, exclude: THORACIC_ORGANS }],
   },
   {
     id: 'digestive',
@@ -172,6 +185,17 @@ export const ANATOMY_REGIONS: AnatomyRegion[] = [
     ],
     context: [{ layers: ['skeleton'], y: { min: 72, max: 100 }, absX: { max: 17 } }],
   },
+  // Detailed organs, each its own model (the female organs are the region above).
+  ...HRA_ORGAN_BUNDLES.filter((b) => b.id !== FEMALE_BUNDLE_ID).map(
+    (b): AnatomyRegion => ({
+      id: b.id as `hra-${string}`,
+      nameAr: b.titleAr.split(':')[0],
+      nameEn: b.titleEn.split(':')[0],
+      bundleId: b.id,
+      group: 'organ',
+    })
+  ),
+  { id: 'brain-vessels', nameAr: 'أوعية الدماغ (من التصوير)', nameEn: 'Brain vessels (from imaging)', bundleId: BRAIN_VESSELS_BUNDLE.id, group: 'organ' },
 ];
 
 const inRange = (v: number, r?: Range) => !r || ((r.min === undefined || v >= r.min) && (r.max === undefined || v < r.max));

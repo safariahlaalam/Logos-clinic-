@@ -1089,7 +1089,8 @@ export function DoctorReceptionWorkspace() {
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4">
-      <div className="space-y-5 overflow-y-auto">
+      {/* Scrolls when the window is short, so the section below always stays on screen. */}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto">
         {/* Brand Header */}
         <div data-rail-head className="flex items-center justify-between gap-2">
           <div data-rail-brand className="min-w-0">
@@ -1448,7 +1449,7 @@ export function DoctorReceptionWorkspace() {
       </div>
 
       {/* Bottom Controls: Room Switcher + Theme + Language */}
-      <div className="mt-4 space-y-2 border-t border-[var(--clinic-border)] pt-3">
+      <div className="mt-4 shrink-0 space-y-2 border-t border-[var(--clinic-border)] pt-3">
         <button
           type="button"
           onClick={() =>
@@ -3284,16 +3285,31 @@ export function DoctorReceptionWorkspace() {
                         />
             </div>
           ) : (
-            <AgentChat
-              agent="workspace_assistant"
-              isAr={isAr}
-              context={{ page: assistantPage, patientId: activePatient?.id }}
-              suggestions={assistantSuggestions(assistantPage)}
-              storageKey="logos_workspace_assistant_v1"
-              placeholder={['اسأل عن هذه الصفحة…', 'Ask about this page…']}
-              onStateChange={setAssistantChatState}
-              className="min-h-0 flex-1"
-            />
+            assistantPage === 'anatomical_models' ? (
+              <AgentChat
+                key="anatomy_studio"
+                agent="anatomy_studio"
+                isAr={isAr}
+                context={{ page: assistantPage }}
+                suggestions={assistantSuggestions(assistantPage)}
+                storageKey="logos_anatomy_studio_v1"
+                placeholder={['اطلب ما تريد رؤيته في النموذج…', 'Ask to show something in the model…']}
+                onStateChange={setAssistantChatState}
+                className="min-h-0 flex-1"
+              />
+            ) : (
+              <AgentChat
+                key="workspace_assistant"
+                agent="workspace_assistant"
+                isAr={isAr}
+                context={{ page: assistantPage, patientId: activePatient?.id }}
+                suggestions={assistantSuggestions(assistantPage)}
+                storageKey="logos_workspace_assistant_v1"
+                placeholder={['اسأل عن هذه الصفحة…', 'Ask about this page…']}
+                onStateChange={setAssistantChatState}
+                className="min-h-0 flex-1"
+              />
+            )
           )}
         </FloatingCopilot>
       )}
@@ -3325,6 +3341,13 @@ function robotStateForCopilot(state: CopilotStatus['state']): RobotAnimationStat
 /** Starter questions for the floating assistant, by page. */
 function assistantSuggestions(page: AssistantPage): Array<[string, string]> {
   switch (page) {
+    case 'anatomical_models':
+      return [
+        ['أرني العصب الفخذي الأيمن', 'Show me the right femoral nerve'],
+        ['شغّل نبض القلب وسدّ الشريان الأمامي النازل', 'Start the heartbeat and block the LAD'],
+        ['افتح عملية استئصال الزائدة', 'Open the appendectomy'],
+        ['أخفِ الجلد واعرض من الخلف', 'Hide the skin and show the back view'],
+      ];
     case 'inventory':
       return [
         ['ما الأصناف التي ستنفد قريباً؟', 'Which items will run out soon?'],

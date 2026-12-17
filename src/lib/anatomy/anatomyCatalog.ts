@@ -1,5 +1,8 @@
 // src/lib/anatomy/anatomyCatalog.ts
 
+/** The female reproductive organs (a detailed organ model, see HRA_ORGAN_BUNDLES). */
+export const FEMALE_BUNDLE_ID = 'adult-female-reproductive';
+
 export type AnatomicalLayerId =
   | 'skin'
   | 'superficial_fascia'
@@ -9,6 +12,7 @@ export type AnatomicalLayerId =
   | 'organs'
   | 'vascular'
   | 'nervous'
+  | 'white_matter'
   | 'lymphatic'
   | 'other';
 
@@ -18,17 +22,21 @@ export type AnatomicalAudience = 'adult' | 'pediatric';
 export type AnatomyViewMode = 'surface' | 'dissection' | 'xray_sim' | 'ct_sim' | 'imaging';
 
 export interface AssetLicenseMetadata {
-  sourceName: 'Z-Anatomy' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine';
+  sourceName: 'Z-Anatomy' | 'HCP1065' | 'BodyParts3D' | 'TotalSegmentator' | '3D Slicer' | 'HuBMAP' | 'LOGOS Structured Proxy' | 'Stanford Medicine' | 'Multiscale human cerebrovasculature (image-based model)';
   /** Who made the model, when attribution names a person or team. */
   author?: string;
   version: string;
   licenseType: string;
+  /** Link to the licence text, shown with the credit. */
+  licenseUrl?: string;
   commercialUsePermitted: boolean;
   attributionRequired: boolean;
   shareAlikeObligation: boolean;
   requiresLegalReviewBeforeCommercialProd: boolean;
   sourceUrl: string;
   notes: string;
+  /** Wording the source's terms ask to be shown with its data. */
+  acknowledgement?: string;
 }
 
 export interface AnatomicalLayerDefinition {
@@ -38,6 +46,9 @@ export interface AnatomicalLayerDefinition {
   nameAr: string;
   defaultColorHex: string;
   defaultVisible: boolean;
+  /** Shown under the layer while it is visible. */
+  noteEn?: string;
+  noteAr?: string;
 }
 
 export interface AnatomicalStructureMeta {
@@ -90,6 +101,8 @@ export interface AnatomyAssetBundle {
   frame?: { center: [number, number, number]; maxDim: number; sourceUnitMm: number };
   /** Names of every structure in the parts (for search and labels). */
   structureIndexPath?: string;
+  /** For a single-file model: its source unit in mm, so measurements are real sizes. */
+  sourceUnitMm?: number;
 }
 
 export interface AnatomyBundlePart {
@@ -99,6 +112,8 @@ export interface AnatomyBundlePart {
   /** Other layers some of its structures belong to (e.g. fascia in the muscle file). */
   extraLayers?: AnatomicalLayerId[];
   sizeMb: number;
+  /** When the part comes from another source than the rest of the model. */
+  license?: AssetLicenseMetadata;
 }
 
 export interface ClinicalAnatomyAnnotation {
@@ -134,9 +149,24 @@ export const ANATOMICAL_LAYERS: AnatomicalLayerDefinition[] = [
   { id: 'organs', order: 6, nameEn: 'Internal Organs', nameAr: 'الأعضاء الداخلية', defaultColorHex: '#c2410c', defaultVisible: true },
   { id: 'vascular', order: 7, nameEn: 'Arteries & Veins', nameAr: 'الشرايين والأوردة', defaultColorHex: '#dc2626', defaultVisible: true },
   { id: 'nervous', order: 8, nameEn: 'Nervous System', nameAr: 'الجهاز العصبي', defaultColorHex: '#facc15', defaultVisible: true },
-  { id: 'lymphatic', order: 9, nameEn: 'Lymphatic System', nameAr: 'الجهاز اللمفاوي', defaultColorHex: '#10b981', defaultVisible: false },
-  { id: 'other', order: 10, nameEn: 'Connective & Microanatomy', nameAr: 'الأنسجة الضامة والتراكيب الدقيقة', defaultColorHex: '#8b5cf6', defaultVisible: false },
+  {
+    id: 'white_matter',
+    order: 9,
+    nameEn: 'White-matter tracts',
+    nameAr: 'مسارات المادة البيضاء',
+    defaultColorHex: '#38bdf8',
+    defaultVisible: false,
+    noteEn:
+      'Average tractography of 1,065 adults (HCP1065), placed approximately in this brain from a template; not one person\'s tracts. Colour shows direction: red left-right, green front-back, blue up-down.',
+    noteAr:
+      'متوسط تتبع الألياف لدى 1,065 بالغاً (HCP1065)، وُضع تقريبياً في هذا الدماغ من دماغ قالبي؛ ليس مسارات شخص بعينه. اللون يدل على الاتجاه: الأحمر يمين-يسار، الأخضر أمام-خلف، الأزرق أعلى-أسفل.',
+  },
+  { id: 'lymphatic', order: 10, nameEn: 'Lymphatic System', nameAr: 'الجهاز اللمفاوي', defaultColorHex: '#10b981', defaultVisible: false },
+  { id: 'other', order: 11, nameEn: 'Connective & Microanatomy', nameAr: 'الأنسجة الضامة والتراكيب الدقيقة', defaultColorHex: '#8b5cf6', defaultVisible: false },
 ];
+
+/** Layers shown only when asked for: choosing a region or a view never turns them on. */
+export const OPT_IN_LAYERS: ReadonlySet<AnatomicalLayerId> = new Set<AnatomicalLayerId>(['white_matter']);
 
 /**
  * سجل التراخيص الموثق للمصادر التشريحية المفتوحة (القسم 21)
@@ -163,7 +193,23 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
     requiresLegalReviewBeforeCommercialProd: true,
     sourceUrl: 'https://github.com/LluisV/Z-Anatomy',
     notes:
-      'Z-Anatomy by Lluís Vinent Juanico and contributors, based on BodyParts3D (DBCLS, CC BY-SA 2.1 JP). Converted to GLB, simplified and with label/helper objects removed; the converted models stay CC BY-SA 4.0.',
+      'Z-Anatomy by Lluís Vinent Juanico and contributors, based on BodyParts3D (DBCLS, CC BY-SA 2.1 JP). Converted to GLB at full detail with a lighter copy for moving views, and with label/helper objects removed; the converted models stay CC BY-SA 4.0.',
+  },
+  hcp1065: {
+    sourceName: 'HCP1065',
+    author: 'Fang-Cheng Yeh (Yeh 2022, Nat Commun 13:4933)',
+    version: 'Population-averaged tractography atlas, ICBM152 2009a',
+    licenseType: 'CC BY-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: true,
+    requiresLegalReviewBeforeCommercialProd: true,
+    sourceUrl: 'https://brain.labsolver.org/hcp_trk_atlas.html',
+    notes:
+      'Derived from WU-Minn Human Connectome Project data; redistributed under the WU-Minn HCP Open Access Data Use Terms. Streamlines thinned to 64 per tract, turned into tubes and placed approximately in the Z-Anatomy brain.',
+    acknowledgement:
+      'Data were provided in part by the Human Connectome Project, WU-Minn Consortium (Principal Investigators: David Van Essen and Kamil Ugurbil; 1U54MH091657) funded by the 16 NIH Institutes and Centers that support the NIH Blueprint for Neuroscience Research; and by the McDonnell Center for Systems Neuroscience at Washington University.',
   },
   totalsegmentator: {
     sourceName: 'TotalSegmentator',
@@ -175,6 +221,34 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
     requiresLegalReviewBeforeCommercialProd: false,
     sourceUrl: 'https://github.com/wasserth/TotalSegmentator',
     notes: 'Software license and anatomical dataset license are tracked independently.',
+  },
+  hra: {
+    sourceName: 'HuBMAP',
+    author: 'HuBMAP Human Reference Atlas, CCF 3D Reference Object Library (Indiana University and contributors)',
+    version: 'ccf-releases v1.3, v1.4 and v2.0 (newest release of each organ; vessels, skeleton, bile ducts and head muscles from the v2.0 male united model)',
+    licenseType: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: false,
+    requiresLegalReviewBeforeCommercialProd: false,
+    sourceUrl: 'https://github.com/hubmapconsortium/ccf-releases',
+    notes:
+      'Reference organs made by medical illustrators from the Visible Human data. Converted to GLB with every triangle kept, a lighter copy for moving views, part names tidied, and organs of one model merged in their atlas positions.',
+  },
+  ii2020: {
+    sourceName: 'Multiscale human cerebrovasculature (image-based model)',
+    author: 'Satoshi Ii, Hiroki Kitade, Shunichi Ishida, Yohsuke Imai, Yoshiyuki Watanabe, Shigeo Wada (PLoS Comput Biol 2020;16(6):e1007943)',
+    version: 'Zenodo record 3707179 (2020-03-12), ActualBrain/ImageBasedModel',
+    licenseType: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    commercialUsePermitted: true,
+    attributionRequired: true,
+    shareAlikeObligation: false,
+    requiresLegalReviewBeforeCommercialProd: false,
+    sourceUrl: 'https://doi.org/10.5281/zenodo.3707179',
+    notes:
+      "One individual's cerebral arteries and veins reconstructed from imaging, with the same brain's surface. Vessel centrelines with their radii turned into tubes; the arteries grouped by the dataset's own unnamed group number; turned to Y up and Z front (left and right assume the scanner's LPS axes). The dataset's mathematically generated vessel trees and connector extensions are not included.",
   },
   proxy: {
     sourceName: 'LOGOS Structured Proxy',
@@ -192,6 +266,71 @@ export const VERIFIED_LICENSE_REGISTRY: Record<string, AssetLicenseMetadata> = {
 /**
  * حزم النماذج المعيارية (Modular Bundles) — يتم تحميل الحزمة المطلوبة فقط
  */
+/** A detailed organ model from the Human Reference Atlas (source unit: metres). */
+function hraOrgan(
+  file: string,
+  titleEn: string,
+  titleAr: string,
+  region: AnatomicalStructureMeta['region'],
+  sizeMb: number,
+  id = `hra-${file}`
+): AnatomyAssetBundle {
+  return {
+    id,
+    titleEn,
+    titleAr,
+    audience: 'adult',
+    region,
+    filePath: `/models/anatomy/hra/hra-${file}.glb`,
+    structureIndexPath: `/models/anatomy/hra/hra-${file}-index.json`,
+    estimatedSizeMb: sizeMb,
+    layersIncluded: ['organs'],
+    license: VERIFIED_LICENSE_REGISTRY.hra,
+    sourceUnitMm: 1000,
+  };
+}
+
+/** Detailed organs, each its own model, in the order the region list shows them. */
+export const HRA_ORGAN_BUNDLES: AnatomyAssetBundle[] = [
+  hraOrgan('heart', 'Heart: chambers, valves and papillary muscles', 'القلب: الحجرات والصمامات والعضلات الحليمية', 'thorax', 1.1),
+  hraOrgan('lungs', 'Lungs and airway: lobes, bronchopulmonary segments, larynx and trachea', 'الرئتان والمجاري الهوائية: الفصوص والقطع الرئوية والحنجرة والرغامى', 'thorax', 3.3),
+  hraOrgan('brain', 'Brain: 283 named regions (Allen atlas)', 'الدماغ: 283 منطقة مسمّاة (أطلس ألن)', 'head_neck', 5.0),
+  hraOrgan('eyes', 'Eyes: retina, macula, lens, cornea and eye muscles', 'العينان: الشبكية واللطخة والعدسة والقرنية وعضلات العين', 'head_neck', 13.4),
+  hraOrgan('liver', 'Liver: lobes, surfaces and capsule', 'الكبد: الفصوص والسطوح والمحفظة', 'abdomen_pelvis', 0.4),
+  hraOrgan('pancreas', 'Pancreas: head, neck, body and tail', 'البنكرياس: الرأس والعنق والجسم والذيل', 'abdomen_pelvis', 0.6),
+  hraOrgan('spleen', 'Spleen and its surfaces', 'الطحال وسطوحه', 'abdomen_pelvis', 0.1),
+  hraOrgan('intestines', 'Small and large intestine', 'الأمعاء الدقيقة والغليظة', 'abdomen_pelvis', 0.5),
+  hraOrgan('urinary', 'Kidneys, ureters and bladder: cortex, pyramids, papillae and calyces', 'الكليتان والحالبان والمثانة: القشرة والأهرام والحليمات والكؤوس', 'abdomen_pelvis', 1.7),
+  hraOrgan('prostate', 'Prostate, seminal vesicles and vas deferens', 'البروستاتا والحويصلتان المنويتان والأسهران', 'abdomen_pelvis', 1.5),
+  hraOrgan('female', 'Uterus, ovaries and uterine tubes', 'الرحم والمبيضان وقناتا الرحم', 'abdomen_pelvis', 0.5, FEMALE_BUNDLE_ID),
+  hraOrgan('placenta', 'Placenta', 'المشيمة', 'abdomen_pelvis', 1.2),
+  hraOrgan('breast', 'Breasts: mammary glands, ducts and fat', 'الثديان: الغدد الثديية والقنوات والدهن', 'thorax', 9.0),
+  hraOrgan('thymus', 'Thymus', 'الغدة الزعترية', 'thorax', 0.1),
+  hraOrgan('tonsils', 'Palatine tonsils', 'اللوزتان الحنكيتان', 'head_neck', 0.6),
+  hraOrgan('lymph-node', 'Lymph node: capsule, follicles, cortex and medulla', 'العقدة اللمفية: المحفظة والجريبات والقشرة واللب', 'whole_body', 1.7),
+  hraOrgan('spinal-cord', 'Spinal cord, segment by segment', 'الحبل الشوكي قطعةً قطعة', 'whole_body', 0.2),
+  hraOrgan('knee', 'Right knee: bones, menisci, ligaments and cartilage', 'الركبة اليمنى: العظام والغضاريف الهلالية والأربطة', 'lower_limb', 0.2),
+  hraOrgan('vasculature', 'Blood vessels: aorta, coeliac, mesenteric, renal, iliac and eye vessels', 'الأوعية الدموية: الأبهر والجذع الزلاقي والمساريقية والكلوية والحرقفية وأوعية العين', 'whole_body', 7.7),
+  hraOrgan('skeleton', 'Spine, pelvis and legs: vertebrae, pelvic bones and knee ligaments', 'العمود الفقري والحوض والساقان: الفقرات وعظام الحوض وأربطة الركبة', 'whole_body', 5.3),
+  hraOrgan('biliary', 'Gallbladder and bile ducts', 'المرارة والقنوات الصفراوية', 'abdomen_pelvis', 0.4),
+  hraOrgan('head-muscles', 'Eye and larynx muscles and optic nerves', 'عضلات العين والحنجرة والعصبان البصريان', 'head_neck', 4.8),
+];
+
+/** One individual's cerebral vessels from imaging, with the same brain's surface (its own model, in mm). */
+export const BRAIN_VESSELS_BUNDLE: AnatomyAssetBundle = {
+  id: 'brain-vessels',
+  titleEn: 'Brain vessels: one individual\u2019s arteries and veins from imaging (unnamed)',
+  titleAr: 'أوعية الدماغ: شرايين فرد واحد وأوردته من التصوير (غير مسمّاة)',
+  audience: 'adult',
+  region: 'head_neck',
+  filePath: '/models/anatomy/brain-vessels/brain-vessels.glb',
+  structureIndexPath: '/models/anatomy/brain-vessels/brain-vessels-index.json',
+  estimatedSizeMb: 14.3,
+  layersIncluded: ['organs'],
+  license: VERIFIED_LICENSE_REGISTRY.ii2020,
+  sourceUnitMm: 1,
+};
+
 export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
   {
     id: 'adult-whole-body-zanatomy',
@@ -202,21 +341,24 @@ export const ANATOMY_ASSET_BUNDLES: AnatomyAssetBundle[] = [
     filePath: '/models/anatomy/zanatomy-index.json',
     structureIndexPath: '/models/anatomy/zanatomy-index.json',
     estimatedSizeMb: 23,
-    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'lymphatic', 'other'],
+    layersIncluded: ['skin', 'deep_fascia', 'muscles', 'skeleton', 'organs', 'vascular', 'nervous', 'white_matter', 'lymphatic', 'other'],
     license: VERIFIED_LICENSE_REGISTRY.zanatomy,
     // Source in centimetres, Y up; measured from the converted files.
     frame: { center: [0, 87.1168, -1.0026], maxDim: 174.434, sourceUnitMm: 10 },
     parts: [
-      { id: 'skeletal', filePath: '/models/anatomy/zanatomy-skeletal.glb', layer: 'skeleton', sizeMb: 2.3 },
-      { id: 'muscular', filePath: '/models/anatomy/zanatomy-muscular.glb', layer: 'muscles', extraLayers: ['deep_fascia'], sizeMb: 7.0 },
-      { id: 'cardiovascular', filePath: '/models/anatomy/zanatomy-cardiovascular.glb', layer: 'vascular', sizeMb: 4.3 },
-      { id: 'nervous', filePath: '/models/anatomy/zanatomy-nervous.glb', layer: 'nervous', sizeMb: 5.1 },
-      { id: 'visceral', filePath: '/models/anatomy/zanatomy-visceral.glb', layer: 'organs', extraLayers: ['other'], sizeMb: 1.5 },
-      { id: 'lymphoid', filePath: '/models/anatomy/zanatomy-lymphoid.glb', layer: 'lymphatic', sizeMb: 0.5 },
-      { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 1.3 },
-      { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 0.9 },
+      { id: 'skeletal', filePath: '/models/anatomy/zanatomy-skeletal.glb', layer: 'skeleton', sizeMb: 5.7 },
+      { id: 'muscular', filePath: '/models/anatomy/zanatomy-muscular.glb', layer: 'muscles', extraLayers: ['deep_fascia'], sizeMb: 18.2 },
+      { id: 'cardiovascular', filePath: '/models/anatomy/zanatomy-cardiovascular.glb', layer: 'vascular', sizeMb: 11.5 },
+      { id: 'nervous', filePath: '/models/anatomy/zanatomy-nervous.glb', layer: 'nervous', sizeMb: 16.5 },
+      { id: 'visceral', filePath: '/models/anatomy/zanatomy-visceral.glb', layer: 'organs', extraLayers: ['other'], sizeMb: 4.7 },
+      { id: 'lymphoid', filePath: '/models/anatomy/zanatomy-lymphoid.glb', layer: 'lymphatic', sizeMb: 1.0 },
+      { id: 'joints', filePath: '/models/anatomy/zanatomy-joints.glb', layer: 'other', sizeMb: 3.2 },
+      { id: 'regions', filePath: '/models/anatomy/zanatomy-regions.glb', layer: 'skin', sizeMb: 1.9 },
+      { id: 'tracts', filePath: '/models/anatomy/hcp1065-tracts.glb', layer: 'white_matter', sizeMb: 21.4, license: VERIFIED_LICENSE_REGISTRY.hcp1065 },
     ],
   },
+  ...HRA_ORGAN_BUNDLES,
+  BRAIN_VESSELS_BUNDLE,
 ];
 
 /**

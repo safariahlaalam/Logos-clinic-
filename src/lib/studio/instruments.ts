@@ -1,0 +1,106 @@
+// Instrument registry. Records only for now: no instrument has a 3D model yet
+// (models come in the instrument phase, each with its licence or marked as a
+// LOGOS illustration). Manufacturer-neutral.
+
+import type { InstrumentRecord } from './types';
+
+const I = (id: string, en: string, ar: string, category: InstrumentRecord['category'], purposeEn: string, purposeAr: string): InstrumentRecord => ({
+  id,
+  name: { en, ar },
+  category,
+  purpose: { en: purposeEn, ar: purposeAr },
+  model: null,
+});
+
+export const INSTRUMENTS: InstrumentRecord[] = [
+  // General
+  I('scalpel', 'Scalpel', 'المِشرط', 'general', 'Skin and tissue incision.', 'شقّ الجلد والأنسجة.'),
+  I('dissecting_forceps', 'Dissecting forceps', 'ملقط التشريح', 'general', 'Holding tissue while dissecting or suturing.', 'إمساك النسيج أثناء التشريح أو الخياطة.'),
+  I('surgical_scissors', 'Surgical scissors', 'المقص الجراحي', 'general', 'Cutting tissue and sutures.', 'قطع الأنسجة والخيوط.'),
+  I('hand_retractor', 'Hand-held retractor', 'المِبعاد اليدوي', 'general', 'Holding wound edges apart for exposure.', 'إبعاد حواف الجرح لكشف الساحة.'),
+  I('electrosurgery', 'Electrosurgical unit (diathermy)', 'جهاز الكي الكهربائي', 'general', 'Cutting and coagulation with electric current.', 'القطع والتخثير بالتيار الكهربائي.'),
+  I('needle_holder', 'Needle holder', 'ماسك الإبرة', 'general', 'Holding the needle for suturing.', 'إمساك الإبرة للخياطة.'),
+  I('sutures', 'Sutures', 'الخيوط الجراحية', 'general', 'Closing tissue layers and skin.', 'إغلاق طبقات النسيج والجلد.'),
+  I('tourniquet', 'Pneumatic tourniquet', 'العاصبة الهوائية', 'orthopaedic', 'Limiting bleeding in limb surgery.', 'الحد من النزف في جراحة الأطراف.'),
+  // Laparoscopic
+  I('veress_needle', 'Veress needle', 'إبرة فيريس', 'laparoscopic', 'Creating the pneumoperitoneum before the first port.', 'نفخ البطن قبل إدخال المنفذ الأول.'),
+  I('trocar', 'Trocar and port', 'المِبزل والمنفذ', 'laparoscopic', 'Access channel through the abdominal wall.', 'قناة دخول عبر جدار البطن.'),
+  I('insufflator', 'CO2 insufflator', 'جهاز نفخ ثاني أكسيد الكربون', 'laparoscopic', 'Keeping the abdomen distended at a set pressure.', 'إبقاء البطن منتفخاً بضغط محدد.'),
+  I('laparoscope', 'Laparoscope and camera', 'المنظار والكاميرا', 'laparoscopic', 'Lighting and viewing inside the abdomen.', 'الإضاءة والرؤية داخل البطن.'),
+  I('lap_grasper', 'Laparoscopic grasper', 'الماسك المنظاري', 'laparoscopic', 'Holding and retracting organs.', 'إمساك الأعضاء وسحبها.'),
+  I('maryland_dissector', 'Maryland dissector', 'مُشرِّح ماريلاند', 'laparoscopic', 'Fine blunt dissection.', 'التشريح الكليل الدقيق.'),
+  I('hook_diathermy', 'Laparoscopic hook diathermy', 'خطاف الكي المنظاري', 'laparoscopic', 'Dissection with coagulation.', 'التشريح مع التخثير.'),
+  I('clip_applier', 'Clip applier', 'مُطبِّق المشابك', 'laparoscopic', 'Placing clips on ducts and vessels.', 'وضع المشابك على القنوات والأوعية.'),
+  I('lap_scissors', 'Laparoscopic scissors', 'المقص المنظاري', 'laparoscopic', 'Dividing clipped structures and tissue.', 'قطع البُنى المشبوكة والأنسجة.'),
+  I('endoloop', 'Pre-tied ligature loop (endoloop)', 'العروة المعقودة مسبقاً', 'laparoscopic', 'Ligating a stump such as the appendix base.', 'ربط جذع مثل قاعدة الزائدة.'),
+  I('suction_irrigation', 'Suction-irrigation', 'الشفط والإرواء', 'laparoscopic', 'Clearing blood and fluid.', 'إزالة الدم والسوائل.'),
+  I('retrieval_bag', 'Specimen retrieval bag', 'كيس استخراج العيّنة', 'laparoscopic', 'Removing the specimen without contaminating the port site.', 'إخراج العيّنة دون تلويث موضع المنفذ.'),
+  // Orthopaedic
+  I('oscillating_saw', 'Oscillating saw', 'المنشار المتذبذب', 'orthopaedic', 'Precise bone cuts.', 'قطع العظم بدقة.'),
+  I('cutting_guides', 'Cutting guides (jigs)', 'أدلة القطع', 'orthopaedic', 'Setting the angle and depth of bone cuts.', 'تحديد زاوية وعمق قطع العظم.'),
+  I('acetabular_reamer', 'Acetabular reamer', 'مِخرطة الحُق', 'orthopaedic', 'Shaping the hip socket for the cup.', 'تشكيل تجويف الورك لاستقبال الكأس.'),
+  I('femoral_broach', 'Femoral broach', 'مِبرد الفخذ', 'orthopaedic', 'Shaping the femoral canal for the stem.', 'تشكيل قناة الفخذ لاستقبال الساق.'),
+  I('bone_cement', 'Bone cement system', 'نظام الإسمنت العظمي', 'orthopaedic', 'Fixing cemented components to bone.', 'تثبيت المكوّنات المُسمَّنة بالعظم.'),
+  // Dental
+  I('dental_syringe', 'Dental local anaesthetic syringe', 'محقنة التخدير الموضعي السنية', 'dental', 'Nerve block or infiltration anaesthesia.', 'تخدير بالإحصار العصبي أو بالارتشاح.'),
+  I('dental_elevator', 'Dental elevator', 'رافعة الأسنان', 'dental', 'Loosening the tooth from its socket.', 'فكّ السن من سنخه.'),
+  I('extraction_forceps', 'Extraction forceps', 'ملقط القلع', 'dental', 'Grasping and delivering the tooth.', 'إمساك السن وإخراجه.'),
+  I('periosteal_elevator', 'Periosteal elevator', 'رافعة السمحاق', 'dental', 'Raising the gum and periosteum flap.', 'رفع شريحة اللثة والسمحاق.'),
+  I('surgical_curette', 'Surgical curette', 'المِكشطة الجراحية', 'dental', 'Cleaning the socket.', 'تنظيف السنخ.'),
+  I('implant_motor', 'Implant motor and handpiece', 'محرك الزرع والقبضة', 'dental', 'Drilling at controlled speed and torque with irrigation.', 'الحفر بسرعة وعزم مضبوطين مع الإرواء.'),
+  I('implant_drills', 'Implant drill sequence', 'سلسلة مثاقب الزرع', 'dental', 'Widening the osteotomy step by step.', 'توسيع الحفرة العظمية خطوة بخطوة.'),
+  I('torque_wrench', 'Implant driver and torque wrench', 'مفتاح العزم وأداة الإدخال', 'dental', 'Seating the implant and measuring insertion torque.', 'إدخال الغرسة وقياس عزم الإدخال.'),
+  // Ophthalmic
+  I('lid_speculum', 'Eyelid speculum', 'مُبعِد الجفن', 'ophthalmic', 'Keeping the eyelids open.', 'إبقاء الجفنين مفتوحين.'),
+  I('keratome', 'Keratome', 'مِشرط القرنية', 'ophthalmic', 'Making the corneal incisions.', 'إجراء شقوق القرنية.'),
+  I('viscoelastic', 'Ophthalmic viscosurgical device', 'المادة اللزجة المرنة', 'ophthalmic', 'Protecting the cornea and keeping the chamber formed.', 'حماية القرنية والحفاظ على شكل الحجرة.'),
+  I('capsulorhexis_forceps', 'Capsulorhexis forceps or cystotome', 'ملقط فتح المحفظة', 'ophthalmic', 'Opening the front of the lens capsule.', 'فتح الجزء الأمامي من محفظة العدسة.'),
+  I('phaco_handpiece', 'Phacoemulsification handpiece', 'قبضة استحلاب العدسة', 'ophthalmic', 'Breaking up and removing the lens with ultrasound.', 'تفتيت العدسة وإزالتها بالموجات فوق الصوتية.'),
+  I('ia_handpiece', 'Irrigation-aspiration handpiece', 'قبضة الإرواء والشفط', 'ophthalmic', 'Removing the remaining lens cortex.', 'إزالة بقايا قشرة العدسة.'),
+  I('iol_injector', 'Intraocular lens injector', 'حاقن العدسة داخل العين', 'ophthalmic', 'Folding the lens implant in through a small incision.', 'إدخال العدسة مطويّة عبر شق صغير.'),
+  // Implants
+  I('hernia_mesh', 'Hernia mesh', 'شبكة الفتق', 'implant', 'Reinforcing the weak abdominal wall.', 'تقوية جدار البطن الضعيف.'),
+  I('knee_prosthesis', 'Knee prosthesis', 'مفصل الركبة الصناعي', 'implant', 'Femoral and tibial components with a plastic insert.', 'مكوّنان فخذي وظنبوبي مع حشوة بلاستيكية.'),
+  I('hip_prosthesis', 'Hip prosthesis', 'مفصل الورك الصناعي', 'implant', 'Acetabular cup, femoral stem and head.', 'كأس الحُق وساق الفخذ والرأس.'),
+  I('dental_implant', 'Dental implant', 'الغرسة السنية', 'implant', 'Root-form post that integrates with the jawbone.', 'دعامة بشكل الجذر تلتحم بعظم الفك.'),
+  I('intraocular_lens', 'Intraocular lens', 'العدسة داخل العين', 'implant', 'Replaces the clouded natural lens.', 'تحلّ محلّ العدسة الطبيعية المعتمة.'),
+  // Used by composed procedures (sim/compose.ts)
+  I('self_retractor', 'Self-retaining retractor', 'المبعاد ذاتي التثبيت', 'general', 'Holding a large wound open without an assistant.', 'إبقاء جرح كبير مفتوحاً دون مساعد.'),
+  I('ligature', 'Ligature tie', 'رباط الخيط', 'general', 'Tying off a vessel or duct.', 'ربط وعاء أو قناة.'),
+  I('dilator', 'Dilator', 'الموسِّع', 'general', 'Widening an opening or a narrowed lumen.', 'توسيع فتحة أو تجويف متضيق.'),
+  I('drain', 'Surgical drain', 'المِنزَح الجراحي', 'general', 'Letting fluid out of a space.', 'إخراج السوائل من حيّز.'),
+  I('biopsy_needle', 'Biopsy or access needle', 'إبرة الخزعة أو الدخول', 'general', 'Reaching a target through the skin under imaging.', 'الوصول إلى الهدف عبر الجلد بتوجيه التصوير.'),
+  I('ablation_probe', 'Ablation probe', 'مسبار الكيّ', 'general', 'Destroying tissue with heat or cold.', 'إتلاف النسيج بالحرارة أو البرودة.'),
+  I('lithotripter', 'Lithotripsy probe', 'مسبار تفتيت الحصى', 'endoscopic', 'Breaking stones into pieces.', 'تفتيت الحصى إلى قطع.'),
+  I('implant_generic', 'Implanted device', 'جهاز مزروع', 'implant', 'The device named in the procedure code.', 'الجهاز المذكور في رمز الإجراء.'),
+  I('lap_needle_driver', 'Laparoscopic needle driver', 'ماسك الإبرة المنظاري', 'laparoscopic', 'Suturing through ports.', 'الخياطة عبر المنافذ.'),
+  I('closure_device', 'Puncture closure device', 'جهاز إغلاق الثقب', 'vascular', 'Sealing the vessel puncture after a catheter procedure.', 'إغلاق ثقب الوعاء بعد القثطرة.'),
+  I('access_needle', 'Vascular access needle', 'إبرة الدخول الوعائي', 'vascular', 'Puncturing the access vessel.', 'ثقب الوعاء المدخلي.'),
+  I('vascular_sheath', 'Introducer sheath', 'الغمد المُدخِل', 'vascular', 'Keeping the vessel open for wires and catheters.', 'إبقاء الوعاء مفتوحاً للأسلاك والقثاطر.'),
+  I('guidewire', 'Guidewire', 'السلك الموجِّه', 'vascular', 'Leading catheters through the vessels.', 'توجيه القثاطر عبر الأوعية.'),
+  I('catheter', 'Catheter', 'القثطار', 'vascular', 'Reaching the target from inside the vessels.', 'الوصول إلى الهدف من داخل الأوعية.'),
+  I('balloon_catheter', 'Balloon catheter', 'قثطار البالون', 'vascular', 'Opening a narrowing by inflating a balloon.', 'فتح التضيق بنفخ البالون.'),
+  I('stent', 'Stent', 'الدعامة', 'implant', 'Holding a vessel or duct open.', 'إبقاء الوعاء أو القناة مفتوحة.'),
+  I('embolisation_coil', 'Embolisation coil or plug', 'لفيفة الإصمام', 'vascular', 'Closing a vessel from inside.', 'إغلاق الوعاء من الداخل.'),
+  I('thrombectomy_catheter', 'Thrombectomy catheter', 'قثطار استخراج الخثرة', 'vascular', 'Removing a clot from a vessel.', 'إزالة الخثرة من الوعاء.'),
+  I('ablation_catheter', 'Ablation catheter', 'قثطار الكيّ', 'vascular', 'Ablating tissue from inside the heart or vessels.', 'كيّ النسيج من داخل القلب أو الأوعية.'),
+  I('vascular_clamp', 'Vascular clamp', 'ملقط الأوعية', 'vascular', 'Stopping flow while a vessel is opened.', 'إيقاف الجريان أثناء فتح الوعاء.'),
+  I('vascular_graft', 'Graft or conduit', 'الطُّعم أو المجرى البديل', 'implant', 'Vessel or synthetic tube that carries flow around a blockage.', 'وعاء أو أنبوب صناعي يحمل الجريان حول الانسداد.'),
+  I('cardiac_lead', 'Pacing lead and generator', 'سلك الناظمة والمولّد', 'implant', 'Sensing and pacing the heart.', 'استشعار نبض القلب وتنظيمه.'),
+  I('sternal_saw', 'Sternal saw', 'منشار القص', 'cardiothoracic', 'Dividing the sternum.', 'شق عظم القص.'),
+  I('sternal_retractor', 'Sternal retractor', 'مبعاد القص', 'cardiothoracic', 'Spreading the divided sternum.', 'إبعاد نصفي القص.'),
+  I('rib_spreader', 'Rib spreader', 'مبعاد الأضلاع', 'cardiothoracic', 'Spreading the ribs in a thoracotomy.', 'إبعاد الأضلاع في فتح الصدر.'),
+  I('sternal_wires', 'Sternal wires', 'أسلاك القص', 'cardiothoracic', 'Closing the sternum.', 'إغلاق القص.'),
+  I('thoracoscope', 'Thoracoscope', 'منظار الصدر', 'endoscopic', 'Viewing inside the chest.', 'الرؤية داخل الصدر.'),
+  I('arthroscope', 'Arthroscope', 'منظار المفصل', 'endoscopic', 'Viewing inside a joint.', 'الرؤية داخل المفصل.'),
+  I('endoscope', 'Flexible endoscope', 'المنظار المرن', 'endoscopic', 'Reaching the target through a natural opening.', 'الوصول إلى الهدف عبر فتحة طبيعية.'),
+  I('cystoscope', 'Cystoscope or ureteroscope', 'منظار المثانة أو الحالب', 'endoscopic', 'Reaching the urinary tract through the urethra.', 'الوصول إلى المسالك البولية عبر الإحليل.'),
+  I('cranial_drill', 'Cranial drill', 'مثقب الجمجمة', 'neurosurgical', 'Burr holes and the bone flap.', 'ثقوب الجمجمة والشريحة العظمية.'),
+  I('mapping_electrode', 'Mapping electrode', 'قطب التخطيط', 'neurosurgical', 'Recording electrical activity to map function.', 'تسجيل النشاط الكهربائي لتخطيط الوظيفة.'),
+  I('neurostimulator', 'Neurostimulator', 'المحفّز العصبي', 'implant', 'Stimulating a nerve or the brain.', 'تحفيز عصب أو الدماغ.'),
+  I('bone_drill', 'Bone drill', 'مثقب العظم', 'orthopaedic', 'Drilling bone for fixation.', 'ثقب العظم للتثبيت.'),
+  I('screws_plates', 'Screws, plates and rods', 'البراغي والصفائح والقضبان', 'implant', 'Fixing bone or fusing a joint.', 'تثبيت العظم أو دمج المفصل.'),
+  I('prosthesis', 'Prosthesis (synthetic substitute)', 'البديل الصناعي', 'implant', 'Takes the place of the removed part.', 'يحلّ محلّ الجزء المزال.'),
+];
+
+export const INSTRUMENTS_BY_ID = new Map(INSTRUMENTS.map((i) => [i.id, i]));

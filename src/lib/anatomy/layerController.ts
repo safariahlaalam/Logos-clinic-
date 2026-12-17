@@ -31,6 +31,10 @@ export function applyAnatomyVisualState(params: {
   regionFocus?: Set<string> | null;
   /** Shown faintly around the region. */
   regionContext?: Set<string> | null;
+  /** Opacity of the context structures. */
+  contextOpacity?: number;
+  /** Removed from the scene by the user (the model files are untouched). */
+  hiddenIds?: ReadonlySet<string> | null;
 }): void {
   const {
     structureMeshes,
@@ -42,6 +46,8 @@ export function applyAnatomyVisualState(params: {
     clippingPlanes,
     regionFocus = null,
     regionContext = null,
+    contextOpacity = 0.22,
+    hiddenIds = null,
   } = params;
 
   const pathwaySet = activePathway
@@ -54,6 +60,7 @@ export function applyAnatomyVisualState(params: {
     const isOrigin = activePathway?.originStructureId === structureId;
     const inRegion = !regionFocus || regionFocus.has(structureId);
     const isContext = !inRegion && Boolean(regionContext?.has(structureId));
+    const isHidden = Boolean(hiddenIds?.has(structureId));
 
     meshes.forEach((mesh) => {
       const layer = (mesh.userData.layer || 'other') as AnatomicalLayerId;
@@ -65,7 +72,7 @@ export function applyAnatomyVisualState(params: {
       } else if (isInPathway) {
         mesh.visible = true;
       } else {
-        mesh.visible = layerCfg.visible && (inRegion || isContext);
+        mesh.visible = !isHidden && layerCfg.visible && (inRegion || isContext);
       }
 
       // تطبيق التفجير التشريحي (Explode) بشكل تدريجي انطلاقاً من المركز
@@ -95,7 +102,7 @@ export function applyAnatomyVisualState(params: {
         mat.clippingPlanes = clippingPlanes;
         mat.clipShadows = true;
 
-        let targetOpacity = isContext ? Math.min(layerCfg.opacity, 0.22) : layerCfg.opacity;
+        let targetOpacity = isContext ? Math.min(layerCfg.opacity, contextOpacity) : layerCfg.opacity;
         if (pathwaySet && !isInPathway) {
           targetOpacity = Math.min(targetOpacity, 0.14);
         }

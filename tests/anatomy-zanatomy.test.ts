@@ -9,14 +9,28 @@ const publicDir = path.join(process.cwd(), 'public');
 const index = parseStructureIndex(JSON.parse(fs.readFileSync(path.join(publicDir, 'models/anatomy/zanatomy-index.json'), 'utf8')));
 
 describe('Z-Anatomy whole-body model', () => {
-  it('ships every system file it lists, as Draco-compressed GLB, with the attribution', () => {
-    expect(bundle.parts).toHaveLength(8);
+  it('ships every system file it lists, as meshopt-compressed GLB, with the attribution', () => {
+    // Eight Z-Anatomy systems and the HCP1065 white-matter tracts.
+    expect(bundle.parts).toHaveLength(9);
     for (const p of bundle.parts!) {
       const file = path.join(publicDir, p.filePath);
       const head = fs.readFileSync(file).subarray(0, 4).toString('latin1');
       expect(head).toBe('glTF');
       const json = fs.readFileSync(file).subarray(20, 20 + fs.readFileSync(file).readUInt32LE(12)).toString('utf8');
-      expect(JSON.parse(json).extensionsRequired).toContain('KHR_draco_mesh_compression');
+      const gltf = JSON.parse(json);
+      expect(gltf.extensionsRequired).toContain('EXT_meshopt_compression');
+      // Each part's index list is its own: the viewer flips and reorders lists in place.
+      const lists = gltf.meshes.flatMap((m: { primitives: { indices: number }[] }) => m.primitives.map((q) => q.indices));
+      expect(new Set(lists).size).toBe(lists.length);
+      // Lighter copies point at a full primitive of the same mesh and share its vertices.
+      for (const m of gltf.meshes as { primitives: { indices: number; attributes: Record<string, number>; extras?: { lodOf?: number } }[] }[]) {
+        for (const q of m.primitives) {
+          if (q.extras?.lodOf === undefined) continue;
+          const full = m.primitives[q.extras.lodOf];
+          expect(full.extras?.lodOf).toBeUndefined();
+          expect(q.attributes.POSITION).toBe(full.attributes.POSITION);
+        }
+      }
       expect(fs.statSync(file).size / 1048576).toBeLessThan(p.sizeMb + 0.5);
       expect(ANATOMICAL_LAYERS.some((l) => l.id === p.layer)).toBe(true);
     }

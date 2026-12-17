@@ -7,10 +7,62 @@ Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0
 https://creativecommons.org/licenses/by-sa/4.0/
 
 Changes made for LOGOS Clinic: the FBX files (Resources/Models/FBX, PC-Version branch)
-were converted to glTF binary, simplified to about 75-95% of their triangles,
-compressed with Draco, split one file per body system, and label patches,
+were converted to glTF binary with every triangle kept, given a lighter copy of
+each part (about a fifth of the triangles) shown only while the view moves,
+compressed with meshopt, split one file per body system, and label patches,
 cross-section planes and muscle attachment overlays were left out. Structure names
 were taken from the original object names.
 
 These adapted model files are shared under the same licence, CC BY-SA 4.0.
 This licence covers the model files only, not the LOGOS Clinic application code.
+
+----------------------------------------------------------------------------
+
+hcp1065-tracts.glb (the white-matter tracts) and the HCP1065_* rows of
+zanatomy-index.json are adapted from the HCP1065 population-averaged tractography
+atlas by Fang-Cheng Yeh (https://brain.labsolver.org/hcp_trk_atlas.html):
+Yeh, F.-C. Population-based tract-to-region connectome of the human brain and its
+hierarchical topology. Nat Commun 13, 4933 (2022). https://doi.org/10.1038/s41467-022-32595-4
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The atlas is derived from Human Connectome Project data and is redistributed under
+the WU-Minn HCP Consortium Open Access Data Use Terms
+(https://www.humanconnectome.org/study/hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms).
+Anyone receiving these files receives them under those same terms, which include
+not attempting to identify or contact any of the subjects.
+
+Data were provided [in part] by the Human Connectome Project, WU-Minn Consortium
+(Principal Investigators: David Van Essen and Kamil Ugurbil; 1U54MH091657) funded by
+the 16 NIH Institutes and Centers that support the NIH Blueprint for Neuroscience
+Research; and by the McDonnell Center for Systems Neuroscience at Washington University.
+
+Changes made for LOGOS Clinic: the .trk streamlines (ICBM152 2009a space) were thinned
+to 64 per tract spread across each bundle, smoothed, turned into tubes coloured by
+direction, given a lighter copy for moving views, and placed in the Z-Anatomy brain by
+a per-axis scale and offset fitted to its cortex and corpus callosum. The placement is
+approximate; the tracts are a population average, not one person's anatomy.
+Converted with scripts/anatomy/hcp1065-tracts.mjs.
+
+----------------------------------------------------------------------------
+
+brain-vessels/brain-vessels.glb and brain-vessels-index.json are adapted from the
+image-based model in "Dataset for modeling of a multiscale human cerebrovasculature"
+by Satoshi Ii, Hiroki Kitade, Shunichi Ishida, Yohsuke Imai, Yoshiyuki Watanabe and
+Shigeo Wada (Zenodo, 2020), https://doi.org/10.5281/zenodo.3707179, which accompanies
+Ii S. et al., PLoS Comput Biol 16(6): e1007943 (2020),
+https://doi.org/10.1371/journal.pcbi.1007943.
+
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes made for LOGOS Clinic: from ActualBrain/ImageBasedModel, the major cerebral
+artery centrelines (MajorCA.vtp) and the vein centrelines (Vein.vtp) were turned into
+eight-sided tubes using the radius given at each point, the arteries grouped by the
+dataset's own "willis" group number (the groups are not named in the data and are
+not named here), and the brain-hemisphere surface (Polygon.ply) was kept with every
+triangle. Everything was turned from the scan axes to Y up and Z front around the
+brain's centre (left and right assume the scanner's LPS axes), given a lighter copy of
+each part for moving views, and compressed with meshopt. The dataset's mathematically
+generated vessel trees, the connector extensions, and the volume data were not used.

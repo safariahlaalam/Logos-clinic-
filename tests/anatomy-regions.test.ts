@@ -12,15 +12,18 @@ const region = (id: string) => ANATOMY_REGIONS.find((r) => r.id === id)!;
 const names = (ids: Set<string> | null) => index.filter((e) => ids?.has(e.id)).map((e) => e.nameEn);
 
 describe('anatomical regions over the real model', () => {
-  it('lists the whole body and the 15 regions, each with its own model', () => {
-    expect(ANATOMY_REGIONS.map((r) => r.id)).toEqual([
+  it('lists the whole body and the 15 regions, each with its own model, then the detailed organs', () => {
+    expect(ANATOMY_REGIONS.filter((r) => !r.group).map((r) => r.id)).toEqual([
       'whole_body', 'head', 'neck', 'thorax', 'heart', 'lungs', 'upper_limb', 'lower_limb', 'pelvis', 'abdomen',
       'digestive', 'sciatic_nerve', 'brachial_plexus', 'vascular', 'female_reproductive', 'male_reproductive',
     ]);
+    const organs = ANATOMY_REGIONS.filter((r) => r.group === 'organ');
+    expect(organs.length).toBe(22);
     for (const r of ANATOMY_REGIONS) {
       expect(r.nameAr && r.nameEn).toBeTruthy();
-      expect([ZANATOMY_BUNDLE_ID, FEMALE_BUNDLE_ID]).toContain(r.bundleId);
+      expect(ANATOMY_ASSET_BUNDLES.some((b) => b.id === r.bundleId)).toBe(true);
     }
+    for (const r of organs) expect(r.bundleId).toBe(r.id);
     expect(region('female_reproductive').bundleId).toBe(FEMALE_BUNDLE_ID);
     // No region falls back to procedural stand-ins: the proxy bundles are gone.
     expect(ANATOMY_ASSET_BUNDLES.some((b) => /proxy/i.test(b.license.sourceName))).toBe(false);
@@ -42,6 +45,10 @@ describe('anatomical regions over the real model', () => {
 
   it('puts the right structures in the right region', () => {
     expect(names(regionMembers(region('heart'), index).focus)).toEqual(expect.arrayContaining(['Left ventricle', 'Right atrium']));
+    // A pelvic operation goes through the front abdominal wall: its long muscles reach down from centres above the pelvis.
+    const pelvis = regionMembers(region('pelvis'), index);
+    expect(names(pelvis.focus)).toEqual(expect.arrayContaining(['Urinary bladder', 'Rectus abdominis muscle', 'Linea alba', 'Transversalis fascia', 'Hypogastric region']));
+    expect([...pelvis.layers]).toEqual(expect.arrayContaining(['skin', 'deep_fascia', 'muscles']));
     expect(names(regionMembers(region('lungs'), index).focus)).toEqual(expect.arrayContaining(['Trachea']));
     const sciatic = names(regionMembers(region('sciatic_nerve'), index).focus);
     expect(sciatic).toEqual(expect.arrayContaining(['Sciatic nerve']));

@@ -47,6 +47,10 @@ export class AnatomyRenderer {
   private ratio: number;
   private size = { w: 1, h: 1 };
   private still = 0;
+  /** Whether the resting picture carries contact shading (drawStill's last call). */
+  private contactShown = false;
+  /** True while meshes show their lighter copies (see showMovingCopies). */
+  private lowDetail = false;
 
   constructor(
     private scene: THREE.Scene,
@@ -135,8 +139,47 @@ export class AnatomyRenderer {
     this.still = 0;
   }
 
+  /**
+   * Swaps every mesh that has a lighter copy (userData.lowGeometry) to it, or back
+   * to its full geometry. The copies share the full vertices, so a swap is cheap.
+   */
+  private showMovingCopies(low: boolean): void {
+    if (this.lowDetail === low) return;
+    this.lowDetail = low;
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const lowGeometry = mesh.userData?.lowGeometry as THREE.BufferGeometry | undefined;
+      if (!mesh.isMesh || !lowGeometry) return;
+      if (low && mesh.geometry !== lowGeometry) {
+        mesh.userData.fullGeometry = mesh.geometry;
+        mesh.geometry = lowGeometry;
+      } else if (!low && mesh.userData.fullGeometry) {
+        mesh.geometry = mesh.userData.fullGeometry as THREE.BufferGeometry;
+        delete mesh.userData.fullGeometry;
+      }
+    });
+    // A shadow drawn from the lighter copies is redrawn once the full ones are back.
+    if (!low && this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Runs fn with every mesh at full detail (for picking), then restores what was shown. */
+  withFullDetail<T>(fn: () => T): T {
+    const was = this.lowDetail;
+    this.showMovingCopies(false);
+    try {
+      return fn();
+    } finally {
+      if (was) {
+        const shadow = this.renderer.shadowMap.needsUpdate;
+        this.showMovingCopies(true);
+        this.renderer.shadowMap.needsUpdate = shadow;
+      }
+    }
+  }
+
   /** One quick frame while the view is moving. */
   drawMoving(frameMs: number): void {
+    this.showMovingCopies(true);
     const full = this.fullRatio();
     const next = movingPixelRatio(this.ratio, full, frameMs);
     if (Math.abs(next - this.ratio) > 0.05) {
@@ -147,24 +190,82 @@ export class AnatomyRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /**
+   * One frame of continuous animation (a heartbeat, pulsing vessels, breathing): every mesh at
+   * full detail, but the resolution adapts to the frame time as it does while the view moves,
+   * since the cost of these frames is in the pixels. The full resolution returns at rest.
+   */
+  drawAnimating(frameMs: number): void {
+    this.showMovingCopies(false);
+    const next = movingPixelRatio(this.ratio, this.fullRatio(), frameMs);
+    if (Math.abs(next - this.ratio) > 0.05) {
+      this.ratio = next;
+      this.setSize(this.size.w, this.size.h);
+    }
+    this.still = 0;
+    this.renderer.render(this.scene, this.camera);
+  }
+
   /** Draws the resting picture, fading the contact shading in over a few frames. False once complete. */
   drawStill(contact: boolean, viewDistance: number): boolean {
+    this.showMovingCopies(false);
     const full = this.fullRatio();
     if (this.ratio !== full) {
       this.ratio = full;
       this.setSize(this.size.w, this.size.h);
     }
     this.renderer.render(this.scene, this.camera);
-    if (!contact || !this.light || !this.tier.occlusionSamples) return false;
+    this.contactShown = contact && !!this.light && !!this.tier.occlusionSamples;
+    if (!this.contactShown) return false;
 
     if (this.still === 0) this.computeOcclusion(viewDistance);
     this.still += 1;
-    const strength = Math.min(1, this.still / 6);
+    this.blendOcclusion();
+    return this.still < 6;
+  }
+
+  /** Lays the computed contact shading over the frame, faded in over the first frames at rest. */
+  private blendOcclusion(): void {
     const ao = this.ao as unknown as OcclusionInternals;
-    ao.blendMaterial.uniforms.intensity.value = strength * 0.85;
+    ao.blendMaterial.uniforms.intensity.value = Math.min(1, this.still / 6) * 0.85;
     ao.blendMaterial.uniforms.tDiffuse.value = ao.pdRenderTarget.texture;
     ao.renderPass(this.renderer, ao.blendMaterial, null);
-    return strength < 1;
+  }
+
+  /**
+   * Draws the scene from another camera, cut by extra planes, into a 2D canvas (the sections
+   * beside the model), at full detail and with the same lighting. The section is drawn in a
+   * corner of this canvas and copied out; the main picture is drawn again before the browser
+   * shows anything, so it never flashes.
+   */
+  drawInto(camera: THREE.Camera, planes: THREE.Plane[], out: HTMLCanvasElement): void {
+    const r = this.renderer;
+    const ratio = r.getPixelRatio();
+    // Drawn inside the main canvas, so at most its size; the 2D canvas stretches it back.
+    const cw = Math.max(1, Math.min(out.clientWidth, this.size.w));
+    const ch = Math.max(1, Math.min(out.clientHeight, this.size.h));
+    const dw = Math.round(cw * ratio);
+    const dh = Math.round(ch * ratio);
+    if (out.width !== dw) out.width = dw;
+    if (out.height !== dh) out.height = dh;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    const keep = r.clippingPlanes;
+    this.withFullDetail(() => {
+      r.clippingPlanes = planes;
+      r.setScissorTest(true);
+      r.setViewport(0, 0, cw, ch);
+      r.setScissor(0, 0, cw, ch);
+      r.render(this.scene, camera);
+      ctx.clearRect(0, 0, dw, dh);
+      ctx.drawImage(r.domElement, 0, r.domElement.height - dh, dw, dh, 0, 0, dw, dh);
+      r.setScissorTest(false);
+      r.clippingPlanes = keep;
+      r.setViewport(0, 0, this.size.w, this.size.h);
+    });
+    // The main picture again, as it was: same camera, so its contact shading still applies.
+    r.render(this.scene, this.camera);
+    if (this.contactShown && this.still > 0) this.blendOcclusion();
   }
 
   private computeOcclusion(viewDistance: number): void {

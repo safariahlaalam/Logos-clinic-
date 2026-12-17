@@ -83,7 +83,8 @@ export function structureMetaFromIndex(e: StructureIndexEntry, bundle: AnatomyAs
     relatedStructureIds: [],
     clinicalSummaryEn: '',
     clinicalSummaryAr: '',
-    license: bundle.license,
+    // A part from another source carries its own licence (e.g. the brain tracts).
+    license: bundle.parts?.find((p) => p.license && (p.layer === e.layer || p.extraLayers?.includes(e.layer)))?.license ?? bundle.license,
   };
 }
 
