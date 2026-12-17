@@ -1,7 +1,8 @@
 // The liver and gallbladder of the atlas (Z-Anatomy, 1 unit = 1 cm) as soft bodies: held where they
 // touch the diaphragm and vena cava, the gallbladder joined to the liver, bending where held and
 // coming back exactly, unharmed by ordinary handling and torn by force; a loop of the jejunum lifted apart from the loops lying against it; and the
-// greater omentum turned up off the bowel.
+// greater omentum turned up off the bowel; the transverse colon lifted with the omentum hanging from it, and
+// the stomach and sigmoid colon handled.
 // Behaviour checks of an approximate model, not a clinical validation.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -337,4 +338,92 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     expect(rest.every((p, i) => at(i).distanceTo(p) < 1e-4)).toBe(true);
     world.dispose();
   }, 180_000);
+  it('lifts the transverse colon with the omentum hanging from it, handles the stomach and sigmoid unharmed, and tears them only under force', async () => {
+    const root = new THREE.Group();
+    for (const f of ['zanatomy-visceral.glb', 'zanatomy-muscular.glb', 'zanatomy-cardiovascular.glb']) root.add(await load(f));
+    root.updateMatrixWorld(true);
+    const all: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && typeof m.geometry.userData.lodOf !== 'number') all.push(m);
+    });
+    const nameOf = (o: THREE.Object3D) => {
+      let n: THREE.Object3D | null = o;
+      while (n && !n.userData?.structureId) n = n.parent;
+      return String(n?.userData?.nameEn ?? '');
+    };
+    const named = (re: RegExp) => all.filter((m) => re.test(nameOf(m)));
+    const pointsOf = (m: THREE.Mesh) => {
+      const a = m.geometry.getAttribute('position');
+      return Array.from({ length: a.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld));
+    };
+    const [stomach] = named(/^Stomach$/), [colon] = named(/^Transverse colon$/), [omentum] = named(/^Greater omentum$/), [sigmoid] = named(/^Sigmoid colon$/);
+    const make = () =>
+      createOrganWorld({
+        organs: [
+          { key: 'stomach', structureId: 'Stomach', meshes: [stomach], followers: [] },
+          { key: 'transverseColon', structureId: 'Transverse_colon', meshes: [colon], followers: [] },
+          { key: 'greaterOmentum', structureId: 'Greater_omentum', meshes: [omentum], followers: [] },
+        ],
+        anchorMeshes: named,
+        unitsPerCm: 1,
+      });
+    const front = (m: THREE.Mesh) => pointsOf(m).reduce((a, b) => (b.z > a.z ? b : a));
+    const status = (w: OrganWorld) => Object.fromEntries(w.status().map((o) => [o.key, o]));
+    const settle = (w: OrganWorld) => {
+      for (let i = 0; i < 1500 && w.tick(1 / 60); i++);
+      for (let i = 0; i < 60; i++) w.tick(1 / 60);
+    };
+
+    // The colon is held at both flexures and the omentum is joined to it and to the stomach.
+    let world = make();
+    const s0 = status(world);
+    expect(s0.transverseColon.anchored).toBeGreaterThan(0);
+    expect(s0.greaterOmentum.joined).toBeGreaterThan(0);
+    expect(s0.stomach.anchored).toBeGreaterThan(0);
+
+    // Lifted 5 cm out of the wound: it rises, the omentum where it hangs from the colon comes along, no harm.
+    const omRest = pointsOf(omentum);
+    const top = front(colon);
+    const lift = world.grab(top, 'hand', colon)!;
+    world.moveGrip(lift, top.clone().add(new THREE.Vector3(0, 3, 4)));
+    for (let i = 0; i < 180; i++) world.tick(1 / 60);
+    const omNow = pointsOf(omentum);
+    const hung = omRest.reduce((a, p, i) => (p.distanceTo(top) < omRest[a].distanceTo(top) ? i : a), 0);
+    expect(omNow[hung].distanceTo(omRest[hung])).toBeGreaterThan(1.5);
+    expect(world.injuries()).toEqual([]);
+    world.release(lift);
+    settle(world);
+    expect(pointsOf(omentum).every((p, i) => p.distanceTo(omRest[i]) < 1e-4)).toBe(true);
+
+    // The stomach drawn down 4 cm by hand: no harm.
+    const sf = front(stomach);
+    const draw = world.grab(sf, 'hand', stomach)!;
+    world.moveGrip(draw, sf.clone().add(new THREE.Vector3(0, -2, 3.5)));
+    for (let i = 0; i < 180; i++) world.tick(1 / 60);
+    expect(world.injuries()).toEqual([]);
+    world.release(draw);
+    settle(world);
+
+    // Dragged 35 cm and held: the colon wall tears and the mesocolon gives way.
+    const pull = world.grab(top, 'hand', colon)!;
+    world.moveGrip(pull, top.clone().add(new THREE.Vector3(0, 15, 30)));
+    for (let i = 0; i < 360; i++) world.tick(1 / 60);
+    const harm = new Set(world.injuries().filter((e) => e.key === 'transverseColon').map((e) => `${e.kind} ${e.site}`));
+    expect(harm.has('tear wall') && harm.has('tear attachment')).toBe(true);
+    world.dispose();
+
+    // The sigmoid colon lifted 4 cm out of the pelvis: no harm, and it settles back.
+    world = createOrganWorld({ organs: [{ key: 'sigmoidColon', structureId: 'Sigmoid_colon', meshes: [sigmoid], followers: [] }], anchorMeshes: named, unitsPerCm: 1 });
+    const sgRest = pointsOf(sigmoid);
+    const sg = front(sigmoid);
+    const up = world.grab(sg, 'hand', sigmoid)!;
+    world.moveGrip(up, sg.clone().add(new THREE.Vector3(0, 0, 4)));
+    for (let i = 0; i < 180; i++) world.tick(1 / 60);
+    expect(world.injuries()).toEqual([]);
+    world.release(up);
+    settle(world);
+    expect(pointsOf(sigmoid).every((p, i) => p.distanceTo(sgRest[i]) < 1e-4)).toBe(true);
+    world.dispose();
+  }, 300_000);
 });

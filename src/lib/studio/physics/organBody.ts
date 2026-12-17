@@ -450,7 +450,11 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
       anchored.fill(1, b.from, b.to);
       free.fill(b.material.mesenteryCm * U, b.from, b.to);
     }
-    for (const a of b.material.anchors) {
+    // An organ it is joined to but that is not simulated with it holds it where they touch, like any anchor.
+    const absent = (b.material.joinedTo ?? [])
+      .filter((j) => !bodies.some((o) => o.key === j.organ))
+      .map((j) => ({ name: new RegExp(`^${ORGAN_BODIES[j.organ].nameEn}$`), reachCm: j.reachCm }));
+    for (const a of [...b.material.anchors, ...absent]) {
       for (const mesh of input.anchorMeshes(a.name)) {
         const pts = worldPoints(mesh);
         for (let i = 0; i < pts.length / 3; i++) {
@@ -466,15 +470,15 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
   // Joins: an organ lying on another is held to it where they touch.
   const joins: Array<{ i: number; j: number; r: number }> = [];
   bodies.forEach((b) => {
-    const j = b.material.joinedTo;
-    if (!j) return;
-    const other = bodies.find((o) => o.key === j.organ);
-    if (!other) return;
-    for (let i = b.from; i < b.to; i++) {
-      const q = other.grid.nearest(x0[i * 3], x0[i * 3 + 1], x0[i * 3 + 2], 1)[0];
-      if (q && q.d <= j.reachCm * U + SPACING_CM * U * 0.5) {
-        joins.push({ i, j: other.from + q.i, r: q.d });
-        b.status.joined++;
+    for (const j of b.material.joinedTo ?? []) {
+      const other = bodies.find((o) => o.key === j.organ);
+      if (!other) continue;
+      for (let i = b.from; i < b.to; i++) {
+        const q = other.grid.nearest(x0[i * 3], x0[i * 3 + 1], x0[i * 3 + 2], 1)[0];
+        if (q && q.d <= j.reachCm * U + SPACING_CM * U * 0.5) {
+          joins.push({ i, j: other.from + q.i, r: q.d });
+          b.status.joined++;
+        }
       }
     }
   });
@@ -658,8 +662,8 @@ export function createOrganWorld(input: OrganWorldInput): OrganWorld {
         // An organ (or the one it hangs from) drawn to the limit of its attachments is pulled no further
         // from where it was taken hold of; easing it back is always allowed.
         const b = bodies[g.body];
-        const host = b.material.joinedTo ? bodies.find((o) => o.key === b.material.joinedTo!.organ) : undefined;
-        const limit = b.status.tension >= 1 || (host?.status.tension ?? 0) >= 1;
+        const host = bodies.find((o) => o.status.tension >= 1 && (b.material.joinedTo ?? []).some((j) => j.organ === o.key));
+        const limit = b.status.tension >= 1 || !!host;
         const far = (q: V3) => Math.hypot(q[0] - g.from[0], q[1] - g.from[1], q[2] - g.from[2]);
         if (limit && far(g.want) > far(g.at) + 1e-3 * U) {
           // Still pulled on at the limit: held long enough, the attachment tears (judge()).

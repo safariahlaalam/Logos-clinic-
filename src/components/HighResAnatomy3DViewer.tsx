@@ -1594,6 +1594,8 @@ export function HighResAnatomy3DViewer({
             simNote(session, 'warning', { ar: `تمزّق ارتباط ${n.ar} بالشدّ: ينزّ الدم: أوقفه بالكيّ أو الخياطة.`, en: `${n.en} torn from its attachment by traction: it oozes; stop it with diathermy or a suture.` });
           } else if (result === 'bile') {
             simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: تسرّب الصفراء إلى الجرح.`, en: `${n.en} wall torn by traction: bile leaks into the wound.` });
+          } else if (result === 'gastric') {
+            simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: انسكب محتوى المعدة في الجرح.`, en: `${n.en} wall torn by traction: stomach content spills into the wound.` });
           } else if (result === 'enteric') {
             simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: انسكب محتوى الأمعاء في الجرح.`, en: `${n.en} wall torn by traction: bowel content spills into the wound.` });
           } else {

@@ -146,9 +146,9 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
  * named here). Relative solver values, all estimated; none validated.
  */
 /** What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), or leaks bile or bowel content. */
-export type OrganTearResult = 'bleeding' | 'bile' | 'enteric';
+export type OrganTearResult = 'bleeding' | 'bile' | 'gastric' | 'enteric';
 
-export type OrganBodyKey = 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum';
+export type OrganBodyKey = 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum' | 'stomach' | 'transverseColon' | 'sigmoidColon';
 
 export interface OrganBodyMaterial {
   nameEn: string;
@@ -178,8 +178,11 @@ export interface OrganBodyMaterial {
   anchors: Array<{ name: RegExp; reachCm: number }>;
   /** Held all along by a mesentery: every part may move this far from where it lay before it holds (cm). */
   mesenteryCm?: number;
-  /** Another simulated organ it is joined to where they touch (it moves with that organ). */
-  joinedTo?: { organ: OrganBodyKey; reachCm: number };
+  /**
+   * Other simulated organs it is joined to where they touch (it moves with them). Where one of them is
+   * not simulated with it, it is held where it touches that organ in the atlas instead.
+   */
+  joinedTo?: Array<{ organ: OrganBodyKey; reachCm: number }>;
   /** How far an attachment may be drawn beyond where it holds before a grip stops pulling (cm). */
   slackCm: number;
   /**
@@ -221,7 +224,7 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     heldBy: { ar: 'متصلة بالكبد حيث تستقر في سريرها', en: 'joined to the liver where it lies in its fossa' },
     shape: 0.15, damping: 6,
     anchors: [],
-    joinedTo: { organ: 'liver', reachCm: 0.6 },
+    joinedTo: [{ organ: 'liver', reachCm: 0.6 }],
     slackCm: 2.5,
     injury: { deformStrain: 0.4, damageStrain: 0.6, tearStrain: 1, sec: 0.3, overloadSec: 1.5, wall: 'bile', attachment: 'bleeding' },
     provenance: {
@@ -247,15 +250,54 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
   // The apron over the bowel: lifted up first to reach the loops beneath.
   greaterOmentum: {
     nameEn: 'Greater omentum', nameAr: 'الثرب الكبير',
-    heldBy: { ar: 'مثبّت حيث يلامس المعدة والقولون المستعرض', en: 'held where it touches the stomach and transverse colon' },
+    heldBy: { ar: 'متصل بالمعدة والقولون المستعرض حيث يلامسهما، ويتحرك معهما', en: 'joined to the stomach and transverse colon where it touches them, and moves with them' },
     // Settles only once let go: light and free below, its edge turned up lifts the apron instead of stretching it.
     shape: 0.1, damping: 7, settle: 0.03, settleWhileHeld: false,
-    anchors: [{ name: /^Stomach$/, reachCm: 0.6 }, { name: /^Transverse colon$/, reachCm: 0.6 }],
+    anchors: [],
+    joinedTo: [{ organ: 'stomach', reachCm: 0.6 }, { organ: 'transverseColon', reachCm: 0.6 }],
     slackCm: 3,
     injury: { deformStrain: 0.45, damageStrain: 0.55, tearStrain: 0.75, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
     provenance: {
       behaviour: est('A thin, pliable apron of fat hanging over the bowel: lifted and turned up by hand or with forceps to reach the loops beneath.'),
-      attachments: est('Held where it touches the greater curvature of the stomach and the transverse colon in the atlas (its attachments); its two layers are treated as one sheet.'),
+      attachments: est('Joined to the greater curvature of the stomach and to the transverse colon where it touches them in the atlas (its attachments), so it moves with them; its two layers are treated as one sheet.'),
+    },
+  },
+  stomach: {
+    nameEn: 'Stomach', nameAr: 'المعدة',
+    heldBy: { ar: 'مثبّتة عند المريء والاثني عشر', en: 'fixed at the oesophagus and the duodenum' },
+    shape: 0.2, damping: 7, settle: 0.02,
+    anchors: [{ name: /^Oesophagus$/, reachCm: 0.6 }, { name: /^Duodenum$/, reachCm: 0.6 }],
+    slackCm: 3,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'gastric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('A muscular bag that keeps its form but gives under the hand: its body and greater curvature are drawn down or aside to expose what lies behind; the rest settles where it lay.'),
+      attachments: est('Fixed where it meets the oesophagus (cardia) and the duodenum (pylorus) in the atlas; its ligaments to the liver, spleen and colon are not modelled apart from the greater omentum.'),
+    },
+  },
+  transverseColon: {
+    nameEn: 'Transverse colon', nameAr: 'القولون المستعرض',
+    heldBy: { ar: 'مربوط بمساريقاه (حتى 6 سم تقديراً) ومثبّت عند الثنيتين بالقولون الصاعد والنازل', en: 'tethered by its mesocolon (up to an estimated 6 cm) and fixed at the flexures to the ascending and descending colon' },
+    shape: 0.15, damping: 7, settle: 0.03,
+    anchors: [{ name: /^Ascending colon$/, reachCm: 0.6 }, { name: /^Descending colon$/, reachCm: 0.6 }],
+    mesenteryCm: 6,
+    slackCm: 3,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('A wide, soft-walled tube hanging on its mesocolon: lifted up out of the wound with the omentum to reach the small bowel beneath.'),
+      attachments: est('Fixed where it meets the ascending and descending colon (the hepatic and splenic flexures, which are bound to the posterior wall), and held all along by the transverse mesocolon: each part may be drawn up to 6 cm from where it lay before it holds, an estimate (the mesocolon in the atlas is not used as a soft body).'),
+    },
+  },
+  sigmoidColon: {
+    nameEn: 'Sigmoid colon', nameAr: 'القولون السيني',
+    heldBy: { ar: 'مربوط بمساريقاه (حتى 6 سم تقديراً) ومثبّت عند القولون النازل', en: 'tethered by its mesocolon (up to an estimated 6 cm) and fixed at the descending colon' },
+    shape: 0.15, damping: 7, settle: 0.03,
+    anchors: [{ name: /^Descending colon$/, reachCm: 0.6 }],
+    mesenteryCm: 6,
+    slackCm: 3,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('A mobile loop of colon on its mesocolon: lifted and drawn out of the pelvis to the midline.'),
+      attachments: est('Fixed where it meets the descending colon in the atlas and held all along by the sigmoid mesocolon, which the atlas does not have: each part may be drawn up to 6 cm before it holds, an estimate. The rectum, where it ends, is not in the atlas.'),
     },
   },
 };

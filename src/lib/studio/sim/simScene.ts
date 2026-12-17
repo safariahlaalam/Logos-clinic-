@@ -326,7 +326,13 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       { key: 'gallbladder', name: /^Gallbladder$/i },
     ],
     [{ key: 'jejunum', name: /^Jejunum$/i }],
-    [{ key: 'greaterOmentum', name: /^Greater omentum$/i }],
+    // The omentum hangs from the stomach and transverse colon: the three move together.
+    [
+      { key: 'stomach', name: /^Stomach$/i },
+      { key: 'transverseColon', name: /^Transverse colon$/i },
+      { key: 'greaterOmentum', name: /^Greater omentum$/i },
+    ],
+    [{ key: 'sigmoidColon', name: /^Sigmoid colon$/i }],
   ];
   const organs = new Map<number, OrganWorld>();
   // Grips on organs are told apart from grips on the wound's tissue, and from each other's group, by their range.
