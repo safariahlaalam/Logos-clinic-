@@ -271,8 +271,13 @@ export function buildSimScene(p: SimSceneParams): SimScene {
   let through = ['endovascular', 'needle', 'oral', 'anal', 'urethral', 'vaginal', 'nasal', 'ear'].includes(p.route);
   const undo: Array<() => void> = [];
   const cutMeshes = new Map<THREE.Object3D, boolean>();
+  // The atlas's surface regions (epigastric, umbilical and the like) are named zones drawn over the
+  // skin, not tissue: the incision opens them with the skin, but they are not a layer of the wound and
+  // a touch passes through them (in 0DTL0ZZ they took every click meant for the wound).
+  const zones = new Set<THREE.Object3D>();
   p.structureMeshes.forEach((meshes, id) => {
     const e = p.entryOf(id);
+    if (e?.system === 'regions') meshes.forEach((m) => zones.add(m));
     const layer = e?.layer ?? '';
     const wall = WALL_LAYERS.has(layer);
     const bone = !wall && Boolean(boneRe && e && layer === 'skeleton' && boneRe.test(e.nameEn));
@@ -374,7 +379,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
   const fieldFor = (points: THREE.Vector3[], outward: THREE.Vector3) => {
     const surfaces: Parameters<typeof createTissueField>[0]['surfaces'] = [];
     cutMeshes.forEach((bone, mesh) => {
-      if (bone) return;
+      if (bone || zones.has(mesh)) return;
       const id = String(mesh.userData.structureId ?? '');
       const e = p.entryOf(id);
       if (e) surfaces.push({ structureId: id, nameEn: e.nameEn, layer: e.layer, mesh: mesh as THREE.Mesh, box: e.box });
@@ -541,7 +546,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
           for (const h of hits) if (cutMeshes.get(h.object) === false && h.distance <= limit) wallEnd = h.distance;
         }
       }
-      return hits.filter((h) => h.distance > wallEnd && !this.isOpen(h.point, h.object));
+      return hits.filter((h) => h.distance > wallEnd && !zones.has(h.object) && !this.isOpen(h.point, h.object));
     },
     seeThroughWall() {
       through = true;
