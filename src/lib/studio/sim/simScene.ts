@@ -346,6 +346,13 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     // The atlas has each lung as its lobes: one organ per lung, still while breathing is shown.
     [{ key: 'rightLung', name: /^(Superior|Middle|Inferior) lobe of right lung$/i }],
     [{ key: 'leftLung', name: /^(Superior|Inferior) lobe of left lung$/i }],
+    [
+      {
+        key: 'heart',
+        name: /^(Left|Right) (ventricle|atrium)$/i,
+        followers: /papillary muscle|leaflet|coronary artery|artery of heart|branch of (right|left) coronary|cardiac vein|coronary sinus|vein of left ventricle/i,
+      },
+    ],
   ];
   const organs = new Map<number, OrganWorld>();
   // Grips on organs are told apart from grips on the wound's tissue, and from each other's group, by their range.

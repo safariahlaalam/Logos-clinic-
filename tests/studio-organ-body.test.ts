@@ -2,7 +2,7 @@
 // touch the diaphragm and vena cava, the gallbladder joined to the liver, bending where held and
 // coming back exactly, unharmed by ordinary handling and torn by force; a loop of the jejunum lifted apart from the loops lying against it; and the
 // greater omentum turned up off the bowel; the transverse colon lifted with the omentum hanging from it, and
-// the stomach and sigmoid colon handled; the spleen and each kidney held at their hilum; the pancreas and each lung.
+// the stomach and sigmoid colon handled; the spleen and each kidney held at their hilum; the pancreas and each lung; the heart.
 // Behaviour checks of an approximate model, not a clinical validation.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -530,5 +530,49 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
       if (c.attachment) expect(harm.has('tear attachment')).toBe(true);
       world.dispose();
     }
+  }, 300_000);
+
+  it('lifts the heart gently without harm and tears a chamber only under force', async () => {
+    const root = await load('zanatomy-cardiovascular.glb');
+    root.updateMatrixWorld(true);
+    const all: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && typeof m.geometry.userData.lodOf !== 'number') all.push(m);
+    });
+    const nameOf = (o: THREE.Object3D) => {
+      let n: THREE.Object3D | null = o;
+      while (n && !n.userData?.structureId) n = n.parent;
+      return String(n?.userData?.nameEn ?? '');
+    };
+    const named = (re: RegExp) => all.filter((m) => re.test(nameOf(m)));
+    const pointsOf = (ms: THREE.Mesh[]) =>
+      ms.flatMap((m) => {
+        const a = m.geometry.getAttribute('position');
+        return Array.from({ length: a.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld));
+      });
+    const heart = named(/^(Left|Right) (ventricle|atrium)$/);
+    expect(heart.length).toBe(4);
+    const world = createOrganWorld({ organs: [{ key: 'heart', structureId: 'heart', meshes: heart, followers: [] }], anchorMeshes: named, unitsPerCm: 1 });
+    expect(world.status()[0].anchored).toBeGreaterThan(0);
+    const rest = pointsOf(heart);
+    // The apex: forward, down and to the left.
+    const apex = new THREE.Vector3(0.5, -1, 0.4).normalize();
+    const at = rest.reduce((a, b) => (b.dot(apex) > a.dot(apex) ? b : a));
+    const mesh = heart.find((m) => pointsOf([m]).some((p) => p.distanceTo(at) < 1e-6))!;
+    const g = world.grab(at, 'hand', mesh)!;
+    world.moveGrip(g, at.clone().add(new THREE.Vector3(0, 3, 1.5)));
+    for (let i = 0; i < 180; i++) world.tick(1 / 60);
+    expect(pointsOf(heart).some((p, i) => p.distanceTo(rest[i]) > 0.5)).toBe(true);
+    expect(world.injuries()).toEqual([]);
+    world.release(g);
+    for (let i = 0; i < 1200 && world.tick(1 / 60); i++);
+    for (let i = 0; i < 60; i++) world.tick(1 / 60);
+    expect(pointsOf(heart).every((p, i) => p.distanceTo(rest[i]) < 1e-4)).toBe(true);
+    const f = world.grab(at, 'hand', mesh)!;
+    world.moveGrip(f, at.clone().add(new THREE.Vector3(3, -4, 11)));
+    for (let i = 0; i < 300; i++) world.tick(1 / 60);
+    expect(world.injuries().some((e) => e.kind === 'tear' && e.site === 'wall')).toBe(true);
+    world.dispose();
   }, 300_000);
 });

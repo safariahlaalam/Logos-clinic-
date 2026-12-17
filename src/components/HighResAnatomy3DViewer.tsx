@@ -1574,9 +1574,12 @@ export function HighResAnatomy3DViewer({
         for (const e of events) {
           const organ = ORGAN_BODIES[e.key];
           const result = e.kind === 'tear' ? organ.injury[e.site] : null;
-          // A torn organ or attachment that bleeds oozes where it tore, until diathermy or a suture stops it.
-          if (result === 'bleeding') {
-            const bleed = simTearBleed(session, e.structureId, organ.nameEn);
+          // A torn organ or attachment that bleeds oozes where it tore, until diathermy or a suture stops it;
+          // a torn heart bleeds with the beat, sized by the chamber as a cut into it is.
+          if (result === 'bleeding' || result === 'cardiac') {
+            const box = structureIndexById.get(e.structureId)?.box;
+            const heart = result === 'cardiac' ? { calibre: box ? Math.min(box[3], box[4], box[5]) : undefined } : undefined;
+            const bleed = simTearBleed(session, e.structureId, organ.nameEn, heart);
             const cam = cameraRef.current;
             if (bleed && simRef.current) {
               const at = new THREE.Vector3(e.at[0], e.at[1], e.at[2]);
@@ -1590,6 +1593,8 @@ export function HighResAnatomy3DViewer({
           const n = { ar: organ.nameAr, en: organ.nameEn };
           if (e.kind === 'damage') {
             simNote(session, 'warning', { ar: `كدمة في ${n.ar} من الشدّ الزائد`, en: `${n.en} bruised by overstretching` });
+          } else if (result === 'cardiac') {
+            simNote(session, 'error', { ar: `تمزّق ${e.site === 'attachment' ? `اتصال ${n.ar} بأوعيته الكبرى` : n.ar} بالشدّ: ينزف مع كل نبضة: أغلقه بالخياطة.`, en: `${e.site === 'attachment' ? `${n.en} torn from its great vessels` : `${n.en} torn`} by traction: it bleeds with every beat; close it with a suture.` });
           } else if (e.site === 'attachment') {
             simNote(session, 'warning', { ar: `تمزّق ارتباط ${n.ar} بالشدّ: ينزّ الدم: أوقفه بالكيّ أو الخياطة.`, en: `${n.en} torn from its attachment by traction: it oozes; stop it with diathermy or a suture.` });
           } else if (result === 'bile') {

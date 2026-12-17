@@ -145,12 +145,15 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
  * atlas (which has no ligament meshes: an organ is taken as held where it touches the structures
  * named here). Relative solver values, all estimated; none validated.
  */
-/** What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), or leaks bile, bowel content, pancreatic juice or air. */
-export type OrganTearResult = 'bleeding' | 'bile' | 'gastric' | 'enteric' | 'pancreatic' | 'air';
+/**
+ * What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), bleeds with the beat as a
+ * heart chamber does when cut (held only by a suture or clip), or leaks bile, bowel content, pancreatic juice or air.
+ */
+export type OrganTearResult = 'bleeding' | 'cardiac' | 'bile' | 'gastric' | 'enteric' | 'pancreatic' | 'air';
 
 export type OrganBodyKey =
   | 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum' | 'stomach' | 'transverseColon' | 'sigmoidColon'
-  | 'spleen' | 'rightKidney' | 'leftKidney' | 'pancreas' | 'rightLung' | 'leftLung';
+  | 'spleen' | 'rightKidney' | 'leftKidney' | 'pancreas' | 'rightLung' | 'leftLung' | 'heart';
 
 export interface OrganBodyMaterial {
   nameEn: string;
@@ -365,6 +368,25 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     provenance: {
       behaviour: est('Light, spongy lobes in their pleura: they give readily under a hand or a sponge holder and are drawn aside to reach the hilum; a tear of the surface leaks air.'),
       attachments: est('Held where it meets its main bronchus, pulmonary artery and pulmonary veins (the hilum), taken from contact in the atlas; the pulmonary ligament and pleural reflections are not modelled.'),
+    },
+  },
+  // The four chambers of the atlas, handled as one organ; valves, papillary muscles and coronary vessels move with them.
+  heart: {
+    nameEn: 'Heart', nameAr: 'القلب',
+    heldBy: { ar: 'مثبّت عند الأوعية الكبرى (الأبهر والجذع الرئوي والوريدين الأجوفين والأوردة الرئوية)', en: 'held at the great vessels (aorta, pulmonary trunk, venae cavae and pulmonary veins)' },
+    shape: 0.5, damping: 9,
+    anchors: [
+      { name: /^Ascending aorta$/, reachCm: 0.6 },
+      { name: /^Pulmonary trunk$/, reachCm: 0.6 },
+      { name: /^Superior vena cava$/, reachCm: 0.6 },
+      { name: /^Inferior vena cava \(thoracic part\)$/, reachCm: 0.6 },
+      { name: /^(Right|Left) (superior|inferior) pulmonary vein$/, reachCm: 0.6 },
+    ],
+    slackCm: 2,
+    injury: { deformStrain: 0.35, damageStrain: 0.5, tearStrain: 0.8, sec: 0.3, overloadSec: 1, wall: 'cardiac', attachment: 'cardiac' },
+    provenance: {
+      behaviour: est('Muscular chambers that keep their shape: the heart is lifted and turned only a little and gently, to reach its back; a torn chamber or great vessel bleeds with every beat and is closed with a suture.'),
+      attachments: est('Held where it meets its great vessels (the aorta, pulmonary trunk, venae cavae and pulmonary veins), taken from contact in the atlas; the pericardium and its reflections are not modelled.'),
     },
   },
   rightKidney: {

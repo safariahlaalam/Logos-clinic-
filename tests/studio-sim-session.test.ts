@@ -133,4 +133,16 @@ describe('simulation rules', () => {
     expect(s.bleeds.find((x) => x.id === b.id)!.stopped).toBe(true);
     expect(tearBleed(s, 'Rectus_abdominisr', 'Rectus abdominis')).not.toBeNull(); // a fresh tear there oozes again
   });
+
+  it('lets a torn heart bleed with the beat, as a cut into it does, until a suture closes it', () => {
+    const s = startSession(plan('02100Z9'));
+    const b = tearBleed(s, 'Left_ventricle', 'Heart', { calibre: 8 })!;
+    expect(b.kind).toBe('artery');
+    expect(b.rate).toBeGreaterThan(tearBleed(s, 'Liverx', 'Liver')!.rate);
+    expect(bleedFlow(b, 1, false)).toBeGreaterThan(bleedFlow(b, 0, false));
+    act(s, { type: 'tap', tool: 'electrosurgery', hit: null, bleed: b.id });
+    expect(s.bleeds.find((x) => x.id === b.id)!.stopped).toBe(false); // diathermy will not hold it
+    act(s, { type: 'tap', tool: 'needle_holder', hit: null, bleed: b.id });
+    expect(s.bleeds.find((x) => x.id === b.id)!.stopped).toBe(true);
+  });
 });

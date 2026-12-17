@@ -152,9 +152,11 @@ export function startSession(plan: ComposedProcedure, opts: { accessInView?: boo
 }
 
 /** Tissue torn by traction oozes, once per torn structure until it is controlled; null when it already does. */
-export function tearBleed(s: SimState, structureId: string, name: string): Bleed | null {
+export function tearBleed(s: SimState, structureId: string, name: string, heart?: { calibre?: number }): Bleed | null {
   if (s.bleeds.some((b) => b.structureId === structureId && !b.stopped)) return null;
-  const bleed: Bleed = { id: ++bleedSeq, structureId, name, kind: 'organ', rate: bleedRate({ structureId, name, kind: 'organ', role: 'other' }), stopped: false };
+  // A torn heart chamber bleeds as a cut into it does: with the beat, held by a clip or suture, not diathermy.
+  const kind = heart ? 'artery' : 'organ';
+  const bleed: Bleed = { id: ++bleedSeq, structureId, name, kind, rate: bleedRate({ structureId, name, kind, role: 'other', calibre: heart?.calibre }), stopped: false };
   s.bleeds.push(bleed);
   return bleed;
 }
