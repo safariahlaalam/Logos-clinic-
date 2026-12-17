@@ -27,6 +27,8 @@ export interface FieldMotion {
   tick(dtSec: number, skip?: (structureId: string) => boolean): boolean;
   /** Puts every mesh and material back as it was. */
   restore(): void;
+  /** Structures held at rest from now on (simulated as soft organs, which take their shape from the rest pose). */
+  hold(ids: ReadonlySet<string>): void;
   /** Which motions found structures to run on. */
   readonly running: FieldMotionSwitch;
 }
@@ -162,25 +164,36 @@ export function createFieldMotion(
   const lits = (): Lit[] => [...new Set(gut.map((g) => g.lit)), ...routed];
   let clock = 0;
   const offset = new THREE.Vector3();
+  let held: ReadonlySet<string> = new Set();
 
   return {
     running,
-    tick(dt, skip) {
+    hold(ids) {
+      held = new Set(ids);
+      for (const m of moved) {
+        if (!held.has(m.id)) continue;
+        m.mesh.position.copy(m.position);
+        m.mesh.scale.copy(m.scale);
+        m.mesh.updateMatrixWorld(true);
+      }
+    },
+    tick(dt, skipOther) {
       if (!moved.length && !routed.length) return false;
+      const skip = (id: string) => held.has(id) || Boolean(skipOther?.(id));
       clock += dt;
       const b = breathAt(clock);
       for (const { m, pivot } of lungs) {
-        if (skip?.(m.id)) continue;
+        if (skip(m.id)) continue;
         const s = 1 + 0.035 * b;
         m.mesh.scale.copy(m.scale).multiplyScalar(s);
         m.mesh.position.copy(pivot).addScaledVector(offset.copy(m.position).sub(pivot), s);
       }
       for (const { m, drop } of diaphragm) {
-        if (skip?.(m.id)) continue;
+        if (skip(m.id)) continue;
         m.mesh.position.copy(m.position).setY(m.position.y - drop * b);
       }
       for (const g of gut) {
-        if (skip?.(g.m.id)) continue;
+        if (skip(g.m.id)) continue;
         const c = contractionAt(clock, g.perMin, g.delay);
         const s = 1 - 0.025 * c;
         g.m.mesh.scale.copy(g.m.scale).multiplyScalar(s);
@@ -192,7 +205,7 @@ export function createFieldMotion(
       }
       const pass = (clock / ROUTE_PASS_SEC) % 1;
       for (const v of routed) {
-        if (skip?.(v.id)) continue;
+        if (skip(v.id)) continue;
         const d = Math.abs(pass - v.at);
         const k = Math.max(0, 1 - Math.min(d, 1 - d) * v.steps);
         v.mats.forEach((mat, i) => {

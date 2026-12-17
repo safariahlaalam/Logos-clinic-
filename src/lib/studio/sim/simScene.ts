@@ -342,6 +342,10 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     // The atlas names both kidneys "Kidney": told apart by side.
     [{ key: 'rightKidney', name: /^Kidney$/i, side: 'right' }],
     [{ key: 'leftKidney', name: /^Kidney$/i, side: 'left' }],
+    [{ key: 'pancreas', name: /^Pancreas$/i, followers: /^(Accessory )?pancreatic duct$/i }],
+    // The atlas has each lung as its lobes: one organ per lung, still while breathing is shown.
+    [{ key: 'rightLung', name: /^(Superior|Middle|Inferior) lobe of right lung$/i }],
+    [{ key: 'leftLung', name: /^(Superior|Inferior) lobe of left lung$/i }],
   ];
   const organs = new Map<number, OrganWorld>();
   // Grips on organs are told apart from grips on the wound's tissue, and from each other's group, by their range.
@@ -357,17 +361,29 @@ export function buildSimScene(p: SimSceneParams): SimScene {
         [...named(name, side), ...(followers ? named(followers) : [])].some(([, meshes]) => meshes.some((m) => m === mesh || m.getObjectById(mesh.id)))
       )
     );
+  // Structures of the organs made so far, per group: breathing and gut motion leave them at rest,
+  // as each organ takes its shape from where its meshes lie when it is made.
+  const stillIds = new Map<number, string[]>();
+  const holdStill = () => motion?.hold(new Set([...stillIds.values()].flat()));
   const makeGroup = (g: number): OrganWorld | null => {
+    stillIds.set(g, ORGAN_GROUPS[g].flatMap(({ name, side, followers }) => [...named(name, side), ...(followers ? named(followers) : [])].map(([id]) => id)));
+    holdStill();
     const sources = ORGAN_GROUPS[g].flatMap(({ key, name, side, followers }) => {
       const own = named(name, side);
       const meshes = meshesOf(own);
       if (!meshes.length) return [];
       return [{ key, structureId: own[0][0], meshes, followers: followers ? meshesOf(named(followers)) : [] }];
     });
-    if (!sources.length) return null;
+    if (!sources.length) {
+      stillIds.delete(g);
+      holdStill();
+      return null;
+    }
     const world = createOrganWorld({ organs: sources, anchorMeshes: (re) => meshesOf(named(re)), unitsPerCm: U });
     if (!world.organs.length) {
       world.dispose();
+      stillIds.delete(g);
+      holdStill();
       return null;
     }
     return world;
@@ -377,7 +393,9 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       if (g !== undefined && k !== g) return;
       w.dispose();
       organs.delete(k);
+      stillIds.delete(k);
     });
+    holdStill();
   };
   const organStatus = () => [...organs.values()].flatMap((w) => w.status().map((o) => ({ ...o })));
   const organsHeld = () => [...organs.values()].reduce((n, w) => n + w.held(), 0);

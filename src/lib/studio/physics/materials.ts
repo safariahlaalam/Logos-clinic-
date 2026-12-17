@@ -145,12 +145,12 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
  * atlas (which has no ligament meshes: an organ is taken as held where it touches the structures
  * named here). Relative solver values, all estimated; none validated.
  */
-/** What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), or leaks bile or bowel content. */
-export type OrganTearResult = 'bleeding' | 'bile' | 'gastric' | 'enteric';
+/** What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), or leaks bile, bowel content, pancreatic juice or air. */
+export type OrganTearResult = 'bleeding' | 'bile' | 'gastric' | 'enteric' | 'pancreatic' | 'air';
 
 export type OrganBodyKey =
   | 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum' | 'stomach' | 'transverseColon' | 'sigmoidColon'
-  | 'spleen' | 'rightKidney' | 'leftKidney';
+  | 'spleen' | 'rightKidney' | 'leftKidney' | 'pancreas' | 'rightLung' | 'leftLung';
 
 export interface OrganBodyMaterial {
   nameEn: string;
@@ -313,6 +313,58 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     provenance: {
       behaviour: est('Soft, very vascular pulp in a thin capsule: it is rotated forward and medially to reach its hilum, and its capsule tears under traction, bleeding.'),
       attachments: est('Held where it meets its splenic artery and vein (the hilum) and where it lies against the diaphragm, taken from contact in the atlas; its ligaments to the stomach, kidney, colon and diaphragm are not modelled.'),
+    },
+  },
+  // Fixed behind the peritoneum: it moves little, and a tear of its substance leaks pancreatic juice.
+  pancreas: {
+    nameEn: 'Pancreas', nameAr: 'البنكرياس',
+    heldBy: { ar: 'مثبّت خلف الصفاق في انحناءة الاثني عشر وعلى الأوعية المساريقية العلوية والطحالية', en: 'fixed behind the peritoneum in the curve of the duodenum and on the superior mesenteric and splenic vessels' },
+    shape: 0.4, damping: 8,
+    anchors: [
+      { name: /^Duodenum$/, reachCm: 0.6 },
+      { name: /^Superior mesenteric (artery|vein)$/, reachCm: 0.6 },
+      { name: /^Splenic (artery|vein)$/, reachCm: 0.6 },
+      { name: /^Hepatic portal vein$/, reachCm: 0.6 },
+    ],
+    slackCm: 1.5,
+    injury: { deformStrain: 0.4, damageStrain: 0.55, tearStrain: 0.8, sec: 0.3, overloadSec: 1.5, wall: 'pancreatic', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Soft, lobulated gland without a firm capsule: it is handled little and gently, and a tear of its substance leaks pancreatic juice.'),
+      attachments: est('Held where it lies in the curve of the duodenum and on the superior mesenteric, splenic and portal vessels, taken from contact in the atlas; its retroperitoneal attachments are not modelled.'),
+    },
+  },
+  // Built from the atlas's three lobes of the right lung, handled as one organ.
+  rightLung: {
+    nameEn: 'Right lung', nameAr: 'الرئة اليمنى',
+    heldBy: { ar: 'مثبّتة عند سرّتها (القصبة الرئيسية والشريان والأوردة الرئوية)', en: 'held at its hilum (main bronchus, pulmonary artery and pulmonary veins)' },
+    shape: 0.2, damping: 8,
+    anchors: [
+      { name: /^Right main bronchus$/, reachCm: 0.6 },
+      { name: /^Right pulmonary artery$/, reachCm: 0.6 },
+      { name: /^Right (superior|inferior) pulmonary vein$/, reachCm: 0.6 },
+    ],
+    slackCm: 3,
+    injury: { deformStrain: 0.35, damageStrain: 0.5, tearStrain: 0.75, sec: 0.3, overloadSec: 1.5, wall: 'air', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Light, spongy lobes in their pleura: they give readily under a hand or a sponge holder and are drawn aside to reach the hilum; a tear of the surface leaks air.'),
+      attachments: est('Held where it meets its main bronchus, pulmonary artery and pulmonary veins (the hilum), taken from contact in the atlas; the pulmonary ligament and pleural reflections are not modelled.'),
+    },
+  },
+  // Built from the atlas's two lobes of the left lung, handled as one organ.
+  leftLung: {
+    nameEn: 'Left lung', nameAr: 'الرئة اليسرى',
+    heldBy: { ar: 'مثبّتة عند سرّتها (القصبة الرئيسية والشريان والأوردة الرئوية)', en: 'held at its hilum (main bronchus, pulmonary artery and pulmonary veins)' },
+    shape: 0.2, damping: 8,
+    anchors: [
+      { name: /^Left main bronchus$/, reachCm: 0.6 },
+      { name: /^Left pulmonary artery$/, reachCm: 0.6 },
+      { name: /^Left (superior|inferior) pulmonary vein$/, reachCm: 0.6 },
+    ],
+    slackCm: 3,
+    injury: { deformStrain: 0.35, damageStrain: 0.5, tearStrain: 0.75, sec: 0.3, overloadSec: 1.5, wall: 'air', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Light, spongy lobes in their pleura: they give readily under a hand or a sponge holder and are drawn aside to reach the hilum; a tear of the surface leaks air.'),
+      attachments: est('Held where it meets its main bronchus, pulmonary artery and pulmonary veins (the hilum), taken from contact in the atlas; the pulmonary ligament and pleural reflections are not modelled.'),
     },
   },
   rightKidney: {

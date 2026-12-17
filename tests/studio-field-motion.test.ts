@@ -55,6 +55,23 @@ describe('breathing, gut contractions and CSF in the operative field', () => {
     expect(s.mesh('Diaphragm').position.y).toBe(115);
   });
 
+  it('keeps a held lobe at rest, even mid-breath, while the rest go on breathing', () => {
+    const s = scene({ 'Superior lobe of right lung': [-6, 136, 0], 'Inferior lobe of right lung': [-6, 126, 0] });
+    const m = createFieldMotion(s.meshes, s.entryOf, { ...OFF, respiration: true });
+    const lower = s.mesh('Inferior lobe of right lung');
+    const before = lower.position.clone();
+    m.tick((60 / BREATHS_PER_MIN) / 3);
+    m.hold(new Set(['Inferior lobe of right lung']));
+    expect(lower.position.toArray()).toEqual(before.toArray());
+    expect(lower.scale.toArray()).toEqual([1, 1, 1]);
+    m.tick(0.5);
+    expect(lower.scale.toArray()).toEqual([1, 1, 1]);
+    expect(s.mesh('Superior lobe of right lung').scale.x).toBeGreaterThan(1);
+    m.hold(new Set());
+    m.tick(0.5);
+    expect(lower.scale.x).toBeGreaterThan(1);
+  });
+
   it('squeezes the stomach once per slow wave and lights the ventricles in order of flow', () => {
     const s = scene({ Stomach: [4, 116, 4], 'Lateral ventricle': [2, 162, 0], 'Fourth ventricle': [0, 158, -2] });
     const m = createFieldMotion(s.meshes, s.entryOf, { respiration: true, peristalsis: true, csf: true, urine: true, bile: true });
