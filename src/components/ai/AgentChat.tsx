@@ -5,7 +5,7 @@
 // kept for the browser session so the chat survives moving between pages.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Brain, Scale, Scissors, Send, Sparkles, Trash2 } from 'lucide-react';
 import type { AssistantPage } from '@/lib/ai/orchestrator';
 import { getLiveSimulation } from '@/lib/studio/sim/liveContext';
 
@@ -40,6 +40,15 @@ const CONF: Record<'high' | 'medium' | 'low', [string, string, string]> = {
 };
 
 const MAX_TURNS = 40;
+
+/** An icon for a starter question, by what it asks. */
+function suggestionIcon(en: string) {
+  if (/research|study|evidence/i.test(en)) return BookOpen;
+  if (/compare/i.test(en)) return Scale;
+  if (/surg|approach|operation|appendectomy|incision/i.test(en)) return Scissors;
+  if (/anatomy|nerve|heart|explain/i.test(en)) return Brain;
+  return Sparkles;
+}
 
 export function AgentChat({ agent, isAr, context, suggestions, storageKey, placeholder, onStateChange, className = '' }: AgentChatProps) {
   const T = (ar: string, en: string) => (isAr ? ar : en);
@@ -129,19 +138,33 @@ export function AgentChat({ agent, isAr, context, suggestions, storageKey, place
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3" aria-live="polite">
         {turns.length === 0 && (
           <div className="space-y-2">
-            <p className="text-xs text-[var(--clinic-secondary)]">{T('اسأل بكلماتك، أو اختر سؤالاً:', 'Ask in your own words, or pick a question:')}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {suggestions.map(([ar, en]) => (
-                <button
-                  key={en}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void ask(isAr ? ar : en)}
-                  className="rounded-full border border-[var(--clinic-border)] bg-[var(--clinic-card)] px-2.5 py-1 text-[11px] font-bold text-[var(--clinic-secondary)] hover:bg-[var(--clinic-subtle)] disabled:opacity-50"
-                >
-                  {isAr ? ar : en}
-                </button>
-              ))}
+            {/* The greeting, with the voice wave of the LOGOS AI orb. */}
+            <div className="logos-ai-greeting flex items-center gap-3 rounded-2xl border border-[var(--clinic-border)] px-3 py-3">
+              <span className="logos-ai-wave" aria-hidden>
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+              <p className="text-sm font-bold text-[var(--clinic-ink)]">{T('كيف يمكنني مساعدتك اليوم؟', 'How can I help you today?')}</p>
+            </div>
+            <div className="grid gap-1.5">
+              {suggestions.map(([ar, en]) => {
+                const Icon = suggestionIcon(en);
+                return (
+                  <button
+                    key={en}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void ask(isAr ? ar : en)}
+                    className="logos-ai-action flex items-center gap-2.5 rounded-xl border border-[var(--clinic-border)] px-3 py-2 text-start text-[12px] font-bold text-[var(--clinic-ink)] disabled:opacity-50"
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />
+                    {isAr ? ar : en}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

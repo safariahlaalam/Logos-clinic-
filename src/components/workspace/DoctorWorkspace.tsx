@@ -3343,6 +3343,10 @@ function assistantSuggestions(page: AssistantPage): Array<[string, string]> {
   switch (page) {
     case 'anatomical_models':
       return [
+        ['اشرح هذا التشريح', 'Explain this anatomy'],
+        ['أرني المدخل الجراحي', 'Show the surgical approach'],
+        ['قارن بين الإجراءات', 'Compare procedures'],
+        ['ابحث عن أبحاث حول هذا', 'Find research on this'],
         ['أرني العصب الفخذي الأيمن', 'Show me the right femoral nerve'],
         ['شغّل نبض القلب وسدّ الشريان الأمامي النازل', 'Start the heartbeat and block the LAD'],
         ['افتح عملية استئصال الزائدة', 'Open the appendectomy'],

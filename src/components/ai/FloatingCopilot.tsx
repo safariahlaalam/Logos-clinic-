@@ -1,17 +1,19 @@
 'use client';
 
-// The LOGOS assistant floating over every screen: the existing animated robot
+// The LOGOS assistant floating over every screen: the LOGOS AI Lambda orb
 // in a small round launcher on the left, three quarters of the way down, and a
 // panel that opens above it. What the panel holds depends on the page (the
 // clinical copilot in the consultation room, the general assistant elsewhere).
 
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { LogosRobotMascot3D, type RobotAnimationState } from '@/components/ai/LogosRobotMascot3D';
+import type { RobotAnimationState } from '@/components/ai/LogosRobotMascot3D';
+import { LogosLambdaOrb } from '@/components/ai/LogosLambdaOrb';
 
 const RING: Partial<Record<RobotAnimationState, string>> = {
   idle: '#06b6d4',
   listening: '#3b82f6',
+  attention: '#8b5cf6',
   thinking: '#6366f1',
   analyzing: '#4f46e5',
   speaking: '#06b6d4',
@@ -39,6 +41,19 @@ export interface FloatingCopilotProps {
 
 export function FloatingCopilot({ isAr, darkMode, state, open, onOpenChange, title, badge, wide = false, onLaunch, children }: FloatingCopilotProps) {
   const ring = RING[state] ?? RING.idle!;
+  // Whether any AI provider has a key (checked when the panel opens): the light in the header.
+  const [online, setOnline] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!open || onLaunch) return;
+    let gone = false;
+    fetch('/api/ai-agent')
+      .then((r) => r.json())
+      .then((d) => !gone && setOnline(d?.ok ? Boolean(d.online) : null))
+      .catch(() => !gone && setOnline(null));
+    return () => {
+      gone = true;
+    };
+  }, [open, onLaunch]);
   // A click lights the launcher for a moment even when it only hands over to a docked chat.
   const [summoned, setSummoned] = useState(false);
   const summonTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -76,8 +91,18 @@ export function FloatingCopilot({ isAr, darkMode, state, open, onOpenChange, tit
           dir={isAr ? 'rtl' : 'ltr'}
         >
           <header className="flex items-center gap-2 border-b border-[var(--clinic-border)] px-3 py-2">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: ring, boxShadow: `0 0 10px ${ring}` }} aria-hidden />
-            <h2 className="text-sm font-black text-[var(--clinic-ink)]">{title}</h2>
+            <span className="logos-orb-badge h-10 w-10 shrink-0 overflow-hidden rounded-full" style={{ ['--copilot-ring' as string]: ring }}>
+              <LogosLambdaOrb state={state} paused={!open} className="h-full w-full" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-black leading-tight text-[var(--clinic-ink)]">
+                LOGOS AI <span className="font-bold text-[var(--clinic-secondary)]">· {title}</span>
+              </h2>
+              <p className="flex items-center gap-1 text-[10px] font-bold text-[var(--clinic-secondary)]" data-testid="ai-online" data-online={online === null ? 'unknown' : String(online)}>
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: online ? '#10b981' : online === false ? '#ef4444' : '#94a3b8' }} aria-hidden />
+                {online ? (isAr ? 'الذكاء الاصطناعي متصل' : 'AI online') : online === false ? (isAr ? 'لم يُضبط مفتاح الذكاء الاصطناعي' : 'No AI key set') : isAr ? 'المساعد الطبي' : 'Medical assistant'}
+              </p>
+            </div>
             {badge}
             <button
               type="button"
@@ -117,8 +142,8 @@ export function FloatingCopilot({ isAr, darkMode, state, open, onOpenChange, tit
           <i />
           <i />
         </span>
-        <span className="relative block h-full w-full overflow-hidden rounded-full border-2" style={{ borderColor: ring }}>
-          <LogosRobotMascot3D state={state} darkMode={darkMode} paused={false} framing="circle" centered={active} className="!h-full !rounded-full !border-0" />
+        <span className="logos-orb-badge relative block h-full w-full overflow-hidden rounded-full border-2" style={{ borderColor: ring }}>
+          <LogosLambdaOrb state={state} className="h-full w-full" />
         </span>
       </button>
     </>

@@ -415,74 +415,52 @@ export async function executeAiTask(req: AiCompletionRequest): Promise<AiComplet
   return result;
 }
 
+/** True when a provider can be called: it has a key that decrypts, or it runs on this machine. */
+export function providerHasKey(p: AiProviderConfig): boolean {
+  if (p.endpoint.includes('localhost') || p.endpoint.includes('127.0.0.1')) return true;
+  try {
+    return Boolean(decryptApiKey(p.apiKeyEncrypted));
+  } catch {
+    return false;
+  }
+}
+
+/** True when at least one enabled provider can answer. */
+export function aiIsConfigured(settings: UnifiedAiSettings = loadAiSettings()): boolean {
+  return settings.providers.some((p) => p.enabled && providerHasKey(p));
+}
+
 async function runProviders(req: AiCompletionRequest, settings: UnifiedAiSettings, rule: TaskRoutingRule): Promise<AiCompletionResult> {
   const temperature = req.temperatureOverride ?? rule.temperature;
   const maxTokens = req.maxTokensOverride ?? rule.maxTokens;
 
-  const primary = settings.providers.find((p) => p.id === rule.primaryProviderId && p.enabled);
-  const fallback = rule.fallbackProviderId
-    ? settings.providers.find((p) => p.id === rule.fallbackProviderId && p.enabled)
-    : undefined;
+  // The task's primary, then its fallback, then any other enabled provider with a key (on its first
+  // model), so whichever keys the clinic has set, the assistant answers. Providers without a key are skipped.
+  const tries: Array<{ provider: AiProviderConfig; model: string }> = [];
+  const add = (provider: AiProviderConfig | undefined, model: string | undefined) => {
+    if (!provider || !model || !provider.enabled || tries.some((t) => t.provider.id === provider.id) || !providerHasKey(provider)) return;
+    tries.push({ provider, model });
+  };
+  add(settings.providers.find((p) => p.id === rule.primaryProviderId), rule.primaryModel);
+  if (rule.fallbackProviderId) add(settings.providers.find((p) => p.id === rule.fallbackProviderId), rule.fallbackModel);
+  for (const p of settings.providers) add(p, p.models[0]);
 
-  let primaryError: unknown = null;
-
-  if (primary) {
+  let lastError: unknown = null;
+  for (const [i, { provider, model }] of tries.entries()) {
     try {
-      const reply = await invokeSingleProvider({
-        provider: primary,
-        model: rule.primaryModel,
-        systemPrompt: req.systemPrompt,
-        userPrompt: req.userPrompt,
-        temperature,
-        maxTokens,
-        expectJson: req.expectJson,
-      });
-      meter(req, primary, rule.primaryModel, reply, false);
-      return {
-        text: reply.text,
-        providerId: primary.id,
-        providerName: primary.name,
-        model: rule.primaryModel,
-        usedFallback: false,
-        usageTokens: reply.inputTokens + reply.outputTokens,
-      };
+      const reply = await invokeSingleProvider({ provider, model, systemPrompt: req.systemPrompt, userPrompt: req.userPrompt, temperature, maxTokens, expectJson: req.expectJson });
+      meter(req, provider, model, reply, false);
+      return { text: reply.text, providerId: provider.id, providerName: provider.name, model, usedFallback: i > 0, usageTokens: reply.inputTokens + reply.outputTokens };
     } catch (err) {
-      primaryError = err;
-      meter(req, primary, rule.primaryModel, null, true);
-      console.warn(`[AI Router] Primary "${primary.name}" failed for ${req.task}:`, err);
+      lastError = err;
+      meter(req, provider, model, null, true);
+      console.warn(`[AI Router] ${provider.name} failed for ${req.task}:`, err);
     }
-  }
-
-  if (fallback && rule.fallbackModel) {
-    let reply: ProviderReply;
-    try {
-      reply = await invokeSingleProvider({
-      provider: fallback,
-      model: rule.fallbackModel,
-      systemPrompt: req.systemPrompt,
-      userPrompt: req.userPrompt,
-      temperature,
-      maxTokens,
-      expectJson: req.expectJson,
-    });
-    } catch (err) {
-      meter(req, fallback, rule.fallbackModel, null, true);
-      throw err;
-    }
-    meter(req, fallback, rule.fallbackModel, reply, false);
-    return {
-      text: reply.text,
-      providerId: fallback.id,
-      providerName: fallback.name,
-      model: rule.fallbackModel,
-      usedFallback: true,
-      usageTokens: reply.inputTokens + reply.outputTokens,
-    };
   }
 
   throw new Error(
-    `All AI providers failed for task "${req.task}". Last error: ${
-      primaryError instanceof Error ? primaryError.message : 'No enabled provider configured'
-    }`
+    tries.length
+      ? `All AI providers failed for task "${req.task}". Last error: ${lastError instanceof Error ? lastError.message : String(lastError)}`
+      : 'No AI provider has an API key configured (GEMINI_API_KEY, OPENAI_API_KEY or GROQ_API_KEY, or a key saved in Settings).'
   );
 }

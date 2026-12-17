@@ -223,6 +223,48 @@ body {
 
 /* Floating LOGOS assistant: a breathing halo in the state colour behind the
    animated robot. Only transform and opacity animate (no layout work). */
+/* The LOGOS AI orb sits on a deep night-blue field, whatever the theme. */
+.logos-ai-greeting {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(99, 102, 241, 0.08));
+}
+.logos-ai-action {
+  background: rgba(14, 165, 233, 0.04);
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+.logos-ai-action:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.1);
+  border-color: rgba(34, 211, 238, 0.6);
+  transform: translateX(2px);
+}
+.logos-ai-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+}
+.logos-ai-wave i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: #22d3ee;
+  box-shadow: 0 0 6px #22d3ee;
+  animation: logos-ai-wave 1.1s ease-in-out infinite;
+}
+.logos-ai-wave i:nth-child(2) { animation-delay: -0.9s; }
+.logos-ai-wave i:nth-child(3) { animation-delay: -0.6s; }
+.logos-ai-wave i:nth-child(4) { animation-delay: -0.3s; }
+.logos-ai-wave i:nth-child(5) { animation-delay: -0.75s; }
+@keyframes logos-ai-wave {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logos-ai-wave i { animation: none; transform: scaleY(0.6); }
+}
+.logos-orb-badge {
+  background: radial-gradient(circle at 50% 45%, #0b2a5b 0%, #061331 55%, #020617 100%);
+}
 .logos-copilot-launcher {
   transition: transform 200ms ease;
 }

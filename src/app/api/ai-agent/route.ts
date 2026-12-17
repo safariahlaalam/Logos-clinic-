@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { executeAiTask, aiSettingsStore as __aiStore } from '@/lib/ai-provider-router';
+import { aiIsConfigured, executeAiTask, aiSettingsStore as __aiStore } from '@/lib/ai-provider-router';
 import { UsageExhaustedError } from '@/lib/wallet/usage-gate';
 import { requireFeature } from '@/lib/subscription/entitlements';
 import { subscriptionStateStore as __subStore } from '@/lib/subscription/usage-store';
@@ -34,6 +34,14 @@ async function handlePOST(req: NextRequest): Promise<Response> {
   }
   const planGate = requireFeature(agent.feature);
   if (planGate) return planGate;
+
+  // No provider key anywhere: say so plainly rather than "try again later".
+  if (!aiIsConfigured()) {
+    return NextResponse.json(
+      { ok: false, code: 'AI_NOT_CONFIGURED', error: 'لم يُضبط مفتاح أي مزوّد للذكاء الاصطناعي. أضِف المفتاح في الإعدادات ← الذكاء الاصطناعي أو في متغيرات الخادم.', errorEn: 'No AI provider key is set. Add one in Settings → AI or in the server environment.' },
+      { status: 503 }
+    );
+  }
 
   const question = typeof body!.question === 'string' ? body!.question.trim() : '';
   if (!question) return NextResponse.json({ ok: false, error: 'Write a question.' }, { status: 400 });
@@ -138,4 +146,17 @@ async function handlePOST(req: NextRequest): Promise<Response> {
 
 export async function POST(req: NextRequest) {
   return withStores([__aiStore, __subStore, __adminStore], () => handlePOST(req));
+}
+
+/** Whether the assistant can answer: some enabled provider has a key. Signed-in users only; no key is shown. */
+async function handleGET(): Promise<Response> {
+  const session = await getServerLanSession();
+  if (!session || !session.role || isAnonymousSession(session)) {
+    return NextResponse.json({ ok: false, error: 'Unauthorized: authentication required.' }, { status: 401 });
+  }
+  return NextResponse.json({ ok: true, online: aiIsConfigured() });
+}
+
+export async function GET() {
+  return withStores([__aiStore], () => handleGET());
 }
