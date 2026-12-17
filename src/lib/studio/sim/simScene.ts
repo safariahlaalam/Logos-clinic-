@@ -325,7 +325,7 @@ export function buildSimScene(p: SimSceneParams): SimScene {
   // ---- Organs as soft bodies, made when first touched through the wound ----
   // Each group (organs joined to each other) is its own world, made when one of its organs is
   // first touched, so holding one organ costs nothing for the others.
-  const ORGAN_GROUPS: Array<Array<{ key: OrganKey; name: RegExp; followers?: RegExp }>> = [
+  const ORGAN_GROUPS: Array<Array<{ key: OrganKey; name: RegExp; side?: 'left' | 'right'; followers?: RegExp }>> = [
     [
       { key: 'liver', name: /^Liver$/i, followers: /segment of liver/i },
       { key: 'gallbladder', name: /^Gallbladder$/i },
@@ -338,23 +338,28 @@ export function buildSimScene(p: SimSceneParams): SimScene {
       { key: 'greaterOmentum', name: /^Greater omentum$/i },
     ],
     [{ key: 'sigmoidColon', name: /^Sigmoid colon$/i }],
+    [{ key: 'spleen', name: /^Spleen$/i }],
+    // The atlas names both kidneys "Kidney": told apart by side.
+    [{ key: 'rightKidney', name: /^Kidney$/i, side: 'right' }],
+    [{ key: 'leftKidney', name: /^Kidney$/i, side: 'left' }],
   ];
   const organs = new Map<number, OrganWorld>();
   // Grips on organs are told apart from grips on the wound's tissue, and from each other's group, by their range.
   const ORGAN_GRIP = 1_000_000;
   const GROUP_SPAN = 100_000;
-  const named = (re: RegExp) => [...p.structureMeshes].filter(([id]) => re.test(p.entryOf(id)?.nameEn ?? id));
+  const named = (re: RegExp, side?: 'left' | 'right') =>
+    [...p.structureMeshes].filter(([id]) => re.test(p.entryOf(id)?.nameEn ?? id) && (!side || p.entryOf(id)?.side === side));
   const meshesOf = (list: Array<[string, THREE.Mesh[]]>) => list.flatMap(([, m]) => m).filter((m) => m.visible);
   /** The group of the organ a touched surface belongs to, or -1. */
   const groupOf = (mesh: THREE.Object3D): number =>
     ORGAN_GROUPS.findIndex((group) =>
-      group.some(({ name, followers }) =>
-        [...named(name), ...(followers ? named(followers) : [])].some(([, meshes]) => meshes.some((m) => m === mesh || m.getObjectById(mesh.id)))
+      group.some(({ name, side, followers }) =>
+        [...named(name, side), ...(followers ? named(followers) : [])].some(([, meshes]) => meshes.some((m) => m === mesh || m.getObjectById(mesh.id)))
       )
     );
   const makeGroup = (g: number): OrganWorld | null => {
-    const sources = ORGAN_GROUPS[g].flatMap(({ key, name, followers }) => {
-      const own = named(name);
+    const sources = ORGAN_GROUPS[g].flatMap(({ key, name, side, followers }) => {
+      const own = named(name, side);
       const meshes = meshesOf(own);
       if (!meshes.length) return [];
       return [{ key, structureId: own[0][0], meshes, followers: followers ? meshesOf(named(followers)) : [] }];

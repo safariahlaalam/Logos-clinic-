@@ -2,7 +2,7 @@
 // touch the diaphragm and vena cava, the gallbladder joined to the liver, bending where held and
 // coming back exactly, unharmed by ordinary handling and torn by force; a loop of the jejunum lifted apart from the loops lying against it; and the
 // greater omentum turned up off the bowel; the transverse colon lifted with the omentum hanging from it, and
-// the stomach and sigmoid colon handled.
+// the stomach and sigmoid colon handled; the spleen and each kidney held at their hilum.
 // Behaviour checks of an approximate model, not a clinical validation.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -425,5 +425,55 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     settle(world);
     expect(pointsOf(sigmoid).every((p, i) => p.distanceTo(sgRest[i]) < 1e-4)).toBe(true);
     world.dispose();
+  }, 300_000);
+
+  it('rotates the spleen and lifts each kidney unharmed, holds them at the hilum, and tears them only under force', async () => {
+    const root = new THREE.Group();
+    for (const f of ['zanatomy-visceral.glb', 'zanatomy-muscular.glb', 'zanatomy-cardiovascular.glb', 'zanatomy-lymphoid.glb']) root.add(await load(f));
+    root.updateMatrixWorld(true);
+    const all: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && typeof m.geometry.userData.lodOf !== 'number') all.push(m);
+    });
+    const info = (o: THREE.Object3D) => {
+      let n: THREE.Object3D | null = o;
+      while (n && !n.userData?.structureId) n = n.parent;
+      return { name: String(n?.userData?.nameEn ?? ''), id: String(n?.userData?.structureId ?? '') };
+    };
+    const named = (re: RegExp) => all.filter((m) => re.test(info(m).name));
+    const pointsOf = (m: THREE.Mesh) => {
+      const a = m.geometry.getAttribute('position');
+      return Array.from({ length: a.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld));
+    };
+    const cases: Array<{ key: 'spleen' | 'rightKidney' | 'leftKidney'; meshes: THREE.Mesh[]; gentle: THREE.Vector3; force: THREE.Vector3 }> = [
+      { key: 'spleen', meshes: named(/^Spleen$/), gentle: new THREE.Vector3(-2, 0, 2), force: new THREE.Vector3(-12, -5, 15) },
+      { key: 'rightKidney', meshes: all.filter((m) => info(m).id === 'Kidneyr'), gentle: new THREE.Vector3(0, 0, 2), force: new THREE.Vector3(5, 0, 14) },
+      { key: 'leftKidney', meshes: all.filter((m) => info(m).id === 'Kidneyl'), gentle: new THREE.Vector3(0, 0, 2), force: new THREE.Vector3(-5, 0, 14) },
+    ];
+    for (const c of cases) {
+      expect(c.meshes.length).toBeGreaterThan(0);
+      const world = createOrganWorld({ organs: [{ key: c.key, structureId: c.key, meshes: c.meshes, followers: [] }], anchorMeshes: named, unitsPerCm: 1 });
+      expect(world.status()[0].anchored).toBeGreaterThan(0);
+      const rest = pointsOf(c.meshes[0]);
+      const front = rest.reduce((a, b) => (b.z > a.z ? b : a));
+      // Handled gently: it moves, unharmed, and settles back exactly.
+      const g = world.grab(front, 'hand', c.meshes[0])!;
+      world.moveGrip(g, front.clone().add(c.gentle));
+      for (let i = 0; i < 180; i++) world.tick(1 / 60);
+      expect(pointsOf(c.meshes[0]).some((p, i) => p.distanceTo(rest[i]) > 0.5)).toBe(true);
+      expect(world.injuries()).toEqual([]);
+      world.release(g);
+      for (let i = 0; i < 1200 && world.tick(1 / 60); i++);
+      for (let i = 0; i < 60; i++) world.tick(1 / 60);
+      expect(pointsOf(c.meshes[0]).every((p, i) => p.distanceTo(rest[i]) < 1e-4)).toBe(true);
+      // Dragged far and held: the capsule tears and the hilum gives way.
+      const f = world.grab(front, 'hand', c.meshes[0])!;
+      world.moveGrip(f, front.clone().add(c.force));
+      for (let i = 0; i < 300; i++) world.tick(1 / 60);
+      const harm = new Set(world.injuries().map((e) => `${e.kind} ${e.site}`));
+      expect(harm.has('tear wall') && harm.has('tear attachment')).toBe(true);
+      world.dispose();
+    }
   }, 300_000);
 });

@@ -148,7 +148,9 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
 /** What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), or leaks bile or bowel content. */
 export type OrganTearResult = 'bleeding' | 'bile' | 'gastric' | 'enteric';
 
-export type OrganBodyKey = 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum' | 'stomach' | 'transverseColon' | 'sigmoidColon';
+export type OrganBodyKey =
+  | 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum' | 'stomach' | 'transverseColon' | 'sigmoidColon'
+  | 'spleen' | 'rightKidney' | 'leftKidney';
 
 export interface OrganBodyMaterial {
   nameEn: string;
@@ -298,6 +300,53 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     provenance: {
       behaviour: est('A mobile loop of colon on its mesocolon: lifted and drawn out of the pelvis to the midline.'),
       attachments: est('Fixed where it meets the descending colon in the atlas and held all along by the sigmoid mesocolon, which the atlas does not have: each part may be drawn up to 6 cm before it holds, an estimate. The rectum, where it ends, is not in the atlas.'),
+    },
+  },
+  // Its attachments give way after a shorter pull than the other organs' (overloadSec).
+  spleen: {
+    nameEn: 'Spleen', nameAr: 'الطحال',
+    heldBy: { ar: 'مثبّت عند سرّته (الشريان والوريد الطحاليان) وحيث يلامس الحجاب الحاجز', en: 'held at its hilum (splenic artery and vein) and where it touches the diaphragm' },
+    shape: 0.35, damping: 8,
+    anchors: [{ name: /^Splenic (artery|vein)$/, reachCm: 0.6 }, { name: /^Diaphragm$/, reachCm: 0.6 }],
+    slackCm: 2,
+    injury: { deformStrain: 0.5, damageStrain: 0.6, tearStrain: 0.85, sec: 0.3, overloadSec: 1, wall: 'bleeding', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Soft, very vascular pulp in a thin capsule: it is rotated forward and medially to reach its hilum, and its capsule tears under traction, bleeding.'),
+      attachments: est('Held where it meets its splenic artery and vein (the hilum) and where it lies against the diaphragm, taken from contact in the atlas; its ligaments to the stomach, kidney, colon and diaphragm are not modelled.'),
+    },
+  },
+  rightKidney: {
+    nameEn: 'Right kidney', nameAr: 'الكلية اليمنى',
+    heldBy: { ar: 'مثبّتة في لفافتها عند عنقها (الشريان والوريد الكلويان والحالب) وعلى عضلات الجدار الخلفي', en: 'held in its fascia at the hilum (renal artery, vein and ureter) and against the posterior wall muscles' },
+    shape: 0.5, damping: 8,
+    anchors: [
+      { name: /^Right renal (artery|vein)$/, reachCm: 0.6 },
+      { name: /^Ureter$/, reachCm: 0.6 },
+      { name: /^Psoas major$/, reachCm: 0.6 },
+      { name: /^Quadratus lumborum muscle$/, reachCm: 0.6 },
+    ],
+    slackCm: 2,
+    injury: { deformStrain: 0.35, damageStrain: 0.5, tearStrain: 0.8, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Firm organ in its capsule and perirenal fat: it gives little under the hand until it is freed from its fascia, and bleeds when its capsule or hilum tears.'),
+      attachments: est('Held where it meets its renal artery and vein and the ureter (the hilum), and where it lies on the psoas and quadratus lumborum, taken from contact in the atlas; the renal fascia and perirenal fat are not modelled.'),
+    },
+  },
+  leftKidney: {
+    nameEn: 'Left kidney', nameAr: 'الكلية اليسرى',
+    heldBy: { ar: 'مثبّتة في لفافتها عند عنقها (الشريان والوريد الكلويان والحالب) وعلى عضلات الجدار الخلفي', en: 'held in its fascia at the hilum (renal artery, vein and ureter) and against the posterior wall muscles' },
+    shape: 0.5, damping: 8,
+    anchors: [
+      { name: /^Left renal (artery|vein)$/, reachCm: 0.6 },
+      { name: /^Ureter$/, reachCm: 0.6 },
+      { name: /^Psoas major$/, reachCm: 0.6 },
+      { name: /^Quadratus lumborum muscle$/, reachCm: 0.6 },
+    ],
+    slackCm: 2,
+    injury: { deformStrain: 0.35, damageStrain: 0.5, tearStrain: 0.8, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Firm organ in its capsule and perirenal fat: it gives little under the hand until it is freed from its fascia, and bleeds when its capsule or hilum tears.'),
+      attachments: est('Held where it meets its renal artery and vein and the ureter (the hilum), and where it lies on the psoas and quadratus lumborum, taken from contact in the atlas; the renal fascia and perirenal fat are not modelled.'),
     },
   },
 };
