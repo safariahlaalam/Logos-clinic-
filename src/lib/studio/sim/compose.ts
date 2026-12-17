@@ -10,7 +10,7 @@
 import type { PcsEntry } from '@/lib/studio/pcsCatalogue';
 import type { AnatomyRegionId } from '@/lib/anatomy/regions';
 import type { StructureIndexEntry } from '@/lib/anatomy/structureIndex';
-import { matchTerm } from '@/lib/studio/caseMapping';
+import { matchTerm, onSide } from '@/lib/studio/caseMapping';
 import type { Bilingual } from '@/lib/studio/types';
 import { equivalentNames } from './atlasEquivalents';
 
@@ -512,13 +512,13 @@ export function findTarget(
   const want = side === 'left' || side === 'right' ? side : '';
   if (exact.length) {
     const names = new Set(exact);
-    const hit = entries.filter((e) => names.has(e.nameEn) && (!want || !e.side || e.side === want));
+    const hit = entries.filter((e) => names.has(e.nameEn) && onSide(e, want));
     if (hit.length) return { match: 'exact', structures: hit };
   }
   const head = label.split(',')[0].replace(SIDE_WORD, '').replace(/\s+/g, ' ').trim();
   const eq = new Set(equivalentNames(head, new Set(entries.map((e) => e.nameEn))));
   if (eq.size) {
-    const hit = entries.filter((e) => eq.has(e.nameEn) && (!want || !e.side || e.side === want));
+    const hit = entries.filter((e) => eq.has(e.nameEn) && onSide(e, want));
     if (hit.length) return { match: 'approximate', structures: hit };
   }
   for (const term of targetTerms(label)) {
@@ -528,7 +528,7 @@ export function findTarget(
   // "Coronary Artery" names no single structure: every structure that contains the phrase.
   const words = targetTerms(label)[0]?.toLowerCase();
   if (words && words.split(' ').length >= 2) {
-    const hit = entries.filter((e) => e.nameEn.toLowerCase().includes(words) && (!want || !e.side || e.side === want)).slice(0, 8);
+    const hit = entries.filter((e) => e.nameEn.toLowerCase().includes(words) && onSide(e, want)).slice(0, 8);
     if (hit.length) return { match: 'approximate', structures: hit };
   }
   return { match: 'none', structures: [] };

@@ -58,6 +58,11 @@ describe('composing a procedure from its code', () => {
     expect(p.target.structures.every((e) => !e.side || e.side === 'left')).toBe(true);
   });
 
+  it('takes the side from the name where the atlas gives none (the lung lobes)', () => {
+    expect(compose('0BTC0ZZ').target.structures.map((e) => e.nameEn)).toEqual(['Superior lobe of right lung']);
+    expect(compose('0BTG0ZZ').target.structures.map((e) => e.nameEn)).toEqual(['Superior lobe of left lung']);
+  });
+
   it('says plainly when the atlas has no matching structure', () => {
     const p = composeProcedure({ code: '0FT44ZZ', title: 'Resection of Imaginary Organ, Percutaneous Endoscopic Approach', bodyPart: { label: 'Imaginary Organ', side: '', atlas: [] } }, entries)!;
     expect(p.target).toMatchObject({ match: 'none', structures: [] });

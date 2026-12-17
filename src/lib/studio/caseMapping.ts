@@ -84,12 +84,22 @@ const norm = (s: string) => clean(s).replace(/\s+/g, ' ');
  * Atlas structures a term names. `context` is the organ the report speaks of, so
  * "segment 6" finds the liver's segment when the organ is the liver.
  */
+/**
+ * Whether a structure lies on the wanted side: its own side, else the side its name gives
+ * (the atlas has no side for some paired structures, such as "Superior lobe of left lung").
+ */
+export function onSide(e: StructureIndexEntry, want: string): boolean {
+  if (want !== 'left' && want !== 'right') return true;
+  const side = e.side || (/\bleft\b/i.test(e.nameEn) ? 'left' : /\bright\b/i.test(e.nameEn) ? 'right' : '');
+  return !side || side === want;
+}
+
 export function matchTerm(term: string, side: CaseSide, entries: StructureIndexEntry[], context = ''): StructureIndexEntry[] {
   const split = splitSide(term);
   const want: CaseSide = side || split.side;
   if (!split.base) return [];
   const bySide = (list: StructureIndexEntry[]) =>
-    want === 'left' || want === 'right' ? list.filter((e) => !e.side || e.side === want) : list;
+    want === 'left' || want === 'right' ? list.filter((e) => onSide(e, want)) : list;
 
   // Liver segments by number (Couinaud): "segment 6", "segment VI", "S6".
   const seg = split.base.match(/\b(?:segment|s)\s*-?\s*(\d{1,2}|[ivx]{1,4})\b/);
