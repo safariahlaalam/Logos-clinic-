@@ -1089,7 +1089,8 @@ export function DoctorReceptionWorkspace() {
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4">
-      <div className="space-y-5 overflow-y-auto">
+      {/* Scrolls when the window is short, so the section below always stays on screen. */}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto">
         {/* Brand Header */}
         <div data-rail-head className="flex items-center justify-between gap-2">
           <div data-rail-brand className="min-w-0">
@@ -1448,7 +1449,7 @@ export function DoctorReceptionWorkspace() {
       </div>
 
       {/* Bottom Controls: Room Switcher + Theme + Language */}
-      <div className="mt-4 space-y-2 border-t border-[var(--clinic-border)] pt-3">
+      <div className="mt-4 shrink-0 space-y-2 border-t border-[var(--clinic-border)] pt-3">
         <button
           type="button"
           onClick={() =>

@@ -73,13 +73,27 @@
   }
 }
 
-/* Side menu: opening and closing slides the width smoothly. */
+/* Side menu: opening and closing slides the width smoothly. The panel inside follows the menu's
+   own width as it slides (it cannot animate to an automatic width, and on its own timing it jumped
+   open and lagged closing), so the two open and close as one. Keyboard focus in the slim rail still
+   opens the panel over the content (glass-ui.css). */
 .logos-rail-aside {
   transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.logos-rail-aside .glass-sidebar {
+  width: calc(100% - var(--gap-island));
+  transition-delay: 0ms;
+}
+/* Names fade in as the menu opens instead of appearing at once. */
+.logos-rail-aside:not(.is-rail) .glass-sidebar :is([data-rail='hide'], [data-rail='label']) {
+  animation: rail-label-in var(--dur-crossfade) var(--ease-out) 120ms both;
 }
 @media (prefers-reduced-motion: reduce) {
   .logos-rail-aside {
     transition: none;
+  }
+  .logos-rail-aside:not(.is-rail) .glass-sidebar :is([data-rail='hide'], [data-rail='label']) {
+    animation: none;
   }
 }
 
@@ -218,4 +232,26 @@ html[data-ui-style='night'] :is(h1, h2, h3, .num-hero) {
 .is-rail:not(:has([data-nav-row]:focus-visible)) [data-rail-head] {
   flex-direction: column;
   gap: 10px;
+}
+
+/* ------------------------------------------------------ Readability (all styles) */
+
+/* Larger, slightly bolder text everywhere: rem-based sizes grow from 16px to 17px, ordinary text is
+   drawn at medium weight, and the smallest fixed labels (10–11px, used across the app) get a floor.
+   This file loads after Tailwind's utilities, so these sizes win over the classes of the same name. */
+html {
+  font-size: 106.25%;
+}
+body {
+  font-weight: 500;
+}
+.text-\[8px\],
+.text-\[9px\] {
+  font-size: 10.5px;
+}
+.text-\[10px\] {
+  font-size: 11.5px;
+}
+.text-\[11px\] {
+  font-size: 12.5px;
 }
