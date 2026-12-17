@@ -147,13 +147,14 @@ export function tissueFor(layer: string, nameEn: string, vessel?: 'artery' | 've
  */
 /**
  * What a torn organ does: bleeds (an ooze, stopped by diathermy or a suture), bleeds with the beat as a
- * heart chamber does when cut (held only by a suture or clip), or leaks bile, bowel content, pancreatic juice or air.
+ * heart chamber does when cut (held only by a suture or clip), or leaks bile, bowel content, pancreatic juice, air or urine.
  */
-export type OrganTearResult = 'bleeding' | 'cardiac' | 'bile' | 'gastric' | 'enteric' | 'pancreatic' | 'air';
+export type OrganTearResult = 'bleeding' | 'cardiac' | 'bile' | 'gastric' | 'enteric' | 'pancreatic' | 'air' | 'urine';
 
 export type OrganBodyKey =
   | 'liver' | 'gallbladder' | 'jejunum' | 'greaterOmentum' | 'stomach' | 'transverseColon' | 'sigmoidColon'
-  | 'spleen' | 'rightKidney' | 'leftKidney' | 'pancreas' | 'rightLung' | 'leftLung' | 'heart';
+  | 'spleen' | 'rightKidney' | 'leftKidney' | 'pancreas' | 'rightLung' | 'leftLung' | 'heart'
+  | 'duodenum' | 'ascendingColon' | 'descendingColon' | 'appendix' | 'urinaryBladder' | 'rightAdrenal' | 'leftAdrenal' | 'thyroid';
 
 export interface OrganBodyMaterial {
   nameEn: string;
@@ -387,6 +388,141 @@ export const ORGAN_BODIES: Record<OrganBodyKey, OrganBodyMaterial> = {
     provenance: {
       behaviour: est('Muscular chambers that keep their shape: the heart is lifted and turned only a little and gently, to reach its back; a torn chamber or great vessel bleeds with every beat and is closed with a suture.'),
       attachments: est('Held where it meets its great vessels (the aorta, pulmonary trunk, venae cavae and pulmonary veins), taken from contact in the atlas; the pericardium and its reflections are not modelled.'),
+    },
+  },
+  // Its first part is mobile; the rest lies fixed behind the peritoneum around the head of the pancreas.
+  duodenum: {
+    nameEn: 'Duodenum', nameAr: 'الاثنا عشر',
+    heldBy: { ar: 'مثبّت خلف الصفاق حول رأس البنكرياس وعلى الوريد الأجوف السفلي والكلية اليمنى', en: 'fixed behind the peritoneum around the head of the pancreas and on the inferior vena cava and right kidney' },
+    shape: 0.2, damping: 7,
+    anchors: [
+      { name: /^Pancreas$/, reachCm: 0.6 },
+      { name: /^Inferior vena cava/, reachCm: 0.6 },
+      { name: /^Kidney$/, reachCm: 0.6 },
+    ],
+    slackCm: 1.5,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Fixed loop of bowel around the head of the pancreas: it is moved only after it is mobilised (Kocher manoeuvre), and spills bowel content and bile when its wall tears.'),
+      attachments: est('Held where it lies on the pancreas, the inferior vena cava and the right kidney, taken from contact in the atlas; the peritoneum that fixes it is not modelled.'),
+    },
+  },
+  // Behind the peritoneum: it moves little until it is mobilised along its lateral border.
+  ascendingColon: {
+    nameEn: 'Ascending colon', nameAr: 'القولون الصاعد',
+    heldBy: { ar: 'مثبّت خلف الصفاق على عضلات الجدار الخلفي وعلى الكلية', en: 'fixed behind the peritoneum on the posterior wall muscles and the kidney' },
+    shape: 0.2, damping: 7, settle: 0.03,
+    anchors: [
+      { name: /^Iliacus muscle$/, reachCm: 0.6 },
+      { name: /^Quadratus lumborum muscle$/, reachCm: 0.6 },
+      { name: /^Psoas major$/, reachCm: 0.6 },
+      { name: /^Kidney$/, reachCm: 0.6 },
+    ],
+    slackCm: 2,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Colon fixed behind the peritoneum: it is drawn medially only a little until it is freed along its lateral border (the white line), and spills bowel content when its wall tears.'),
+      attachments: est('Held where it lies on the iliacus, quadratus lumborum and psoas and on the right kidney, taken from contact in the atlas; the peritoneum that fixes it is not modelled.'),
+    },
+  },
+  // Behind the peritoneum: it moves little until it is mobilised along its lateral border.
+  descendingColon: {
+    nameEn: 'Descending colon', nameAr: 'القولون النازل',
+    heldBy: { ar: 'مثبّت خلف الصفاق على عضلات الجدار الخلفي وعلى الكلية', en: 'fixed behind the peritoneum on the posterior wall muscles and the kidney' },
+    shape: 0.2, damping: 7, settle: 0.03,
+    anchors: [
+      { name: /^Iliacus muscle$/, reachCm: 0.6 },
+      { name: /^Quadratus lumborum muscle$/, reachCm: 0.6 },
+      { name: /^Psoas major$/, reachCm: 0.6 },
+      { name: /^Kidney$/, reachCm: 0.6 },
+    ],
+    slackCm: 2,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Colon fixed behind the peritoneum: it is drawn medially only a little until it is freed along its lateral border (the white line), and spills bowel content when its wall tears.'),
+      attachments: est('Held where it lies on the iliacus, quadratus lumborum and psoas and on the left kidney, taken from contact in the atlas; the peritoneum that fixes it is not modelled.'),
+    },
+  },
+  // The atlas has no caecum: the appendix is joined to the ascending colon where it starts.
+  appendix: {
+    nameEn: 'Vermiform appendix', nameAr: 'الزائدة الدودية',
+    heldBy: { ar: 'متصلة بالقولون عند قاعدتها ومربوطة بمساريقاها (حتى 3 سم تقديراً)', en: 'joined to the colon at its base and tethered by its mesentery (up to an estimated 3 cm)' },
+    shape: 0.15, damping: 6,
+    anchors: [],
+    joinedTo: [{ organ: 'ascendingColon', reachCm: 0.8 }],
+    mesenteryCm: 3,
+    slackCm: 2,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'enteric', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('A narrow, mobile tube: grasped at its tip and lifted to show its base and its mesentery; it spills bowel content when its wall tears.'),
+      attachments: est('Joined to the colon where its base touches it in the atlas (the caecum is not in the atlas), and held along its length by the meso-appendix, which moves with it: each part may be drawn up to 3 cm, an estimate.'),
+    },
+  },
+  urinaryBladder: {
+    nameEn: 'Urinary bladder', nameAr: 'المثانة البولية',
+    heldBy: { ar: 'مثبّتة عند عنقها (البروستاتا والإحليل) وبالحالبين وخلف عظم العانة', en: 'held at its neck (prostate and urethra), by the ureters and behind the pubic symphysis' },
+    shape: 0.15, damping: 6,
+    anchors: [
+      { name: /^Prostate$/, reachCm: 0.6 },
+      { name: /^Urethra$/, reachCm: 0.6 },
+      { name: /^Ureter$/, reachCm: 0.6 },
+      { name: /^Pubic symphysis$/, reachCm: 0.6 },
+    ],
+    slackCm: 2.5,
+    injury: { deformStrain: 0.75, damageStrain: 0.9, tearStrain: 1.2, sec: 0.3, overloadSec: 1.5, wall: 'urine', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('A distensible muscular sac: its dome is drawn up and aside readily, while its neck stays fixed; urine leaks when its wall tears.'),
+      attachments: est('Held where it meets the prostate and urethra (its neck), the ureters and the pubic symphysis, taken from contact in the atlas; the pubovesical ligaments and the peritoneum over its dome are not modelled.'),
+    },
+  },
+  rightAdrenal: {
+    nameEn: 'Right suprarenal gland', nameAr: 'الغدة الكظرية اليمنى',
+    heldBy: { ar: 'مثبّتة في الدهن فوق الكلية وعلى الحجاب الحاجز والوريد الأجوف السفلي', en: 'held in the fat above the kidney and on the diaphragm and inferior vena cava' },
+    shape: 0.4, damping: 8,
+    anchors: [
+      { name: /^Kidney$/, reachCm: 0.6 },
+      { name: /^Diaphragm$/, reachCm: 0.6 },
+      { name: /^Inferior vena cava/, reachCm: 0.6 },
+    ],
+    slackCm: 1.5,
+    injury: { deformStrain: 0.4, damageStrain: 0.55, tearStrain: 0.85, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Small, friable gland: handled as little as possible, it bleeds readily when torn.'),
+      attachments: est('Held where it touches the kidney, the diaphragm and the inferior vena cava, taken from contact in the atlas; the perirenal fat and its many small vessels are not modelled.'),
+    },
+  },
+  leftAdrenal: {
+    nameEn: 'Left suprarenal gland', nameAr: 'الغدة الكظرية اليسرى',
+    heldBy: { ar: 'مثبّتة في الدهن فوق الكلية وعلى الحجاب الحاجز', en: 'held in the fat above the kidney and on the diaphragm' },
+    shape: 0.4, damping: 8,
+    anchors: [
+      { name: /^Kidney$/, reachCm: 0.6 },
+      { name: /^Diaphragm$/, reachCm: 0.6 },
+      { name: /^Inferior vena cava/, reachCm: 0.6 },
+    ],
+    slackCm: 1.5,
+    injury: { deformStrain: 0.4, damageStrain: 0.55, tearStrain: 0.85, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('Small, friable gland: handled as little as possible, it bleeds readily when torn.'),
+      attachments: est('Held where it touches the kidney, the diaphragm and the inferior vena cava, taken from contact in the atlas; the perirenal fat and its many small vessels are not modelled.'),
+    },
+  },
+  // The thyroid of the neck: two lobes and the isthmus as one gland.
+  thyroid: {
+    nameEn: 'Thyroid gland', nameAr: 'الغدة الدرقية',
+    heldBy: { ar: 'مثبّتة على الرغامى والغضروفين الحلقي والدرقي وبأوعيتها الدرقية', en: 'held on the trachea and the cricoid and thyroid cartilages, and by its thyroid vessels' },
+    shape: 0.35, damping: 8,
+    anchors: [
+      { name: /^Trachea$/, reachCm: 0.6 },
+      { name: /^(Cricoid|Thyroid) cartilage$/, reachCm: 0.6 },
+      { name: /^Inferior thyroid artery$/, reachCm: 0.6 },
+      { name: /^Superior thyroid vein$/, reachCm: 0.6 },
+    ],
+    slackCm: 1.5,
+    injury: { deformStrain: 0.4, damageStrain: 0.55, tearStrain: 0.85, sec: 0.3, overloadSec: 1.5, wall: 'bleeding', attachment: 'bleeding' },
+    provenance: {
+      behaviour: est('A soft, very vascular gland in its capsule: each lobe is turned forward and medially to find the recurrent laryngeal nerve and parathyroid glands behind it, and it bleeds when torn.'),
+      attachments: est('Held where it lies on the trachea and the cricoid and thyroid cartilages (the suspensory ligament) and where its thyroid vessels reach it, taken from contact in the atlas; the pretracheal fascia is not modelled.'),
     },
   },
   rightKidney: {

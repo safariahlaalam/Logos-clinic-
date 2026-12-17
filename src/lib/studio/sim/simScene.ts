@@ -346,6 +346,17 @@ export function buildSimScene(p: SimSceneParams): SimScene {
     // The atlas has each lung as its lobes: one organ per lung, still while breathing is shown.
     [{ key: 'rightLung', name: /^(Superior|Middle|Inferior) lobe of right lung$/i }],
     [{ key: 'leftLung', name: /^(Superior|Inferior) lobe of left lung$/i }],
+    [{ key: 'duodenum', name: /^Duodenum$/i }],
+    // The appendix is joined to the ascending colon: the two move together.
+    [
+      { key: 'ascendingColon', name: /^Ascending colon$/i },
+      { key: 'appendix', name: /^Vermiform appendix$/i, followers: /^Meso-appendix$/i },
+    ],
+    [{ key: 'descendingColon', name: /^Descending colon$/i }],
+    [{ key: 'urinaryBladder', name: /^Urinary bladder$/i }],
+    [{ key: 'rightAdrenal', name: /^Suprarenal gland$/i, side: 'right' }],
+    [{ key: 'leftAdrenal', name: /^Suprarenal gland$/i, side: 'left' }],
+    [{ key: 'thyroid', name: /^Thyroid gland$/i }],
     [
       {
         key: 'heart',

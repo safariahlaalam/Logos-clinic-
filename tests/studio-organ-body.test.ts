@@ -2,7 +2,7 @@
 // touch the diaphragm and vena cava, the gallbladder joined to the liver, bending where held and
 // coming back exactly, unharmed by ordinary handling and torn by force; a loop of the jejunum lifted apart from the loops lying against it; and the
 // greater omentum turned up off the bowel; the transverse colon lifted with the omentum hanging from it, and
-// the stomach and sigmoid colon handled; the spleen and each kidney held at their hilum; the pancreas and each lung; the heart.
+// the stomach and sigmoid colon handled; the spleen and each kidney held at their hilum; the pancreas and each lung; the heart; the duodenum, colon, appendix, bladder, adrenals and thyroid.
 // Behaviour checks of an approximate model, not a clinical validation.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -575,4 +575,66 @@ describe('the liver and gallbladder as soft bodies on the atlas', () => {
     expect(world.injuries().some((e) => e.kind === 'tear' && e.site === 'wall')).toBe(true);
     world.dispose();
   }, 300_000);
+
+  it('handles the duodenum, colon, appendix, bladder, adrenals and thyroid gently without harm, and tears them from their bed under force', async () => {
+    const root = new THREE.Group();
+    for (const f of ['zanatomy-visceral.glb', 'zanatomy-muscular.glb', 'zanatomy-cardiovascular.glb', 'zanatomy-skeletal.glb', 'zanatomy-joints.glb']) root.add(await load(f));
+    root.updateMatrixWorld(true);
+    const all: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && typeof m.geometry.userData.lodOf !== 'number') all.push(m);
+    });
+    const info = (o: THREE.Object3D) => {
+      let n: THREE.Object3D | null = o;
+      while (n && !n.userData?.structureId) n = n.parent;
+      return { name: String(n?.userData?.nameEn ?? ''), id: String(n?.userData?.structureId ?? '') };
+    };
+    const named = (re: RegExp) => all.filter((m) => re.test(info(m).name));
+    const byId = (id: string) => all.filter((m) => info(m).id === id);
+    const pointsOf = (ms: THREE.Mesh[]) =>
+      ms.flatMap((m) => {
+        const a = m.geometry.getAttribute('position');
+        return Array.from({ length: a.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld));
+      });
+    const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const colon = named(/^Ascending colon$/), appendix = named(/^Vermiform appendix$/);
+    type Key = Parameters<typeof createOrganWorld>[0]['organs'][number]['key'];
+    const cases: Array<{ label: string; organs: Array<{ key: Key; meshes: THREE.Mesh[] }>; i: number; dir: THREE.Vector3; gentle: THREE.Vector3; force: THREE.Vector3 }> = [
+      { label: 'duodenum', organs: [{ key: 'duodenum', meshes: named(/^Duodenum$/) }], i: 0, dir: V(0, 0, 1), gentle: V(1, 0, 1.5), force: V(3, 0, 12) },
+      { label: 'ascending colon', organs: [{ key: 'ascendingColon', meshes: colon }, { key: 'appendix', meshes: appendix }], i: 0, dir: V(-1, 0, 0.3), gentle: V(2, 0, 1), force: V(8, 0, 10) },
+      { label: 'appendix', organs: [{ key: 'ascendingColon', meshes: colon }, { key: 'appendix', meshes: appendix }], i: 1, dir: V(1, -0.3, 0), gentle: V(0, 1, 2.5), force: V(5, 0, 12) },
+      { label: 'descending colon', organs: [{ key: 'descendingColon', meshes: named(/^Descending colon$/) }], i: 0, dir: V(1, 0, 0.3), gentle: V(-2, 0, 1), force: V(-8, 0, 10) },
+      { label: 'bladder', organs: [{ key: 'urinaryBladder', meshes: named(/^Urinary bladder$/) }], i: 0, dir: V(0, 1, 0.3), gentle: V(0, 1.5, 1.5), force: V(0, 8, 10) },
+      { label: 'right adrenal', organs: [{ key: 'rightAdrenal', meshes: byId('Suprarenal_glandr') }], i: 0, dir: V(0, 0, 1), gentle: V(0, 0, 1.5), force: V(0, -3, 10) },
+      { label: 'left adrenal', organs: [{ key: 'leftAdrenal', meshes: byId('Suprarenal_glandl') }], i: 0, dir: V(0, 0, 1), gentle: V(0, 0, 1.5), force: V(0, -3, 10) },
+      { label: 'thyroid', organs: [{ key: 'thyroid', meshes: named(/^Thyroid gland$/) }], i: 0, dir: V(-1, 0, 0.5), gentle: V(0.5, 0, 1.5), force: V(-4, -3, 10) },
+    ];
+    for (const c of cases) {
+      const ms = c.organs[c.i].meshes;
+      expect(ms.length, c.label).toBeGreaterThan(0);
+      const world = createOrganWorld({ organs: c.organs.map((o) => ({ key: o.key, structureId: o.key, meshes: o.meshes, followers: [] })), anchorMeshes: named, unitsPerCm: 1 });
+      expect(world.status()[c.i].anchored + world.status()[c.i].joined, c.label).toBeGreaterThan(0);
+      const rest = pointsOf(ms);
+      const dir = c.dir.clone().normalize();
+      const at = rest.reduce((a, b) => (b.dot(dir) > a.dot(dir) ? b : a));
+      const mesh = ms.find((m) => pointsOf([m]).some((p) => p.distanceTo(at) < 1e-6))!;
+      const g = world.grab(at, 'hand', mesh)!;
+      world.moveGrip(g, at.clone().add(c.gentle));
+      for (let k = 0; k < 180; k++) world.tick(1 / 60);
+      expect(pointsOf(ms).some((p, k) => p.distanceTo(rest[k]) > 0.5), c.label).toBe(true);
+      expect(world.injuries(), c.label).toEqual([]);
+      world.release(g);
+      for (let k = 0; k < 1200 && world.tick(1 / 60); k++);
+      for (let k = 0; k < 60; k++) world.tick(1 / 60);
+      expect(pointsOf(ms).every((p, k) => p.distanceTo(rest[k]) < 1e-4), c.label).toBe(true);
+      const f = world.grab(at, 'hand', mesh)!;
+      world.moveGrip(f, at.clone().add(c.force));
+      for (let k = 0; k < 300; k++) world.tick(1 / 60);
+      const key = c.organs[c.i].key;
+      const harm = new Set(world.injuries().filter((e) => e.key === key).map((e) => `${e.kind} ${e.site}`));
+      expect(harm.has('damage wall') && harm.has('tear attachment'), c.label).toBe(true);
+      world.dispose();
+    }
+  }, 600_000);
 });

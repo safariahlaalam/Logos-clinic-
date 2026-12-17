@@ -1603,6 +1603,8 @@ export function HighResAnatomy3DViewer({
             simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: انسكب محتوى المعدة في الجرح.`, en: `${n.en} wall torn by traction: stomach content spills into the wound.` });
           } else if (result === 'pancreatic') {
             simNote(session, 'warning', { ar: `تمزّق ${n.ar} بالشدّ: تسرّب العصارة البنكرياسية إلى الجرح.`, en: `${n.en} torn by traction: pancreatic juice leaks into the wound.` });
+          } else if (result === 'urine') {
+            simNote(session, 'warning', { ar: `تمزّق جدار ${n.ar} بالشدّ: تسرّب البول إلى الجرح.`, en: `${n.en} wall torn by traction: urine leaks into the wound.` });
           } else if (result === 'air') {
             simNote(session, 'warning', { ar: `تمزّق سطح ${n.ar} بالشدّ: تسرّب الهواء منه.`, en: `${n.en} surface torn by traction: it leaks air.` });
           } else if (result === 'enteric') {
