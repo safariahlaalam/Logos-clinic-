@@ -85,6 +85,29 @@ describe('soft-tissue solver', () => {
     for (const v of s.x) expect(Number.isFinite(v)).toBe(true);
   });
 
+  it('a cut passing between the vertices of a coarse sheet leaves nothing joining its two sides', () => {
+    const w = new TissueWorld(CM);
+    // 0.8 cm cells, cut 0.4 cm from the nearest column of vertices: none lies within the cut's half-width.
+    const s = new Sheet({ ...square(8, 10), material: TISSUE_MATERIALS.skin, axis: null, structureId: 'skin' }, CM);
+    w.add(s);
+    expect(w.cut([[0.4, -2.5, 0], [0.4, 2.5, 0]], [0, 0, 1], 0.22)).toBeGreaterThan(0);
+    expect(s.validate()).toEqual([]);
+    // Along the cut, no vertex is shared by triangles lying on opposite sides of it.
+    const sides = new Map<number, Set<number>>();
+    for (let t = 0; t < s.tris.length; t += 3) {
+      const v = [0, 1, 2].map((k) => s.tris[t + k]);
+      const cx = v.reduce((a, i) => a + s.x[i * 3], 0) / 3;
+      const cy = v.reduce((a, i) => a + s.x[i * 3 + 1], 0) / 3;
+      if (Math.abs(cy) > 2) continue;
+      for (const i of v) {
+        const set = sides.get(i) ?? new Set<number>();
+        set.add(Math.sign(cx - 0.4));
+        sides.set(i, set);
+      }
+    }
+    expect([...sides.values()].filter((set) => set.size > 1)).toEqual([]);
+  });
+
   it('opens wider across the tension lines than along them (Langer)', () => {
     const across = new TissueWorld(CM);
     const a = skinSheet([1, 0, 0]);

@@ -62,6 +62,9 @@ export { FEMALE_BUNDLE_ID };
 const BODY: AnatomicalLayerId[] = ['skeleton', 'muscles', 'organs', 'vascular', 'nervous', 'white_matter', 'lymphatic'];
 const ABDOMINAL_ORGANS =
   /liver|stomach|gallbladder|pancrea|spleen|colon|colic|duodenum|jejunum|kidney|suprarenal|omentum|mesocolon|appendix|taenia|renal|ureter|bile duct|gastric|hepatic|splenic|mesenteric|epigastric|lumbar|Vertebra L[1-5]/i;
+/** The front abdominal wall, whose long muscles and fasciae reach down over the pelvis from centres above it. */
+const ANTERIOR_ABDOMINAL_WALL =
+  /^(Rectus abdominis muscle|Linea alba|Pyramidalis muscle|External abdominal oblique muscle|Internal abdominal oblique muscle|Transversus abdominis muscle|Transversalis fascia|Investing abdominal fascia|Inguinal ligament)$/;
 const THORACIC_ORGANS = /lung|bronch|pleura|trachea|^(left|right) (atrium|ventricle)$|leaflet|papillary/i;
 
 const HEART =
@@ -129,7 +132,11 @@ export const ANATOMY_REGIONS: AnatomyRegion[] = [
     nameAr: 'الحوض',
     nameEn: 'Pelvis',
     bundleId: ZANATOMY_BUNDLE_ID,
-    rules: [{ layers: BODY, y: { min: 72, max: 98 }, absX: { max: 17 } }],
+    // The wall layers too, and the front abdominal wall over it, so a pelvic operation goes through skin, fascia and muscle.
+    rules: [
+      { layers: [...BODY, 'skin', 'superficial_fascia', 'deep_fascia'], y: { min: 72, max: 98 }, absX: { max: 17 } },
+      { names: ANTERIOR_ABDOMINAL_WALL },
+    ],
   },
   {
     id: 'abdomen',

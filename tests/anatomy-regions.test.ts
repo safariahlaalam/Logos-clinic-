@@ -45,6 +45,10 @@ describe('anatomical regions over the real model', () => {
 
   it('puts the right structures in the right region', () => {
     expect(names(regionMembers(region('heart'), index).focus)).toEqual(expect.arrayContaining(['Left ventricle', 'Right atrium']));
+    // A pelvic operation goes through the front abdominal wall: its long muscles reach down from centres above the pelvis.
+    const pelvis = regionMembers(region('pelvis'), index);
+    expect(names(pelvis.focus)).toEqual(expect.arrayContaining(['Urinary bladder', 'Rectus abdominis muscle', 'Linea alba', 'Transversalis fascia', 'Hypogastric region']));
+    expect([...pelvis.layers]).toEqual(expect.arrayContaining(['skin', 'deep_fascia', 'muscles']));
     expect(names(regionMembers(region('lungs'), index).focus)).toEqual(expect.arrayContaining(['Trachea']));
     const sciatic = names(regionMembers(region('sciatic_nerve'), index).focus);
     expect(sciatic).toEqual(expect.arrayContaining(['Sciatic nerve']));

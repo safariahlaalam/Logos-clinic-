@@ -305,12 +305,22 @@ export class Sheet {
       }
       return s;
     };
+    // The longest edge of the triangles round a vertex: the path passes through them when it is that close.
+    const reach = (ts: number[]) => {
+      let r = 0;
+      for (const t of ts)
+        for (let k = 0; k < 3; k++) r = Math.max(r, this.dist(this.tris[t + k], this.tris[t + ((k + 1) % 3)]));
+      return r;
+    };
     const split: Array<{ v: number; tris: number[] }> = [];
     for (let v = 0; v < this.n; v++) {
       if (this.w[v] === 0) continue; // the patch border stays whole
       const q = near(X[v * 3], X[v * 3 + 1], X[v * 3 + 2]);
-      if (q.lat > halfWidth || q.along < 0 || q.along > total) continue;
+      if (q.along < 0 || q.along > total) continue;
       const ts = incident.get(v) ?? [];
+      // Every vertex whose triangles lie on both sides of the path is split, not only those on it, so
+      // no triangle edge is left joining the two sides of the wound.
+      if (q.lat > halfWidth && q.lat > reach(ts)) continue;
       const neg = ts.filter((t) => sideOf(t) < 0);
       if (neg.length && neg.length < ts.length) split.push({ v, tris: neg });
     }
